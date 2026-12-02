@@ -308,6 +308,72 @@ test('teaching timetable resolves the active term and requests the schedule once
   }
 });
 
+test('weekly timetable prints its schedule in an isolated landscape document', async () => {
+  const { context, page } = await workspace();
+  try {
+    await page.route('**/api/timetable/teachers/test-user?**', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: {
+            academicYear: 2026,
+            term: 3,
+            config: { schoolDays: ['MONDAY'] },
+            periodsGrid: {
+              MONDAY: [{ periodIndex: 1, startTime: '08:00', endTime: '08:40' }],
+            },
+            slots: [{
+              id: 'period-1',
+              dayOfWeek: 'MONDAY',
+              periodIndex: 1,
+              startTime: '08:00',
+              endTime: '08:40',
+              subjectName: 'Mathematics',
+              className: 'Grade 7',
+            }],
+          },
+        },
+      }),
+    );
+    await page.goto(origin + '/timetable');
+    await page.getByRole('button', { name: 'A4 Print Preview' }).click();
+    await page.evaluate(() => {
+      window.print = () => { window.printedWorkspace = true; };
+      const append = document.body.appendChild;
+      document.body.appendChild = function (element) {
+        const result = append.call(this, element);
+        if (element instanceof HTMLIFrameElement) {
+          element.contentWindow.print = () => {
+            const sheet = element.contentDocument;
+            window.printedSheet = {
+              text: sheet.body.textContent,
+              controls: sheet.querySelectorAll('button, nav, #root').length,
+              pageRule: Array.from(sheet.querySelectorAll('style'), (style) => style.textContent)
+                .find((css) => css.includes('@page')),
+            };
+            element.contentWindow.dispatchEvent(new Event('afterprint'));
+          };
+        }
+        return result;
+      };
+    });
+    await page.getByRole('button', { name: 'Print Timetable' }).click();
+    await page.waitForFunction(() => window.printedSheet || window.printedWorkspace);
+    const print = await page.evaluate(() => ({
+      sheet: window.printedSheet,
+      printedWorkspace: window.printedWorkspace,
+      framePresent: Boolean(document.getElementById('sms-print-iframe')),
+    }));
+    assert.equal(print.printedWorkspace, undefined);
+    assert.equal(print.framePresent, false);
+    assert.match(print.sheet.text, /MONDAY.*Mathematics.*Grade 7/s);
+    assert.equal(print.sheet.controls, 0);
+    assert.match(print.sheet.pageRule, /size: A4 landscape; margin: 0/);
+  } finally {
+    await context.close();
+  }
+});
+
 test('a failed examiner metadata request shows an error and supports retry', async () => {
   const { context, page } = await workspace('DOS');
   const pattern = '**/api/staff*';
