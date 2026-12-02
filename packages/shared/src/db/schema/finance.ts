@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { pgTable, uuid, varchar, text, timestamp, date, decimal, boolean, integer, pgEnum, unique, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { users } from './users.js';
-import { classes, students, levelCategoryEnum } from './admissions.js';
+import { classes, students, guardians, levelCategoryEnum } from './admissions.js';
 import { academicTerms } from './academics.js';
 
 export const paymentMethodEnum = pgEnum('payment_method', ['CASH', 'MANUAL_MPESA', 'MPESA_STK_PUSH', 'BANK_DEPOSIT', 'CHEQUE', 'OTHER']);
@@ -63,9 +63,58 @@ export const studentBills = pgTable('student_bills', {
   index('student_bills_term_id_idx').on(table.termId),
 ]);
 
+/** One physical parent payment; child receipts divide its total without duplicating cash. */
+export const parentFeePayments = pgTable(
+  'parent_fee_payments',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    parentId: uuid('parent_id')
+      .notNull()
+      .references(() => guardians.id),
+    termId: uuid('term_id')
+      .notNull()
+      .references(() => academicTerms.id),
+    amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+    paymentMethod: paymentMethodEnum('payment_method').notNull(),
+    mpesaRefCode: varchar('mpesa_ref_code', { length: 50 }),
+    actorId: uuid('actor_id')
+      .notNull()
+      .references(() => users.id),
+    fingerprint: varchar('fingerprint', { length: 64 }).notNull(),
+    paymentDate: timestamp('payment_date', {
+      withTimezone: true,
+      mode: 'date',
+    }).notNull(),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex('parent_fee_payments_mpesa_uq')
+      .on(t.mpesaRefCode)
+      .where(sql`${t.mpesaRefCode} IS NOT NULL`),
+  ],
+);
+export const parentFeePaymentKeys = pgTable('parent_fee_payment_keys', {
+  requestKey: uuid('request_key').primaryKey(),
+  groupId: uuid('group_id')
+    .notNull()
+    .references(() => parentFeePayments.id),
+  actorId: uuid('actor_id')
+    .notNull()
+    .references(() => users.id),
+  fingerprint: varchar('fingerprint', { length: 64 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+    .defaultNow()
+    .notNull(),
+});
+
 export const feePayments = pgTable('fee_payments', {
   id: uuid('id').defaultRandom().primaryKey(),
   receiptNumber: varchar('receipt_number', { length: 50 }).notNull().unique(),
+  parentPaymentId: uuid('parent_payment_id').references(() => parentFeePayments.id),
+  parentId: uuid('parent_id').references(() => guardians.id),
   requestKey: uuid('request_key'),
   requestFingerprint: varchar('request_fingerprint', { length: 64 }),
   studentId: uuid('student_id').notNull().references(() => students.id),
@@ -74,7 +123,7 @@ export const feePayments = pgTable('fee_payments', {
   paymentMethod: paymentMethodEnum('payment_method').notNull(),
   mpesaRefCode: varchar('mpesa_ref_code', { length: 50 }),
   bankRefNumber: varchar('bank_ref_number', { length: 50 }),
-  paidBy: varchar('paid_by', { length: 100 }).notNull(),
+  paidBy: varchar('paid_by', { length: 200 }).notNull(),
   academicYear: integer('academic_year').default(2026).notNull(),
   termNumber: integer('term_number').default(1).notNull(),
   notes: text('notes'),
@@ -90,6 +139,60 @@ export const feePayments = pgTable('fee_payments', {
   index('fee_payments_bill_id_idx').on(table.billId),
   index('fee_payments_payment_date_idx').on(table.paymentDate),
 ]);
+
+/** Immutable allocation facts. Old receipts without allocation rows retain their original bill link. */
+export const feePaymentAllocations = pgTable(
+  'fee_payment_allocations',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    paymentId: uuid('payment_id')
+      .notNull()
+      .references(() => feePayments.id),
+    billId: uuid('bill_id')
+      .notNull()
+      .references(() => studentBills.id),
+    amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('fee_payment_allocations_payment_bill_uq').on(
+      t.paymentId,
+      t.billId,
+    ),
+    index('fee_payment_allocations_bill_idx').on(t.billId),
+  ],
+);
+export const feeDeferrals = pgTable(
+  'fee_deferrals',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    studentId: uuid('student_id')
+      .notNull()
+      .references(() => students.id),
+    termId: uuid('term_id')
+      .notNull()
+      .references(() => academicTerms.id),
+    amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+    approvedAmount: decimal('approved_amount', { precision: 10, scale: 2 }),
+    untilYear: integer('until_year'),
+    untilTerm: integer('until_term'),
+    status: varchar('status', { length: 20 }).default('PENDING').notNull(),
+    reason: text('reason'),
+    decisionReason: text('decision_reason'),
+    requestedById: uuid('requested_by_id')
+      .notNull()
+      .references(() => users.id),
+    decidedById: uuid('decided_by_id').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex('fee_deferrals_pending_uq')
+      .on(t.studentId, t.termId)
+      .where(sql`${t.status}='PENDING'`),
+  ],
+);
 
 export const paymentRequestKeys = pgTable('payment_request_keys', {
   requestKey: uuid('request_key').primaryKey(),

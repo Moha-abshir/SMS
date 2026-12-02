@@ -20,6 +20,18 @@ export async function initializeFinanceSchema() {
   await db.execute(
     sql`ALTER TABLE payment_reversals ADD COLUMN IF NOT EXISTS rejected_by_id uuid REFERENCES users(id), ADD COLUMN IF NOT EXISTS decision_reason text, ADD COLUMN IF NOT EXISTS decided_at timestamptz`,
   );
+  await db.execute(sql`ALTER TABLE fee_payments ALTER COLUMN paid_by TYPE varchar(200)`);
+  // Parent payments and allocation rows are additive; historical receipts are never rewritten.
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS parent_fee_payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),parent_id uuid NOT NULL REFERENCES guardians(id),term_id uuid NOT NULL REFERENCES academic_terms(id),amount numeric(10,2) NOT NULL,payment_method payment_method NOT NULL,mpesa_ref_code varchar(50),actor_id uuid NOT NULL REFERENCES users(id),fingerprint varchar(64) NOT NULL,payment_date timestamptz NOT NULL,notes text,created_at timestamptz NOT NULL DEFAULT now())`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS parent_fee_payments_mpesa_uq ON parent_fee_payments(mpesa_ref_code) WHERE mpesa_ref_code IS NOT NULL`);
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS parent_fee_payment_keys(request_key uuid PRIMARY KEY,group_id uuid NOT NULL REFERENCES parent_fee_payments(id),actor_id uuid NOT NULL REFERENCES users(id),fingerprint varchar(64) NOT NULL,created_at timestamptz NOT NULL DEFAULT now())`);
+  await db.execute(sql`ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS parent_payment_id uuid REFERENCES parent_fee_payments(id),ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES guardians(id)`);
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS fee_payment_allocations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),payment_id uuid NOT NULL REFERENCES fee_payments(id),bill_id uuid NOT NULL REFERENCES student_bills(id),amount numeric(10,2) NOT NULL CHECK(amount>0))`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_payment_allocations_payment_bill_uq ON fee_payment_allocations(payment_id,bill_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS fee_payment_allocations_bill_idx ON fee_payment_allocations(bill_id)`);
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS fee_deferrals(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),student_id uuid NOT NULL REFERENCES students(id),term_id uuid NOT NULL REFERENCES academic_terms(id),amount numeric(10,2) NOT NULL,approved_amount numeric(10,2),status varchar(20) NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),reason text,requested_by_id uuid NOT NULL REFERENCES users(id),decided_by_id uuid REFERENCES users(id),decided_at timestamptz,created_at timestamptz NOT NULL DEFAULT now())`);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_deferrals_pending_uq ON fee_deferrals(student_id,term_id) WHERE status='PENDING'`);
+  await db.execute(sql`ALTER TABLE fee_deferrals ADD COLUMN IF NOT EXISTS decision_reason text,ADD COLUMN IF NOT EXISTS until_year integer,ADD COLUMN IF NOT EXISTS until_term integer`);
   const duplicates = await db.execute(
     sql`SELECT 'bills' AS kind FROM student_bills WHERE deleted_at IS NULL GROUP BY student_id,term_id HAVING count(*)>1 UNION ALL SELECT 'level fees' FROM fee_structures WHERE deleted_at IS NULL AND class_id IS NULL GROUP BY term_id,level_category HAVING count(*)>1 UNION ALL SELECT 'class fees' FROM fee_structures WHERE deleted_at IS NULL AND class_id IS NOT NULL GROUP BY term_id,class_id HAVING count(*)>1 LIMIT 1`,
   );
