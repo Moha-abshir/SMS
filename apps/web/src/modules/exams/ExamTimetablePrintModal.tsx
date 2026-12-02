@@ -154,7 +154,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
             <div className="flex flex-row items-end justify-between border-b border-black pb-2 text-xs">
               <div className="flex items-center gap-3 text-black">
                 <span>
-                  <strong>Grade:</strong> <span className="font-bold">{className}</span>
+                  <strong>Class:</strong> <span className="font-bold">{className}</span>
                 </span>
                 <span>•</span>
                 <span>
@@ -162,7 +162,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                 </span>
                 <span>•</span>
                 <span>
-                  <strong>Term:</strong> <span className="font-bold">Term {termNumber}</span>
+                  <strong>Term:</strong> <span className="font-bold">{termNumber}</span>
                 </span>
               </div>
               <div className="text-right text-black">
