@@ -105,7 +105,6 @@ export class FinanceService {
         .where(
           and(
             eq(students.status, 'ACTIVE'),
-            sql`${students.admissionDate} <= ${term.endDate}`,
             isNull(students.deletedAt),
             isNull(classes.deletedAt),
           ),
@@ -208,14 +207,15 @@ export class FinanceService {
     if(!['CASH','MANUAL_MPESA'].includes(input.paymentMethod))throw new FinanceValidationError('Choose Cash or M-Pesa. STK payments require verified provider confirmation.');
     cents(input.amountPaid);
     if(!/^[0-9a-f-]{36}$/i.test(input.requestKey||''))throw new FinanceValidationError('A unique payment request key is required.');
-    if(input.paymentDate&&Number.isNaN(new Date(input.paymentDate).getTime()))throw new FinanceValidationError('Invalid payment date.');
+    if(!input.paymentDate)throw new FinanceValidationError("Payment date is required.");
+    if(Number.isNaN(new Date(input.paymentDate).getTime()))throw new FinanceValidationError('Invalid payment date.');
     const term=await currentFinanceTerm();
     if(input.academicYear!==term.year||input.termNumber!==term.termNumber)throw new FinanceValidationError('New fee payments use the Head Teacher’s current academic term.');
     const [learner]=await db.select().from(students).where(eq(students.id,input.studentId));
     if(!learner)throw new FinanceValidationError('Learner not found.');
     if(input.billId){const [bill]=await db.select().from(studentBills).where(and(eq(studentBills.id,input.billId),eq(studentBills.studentId,input.studentId),isNull(studentBills.deletedAt)));if(!bill)throw new FinanceValidationError('The selected bill does not belong to this learner.');}
     const {ParentPaymentsService}=await import('./parentPayments.service.js');
-    const result=await ParentPaymentsService.record({requestKey:input.requestKey,parentId:learner.primaryGuardianId,currentTermId:term.id,paymentMethod:input.paymentMethod,mpesaRefCode:input.mpesaRefCode,paymentDate:input.paymentDate?new Date(input.paymentDate).toISOString():undefined,notes:input.notes,entries:[{studentId:input.studentId,amountPaid:input.amountPaid}]},actorId);
+    const result=await ParentPaymentsService.record({requestKey:input.requestKey,parentId:learner.primaryGuardianId,currentTermId:term.id,paymentMethod:input.paymentMethod,mpesaRefCode:input.mpesaRefCode,paymentDate:input.paymentDate,notes:input.notes,entries:[{studentId:input.studentId,amountPaid:input.amountPaid}]},actorId);
     return {...result.receipts[0],id:String(result.receipts[0].id),receiptNumber:String(result.receipts[0].receiptNumber),alreadyRecorded:result.alreadyRecorded};
   }
   private static async receipt(

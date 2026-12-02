@@ -109,6 +109,7 @@ test(
             requestKey: randomUUID(),
             parentId: parent.id,
             currentTermId: termId,
+            paymentDate: "2026-12-02T12:00:00+03:00",
             paymentMethod: "CASH",
             entries: [{ studentId: children[0].id, amountPaid: amount }],
           },
@@ -337,6 +338,148 @@ test(
             )?.netAmount,
             "9500.00",
           );
+        },
+      );
+      await t.test(
+        "active learners admitted after the selected term end remain visible and payable; family counts match",
+        async () => {
+          const [family] = await db
+            .insert(s.guardians)
+            .values({
+              fullName: "Eligibility " + suffix,
+              phoneNumber: "e" + suffix,
+              idNumber: "e" + suffix,
+            })
+            .returning();
+          const [late, former, futureOnly, pending] = await db
+            .insert(s.students)
+            .values(
+              [
+                {
+                  firstName: "AfterEnd",
+                  lastName: suffix,
+                  status: "ACTIVE" as const,
+                  admissionDate: "2027-09-16",
+                },
+                {
+                  firstName: "Former",
+                  lastName: suffix,
+                  status: "TRANSFERRED" as const,
+                  admissionDate: "2026-01-01",
+                },
+                {
+                  firstName: "FutureOnly",
+                  lastName: suffix,
+                  status: "TRANSFERRED" as const,
+                  admissionDate: "2026-01-01",
+                },
+                {
+                  firstName: "Pending",
+                  lastName: suffix,
+                  status: "PENDING" as const,
+                  admissionDate: "2026-01-01",
+                },
+              ].map((row) => ({
+                ...row,
+                gender: "FEMALE" as const,
+                primaryGuardianId: family.id,
+                classId: cls.id,
+              })),
+            )
+            .returning();
+          const [term2027] = await db
+            .select()
+            .from(s.academicTerms)
+            .where(
+              s.and(
+                s.eq(s.academicTerms.year, 2027),
+                s.eq(s.academicTerms.termNumber, 1),
+              ),
+            );
+          const [term2028] = await db
+            .insert(s.academicTerms)
+            .values({
+              year: 2028,
+              termNumber: 1,
+              startDate: "2028-01-01",
+              endDate: "2028-04-30",
+            })
+            .returning();
+          await db.insert(s.studentBills).values([
+            {
+              studentId: former.id,
+              termId: terms[2].id,
+              title: "Former fees",
+              billedAmount: "500",
+              netAmount: "500",
+              balance: "500",
+            },
+            {
+              studentId: futureOnly.id,
+              termId: term2028.id,
+              title: "Future record",
+              billedAmount: "500",
+              netAmount: "500",
+              balance: "500",
+            },
+          ]);
+          const found = await P.search("Eligibility " + suffix);
+          assert.equal(found[0].childCount, 2);
+          let ctx = await P.context(family.id);
+          assert.equal(ctx.children.length, 2);
+          assert.equal(
+            ctx.children.find((r: any) => r.id === late.id)?.maxPayable,
+            "10000.00",
+          );
+          assert.equal(
+            ctx.children.some(
+              (r: any) => r.id === futureOnly.id || r.id === pending.id,
+            ),
+            false,
+          );
+          const matches = await P.searchLearners(suffix);
+          assert.equal(matches.length, 2);
+          assert.equal(
+            matches.some((r: any) => (r.student as any).id === late.id),
+            true,
+          );
+          await assert.rejects(
+            () =>
+              F.getStudentStatement(late.id, {
+                academicYear: 2026,
+                termNumber: 3,
+              }),
+            /No fee account/,
+          );
+          const payload = {
+            requestKey: randomUUID(),
+            parentId: family.id,
+            currentTermId: term2027.id,
+            paymentMethod: "CASH",
+            paymentDate: "2026-12-01T12:00:00+03:00",
+            entries: [{ studentId: late.id, amountPaid: "1000" }],
+          };
+          const before = (await bills()).length;
+          await assert.rejects(() =>
+            P.record({ ...payload, paymentDate: undefined }, head.id),
+          );
+          await assert.rejects(() =>
+            P.record({ ...payload, paymentDate: "not-a-date" }, head.id),
+          );
+          assert.equal((await bills()).length, before);
+          const receipt = await P.record(payload, head.id);
+          assert.equal(
+            new Date(String(receipt.receipts[0].paymentDate)).toISOString(),
+            "2026-12-01T09:00:00.000Z",
+          );
+          ctx = await P.context(family.id);
+          assert.equal(
+            ctx.children.find((r: any) => r.id === late.id)?.maxPayable,
+            "9000.00",
+          );
+          const own = (await bills()).filter((b) => b.studentId === late.id);
+          assert.equal(own.length, 1);
+          assert.equal(own[0].termId, term2027.id);
         },
       );
     } finally {

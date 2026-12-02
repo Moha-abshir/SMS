@@ -1,3 +1,4 @@
+import { financeLearnerEligibility } from "./learnerEligibility.js";
 import { CurrentFeesService } from "./currentFees.service.js";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -27,7 +28,7 @@ export const parentPaymentInput = z
     currentTermId: z.uuid(),
     paymentMethod: z.enum(["CASH", "MANUAL_MPESA"]),
     mpesaRefCode: z.string().trim().max(50).optional(),
-    paymentDate: z.string().datetime({ offset: true }).optional(),
+    paymentDate: z.string().datetime({ offset: true }),
     notes: z.string().trim().max(2000).optional(),
     entries: z
       .array(
@@ -53,17 +54,19 @@ export const parentPaymentInput = z
   });
 export class ParentPaymentsService {
   static async search(search: string) {
+    const term = await currentFinanceTerm();
     const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
     return db.execute(
-      sql`SELECT g.id,g.full_name AS "fullName",g.phone_number AS phone,count(s.id)::int AS "childCount" FROM guardians g JOIN students s ON s.primary_guardian_id=g.id WHERE g.deleted_at IS NULL AND (g.full_name ILIKE ${pattern} OR g.phone_number ILIKE ${pattern}) AND ((s.deleted_at IS NULL AND s.status='ACTIVE') OR EXISTS(SELECT 1 FROM student_bills b WHERE b.student_id=s.id AND b.deleted_at IS NULL)) GROUP BY g.id ORDER BY g.full_name,g.id LIMIT 25`,
+      sql`SELECT g.id,g.full_name AS "fullName",g.phone_number AS phone,count(s.id)::int AS "childCount" FROM guardians g JOIN students s ON s.primary_guardian_id=g.id JOIN classes c ON c.id=s.class_id WHERE g.deleted_at IS NULL AND (g.full_name ILIKE ${pattern} OR g.phone_number ILIKE ${pattern}) AND ${financeLearnerEligibility(term.year * 3 + term.termNumber)} GROUP BY g.id ORDER BY g.full_name,g.id LIMIT 25`,
     );
   }
   static async searchLearners(search: string) {
+    const term = await currentFinanceTerm();
     const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
     return db.execute(sql`SELECT json_build_object('id',s.id,'firstName',s.first_name,'middleName',s.middle_name,'lastName',s.last_name,'assessmentNumber',s.assessment_number,'status',s.status) student,
       json_build_object('id',g.id,'fullName',g.full_name,'phone',g.phone_number) guardian,json_build_object('name',c.name) class
       FROM students s JOIN guardians g ON g.id=s.primary_guardian_id JOIN classes c ON c.id=s.class_id
-      WHERE g.deleted_at IS NULL AND ((s.deleted_at IS NULL AND s.status='ACTIVE') OR EXISTS(SELECT 1 FROM student_bills b WHERE b.student_id=s.id AND b.deleted_at IS NULL))
+      WHERE g.deleted_at IS NULL AND ${financeLearnerEligibility(term.year * 3 + term.termNumber)}
       AND (concat_ws(' ',s.first_name,s.middle_name,s.last_name) ILIKE ${pattern} OR s.assessment_number ILIKE ${pattern})
       ORDER BY s.first_name,s.last_name,s.id LIMIT 25`);
   }
@@ -164,7 +167,7 @@ export class ParentPaymentsService {
           entries.map((e) => [e.studentId, e.minor]),
           input.paymentMethod,
           reference,
-          input.paymentDate ? new Date(input.paymentDate).toISOString() : null,
+          new Date(input.paymentDate).toISOString(),
           input.notes || null,
         ]),
       )
@@ -240,7 +243,7 @@ export class ParentPaymentsService {
         throw new FinanceValidationError(
           "A selected learner is not linked to this parent. Refresh the parent record.",
         );
-      await CurrentFeesService.apply(tx,actorId,false,ids);
+      await CurrentFeesService.apply(tx, actorId, false, ids);
       const bills = await tx.execute(
         sql`SELECT b.id,t.year,t.term_number AS "termNumber",b.student_id AS "studentId",b.paid_amount::text AS paid,b.balance::text,b.net_amount::text AS net FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
@@ -309,9 +312,7 @@ export class ParentPaymentsService {
       const [{ sequence }] = await tx.execute(
         sql`SELECT coalesce(max((substring(receipt_number from '^REC-[0-9]+-([0-9]+)'))::bigint),0)::int+1 AS sequence FROM fee_payments WHERE academic_year=${term.year}`,
       );
-      const paidAt = input.paymentDate
-        ? new Date(input.paymentDate)
-        : new Date();
+      const paidAt = new Date(input.paymentDate);
       const [group] = await tx.execute(
         sql`INSERT INTO parent_fee_payments(parent_id,term_id,amount,payment_method,mpesa_ref_code,actor_id,fingerprint,payment_date,notes) VALUES(${input.parentId}::uuid,${term.id}::uuid,${money(total)},${input.paymentMethod},${reference},${actorId}::uuid,${fingerprint},${paidAt.toISOString()}::timestamptz,${input.notes || null}) RETURNING id`,
       );

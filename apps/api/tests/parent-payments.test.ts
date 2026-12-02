@@ -158,6 +158,7 @@ test(
         requestKey: randomUUID(),
         parentId: parents[0].id,
         currentTermId: terms[1].id,
+        paymentDate: "2026-12-02T12:00:00+03:00",
         paymentMethod: "CASH",
         entries,
         ...extra,

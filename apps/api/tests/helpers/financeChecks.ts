@@ -22,9 +22,11 @@ export async function financeChecks(f: {
     termNumber: term.termNumber,
     paymentMethod: 'CASH' as const,
     paidBy: 'Finance test',
+    paymentDate: `${term.year}-01-15T12:00:00+03:00`,
     amountPaid: '0.10',
     requestKey: randomUUID(),
   };
+  await assert.rejects(()=>FinanceService.recordPayment({...base,paymentDate:undefined} as any,teacherId),/Payment date is required/);
   for (const paymentMethod of ['BANK_DEPOSIT','CHEQUE','OTHER'] as const) {
     await assert.rejects(() => FinanceService.recordPayment({...base,paymentMethod},teacherId),/Cash or M-Pesa/);
   }

@@ -1,3 +1,4 @@
+import { activeFeeLearner } from "./learnerEligibility.js";
 import { db } from "../../config/db.js";
 import { sql, studentBills, auditLogs } from "@school/shared";
 import {
@@ -61,7 +62,7 @@ export class CurrentFeesService {
       LEFT JOIN fee_structures cf ON cf.term_id=${term.id}::uuid AND cf.class_id=c.id AND cf.deleted_at IS NULL
       LEFT JOIN fee_structures lf ON lf.term_id=${term.id}::uuid AND lf.class_id IS NULL AND lf.level_category=c.level_category AND lf.deleted_at IS NULL
       LEFT JOIN student_bills b ON b.student_id=s.id AND b.term_id=${term.id}::uuid AND b.deleted_at IS NULL
-      WHERE s.status='ACTIVE' AND s.deleted_at IS NULL AND c.deleted_at IS NULL AND s.admission_date<=${term.endDate}::date ${rosterScope} ORDER BY s.id FOR SHARE OF s,c`);
+      WHERE ${activeFeeLearner()} ${rosterScope} ORDER BY s.id FOR SHARE OF s,c`);
     const missing = new Set<string>();
     const creates: (typeof studentBills.$inferInsert)[] = [];
     const changes: {

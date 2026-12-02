@@ -81,7 +81,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     else await db.insert(schema.systemSettings).values({currentAcademicYear:term.year});
     const configuredFees=await db.insert(schema.feeStructures).values(['PPE','LOWER_PRIMARY','UPPER_PRIMARY','JUNIOR'].map(levelCategory=>({termId:term.id,levelCategory:levelCategory as any,totalAmount:'7000.00',approvedById:outsider.id,approvedAt:new Date()}))).returning();
     await FinanceService.generateBills(term.year,1,outsider.id);
-    const paymentInput = { requestKey:randomUUID(), studentId: learner.id, amountPaid: 10, paymentMethod: 'CASH' as const, paidBy: 'Test', academicYear: term.year, termNumber: 1 };
+    const paymentInput = { requestKey:randomUUID(), studentId: learner.id, amountPaid: 10, paymentMethod: 'CASH' as const, paidBy: 'Test', paymentDate: `${term.year}-01-15T12:00:00+03:00`, academicYear: term.year, termNumber: 1 };
     const payments = await Promise.all([10,20].map(amountPaid => FinanceService.recordPayment({ ...paymentInput, requestKey:randomUUID(), amountPaid }, teacher.id)));
     assert.notEqual(payments[0].receiptNumber, payments[1].receiptNumber);
     const [bill] = await db.select().from(schema.studentBills).where(schema.eq(schema.studentBills.id, payments[0].billId!));

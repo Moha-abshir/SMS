@@ -1,11 +1,12 @@
+import { activeFeeLearner, financeLearnerEligibility } from "./learnerEligibility.js";
 import { sql } from "@school/shared";
 import { db } from "../../config/db.js";
 import { FinanceValidationError, termForFinance } from "./financeRules.js";
 
 export type AccountPeriod = { academicYear: number; termNumber?: number };
 /** Read model: carrying a balance never creates a payment, transfer or another charge.
- * Saved bills are immutable charge snapshots. Only the selected, unbilled current
- * term may use a saved fee rate as an explicitly labelled billing preview.
+ * Previous-term amounts are retained. Configured current fees are payable
+ * immediately, including active learners admitted after its stored end date.
  */
 export async function feeAccountProjection(f: AccountPeriod) {
   if (
@@ -21,6 +22,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
     : null;
   const first = f.academicYear * 3 + (f.termNumber || 1),
     last = f.academicYear * 3 + (f.termNumber || 3);
+  const selectedIsCurrent=sql`${term?.id || null}::uuid=(SELECT t.id FROM academic_terms t JOIN system_settings st ON st.current_academic_year=t.year WHERE st.deleted_at IS NULL AND t.deleted_at IS NULL AND t.is_current LIMIT 1)`;
   const base = sql`WITH bill_receipts AS (
     SELECT bill_id,sum(amount) paid FROM (
       SELECT a.bill_id,a.amount FROM fee_payment_allocations a JOIN fee_payments p ON p.id=a.payment_id WHERE p.deleted_at IS NULL AND NOT p.is_reversed
@@ -54,8 +56,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
       CASE WHEN coalesce(ch.bill_count,0)>0 THEN ch.term_charges
         ${
           term
-            ? sql`WHEN s.deleted_at IS NULL AND s.status='ACTIVE' AND s.admission_date <= ${term.endDate}::date
-          AND ${term?.id || null}::uuid=(SELECT t.id FROM academic_terms t JOIN system_settings st ON st.current_academic_year=t.year WHERE st.deleted_at IS NULL AND t.deleted_at IS NULL AND t.is_current LIMIT 1)
+            ? sql`WHEN ${activeFeeLearner()} AND ${selectedIsCurrent}
           THEN CASE WHEN cf.id IS NOT NULL THEN cf.total_amount ELSE lf.total_amount END`
             : sql``
         }
@@ -64,8 +65,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
     LEFT JOIN charge_totals ch ON ch.student_id=s.id LEFT JOIN receipt_totals r ON r.student_id=s.id
     LEFT JOIN fee_structures cf ON cf.term_id=${term?.id || null}::uuid AND cf.class_id=c.id AND cf.deleted_at IS NULL
     LEFT JOIN fee_structures lf ON lf.term_id=${term?.id || null}::uuid AND lf.class_id IS NULL AND lf.level_category=c.level_category AND lf.deleted_at IS NULL
-    WHERE (s.deleted_at IS NULL AND s.status='ACTIVE' ${term ? sql`AND s.admission_date<=${term.endDate}::date` : sql``})
-      OR ch.history_count>0 OR r.history_count>0
+    WHERE ${financeLearnerEligibility(last,term ? sql`(${selectedIsCurrent} OR s.admission_date<=${term.endDate}::date)` : sql`true`,sql`ch.history_count>0 OR r.history_count>0`)}
   ), accounts AS (
     SELECT *,greatest(opening-least(greatest(opening,0),paid),0)::text AS "previousBalance",greatest(opening+coalesce(expected,0)-paid-greatest(opening-least(greatest(opening,0),paid),0),0)::text AS "currentBalance",expected::text AS "expectedAmount",paid::text AS "paidAmount",opening::text AS "openingBalance",
       greatest(opening,0)::text AS "arrearsBroughtForward",greatest(-opening,0)::text AS "advanceBroughtForward",
@@ -83,7 +83,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
 }
 
 /** Posted account totals net each learner's advance against their own arrears.
- * Preview fees are intentionally excluded until billing commits the charge.
+ * Current charges are applied by configuration/admission/startup/payment events.
  */
 export async function postedAccountTotals(f: AccountPeriod) {
   const cutoff = f.academicYear * 3 + (f.termNumber || 3);
