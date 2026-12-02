@@ -1,3 +1,4 @@
+import { CurrentFeesService } from '../modules/finance/currentFees.service.js';
 import { initializeBursarSchema } from './bursarMigration.js';
 import { initializeFinanceSchema } from './financeMigration.js';
 import { db } from './db.js';
@@ -11,6 +12,7 @@ export async function initializeDatabaseTables() {
   await db.execute(sql`ALTER TABLE "mark_submissions" ADD COLUMN IF NOT EXISTS "forwarded_to_deputy_at" timestamptz`);
   await initializeFinanceSchema();
   await initializeBursarSchema();
+  await CurrentFeesService.synchronize();
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS "payment_reversals" (

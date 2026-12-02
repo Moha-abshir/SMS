@@ -1,3 +1,4 @@
+import { CurrentFeesService } from "./currentFees.service.js";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { db } from "../../config/db.js";
@@ -105,9 +106,7 @@ export class ParentPaymentsService {
           bills: own,
           previousBalance: previous.toFixed(2),
           currentBalance: Math.max(0, outstanding - previous).toFixed(2),
-          maxPayable: Math.max(0, Number(child.postedClosingBalance)).toFixed(
-            2,
-          ),
+          maxPayable: Math.max(0, Number(child.outstanding)).toFixed(2),
         };
       }),
     };
@@ -191,6 +190,7 @@ export class ParentPaymentsService {
         throw new FinanceValidationError(
           "This earlier payment request requires review in payment history; its key cannot be reused.",
         );
+      await CurrentFeesService.lock(tx);
       const term = await currentFinanceTerm(tx, true);
       if (term.id !== input.currentTermId)
         throw new FinanceValidationError(
@@ -240,6 +240,7 @@ export class ParentPaymentsService {
         throw new FinanceValidationError(
           "A selected learner is not linked to this parent. Refresh the parent record.",
         );
+      await CurrentFeesService.apply(tx,actorId,false,ids);
       const bills = await tx.execute(
         sql`SELECT b.id,t.year,t.term_number AS "termNumber",b.student_id AS "studentId",b.paid_amount::text AS paid,b.balance::text,b.net_amount::text AS net FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),

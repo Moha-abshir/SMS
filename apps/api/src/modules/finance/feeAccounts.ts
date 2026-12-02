@@ -55,11 +55,11 @@ export async function feeAccountProjection(f: AccountPeriod) {
         ${
           term
             ? sql`WHEN s.deleted_at IS NULL AND s.status='ACTIVE' AND s.admission_date <= ${term.endDate}::date
-          AND ${f.academicYear}=(SELECT current_academic_year FROM system_settings WHERE deleted_at IS NULL LIMIT 1)
+          AND ${term?.id || null}::uuid=(SELECT t.id FROM academic_terms t JOIN system_settings st ON st.current_academic_year=t.year WHERE st.deleted_at IS NULL AND t.deleted_at IS NULL AND t.is_current LIMIT 1)
           THEN CASE WHEN cf.id IS NOT NULL THEN cf.total_amount ELSE lf.total_amount END`
-            : sql`ELSE 0`
+            : sql``
         }
-        END expected
+        ELSE 0 END expected
     FROM students s JOIN classes c ON c.id=s.class_id JOIN guardians g ON g.id=s.primary_guardian_id
     LEFT JOIN charge_totals ch ON ch.student_id=s.id LEFT JOIN receipt_totals r ON r.student_id=s.id
     LEFT JOIN fee_structures cf ON cf.term_id=${term?.id || null}::uuid AND cf.class_id=c.id AND cf.deleted_at IS NULL
@@ -76,7 +76,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
       (opening+coalesce(expected,0)-paid)::text AS "closingBalance",
       least(greatest(opening,0),paid)::text AS "paidToArrears",
       CASE WHEN expected IS NOT NULL THEN least(expected,greatest(paid-opening,0))::text END AS "appliedToTerm",
-      (expected IS NOT NULL) AS "balanceComplete",("billCount"=0 AND expected IS NOT NULL AND ${Boolean(term)}) AS "billPending"
+      (expected IS NOT NULL) AS "balanceComplete",("billCount"=0 AND expected IS NOT NULL AND ${Boolean(term)} AND ${term?.id || null}::uuid=(SELECT t.id FROM academic_terms t JOIN system_settings st ON st.current_academic_year=t.year WHERE st.deleted_at IS NULL AND t.deleted_at IS NULL AND t.is_current LIMIT 1)) AS "feeFromStructure"
     FROM source_accounts
   )`;
   return { base, term, first, last };

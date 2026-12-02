@@ -1,3 +1,4 @@
+import { CurrentFeesService } from './currentFees.service.js';
 import {learnerFeeAccount,postedAccountTotals} from './feeAccounts.js';
 import { createHash } from 'node:crypto';
 import { db } from '../../config/db.js';
@@ -187,35 +188,17 @@ export class FinanceService {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`billing:${year}:${number}`},0))`,
       );
+      const current=await currentFinanceTerm(tx,true);
+      if(current.year!==year||current.termNumber!==number)throw new FinanceValidationError('Fees apply only to the configured current academic year and current term.');
       const plan = await this.billingPlan(year, number, tx);
       if (plan.missing.length)
         throw new FinanceValidationError(
           `Configure fees for: ${plan.missing.join(', ')}.`,
         );
-      for (let offset = 0; offset < plan.proposed.length; offset += 500)
-        await tx
-          .insert(studentBills)
-          .values(plan.proposed.slice(offset, offset + 500));
-      if (plan.proposed.length)
-        await financeAudit(
-          tx,
-          actorId,
-          'TERM_BILLS_GENERATED',
-          'academic_terms',
-          plan.term.id,
-          null,
-          {
-            count: plan.proposed.length,
-            totalAmount: money(
-              plan.proposed.reduce(
-                (sum, row) => sum + cents(row.netAmount, true),
-                0,
-              ),
-            ),
-          },
-        );
+      const result=await CurrentFeesService.apply(tx,actorId);
+
       return {
-        created: plan.proposed.length,
+        created: result.created,
         alreadyBilled: plan.alreadyBilled,
       };
     });
@@ -623,6 +606,7 @@ export class FinanceService {
         'Provide a decision reason (up to 2000 characters).',
       );
     return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
       const [reversal] = await tx
         .select()
         .from(paymentReversals)
@@ -777,7 +761,7 @@ export class FinanceService {
     const paymentById = new Map(payments.map(p=>[p.id,p]));
     const events = [
       ...(opening ? [{id:'opening',date:new Date(`${term?.startDate || `${effectiveYear}-01-01`}T00:00:00+03:00`),description:opening>0?'Arrears brought forward':'Advance brought forward',debit:Math.max(opening,0),credit:Math.max(-opening,0),order:-2}] : []),
-      ...(account.billPending ? [{id:'fee-preview',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:'Saved term fee — bill pending',debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
+      ...(account.feeFromStructure ? [{id:'automatic-term-fee',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:`Term ${term!.termNumber} ${term!.year} fees`,debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
       ...bills.map(b=>({id:`bill:${b.id}`,date:b.createdAt,description:b.title,debit:cents(b.netAmount,true),credit:0,order:0})),
       ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:1})),
       ...reversalEvents.map(r=>({id:`reversal:${r.id}`,date:r.decidedAt || r.updatedAt,description:`Reversal · ${paymentById.get(r.originalPaymentId)!.receiptNumber} · ${r.reason}`,debit:cents(paymentById.get(r.originalPaymentId)!.amountPaid),credit:0,order:2})),

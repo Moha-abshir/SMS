@@ -1,3 +1,4 @@
+import { CurrentFeesService } from './currentFees.service.js';
 import { db } from "../../config/db.js";
 import { sql } from "@school/shared";
 import {
@@ -43,6 +44,7 @@ export class FeeDeferralsService {
     actorId: string,
   ) {
     return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
       const current = await currentFinanceTerm(tx, true);
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`deferral:${studentId}:${termId}`},0))`,
@@ -88,6 +90,7 @@ export class FeeDeferralsService {
         { status: 403 },
       );
     return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
       const current = await currentFinanceTerm(tx, true);
       if (expectedPeriod && expectedPeriod !== current.id)
         throw new FinanceValidationError(
