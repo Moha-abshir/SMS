@@ -30,6 +30,8 @@ jobs:
       DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_security
       SECURITY_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_security
       TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/postgres
+      BURSAR_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_bursar
+      FEE_ACCOUNT_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_fee_accounts
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -48,6 +50,20 @@ jobs:
         run: npm --workspace=@school/web run test:browser
       - name: Initialize disposable test schema
         run: npm --workspace=@school/shared run db:push -- --force
+      - name: Create isolated finance test databases
+        run: |
+          node --input-type=module <<'JS'
+          import postgres from 'postgres';
+          const client = postgres(process.env.DATABASE_URL);
+          try {
+            await client.unsafe('CREATE DATABASE sms_bursar');
+            await client.unsafe('CREATE DATABASE sms_fee_accounts');
+          } finally { await client.end(); }
+          JS
+      - name: Initialize finance test schemas
+        run: |
+          DATABASE_URL="$BURSAR_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$FEE_ACCOUNT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
       - run: npm --workspace=@school/api test
       - name: Reject high or critical production dependency advisories
         run: npm audit --omit=dev --audit-level=high
