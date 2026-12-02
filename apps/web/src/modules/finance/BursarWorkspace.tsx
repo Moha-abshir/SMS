@@ -66,6 +66,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
     reports: "Financial Reports",
     audit: "Finance Audit",
   };
+  const isBalancePage = page === "balances" || page === "outstanding";
   const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
   const bursar = (authUser.roleName || authUser.role) === "BURSAR";
   return (
@@ -111,9 +112,11 @@ export function BursarWorkspace({ page }: { page: Page }) {
           title={names[page]}
           description="School finance · collections, balances and spending"
         >
-          <button className={button} onClick={options.refresh}>
-            Refresh settings
-          </button>
+          {!isBalancePage && (
+            <button className={button} onClick={options.refresh}>
+              Refresh settings
+            </button>
+          )}
         </WorkspaceHeader>
       )}
       <State
@@ -126,61 +129,68 @@ export function BursarWorkspace({ page }: { page: Page }) {
           )
         }
       >
-        <div
-          className={
-            page === "dashboard"
-              ? "grid gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:border-slate-800 dark:bg-[#0c1830]"
-              : `${panel} grid gap-3 sm:grid-cols-2 lg:max-w-2xl`
-          }
-        >
-          <Field title="Academic year">
-            <select
-              aria-label="Academic year"
-              className={input}
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
+        {!isBalancePage && (
+          <>
+            <div
+              className={
+                page === "dashboard"
+                  ? "grid gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:border-slate-800 dark:bg-[#0c1830]"
+                  : `${panel} grid gap-3 sm:grid-cols-2 lg:max-w-2xl`
+              }
             >
-              {[
-                ...new Set([
-                  year,
-                  ...(options.data?.terms.map((t) => t.year) || []),
-                ]),
-              ]
-                .sort((a, b) => b - a)
-                .map((y) => (
-                  <option key={y}>{y}</option>
-                ))}
-            </select>
-          </Field>
-          {page !== "audit" && (
-            <Field title="Term">
-              <select
-                aria-label="Term"
-                className={input}
-                value={term}
-                onChange={(e) => setTerm(e.target.value)}
-              >
-                <option value="">All terms</option>
-                {[1, 2, 3].map((t) => (
-                  <option key={t} value={t}>
-                    Term {t}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          {page === "dashboard" && (
-            <button className={button} onClick={options.refresh}>
-              Refresh settings
-            </button>
-          )}
-        </div>
+              <Field title="Academic year">
+                <select
+                  aria-label="Academic year"
+                  className={input}
+                  value={year}
+                  onChange={(e) => setYear(Number(e.target.value))}
+                >
+                  {[
+                    ...new Set([
+                      year,
+                      ...(options.data?.terms.map((t) => t.year) || []),
+                    ]),
+                  ]
+                    .sort((a, b) => b - a)
+                    .map((y) => (
+                      <option key={y}>{y}</option>
+                    ))}
+                </select>
+              </Field>
+              {page !== "audit" && (
+                <Field title="Term">
+                  <select
+                    aria-label="Term"
+                    className={input}
+                    value={term}
+                    onChange={(e) => setTerm(e.target.value)}
+                  >
+                    <option value="">All terms</option>
+                    {[1, 2, 3].map((t) => (
+                      <option key={t} value={t}>
+                        Term {t}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+              {page === "dashboard" && (
+                <button className={button} onClick={options.refresh}>
+                  Refresh settings
+                </button>
+              )}
+            </div>
+          </>
+        )}
         {ready && options.data && (
           <React.Fragment key={page}>
             {page === "dashboard" && <Dashboard period={period} />}
             {(page === "balances" || page === "outstanding") && (
               <Balances
-                period={period}
+                year={year}
+                term={term}
+                setYear={setYear}
+                setTerm={setTerm}
                 outstanding={page === "outstanding"}
                 options={options.data}
               />

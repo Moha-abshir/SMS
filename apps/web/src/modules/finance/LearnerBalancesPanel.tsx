@@ -1,218 +1,294 @@
-import { ContentSkeleton, layoutForPath } from '../../components/ContentSkeleton';
+import { Link } from "react-router-dom";
 import React, { useEffect, useState } from "react";
-import { toast } from "react-toastify";
-import { apiClient } from "../../lib/apiClient";
+import { SlidersHorizontal, ChevronDown, FileText } from "lucide-react";
 import { useApiResource } from "../../hooks/useApiResource";
+import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
-import { printElement } from "../../lib/printElement";
 import {
   input,
   button,
-  panel,
-  fmt,
-  date,
-  today,
-  methods,
   Field,
   State,
   Pager,
-  csv,
-  SchoolHeader,
+  fmt,
 } from "./FinanceWorkspaceParts";
-export function Balances({ period, outstanding, options }: any) {
+import { LearnerStatementContent } from "./LearnerStatementContent";
+
+export function Balances({
+  outstanding,
+  options,
+  year,
+  term,
+  setYear,
+  setTerm,
+}: any) {
+  const [classId, setClassId] = useState<string>(
+    () =>
+      options.classes.find((c: any) => /^PP\s*1$/i.test(c.name))?.id ||
+      options.classes[0]?.id ||
+      "",
+  );
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
-    [classId, setClassId] = useState(""),
-    [level, setLevel] = useState(""),
     [min, setMin] = useState(""),
     [max, setMax] = useState(""),
     [page, setPage] = useState(0),
-    [student, setStudent] = useState<string | null>(null);
+    [student, setStudent] = useState<string | null>(null),
+    [expanded, setExpanded] = useState(false);
+  const terms = options.terms
+    .filter((t: any) => t.year === year)
+    .sort((a: any, b: any) => a.termNumber - b.termNumber);
+  const selectedTerm =
+    terms.find((t: any) => String(t.termNumber) === term) ||
+    terms.find((t: any) => t.isCurrent) ||
+    terms[0];
+  const period = `academicYear=${year}&termNumber=${selectedTerm?.termNumber || 1}`;
+  useEffect(() => {
+    if (selectedTerm && String(selectedTerm.termNumber) !== term)
+      setTerm(String(selectedTerm.termNumber));
+  }, [selectedTerm?.termNumber, term, setTerm]);
+  const grade = options.classes.find((c: any) => c.id === classId);
   useEffect(() => {
     const timer = setTimeout(() => {
-      setQuery(search);
+      setQuery(search.trim());
       setPage(0);
     }, 300);
     return () => clearTimeout(timer);
   }, [search]);
-  useEffect(() => setPage(0), [period, classId, level, min, max]);
+  useEffect(() => {
+    setPage(0);
+    setStudent(null);
+  }, [period, classId, min, max]);
   const params = new URLSearchParams({
+    classId,
     search: query,
     limit: "25",
     offset: String(page * 25),
     ...(outstanding ? { outstanding: "true" } : {}),
-    ...(classId ? { classId } : {}),
-    ...(level ? { level } : {}),
     ...(min ? { minBalance: min } : {}),
     ...(max ? { maxBalance: max } : {}),
   });
   const r = useApiResource<any>(
-    `/api/bursar/balances?${period}&${params}`,
-    (v) => Array.isArray((v as any)?.items),
+    classId && selectedTerm ? `/api/bursar/balances?${period}&${params}` : null,
+    (v) =>
+      Array.isArray((v as any)?.items) &&
+      (v as any).items.every((row: any) => row?.classId === classId),
   );
+  const money = (v: any) => (v === null || v === undefined ? "—" : fmt(v));
+  const amountFields = [
+    ["Expected term fee", "expected"],
+    ["Arrears brought forward", "arrearsBroughtForward"],
+    ["Advance brought forward", "advanceBroughtForward"],
+    ["Paid this term", "paid"],
+    ["Outstanding", "outstanding"],
+    ["Advance for next term", "advanceForNextTerm"],
+  ];
+  const status = (row: any) =>
+    row.recordsConsistent === false
+      ? "Reconciliation needed"
+      : !row.balanceComplete
+        ? "Fee rate awaiting approval"
+        : row.billPending
+          ? "Bill pending"
+          : null;
   return (
-    <>
-      <section className={panel}>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <Field title="Learner or guardian">
-            <input
-              className={input}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name, KNEC or phone"
+    <div className="space-y-3">
+      <section
+        aria-labelledby="balance-filters"
+        className="workspace-panel space-y-3 p-3 sm:p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id="balance-filters"
+            className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200"
+          >
+            <SlidersHorizontal className="h-4 w-4 text-sky-500" />
+            Filters
+          </h2>
+          <button
+            type="button"
+            className="flex items-center gap-1 text-xs font-medium text-sky-600 dark:text-sky-400"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            Outstanding amount
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`}
             />
-          </Field>
-          <Field title="Class">
+          </button>
+        </div>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-[120px_140px_160px_minmax(180px,1fr)]">
+          <Field title="Academic year">
             <select
+              aria-label="Academic year"
               className={input}
-              value={classId}
-              onChange={(e) => setClassId(e.target.value)}
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
             >
-              <option value="">All classes</option>
-              {options.classes.map((c: any) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+              {[
+                ...new Set<number>([
+                  year,
+                  ...options.terms.map((t: any) => t.year),
+                ]),
+              ]
+                .sort((a, b) => b - a)
+                .map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field title="Term">
+            <select
+              aria-label="Term"
+              className={input}
+              value={selectedTerm?.termNumber || ""}
+              onChange={(e) => setTerm(e.target.value)}
+            >
+              {!terms.length && <option value="">Not configured</option>}
+              {terms.map((t: any) => (
+                <option key={t.id} value={t.termNumber}>
+                  Term {t.termNumber}
                 </option>
               ))}
             </select>
           </Field>
-          <Field title="Level">
-            <select
-              className={input}
-              value={level}
-              onChange={(e) => setLevel(e.target.value)}
-            >
-              <option value="">All levels</option>
-              {[
-                ...new Set<string>(
-                  options.classes.map((c: any) => c.levelCategory),
-                ),
-              ].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </Field>
-          <Field title="Minimum outstanding">
-            <input
-              className={input}
-              type="number"
-              min="0"
-              step="0.01"
-              value={min}
-              onChange={(e) => setMin(e.target.value)}
-            />
-          </Field>
-          <Field title="Maximum outstanding">
-            <input
-              className={input}
-              type="number"
-              min="0"
-              step="0.01"
-              value={max}
-              onChange={(e) => setMax(e.target.value)}
-            />
-          </Field>
-        </div>
-      </section>
-      <section className={panel}>
-        <State resource={r} skeleton={<ContentSkeleton layout="table"/>}>
-          <div className="mb-4 flex flex-wrap gap-2">
-            <button
-              className={button}
-              onClick={async () => {
-                try {
-                  const result = await apiClient.get(
-                    `/api/bursar/balances/export?${period}&${params}`,
-                  );
-                  csv(
-                    result.data.data.items,
-                    "learner-balances-all-filtered.csv",
-                  );
-                } catch (e: any) {
-                  toast.error(
-                    e.response?.data?.message ||
-                      "Could not export the report. Please retry.",
-                  );
-                }
-              }}
-            >
-              Export all matching learners
-            </button>
-            <button
-              className={button}
-              onClick={() => csv(r.data.items, "learner-balances-page.csv")}
-            >
-              Export this page
-            </button>
-            <button
-              className={button}
-              onClick={() => printElement("balance-print", "Learner Balances")}
-            >
-              Print this page
-            </button>
-            <button className={button} onClick={r.refresh}>
-              Refresh
-            </button>
+          <div className="col-span-2 sm:col-span-1">
+            <Field title="Grade">
+              <select
+                aria-label="Grade"
+                className={input}
+                value={classId}
+                onChange={(e) => setClassId(e.target.value)}
+              >
+                {options.classes.map((c: any) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
           </div>
-          <div id="balance-print">
-            <SchoolHeader
-              school={options.school}
-              title={outstanding ? "Outstanding Fees" : "Learner Balances"}
-            />
-            <p className="mb-3 text-sm">
-              {period.split("&").join(" · ").split("=").join(" ")} · Current
-              balances · Filters apply · Page {page + 1}
+          <div className="col-span-2 sm:col-span-1">
+            <Field title="Learner or guardian">
+              <input
+                aria-label="Learner or guardian"
+                className={input}
+                placeholder="Name, KNEC assessment number or phone"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </Field>
+          </div>
+        </div>
+        {expanded && (
+          <div className="grid gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2 dark:border-slate-800">
+            <Field title="Minimum outstanding (KES)">
+              <input
+                className={input}
+                type="number"
+                min="0"
+                step="0.01"
+                value={min}
+                onChange={(e) => setMin(e.target.value)}
+              />
+            </Field>
+            <Field title="Maximum outstanding (KES)">
+              <input
+                className={input}
+                type="number"
+                min="0"
+                step="0.01"
+                value={max}
+                onChange={(e) => setMax(e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
+      </section>
+      {!selectedTerm ? (
+        <p className="workspace-panel p-4 text-sm text-slate-500">
+          No academic terms are configured for {year}.
+        </p>
+      ) : !classId ? (
+        <p className="workspace-panel p-4 text-sm text-slate-500">
+          No grades have been configured.
+        </p>
+      ) : (
+        <section className="workspace-panel min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-3 dark:border-slate-800">
+            <h2 className="text-sm font-semibold">
+              {grade?.name} · Term {selectedTerm.termNumber} · {year}
+            </h2>
+            <span className="text-xs text-slate-500">
+              {r.data
+                ? `${r.data.total} ${r.data.total === 1 ? "learner" : "learners"}`
+                : "Learner accounts"}
+            </span>
+          </div>
+          {r.data?.items.some((row: any) => row.billPending) && (
+            <p className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
+              Approved fees are shown for learners awaiting bills. Post the term
+              bills before closing the term so unpaid fees carry forward.{" "}
+              <Link
+                className="font-semibold underline"
+                to={`/finance?academicYear=${year}&termNumber=${selectedTerm.termNumber}`}
+              >
+                Review term bills
+              </Link>
             </p>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-left text-sm">
-                <thead>
+          )}
+
+          <State
+            resource={r}
+            skeleton={<ContentSkeleton layout="table" rows={5} />}
+          >
+            <div
+              className="hidden overflow-x-auto xl:block"
+              role="region"
+              aria-label="Learner balances table"
+              tabIndex={0}
+            >
+              <table className="w-full min-w-[940px] text-left text-xs">
+                <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-950/40 dark:text-slate-400">
                   <tr>
-                    {[
-                      "Learner / KNEC",
-                      "Class",
-                      "Guardian",
-                      "Expected",
-                      "Paid",
-                      "Outstanding",
-                      "Credit",
-                      "",
-                    ].map((v) => (
-                      <th key={v} className="p-3">
-                        {v}
+                    <th className="px-3 py-3">Learner / KNEC</th>
+                    {amountFields.map(([label]) => (
+                      <th key={label} className="max-w-32 px-2 py-3 text-right">
+                        {label}
                       </th>
                     ))}
+                    <th className="px-3 py-3">
+                      <span className="sr-only">Statement</span>
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {r.data?.items.map((row: any) => (
-                    <tr
-                      key={row.id}
-                      className="border-t border-slate-200 dark:border-slate-800"
-                    >
-                      <td className="p-3">
-                        <p>{row.learnerName}</p>
-                        <p className="text-xs text-slate-500">
-                          {row.assessmentNumber || "Not assigned"}
-                          {!row.billCount ? " · Unbilled" : ""}
-                          {row.status !== "ACTIVE" ? ` · ${row.status}` : ""}
+                    <tr key={row.id}>
+                      <td className="min-w-40 px-3 py-3">
+                        <p className="font-semibold">{row.learnerName}</p>
+                        <p className="mt-0.5 text-[10px] text-slate-500">
+                          {row.assessmentNumber || "KNEC not assigned"}
                         </p>
+                        {status(row) && (
+                          <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                            {status(row)}
+                          </p>
+                        )}
                       </td>
-                      <td className="p-3">{row.className}</td>
-                      <td className="p-3">
-                        {row.guardianName}
-                        <br />
-                        {row.guardianPhone}
-                      </td>
-                      {["expected", "paid", "outstanding", "credit"].map(
-                        (k) => (
-                          <td key={k} className="whitespace-nowrap p-3">
-                            {fmt(row[k])}
-                          </td>
-                        ),
-                      )}
-                      <td>
+                      {amountFields.map(([label, key]) => (
+                        <td
+                          key={key}
+                          className={`whitespace-nowrap px-2 py-3 text-right font-mono ${key === "outstanding" && Number(row[key]) > 0 ? "font-semibold text-amber-700 dark:text-amber-400" : ""}`}
+                        >
+                          <span aria-label={label}>{money(row[key])}</span>
+                        </td>
+                      ))}
+                      <td className="px-3 py-3">
                         <button
-                          className={button}
+                          className="text-xs font-semibold text-sky-600 hover:underline dark:text-sky-400"
                           onClick={() => setStudent(row.id)}
                         >
                           Statement
@@ -223,15 +299,66 @@ export function Balances({ period, outstanding, options }: any) {
                 </tbody>
               </table>
             </div>
+            <div className="grid gap-3 p-3 md:grid-cols-2 xl:hidden">
+              {r.data?.items.map((row: any) => (
+                <article
+                  key={row.id}
+                  className="min-w-0 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
+                >
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-sm font-semibold">
+                        {row.learnerName}
+                      </h3>
+                      <p className="mt-0.5 text-[10px] text-slate-500">
+                        {row.assessmentNumber || "KNEC not assigned"}
+                      </p>
+                      {status(row) && (
+                        <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
+                          {status(row)}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      aria-label={`Statement for ${row.learnerName}`}
+                      className="min-h-[44px] min-w-[44px] rounded-lg border border-slate-200 p-2 text-sky-600 dark:border-slate-700 dark:text-sky-400"
+                      onClick={() => setStudent(row.id)}
+                    >
+                      <FileText className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-3">
+                    {amountFields.map(([label, key]) => (
+                      <div key={key} className="min-w-0">
+                        <dt className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+                          {label}
+                        </dt>
+                        <dd className="mt-1 break-words font-mono text-xs font-semibold">
+                          {money(row[key])}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </article>
+              ))}
+            </div>
             {!r.data?.items.length && (
-              <p className="p-4 text-sm text-slate-500">
+              <p className="p-5 text-sm text-slate-500">
                 No matching learners.
               </p>
             )}
-          </div>
-          <Pager resource={r} page={page} setPage={setPage} />
-        </State>
-      </section>
+            <div className="border-t border-slate-200 px-3 pb-3 dark:border-slate-800">
+              <Pager resource={r} page={page} setPage={setPage} />
+            </div>
+          </State>
+          <p className="border-t border-slate-200 px-3 py-3 text-[10px] leading-relaxed text-slate-500 dark:border-slate-800">
+            Paid this term is cash received for this term. Earlier arrears are
+            settled first; remaining funds cover term fees. A surplus becomes an
+            advance for the next term. “Bill pending” uses the approved fee as a
+            preview; historical arrears use saved bills only.
+          </p>
+        </section>
+      )}
       {student && (
         <Statement
           student={student}
@@ -240,88 +367,30 @@ export function Balances({ period, outstanding, options }: any) {
           close={() => setStudent(null)}
         />
       )}
-    </>
+    </div>
   );
 }
 function Statement({ student, period, school, close }: any) {
   const r = useApiResource<any>(
     `/api/finance/students/${student}/statement?${period}`,
-    (v) => Array.isArray((v as any)?.ledger),
+    (v) =>
+      Array.isArray((v as any)?.ledger) &&
+      Boolean((v as any)?.account) &&
+      (v as any)?.student?.id === student &&
+      (v as any)?.period?.academicYear ===
+        Number(new URLSearchParams(period).get("academicYear")) &&
+      (v as any)?.period?.termNumber ===
+        Number(new URLSearchParams(period).get("termNumber")),
   );
   return (
     <Modal
       isOpen
       onClose={close}
       title="Learner fee statement"
-      maxWidth="max-w-4xl"
+      maxWidth="max-w-5xl"
     >
-      <State resource={r} skeleton={<ContentSkeleton layout="statement"/>}>
-        {r.data && (
-          <>
-            <button
-              className={button}
-              onClick={() =>
-                printElement("learner-statement", "Learner Fee Statement")
-              }
-            >
-              Print / Save PDF
-            </button>
-            <div id="learner-statement" className="mt-4">
-              <SchoolHeader school={school} title="Learner Fee Statement" />
-              {r.data.summary.ledgerReconciles===false&&<p role="alert" className="rounded bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-200">The recorded bill balance and transaction history differ. Ask the Head Teacher to review reconciliation before relying on this statement.</p>}
-              <h3 className="font-semibold">
-                {r.data.student.fullName} · {r.data.student.className}
-              </h3>
-              <p className="text-sm">
-                KNEC: {r.data.student.assessmentNumber || "Not assigned"} ·{" "}
-                {period.split("&").join(" · ").split("=").join(" ")}
-              </p>
-              <p className="my-3">
-                Balance: {fmt(r.data.summary.totalBalance)}
-              </p>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] text-left text-sm">
-                  <thead>
-                    <tr>
-                      {[
-                        "Date",
-                        "Description",
-                        "Debit",
-                        "Credit",
-                        "Balance",
-                      ].map((s) => (
-                        <th className="p-2" key={s}>
-                          {s}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {r.data.ledger.map((row: any) => (
-                      <tr
-                        key={row.id}
-                        className="border-t border-slate-200 dark:border-slate-800"
-                      >
-                        <td className="p-2">{date(row.date)}</td>
-                        <td className="p-2">{row.description}</td>
-                        <td className="p-2">
-                          {row.debit ? fmt(row.debit) : "—"}
-                        </td>
-                        <td className="p-2">
-                          {row.credit ? fmt(row.credit) : "—"}
-                        </td>
-                        <td className="p-2">{fmt(row.balance)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {!r.data.ledger.length && (
-                <p className="p-3">No transactions for this period.</p>
-              )}
-            </div>
-          </>
-        )}
+      <State resource={r} skeleton={<ContentSkeleton layout="statement" />}>
+        {r.data && <LearnerStatementContent data={r.data} school={school} />}
       </State>
     </Modal>
   );

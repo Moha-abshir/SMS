@@ -1648,6 +1648,7 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
             id: 'learner-1',
             learnerName: 'Aisha Finance',
             assessmentNumber: 'KNEC-123',
+            classId: 'class-1',
             className: 'Grade 6',
             guardianName: 'Parent Finance',
             expected: '300.00',
@@ -1655,7 +1656,7 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
             outstanding: '100.00',
             credit: '0.00',
             status: 'ACTIVE',
-            billCount: 1,
+            billCount: 1, balanceComplete:true,billPending:false,arrearsBroughtForward:'0.00',advanceBroughtForward:'0.00',advanceForNextTerm:'0.00',
           },
         ],
         total: 1,
@@ -1685,7 +1686,7 @@ for (const width of [390, 768, 1366]) {
         await page
           .getByRole('heading', { name: title, exact: true, level: 1 })
           .waitFor();
-        await page.getByText(content, { exact: true }).first().waitFor();
+        await page.getByText(content, { exact: true }).filter({visible:true}).first().waitFor();
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -1885,3 +1886,337 @@ for (const width of [390, 768, 1366]) {
     });
   }
 }
+
+async function learnerAccountWorkspace(width, theme = "dark", pending = false) {
+  const setup = await bursarWorkspace("BURSAR", width);
+  const { page, context } = setup;
+  const requests = [];
+  await context.addInitScript(
+    (theme) => localStorage.setItem("sms_theme", theme),
+    theme,
+  );
+  const options = {
+    school: {
+      schoolName: "Review school",
+      currentAcademicYear: 2026,
+      address: "Print-only school address",
+      logoUrl: "/logo.svg",
+    },
+    classes: [
+      { id: "pg", name: "Playgroup" },
+      { id: "pp1", name: "PP1" },
+      { id: "g4", name: "Grade 4" },
+    ],
+    categories: [],
+    terms: [
+      { id: "t1", year: 2026, termNumber: 1 },
+      { id: "t2", year: 2026, termNumber: 2, isCurrent: true },
+    ],
+  };
+  await page.route("**/api/bursar/options", (route) =>
+    route.fulfill({ json: { success: true, data: options } }),
+  );
+  const rowFor = (classId) => ({
+    id: `learner-${classId}`,
+    classId,
+    className: classId === "pp1" ? "PP1" : "Grade 4",
+    learnerName: classId === "pp1" ? "Aisha Account" : "Ali Account",
+    assessmentNumber: classId === "pp1" ? "KNEC-PP1" : "KNEC-G4",
+    guardianName: "Parent Account",
+    guardianPhone: "0700000000",
+    expected: classId === "pp1" ? "6000.00" : "7500.00",
+    paid: classId === "pp1" ? "1000.00" : "6000.00",
+    outstanding: classId === "pp1" ? "3000.00" : "7000.00",
+    arrearsBroughtForward: classId === "pp1" ? "0.00" : "5500.00",
+    advanceBroughtForward: classId === "pp1" ? "2000.00" : "0.00",
+    advanceForNextTerm: "0.00",
+    balanceComplete: true,
+    billPending: pending,
+    billCount: pending ? 0 : 1,
+    status: "ACTIVE",
+  });
+  await page.route("**/api/bursar/balances?*", (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    const classId = url.searchParams.get("classId");
+    return route.fulfill({
+      json: {
+        success: true,
+        data: {
+          items: classId ? [rowFor(classId)] : [],
+          total: classId ? 1 : 0,
+        },
+      },
+    });
+  });
+  await page.route("**/api/finance/students/*/statement?*", (route) => {
+    const url = new URL(route.request().url());
+    const id = url.pathname.split("/")[4];
+    const account = rowFor(id === "learner-pp1" ? "pp1" : "g4");
+    return route.fulfill({
+      json: {
+        success: true,
+        data: {
+          student: {
+            id,
+            fullName: account.learnerName,
+            assessmentNumber: account.assessmentNumber,
+            className: account.className,
+          },
+          period: { academicYear: 2026, termNumber: 2 },
+          account: {
+            ...account,
+            expectedAmount: account.expected,
+            paidAmount: account.paid,
+            openingBalance: "-2000.00",
+            appliedToTerm: "3000.00",
+            paidToArrears: "0.00",
+          },
+          summary: {
+            totalBilled: 6000,
+            totalPaid: 1000,
+            totalBalance: 3000,
+            ledgerReconciles: true,
+          },
+          openingSources: [
+            {
+              year: 2026,
+              termNumber: 1,
+              charges: "6000.00",
+              paid: "8000.00",
+              closingBalance: "-2000.00",
+            },
+          ],
+          bills: [],
+          payments: [],
+          ledger: [
+            {
+              id: "opening",
+              date: "2026-05-01",
+              description: "Advance brought forward",
+              debit: 0,
+              credit: 2000,
+              balance: -2000,
+            },
+            {
+              id: "bill",
+              date: "2026-05-01",
+              description: pending
+                ? "Approved term fee — bill pending"
+                : "Term 2 fee",
+              debit: 6000,
+              credit: 0,
+              balance: 4000,
+            },
+            {
+              id: "receipt",
+              date: "2026-05-10",
+              description: "REC-ACCOUNT",
+              debit: 0,
+              credit: 1000,
+              balance: 3000,
+            },
+          ],
+        },
+      },
+    });
+  });
+  return { ...setup, requests };
+}
+for (const width of [390, 768, 1366])
+  for (const theme of ["light", "dark"]) {
+    test(`learner balances group one grade and show compact carry-forward statements (${width}px, ${theme})`, async () => {
+      const { context, page, requests } = await learnerAccountWorkspace(
+        width,
+        theme,
+      );
+      try {
+        await page.goto(origin + "/learner-balances");
+        await page
+          .getByText("KNEC-PP1", { exact: true })
+          .filter({ visible: true })
+          .first()
+          .waitFor();
+        assert.equal(
+          await page
+            .getByRole("combobox", { name: "Grade", exact: true })
+            .inputValue(),
+          "pp1",
+        );
+        assert.equal(
+          await page
+            .getByRole("combobox", { name: "Academic year", exact: true })
+            .count(),
+          1,
+        );
+        assert.equal(
+          await page
+            .getByRole("combobox", { name: "Term", exact: true })
+            .count(),
+          1,
+        );
+        assert.equal(
+          await page
+            .getByRole("combobox", { name: "Level", exact: true })
+            .count(),
+          0,
+        );
+        assert.ok(
+          requests.length &&
+            requests.every((url) => url.searchParams.get("classId") === "pp1"),
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: /Export|Print this page|^Refresh/ })
+            .count(),
+          0,
+        );
+        assert.equal(
+          await page
+            .getByText("Print-only school address", { exact: true })
+            .count(),
+          0,
+        );
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        if (process.env.UI_REVIEW_DIR)
+          await page.screenshot({
+            path: `${process.env.UI_REVIEW_DIR}/learner-balances-${width}-${theme}.png`,
+            fullPage: true,
+          });
+        await page
+          .getByRole("button", { name: /^Statement/ })
+          .filter({ visible: true })
+          .first()
+          .click();
+        const dialog = page.getByRole("dialog", {
+          name: "Learner fee statement",
+          exact: true,
+        });
+        await dialog
+          .getByText("REC-ACCOUNT", { exact: true })
+          .filter({ visible: true })
+          .first()
+          .waitFor();
+        assert.equal(
+          await dialog.getByRole("img", { name: "School logo" }).count(),
+          0,
+        );
+        assert.equal(
+          await dialog
+            .getByText("Print-only school address", { exact: true })
+            .isVisible(),
+          false,
+        );
+        await dialog
+          .getByText("How the brought-forward balance was calculated", {
+            exact: true,
+          })
+          .click();
+        await dialog.getByText("2026 · Term 1", { exact: true }).waitFor();
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        if (process.env.UI_REVIEW_DIR)
+          await page.screenshot({
+            path: `${process.env.UI_REVIEW_DIR}/learner-statement-${width}-${theme}.png`,
+            fullPage: true,
+          });
+        await dialog
+          .getByRole("button", { name: "Close dialog", exact: true })
+          .click();
+        await page
+          .getByRole("combobox", { name: "Grade", exact: true })
+          .selectOption("g4");
+        await page
+          .getByText("KNEC-G4", { exact: true })
+          .filter({ visible: true })
+          .first()
+          .waitFor();
+        assert.equal(
+          await page.getByText("KNEC-PP1", { exact: true }).count(),
+          0,
+        );
+        assert.equal(requests.at(-1).searchParams.get("classId"), "g4");
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+test("term billing link preserves the selected accounting period", async () => {
+  const { context, page, requests } = await financeWorkspace("BURSAR", 390);
+  try {
+    await page.goto(origin + "/finance?academicYear=2025&termNumber=2");
+    await page
+      .getByRole("heading", { name: "Term billing", exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("spinbutton", { name: "Finance academic year", exact: true })
+        .inputValue(),
+      "2025",
+    );
+    assert.equal(
+      await page
+        .getByRole("combobox", { name: "Finance term", exact: true })
+        .inputValue(),
+      "2",
+    );
+    assert.ok(
+      requests.some(
+        (url) =>
+          url.pathname.endsWith("/billing-preview") &&
+          url.searchParams.get("academicYear") === "2025" &&
+          url.searchParams.get("termNumber") === "2",
+      ),
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test("unbilled learner fees remain labelled previews with a scoped billing link", async () => {
+  const { context, page } = await learnerAccountWorkspace(390, "light", true);
+  try {
+    await page.goto(origin + "/learner-balances");
+    const link = page.getByRole("link", {
+      name: "Review term bills",
+      exact: true,
+    });
+    await link.waitFor();
+    assert.equal(
+      await link.getAttribute("href"),
+      "/finance?academicYear=2026&termNumber=2",
+    );
+    await page
+      .getByText("Bill pending", { exact: true })
+      .filter({ visible: true })
+      .first()
+      .waitFor();
+    await page
+      .getByRole("button", { name: /^Statement/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: "Learner fee statement",
+      exact: true,
+    });
+    await dialog
+      .getByText(/Bill pending: the approved term fee is shown as a preview/)
+      .waitFor();
+    await dialog
+      .getByText("Approved term fee — bill pending", { exact: true })
+      .filter({ visible: true })
+      .first()
+      .waitFor();
+  } finally {
+    await context.close();
+  }
+});
