@@ -1,3 +1,4 @@
+import { printElement } from '../../lib/printElement';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import {
@@ -381,7 +382,14 @@ export const ClassPerformanceView: React.FC = () => {
 
   // Print Broadsheet
   const handlePrint = () => {
-    window.print();
+    const { classInfo, selectedExam } = workspace;
+    const heading = `${classInfo.name} Class Broadsheet`;
+    printElement('class-broadsheet', heading, {
+      heading,
+      details: `${selectedExam.title} · Term ${selectedExam.termNumber}, ${selectedExam.year}`,
+      landscape: true,
+      table: true,
+    });
   };
 
   if (loadError) return <RequestError message={loadError} onRetry={() => selectedClassId ? fetchWorkspace() : setResolutionAttempt(value => value + 1)} />;
@@ -430,7 +438,7 @@ export const ClassPerformanceView: React.FC = () => {
         compareExamId={compareExamId}
         onSelectCompareExam={handleSelectCompareExam}
         onExportCsv={handleExportCsv}
-        onPrint={handlePrint}
+        onPrint={activeTab === 'broadsheet' && !loading && !deltaLoading ? handlePrint : undefined}
         onFilterRemedial={() => {
           setActiveTab('broadsheet');
           setQuickFilter('remedial');
@@ -549,13 +557,15 @@ export const ClassPerformanceView: React.FC = () => {
 
       {/* 3. Main Workspace View */}
       {activeTab === 'broadsheet' ? (
-        <ClassStudentBroadsheet
-          learners={filteredLearners}
-          subjects={workspace.subjects}
-          isJuniorSecondary={workspace.classInfo.isJuniorSecondary}
-          onInspectLearner={(studentId) => setSelectedDrawerStudentId(studentId)}
-          deltaLoading={deltaLoading}
-        />
+        <div id="class-broadsheet">
+          <ClassStudentBroadsheet
+            learners={filteredLearners}
+            subjects={workspace.subjects}
+            isJuniorSecondary={workspace.classInfo.isJuniorSecondary}
+            onInspectLearner={(studentId) => setSelectedDrawerStudentId(studentId)}
+            deltaLoading={deltaLoading}
+          />
+        </div>
       ) : (
         <ClassSubjectAnalysis
           subjects={workspace.subjects}

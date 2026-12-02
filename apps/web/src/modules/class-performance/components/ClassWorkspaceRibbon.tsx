@@ -93,7 +93,7 @@ export interface ClassWorkspaceRibbonProps {
   compareExamId: string;
   onSelectCompareExam: (compareId: string) => void;
   onExportCsv: () => void;
-  onPrint: () => void;
+  onPrint?: () => void;
   onFilterRemedial?: () => void;
   onOpenTargetModal?: (examId?: string) => void;
   deltaLoading?: boolean;
@@ -269,16 +269,18 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
             <span className="hidden sm:inline">Export CSV</span>
           </button>
 
-          {/* Compact Print Button */}
-          <button
-            type="button"
-            onClick={onPrint}
-            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-all shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
-            title="Print Broadsheet"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Print</span>
-          </button>
+          {onPrint && (
+            <button
+              type="button"
+              onClick={onPrint}
+              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-all shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
+              aria-label="Print Broadsheet"
+              title="Print Broadsheet"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Print</span>
+            </button>
+          )}
         </div>
       </div>
 

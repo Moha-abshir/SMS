@@ -312,7 +312,7 @@ export const ClassStudentBroadsheet: React.FC<ClassStudentBroadsheetProps> = ({
                         }`}
                       >
                         <div className="flex items-center justify-center gap-1">
-                          <span className="font-bold text-xs">{marks}%</span>
+                          <span className="font-bold text-xs print:block">{marks}%</span>
                           <span className={`text-[9px] font-black uppercase ${
                             isBe ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400 dark:text-slate-500'
                           }`}>
