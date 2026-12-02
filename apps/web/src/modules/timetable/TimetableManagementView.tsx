@@ -857,6 +857,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
           <button
             type="button"
             onClick={() => setIsPrintOpen(true)}
+            disabled={loading || Boolean(scheduleError) || !Object.keys(periodsGrid).length}
             className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b172e] hover:bg-slate-50 dark:hover:bg-[#112038] text-slate-700 dark:text-slate-300 text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-500" />
@@ -1343,6 +1344,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
         academicYear={academicYear}
         term={term}
         periodsGrid={periodsGrid}
+        schoolDays={config?.schoolDays}
         slots={slotsList}
         viewType={activeTab}
         classes={classesList}

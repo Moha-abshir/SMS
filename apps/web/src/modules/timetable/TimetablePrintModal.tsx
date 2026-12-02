@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Printer, X, School, Calendar, Clock, BookOpen, User } from 'lucide-react';
+import { printElement } from '../../lib/printElement';
 
 interface TimetableSlotItem {
   id: string;
@@ -13,12 +14,13 @@ interface TimetableSlotItem {
   teacherFirstName?: string;
   teacherLastName?: string;
   className?: string;
+  classId?: string;
   isDoubleLesson?: boolean;
   doubleLessonPart?: number | null;
 }
 
 interface PeriodGridDef {
-  index: number;
+  periodIndex: number;
   startTime: string;
   endTime: string;
   isBreak?: boolean;
@@ -52,14 +54,14 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
   term,
   periodsGrid,
   slots,
-  schoolDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
+  schoolDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
   viewType,
   classes = [],
 }) => {
   const printAreaRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = () => {
-    window.print();
+    if (printAreaRef.current) printElement(printAreaRef.current, title, { landscape: true });
   };
 
   // Group slots by day and period
@@ -70,8 +72,8 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
 
   slots.forEach((s) => {
     slotsMap.set(`${s.dayOfWeek}_${s.periodIndex}`, s);
-    if ((s as any).classId) {
-      masterSlotsMap.set(`${(s as any).classId}_${s.dayOfWeek}_${s.periodIndex}`, s);
+    if (s.classId) {
+      masterSlotsMap.set(`${s.classId}_${s.dayOfWeek}_${s.periodIndex}`, s);
     }
   });
 
@@ -115,36 +117,15 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
             {/* Printable Content Area */}
             <div
               ref={printAreaRef}
-              className="printable-sheet flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-slate-900 print:p-0 print:m-0 print:overflow-visible print:w-full"
+              className="flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-slate-900"
             >
-              <style>{`
-                @media print {
-                  @page {
-                    size: A4 landscape;
-                    margin: 8mm;
-                  }
-                  body {
-                    background: white !important;
-                    color: black !important;
-                  }
-                  .print\\:hidden {
-                    display: none !important;
-                  }
-                  .printable-sheet {
-                    padding: 0 !important;
-                    margin: 0 !important;
-                    width: 100% !important;
-                  }
-                }
-              `}</style>
-
               {/* Official School Header */}
-              <div className="border-b-2 border-slate-800 pb-4 mb-4 flex items-center justify-between">
+              <div className="border-b-2 border-slate-800 pb-4 mb-4 print:pb-2 print:mb-2 flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   {logoUrl ? (
-                    <img src={logoUrl} alt="Logo" className="w-16 h-16 object-contain" />
+                    <img src={logoUrl} alt="Logo" className="w-16 h-16 print:w-12 print:h-12 object-contain" />
                   ) : (
-                    <div className="w-16 h-16 rounded-xl border border-slate-300 flex items-center justify-center bg-slate-50">
+                    <div className="w-16 h-16 print:w-12 print:h-12 rounded-xl border border-slate-300 flex items-center justify-center bg-slate-50">
                       <School className="w-8 h-8 text-slate-700" />
                     </div>
                   )}
@@ -163,7 +144,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                     <span className="font-bold text-slate-900">Academic Year:</span> {academicYear}
                   </div>
                   <div>
-                    <span className="font-bold text-slate-900">Term:</span> Term {term}
+                    <span className="font-bold text-slate-900">Term:</span> {term}
                   </div>
                   <div>
                     <span className="font-bold text-slate-900">Printed:</span>{' '}
@@ -185,17 +166,18 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                     if (daySlots.length === 0) return null;
 
                     return (
-                      <div key={day} className="mb-4 break-inside-avoid">
+                      <div key={day} className="mb-4 print:mb-2 break-inside-avoid">
                         <div className="bg-slate-100 border border-slate-300 px-3 py-1 font-bold text-xs uppercase tracking-wide text-slate-800">
                           {day}
                         </div>
-                        <div className="grid grid-cols-8 gap-1 mt-1">
+                        <div className="grid grid-cols-8 gap-1 mt-1 print:grid-cols-[repeat(var(--period-count),minmax(0,1fr))]"
+                          style={{ '--period-count': daySlots.length } as React.CSSProperties}>
                           {daySlots.map((p) => {
                             if (p.isBreak) {
                               return (
                                 <div
-                                  key={`${day}-break-${p.index}`}
-                                  className="border border-dashed border-slate-300 bg-amber-50/50 p-2 text-center rounded flex flex-col justify-center min-h-[64px]"
+                                  key={`${day}-break-${p.startTime}`}
+                                  className="border border-dashed border-slate-300 bg-amber-50/50 p-2 print:p-1 text-center rounded flex flex-col justify-center min-h-[64px] print:min-h-[48px]"
                                 >
                                   <span className="text-[10px] font-semibold text-amber-800 uppercase tracking-wider">
                                     {p.breakName}
@@ -207,19 +189,19 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                               );
                             }
 
-                            const slot = slotsMap.get(`${day}_${p.index}`);
+                            const slot = slotsMap.get(`${day}_${p.periodIndex}`);
 
                             return (
                               <div
-                                key={`${day}-p-${p.index}`}
-                                className={`border p-2 rounded flex flex-col justify-between min-h-[64px] ${
+                                key={`${day}-p-${p.periodIndex}`}
+                                className={`border p-2 print:p-1 rounded flex flex-col justify-between min-h-[64px] print:min-h-[48px] ${
                                   slot
                                     ? 'border-slate-300 bg-white'
                                     : 'border-slate-200 bg-slate-50/50 text-slate-400'
                                 }`}
                               >
                                 <div className="flex items-center justify-between text-[9px] text-slate-500 font-medium">
-                                  <span>P{p.index}</span>
+                                  <span>P{p.periodIndex}</span>
                                   <span>{p.startTime}</span>
                                 </div>
 
@@ -235,7 +217,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="text-[10px] text-slate-400 italic text-center py-2">
+                                  <div className="text-[10px] text-slate-400 italic text-center py-2 print:py-0">
                                     Free Period
                                   </div>
                                 )}
@@ -269,7 +251,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                               <th className="border border-slate-300 p-1.5 text-left w-24">Class</th>
                               {daySlots.map((p) => (
                                 <th
-                                  key={p.index}
+                                  key={p.startTime}
                                   className={`border border-slate-300 p-1 text-center ${
                                     p.isBreak ? 'bg-amber-100 text-amber-900 text-[10px]' : ''
                                   }`}
@@ -278,7 +260,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                     <div>{p.breakName}</div>
                                   ) : (
                                     <>
-                                      <div>P{p.index}</div>
+                                      <div>P{p.periodIndex}</div>
                                       <div className="text-[9px] font-normal text-slate-600">
                                         {p.startTime}-{p.endTime}
                                       </div>
@@ -298,7 +280,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                   if (p.isBreak) {
                                     return (
                                       <td
-                                        key={p.index}
+                                        key={p.startTime}
                                         className="border border-slate-300 p-1 text-center bg-amber-50/50 text-[10px] text-amber-800 italic"
                                       >
                                         —
@@ -306,11 +288,11 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                     );
                                   }
 
-                                  const slot = masterSlotsMap.get(`${cls.id}_${day}_${p.index}`);
+                                  const slot = masterSlotsMap.get(`${cls.id}_${day}_${p.periodIndex}`);
 
                                   return (
                                     <td
-                                      key={p.index}
+                                      key={p.startTime}
                                       className={`border border-slate-300 p-1 text-center align-top ${
                                         slot ? 'bg-white' : 'bg-slate-50/30'
                                       }`}
@@ -341,7 +323,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
               )}
 
               {/* Footer Note */}
-              <div className="mt-6 pt-3 border-t border-slate-300 flex items-center justify-between text-[10px] text-slate-500">
+              <div className="mt-6 pt-3 print:mt-3 print:pt-2 border-t border-slate-300 flex items-center justify-between text-[10px] text-slate-500">
                 <span>Eldoret Muslim Academy Timetable System • Grades 4 to 9</span>
                 <span>Approved by Deputy Headteacher</span>
               </div>
