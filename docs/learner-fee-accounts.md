@@ -12,7 +12,7 @@ The statement uses the same account calculation, with a compact learner header, 
 
 | Column | Meaning |
 | --- | --- |
-| Expected term fee | Saved bill net amount. For an eligible unbilled learner in the configured current academic year, the approved applicable rate is a clearly labelled **Bill pending** preview. |
+| Expected term fee | Saved bill net amount. For an eligible unbilled learner in the configured current academic year, the saved applicable rate is a clearly labelled **Bill pending** preview. |
 | Arrears brought forward | Earlier posted charges exceeding earlier unreversed receipts. |
 | Advance brought forward | Earlier unreversed receipts exceeding earlier posted charges. |
 | Paid this term | Actual unreversed receipts recorded against the selected academic year/term. Carry-forward is excluded. |
@@ -26,8 +26,8 @@ A learner with KES 5,500 arrears who pays KES 6,000 against a KES 7,500 new-term
 ## Posting and corrections
 
 - Generate formal term bills through **Financial Management → Term billing** before closing a term. A rate preview is not a posted charge and does not become historical arrears. Missing historical charges require a reviewed import; today's rates and class placement cannot establish yesterday's fees.
-- A saved bill always retains its original net fee. A later approved fee change applies only to subsequently generated bills and unbilled previews.
-- A class-specific fee takes precedence over a level rate. If that override lacks approval, the account does not fall back to the level rate. Unknown expected fees are shown as a dash with an explanation, rather than zero.
+- A saved bill always retains its original net fee. A later saved fee change applies only to subsequently generated bills and unbilled previews.
+- A class-specific fee takes precedence over a level rate. Unknown expected fees are shown as a dash with an explanation, rather than zero.
 - Carry-forward is derived from original bills and unreversed receipts, across terms and academic years. Repeated reads create no transfers or payments. Approved reversals recalculate later balances automatically.
 - Dashboard/report outstanding and advances use posted account positions only, excluding previews. Do not add outstanding figures from successive terms: each is a closing account position, not a new charge.
 - Stored bill totals are checked against receipt totals. Inconsistency produces a reconciliation warning; it is not silently repaired. This is internal ledger checking, not bank, M-Pesa or physical-cash reconciliation.
@@ -36,7 +36,7 @@ Balance queries aggregate charges and receipts separately before joining learner
 
 ## Verification
 
-Dedicated PostgreSQL tests cover advance and arrears allocation, cash-only totals, unchanged saved bills after fee changes, class overrides, unapproved rates, reversals, repeat reads, grade filters and carry-forward across academic years. Browser checks cover light/dark layouts at 390, 768 and 1366 pixels, one-grade defaults, distinct filters and responsive statements. Tests use disposable databases and synthetic browser responses; they do not certify external settlement or physical-device behavior.
+Dedicated PostgreSQL tests cover advance and arrears allocation, cash-only totals, unchanged saved bills after fee changes, class overrides, legacy rates without approval metadata and missing rates, reversals, repeat reads, grade filters and carry-forward across academic years. Browser checks cover light/dark layouts at 390, 768 and 1366 pixels, one-grade defaults, distinct filters and responsive statements. Tests use disposable databases and synthetic browser responses; they do not certify external settlement or physical-device behavior.
 
 Local verification passed the production build, all 31 API checks without skips, and the 54-test browser suite. Finance provisioning was also repeated using the same `db:push` approach as CI: all 16 bursar/account checks passed on fresh separate databases. CI now provisions `BURSAR_TEST_DATABASE_URL` and `FEE_ACCOUNT_TEST_DATABASE_URL`, so those tests no longer depend on optional local setup.
 
@@ -51,3 +51,7 @@ After the final phone filter adjustment, the production build passed again and a
 5. The documentation commit containing this file explains the workflow and boundaries.
 
 No push or deployment was performed for these changes.
+
+Fee-rate approval was removed on 2 December 2026: only the Head Teacher can save rates, and saving makes them effective for new bills and unbilled previews. Existing saved rates also work without the old approval metadata. Missing rates still block billing. Payment-reversal approval remains unchanged.
+
+The removal of separate fee approval passed the production build, all 31 API tests without skips, and 10 focused browser scenarios. The role checks cover Head Teacher saves and bursar read-only views at 390, 768 and 1366 pixels. Existing bill snapshots and legacy rates without approval metadata are covered by database tests. No configured school database records were changed, and no push was performed.
