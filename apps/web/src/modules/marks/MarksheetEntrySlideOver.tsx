@@ -617,6 +617,17 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  {readyToShow && !loadError && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPrintModal(true)}
+                      className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      aria-label="Preview printable marksheet"
+                      title="Preview printable marksheet"
+                    >
+                      <Printer className="w-5 h-5" />
+                    </button>
+                  )}
                   <button
                     onClick={onClose}
                     className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#0f1f38] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
@@ -711,7 +722,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                         <tr className="border-b border-sky-100 dark:border-[#162b4d] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[11px]">
                           <th className="py-2.5 px-3 w-10 text-center">#</th>
                           <th className="py-2.5 px-3 min-w-[160px]">Learner Name</th>
-                          <th className="py-2.5 px-3 w-28 text-center">Marks / 100</th>
+                          <th className="py-2.5 px-3 w-28 text-center">Marks</th>
                           <th className="py-2.5 px-3 w-32 text-center">
                             {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                           </th>
@@ -933,7 +944,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                           <tr className="border-b border-sky-100 dark:border-[#162b4d] text-slate-600 dark:text-slate-400 font-bold uppercase tracking-wider text-[11px]">
                             <th scope="col" className="py-3 px-3 w-10 text-center whitespace-nowrap">#</th>
                             <th scope="col" className="py-3 px-3 min-w-[160px] whitespace-nowrap">Learner Name</th>
-                            <th scope="col" className="py-3 px-3 w-28 text-center whitespace-nowrap">Marks / 100</th>
+                            <th scope="col" className="py-3 px-3 w-28 text-center whitespace-nowrap">Marks</th>
                             <th scope="col" className="py-3 px-3 w-32 text-center whitespace-nowrap">
                               {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                             </th>
@@ -1216,7 +1227,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                 onClick={() =>
                   printElement(
                     'official-marksheet-printable',
-                    `${schoolSettings?.schoolName || 'Eldoret Muslim Academy'} - Official Marksheet`
+                    `${schoolSettings?.schoolName || 'Eldoret Muslim Academy'} - Official Marksheet`,
+                    { table: true }
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs cursor-pointer"
@@ -1228,7 +1240,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
 
             <div
               id="official-marksheet-printable"
-              className="p-6 bg-white border border-slate-300 rounded-lg text-slate-900 font-serif printable-sheet"
+              className="p-6 bg-white border border-slate-300 rounded-lg text-slate-900 font-serif"
             >
               {/* Header */}
               <div className="text-center border-b-2 border-slate-900 pb-3 mb-4">
@@ -1268,7 +1280,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                   <tr className="border-b border-slate-900 bg-slate-100 font-bold">
                     <th className="py-1.5 px-2 w-8 text-center border">#</th>
                     <th className="py-1.5 px-2 border">Learner Name</th>
-                    <th className="py-1.5 px-2 border w-16 text-center">Marks / 100</th>
+                    <th className="py-1.5 px-2 border w-16 text-center">Marks</th>
                     <th className="py-1.5 px-2 border w-24 text-center">
                       {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                     </th>
@@ -1281,7 +1293,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                       <td className="py-1.5 px-2 text-center border">{i + 1}</td>
                       <td className="py-1.5 px-2 font-semibold border">{r.fullName}</td>
                       <td className="py-1.5 px-2 text-center font-bold border">
-                        {r.marksObtained !== null && r.marksObtained !== '' ? r.marksObtained : '—'}
+                        {r.marksObtained !== null && r.marksObtained !== '' ? `${r.marksObtained} / ${r.maxMarks}` : '—'}
                       </td>
                       <td className="py-1.5 px-2 text-center font-bold border">
                         {isJunior
@@ -1297,7 +1309,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
               </table>
 
               {/* Summary & Signatures */}
-              <div className="grid grid-cols-2 text-xs pt-4 border-t border-slate-300 gap-8">
+              <div className="signature-block grid grid-cols-2 text-xs pt-4 border-t border-slate-300 gap-8">
                 <div>
                   <div>
                     <span className="font-bold">Class Average:</span> {averageScore}%
