@@ -10,7 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Keep the browser's OS dependencies stable when ubuntu-latest moves forward.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -20,7 +21,7 @@ jobs:
           POSTGRES_DB: sms_security
         ports: ['5432:5432']
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres -d sms_security"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -41,12 +42,21 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      # Fail on vulnerable dependencies before spending time on builds/downloads.
+      - name: Reject high or critical production dependency advisories
+        timeout-minutes: 2
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run build
         env:
           NODE_ENV: production
-      - name: Install browser for UI regressions
-        run: npx playwright install --with-deps chromium
+      - name: Install browser system libraries (Ubuntu packages)
+        timeout-minutes: 5
+        run: npx playwright install-deps chromium
+      - name: Download Chromium headless shell
+        timeout-minutes: 3
+        run: npx playwright install --only-shell chromium
       - name: Check navigation and drawer loading
+        timeout-minutes: 8
         run: npm --workspace=@school/web run test:browser
       - name: Initialize disposable test schema
         run: npm --workspace=@school/shared run db:push -- --force
@@ -65,5 +75,3 @@ jobs:
           DATABASE_URL="$BURSAR_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$FEE_ACCOUNT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
       - run: npm --workspace=@school/api test
-      - name: Reject high or critical production dependency advisories
-        run: npm audit --omit=dev --audit-level=high
