@@ -87,7 +87,7 @@ export function Balances({
     row.recordsConsistent === false
       ? "Reconciliation needed"
       : !row.balanceComplete
-        ? "Fee rate awaiting approval"
+        ? "Fee rate not configured"
         : row.billPending
           ? "Bill pending"
           : null;
@@ -229,7 +229,7 @@ export function Balances({
           </div>
           {r.data?.items.some((row: any) => row.billPending) && (
             <p className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
-              Approved fees are shown for learners awaiting bills. Post the term
+              Saved fees are shown for learners awaiting bills. Post the term
               bills before closing the term so unpaid fees carry forward.{" "}
               <Link
                 className="font-semibold underline"
@@ -354,7 +354,7 @@ export function Balances({
           <p className="border-t border-slate-200 px-3 py-3 text-[10px] leading-relaxed text-slate-500 dark:border-slate-800">
             Paid this term is cash received for this term. Earlier arrears are
             settled first; remaining funds cover term fees. A surplus becomes an
-            advance for the next term. “Bill pending” uses the approved fee as a
+            advance for the next term. “Bill pending” uses the saved fee as a
             preview; historical arrears use saved bills only.
           </p>
         </section>

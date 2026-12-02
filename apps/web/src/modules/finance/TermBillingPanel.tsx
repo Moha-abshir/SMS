@@ -49,7 +49,7 @@ export function TermBillingPanel({
           </p>
           {data.missingFeeClasses.length > 0 && (
             <p className="text-sm text-amber-600">
-              Fees need configuration or head teacher approval:{' '}
+              Fees need configuration by the Head Teacher:{' '}
               {data.missingFeeClasses.join(', ')}.
             </p>
           )}

@@ -1396,7 +1396,7 @@ for (const failure of ['NETWORK', 'SERVER'])
     }
   });
 
-test('fee approval reviews exact saved amounts and bursars cannot approve', async () => {
+test('head teacher saves fees without approval and bursar remains read-only', async () => {
   for (const width of [390, 768, 1366]) for (const role of ['BURSAR', 'HEAD_TEACHER']) {
     const { context, page } = await workspace(role, width);
     const approvals = [], writes = [];
@@ -1470,6 +1470,8 @@ test('fee approval reviews exact saved amounts and bursars cannot approve', asyn
         exact: true,
       });
       assert.equal(await page.getByLabel('Fee academic year', {exact:true}).count(),0);
+      assert.equal(await page.getByText(/Needs approval|^Approved$/).count(),0);
+      assert.deepEqual(approvals,[]);
       if (role === 'BURSAR') {
         assert.equal(await approve.count(), 0);
         assert.equal(await page.getByRole('spinbutton').count(),0);
@@ -1478,24 +1480,12 @@ test('fee approval reviews exact saved amounts and bursars cannot approve', asyn
       } else {
         await page.getByLabel('Pre-Primary Term 1 fee',{exact:true}).fill('6200');
         await page.getByRole('button',{name:'Save fee changes',exact:true}).click();
-        await page.getByText('Fee changes saved. Review and approve the term rates before generating bills.',{exact:true}).waitFor();
-        await approve.click();
+        await page.getByText('Fee changes saved and effective for new bills.',{exact:true}).waitFor();
         assert.deepEqual(writes,[{updates:[{id:'rate-one',totalAmount:'6200'}]}]);
-        assert.equal(approvals.length, 0);
-        await page.getByText('PPE: KES 6,200', { exact: true }).waitFor();
-        await page
-          .getByRole('button', { name: 'Confirm fee approval', exact: true })
-          .click();
-        await page
-          .getByRole('heading', {
-            name: 'Approve term fee rates?',
-            exact: true,
-          })
-          .waitFor({ state: 'hidden' });
-        assert.deepEqual(approvals, [
-          { expected: [{ id: 'rate-one', totalAmount: '6200.00' }] },
-        ]);
+        assert.equal(await approve.count(), 0);
+
       }
+      if(process.env.UI_REVIEW_DIR)await page.screenshot({path:`${process.env.UI_REVIEW_DIR}/fee-structures-${role}-${width}.png`,fullPage:true});
       assert(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -2002,7 +1992,7 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false) {
               id: "bill",
               date: "2026-05-01",
               description: pending
-                ? "Approved term fee — bill pending"
+                ? "Saved term fee — bill pending"
                 : "Term 2 fee",
               debit: 6000,
               credit: 0,
@@ -2209,10 +2199,10 @@ test("unbilled learner fees remain labelled previews with a scoped billing link"
       exact: true,
     });
     await dialog
-      .getByText(/Bill pending: the approved term fee is shown as a preview/)
+      .getByText(/Bill pending: the saved term fee is shown as a preview/)
       .waitFor();
     await dialog
-      .getByText("Approved term fee — bill pending", { exact: true })
+      .getByText("Saved term fee — bill pending", { exact: true })
       .filter({ visible: true })
       .first()
       .waitFor();

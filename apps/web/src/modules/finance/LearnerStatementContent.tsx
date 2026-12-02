@@ -70,7 +70,7 @@ export function LearnerStatementContent({ data, school }: any) {
         </header>
         {account?.billPending && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
-            Bill pending: the approved term fee is shown as a preview. It has
+            Bill pending: the saved term fee is shown as a preview. It has
             not been posted as a bill. Earlier balances use saved bills and
             recorded receipts.
           </p>
@@ -80,7 +80,7 @@ export function LearnerStatementContent({ data, school }: any) {
             role="alert"
             className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
           >
-            The selected term has no approved fee rate or saved bill. The term
+            The selected term has no configured fee rate or saved bill. The term
             fee and final advance cannot yet be confirmed; any outstanding
             amount below covers recorded charges only.
           </p>

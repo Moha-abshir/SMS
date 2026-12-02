@@ -61,7 +61,7 @@ export function FinanceQuickActions() {
     {
       path: "/fee-structures",
       title: "Fee structures",
-      description: "View the school’s approved fee rates",
+      description: "View the school’s saved fee rates",
     },
     {
       path: "/finance-audit",
