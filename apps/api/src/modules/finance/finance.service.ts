@@ -27,6 +27,7 @@ import {
   money,
   termForFinance,
   financeAudit,
+  currentFinanceTerm,receivedForBill,
   type FinanceTransaction,
 } from './financeRules.js';
 export interface RecordPaymentInput {
@@ -65,7 +66,7 @@ export class FinanceService {
     billId: string,
   ) {
     const [row] = await tx.execute(
-      sql`SELECT (b.paid_amount=(SELECT coalesce(sum(p.amount_paid),0) FROM fee_payments p WHERE p.bill_id=b.id AND p.is_reversed=false AND p.deleted_at IS NULL) AND b.balance=b.net_amount-b.paid_amount AND b.net_amount=b.billed_amount-b.waiver_amount) AS consistent FROM student_bills b WHERE b.id=${billId}`,
+      sql`SELECT (b.paid_amount=${receivedForBill(sql`b.id`)} AND b.balance=b.net_amount-b.paid_amount AND b.net_amount=b.billed_amount-b.waiver_amount) AS consistent FROM student_bills b WHERE b.id=${billId}`,
     );
     if (!row?.consistent)
       throw new FinanceValidationError(
@@ -219,222 +220,24 @@ export class FinanceService {
       };
     });
   }
-  static async recordPayment(input: RecordPaymentInput, actorId: string) {
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        input.requestKey || '',
-      )
-    )
-      throw new FinanceValidationError(
-        'A unique payment request key is required.',
-      );
-    const amount = cents(input.amountPaid);
-    if (
-      !['CASH', 'MANUAL_MPESA'].includes(
-        input.paymentMethod,
-      )
-    )
-      throw new FinanceValidationError(
-        'Choose Cash or M-Pesa. STK payments require verified provider confirmation.',
-      );
-    const mpesa = input.mpesaRefCode?.trim().toUpperCase() || null,
-      bank = input.bankRefNumber?.trim().toUpperCase() || null;
-    if (input.paymentMethod === 'MANUAL_MPESA' && !mpesa)
-      throw new FinanceValidationError('An M-Pesa reference is required.');
-    if (['BANK_DEPOSIT', 'CHEQUE'].includes(input.paymentMethod) && !bank)
-      throw new FinanceValidationError(
-        'A bank or cheque reference is required.',
-      );
-    if (
-      (mpesa && input.paymentMethod !== 'MANUAL_MPESA') ||
-      (bank && !['BANK_DEPOSIT', 'CHEQUE'].includes(input.paymentMethod))
-    )
-      throw new FinanceValidationError(
-        'The reference must match the payment method.',
-      );
-    if ((mpesa?.length || 0) > 50 || (bank?.length || 0) > 50)
-      throw new FinanceValidationError(
-        'Payment references must be at most 50 characters.',
-      );
-    if (!input.paidBy?.trim() || input.paidBy.trim().length > 100)
-      throw new FinanceValidationError(
-        'Provide the payer name (up to 100 characters).',
-      );
-    const paymentDate = input.paymentDate ? new Date(input.paymentDate) : null;
-    if (paymentDate && isNaN(paymentDate.getTime()))
-      throw new FinanceValidationError('Invalid payment date.');
-    const fingerprint = createHash('sha256')
-      .update(
-        JSON.stringify([
-          input.studentId,
-          input.academicYear,
-          input.termNumber,
-          input.billId || null,
-          amount,
-          input.paymentMethod,
-          mpesa,
-          bank,
-          input.paidBy.trim(),
-          input.notes?.trim() || null,
-          paymentDate?.toISOString() || null,
-        ]),
-      )
-      .digest('hex');
-    return db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`payment-key:${input.requestKey}`},0))`,
-      );
-      const [retry] = await tx
-        .select()
-        .from(paymentRequestKeys)
-        .where(eq(paymentRequestKeys.requestKey, input.requestKey));
-      if (retry) {
-        if (retry.actorId !== actorId || retry.fingerprint !== fingerprint)
-          throw new FinanceValidationError(
-            'This payment request key was already used with different details.',
-          );
-        const [original] = await tx
-          .select()
-          .from(feePayments)
-          .where(eq(feePayments.id, retry.paymentId));
-        if (!original)
-          throw new FinanceValidationError(
-            'Original receipt is unavailable. Contact the Head Teacher.',
-          );
-        if (original.isReversed || original.deletedAt)
-          throw new FinanceValidationError(
-            'The original payment has been reversed or archived. This request key cannot be reused.',
-          );
-        return this.receipt(original, tx, true);
-      }
-      const term = await termForFinance(
-        input.academicYear,
-        input.termNumber,
-        tx,
-      );
-      const reference = mpesa || bank;
-      if (reference) {
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`payment-ref:${mpesa ? 'mpesa' : 'bank'}:${reference}`},0))`,
-        );
-        const column = mpesa
-          ? feePayments.mpesaRefCode
-          : feePayments.bankRefNumber;
-        const referenced = await tx
-          .select()
-          .from(feePayments)
-          .where(sql`upper(trim(${column}))=${reference}`);
-        if (referenced.length > 1)
-          throw new FinanceValidationError(
-            'Multiple existing payments use this reference. Reconcile them before proceeding.',
-          );
-        const existing = referenced[0];
-        if (existing) {
-          if (
-            existing.studentId !== input.studentId ||
-            existing.academicYear !== input.academicYear ||
-            existing.termNumber !== input.termNumber ||
-            cents(existing.amountPaid) !== amount ||
-            existing.paymentMethod !== input.paymentMethod ||
-            existing.isReversed ||
-            existing.deletedAt ||
-            (input.billId && existing.billId !== input.billId)
-          )
-            throw new FinanceValidationError(
-              'Payment reference has already been recorded with different details or reversed.',
-            );
-          await tx.insert(paymentRequestKeys).values({
-            requestKey: input.requestKey,
-            paymentId: existing.id,
-            actorId,
-            fingerprint,
-          });
-          return this.receipt(existing, tx, true);
-        }
-      }
-      // A former learner can still settle an existing bill; only generation uses the active roster.
-      const [learner] = await tx
-        .select({ id: students.id })
-        .from(students)
-        .where(eq(students.id, input.studentId));
-      if (!learner) throw new FinanceValidationError('Learner not found.');
-      const [bill] = await tx
-        .select()
-        .from(studentBills)
-        .where(
-          and(
-            eq(studentBills.studentId, input.studentId),
-            eq(studentBills.termId, term.id),
-            isNull(studentBills.deletedAt),
-            input.billId ? eq(studentBills.id, input.billId) : undefined,
-          ),
-        )
-        .for('update');
-      if (!bill)
-        throw new FinanceValidationError(
-          'No bill exists for this learner and term. Generate term bills first.',
-        );
-      await this.assertBillConsistent(tx, bill.id);
-      // Receipt numbering is serialized, while bill balances are locked per learner.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`receipts:${input.academicYear}`},0))`,
-      );
-      const [{ sequence }] = await tx
-        .select({
-          sequence: sql<number>`coalesce(max((substring(${feePayments.receiptNumber} from '^REC-[0-9]+-([0-9]+)'))::bigint),0)::int+1`,
-        })
-        .from(feePayments)
-        .where(eq(feePayments.academicYear, input.academicYear));
-      const [payment] = await tx
-        .insert(feePayments)
-        .values({
-          receiptNumber: `REC-${input.academicYear}-${String(sequence).padStart(4, '0')}`,
-          requestKey: input.requestKey,
-          requestFingerprint: fingerprint,
-          studentId: input.studentId,
-          billId: bill.id,
-          amountPaid: money(amount),
-          paymentMethod: input.paymentMethod,
-          mpesaRefCode: mpesa,
-          bankRefNumber: bank,
-          paidBy: input.paidBy.trim(),
-          academicYear: input.academicYear,
-          termNumber: term.termNumber,
-          notes: input.notes?.trim() || null,
-          recordedById: actorId,
-          paymentDate: paymentDate || new Date(),
-        })
-        .returning();
-      const paid = cents(bill.paidAmount, true) + amount;
-      await tx
-        .update(studentBills)
-        .set({
-          paidAmount: money(paid),
-          balance: money(cents(bill.netAmount, true) - paid),
-          updatedAt: new Date(),
-        })
-        .where(eq(studentBills.id, bill.id));
-      await tx.insert(paymentRequestKeys).values({
-        requestKey: input.requestKey,
-        paymentId: payment.id,
-        actorId,
-        fingerprint,
-      });
-      await financeAudit(
-        tx,
-        actorId,
-        'PAYMENT_RECORDED',
-        'fee_payments',
-        payment.id,
-        null,
-        payment,
-      );
-      return this.receipt(payment, tx);
-    });
+  /** Compatibility entry point: the parent and current period are resolved server-side. */
+  static async recordPayment(input:RecordPaymentInput,actorId:string){
+    if(!['CASH','MANUAL_MPESA'].includes(input.paymentMethod))throw new FinanceValidationError('Choose Cash or M-Pesa. STK payments require verified provider confirmation.');
+    cents(input.amountPaid);
+    if(!/^[0-9a-f-]{36}$/i.test(input.requestKey||''))throw new FinanceValidationError('A unique payment request key is required.');
+    if(input.paymentDate&&Number.isNaN(new Date(input.paymentDate).getTime()))throw new FinanceValidationError('Invalid payment date.');
+    const term=await currentFinanceTerm();
+    if(input.academicYear!==term.year||input.termNumber!==term.termNumber)throw new FinanceValidationError('New fee payments use the Head Teacher’s current academic term.');
+    const [learner]=await db.select().from(students).where(eq(students.id,input.studentId));
+    if(!learner)throw new FinanceValidationError('Learner not found.');
+    if(input.billId){const [bill]=await db.select().from(studentBills).where(and(eq(studentBills.id,input.billId),eq(studentBills.studentId,input.studentId),isNull(studentBills.deletedAt)));if(!bill)throw new FinanceValidationError('The selected bill does not belong to this learner.');}
+    const {ParentPaymentsService}=await import('./parentPayments.service.js');
+    const result=await ParentPaymentsService.record({requestKey:input.requestKey,parentId:learner.primaryGuardianId,currentTermId:term.id,paymentMethod:input.paymentMethod,mpesaRefCode:input.mpesaRefCode,paymentDate:input.paymentDate?new Date(input.paymentDate).toISOString():undefined,notes:input.notes,entries:[{studentId:input.studentId,amountPaid:input.amountPaid}]},actorId);
+    return {...result.receipts[0],id:String(result.receipts[0].id),receiptNumber:String(result.receipts[0].receiptNumber),alreadyRecorded:result.alreadyRecorded};
   }
   private static async receipt(
     payment: typeof feePayments.$inferSelect,
-    reader: Pick<typeof db, 'select'>,
+    reader: Pick<typeof db, 'select'|'execute'>,
     alreadyRecorded = false,
   ) {
     const [info] = await reader
@@ -444,8 +247,10 @@ export class FinanceService {
       .innerJoin(users, eq(users.id,payment.recordedById))
       .leftJoin(studentBills, eq(studentBills.id, payment.billId!))
       .where(eq(students.id, payment.studentId));
+    const allocations=await reader.execute(sql`SELECT a.bill_id AS "billId",a.amount::text,t.year,t.term_number AS "termNumber" FROM fee_payment_allocations a JOIN student_bills b ON b.id=a.bill_id JOIN academic_terms t ON t.id=b.term_id WHERE a.payment_id=${payment.id} ORDER BY t.year,t.term_number`);
     return {
       ...payment,
+      allocations,
       alreadyRecorded,
       studentName: info
         ? [info.student.firstName,info.student.middleName,info.student.lastName].filter(Boolean).join(' ')
@@ -774,10 +579,14 @@ export class FinanceService {
   static async reconciliation(year: number, termNumber?: number) {
     this.paymentConditions({ academicYear: year, termNumber });
     const mismatches = await db.execute(
-      sql`WITH received AS (SELECT bill_id,sum(amount_paid) AS amount FROM fee_payments WHERE is_reversed=false AND deleted_at IS NULL GROUP BY bill_id) SELECT b.id AS "billId", b.student_id AS "studentId", b.paid_amount AS "storedPaid", coalesce(p.amount,0) AS "recordedPayments", b.balance, b.net_amount AS "netAmount", count(*) OVER()::int AS total FROM student_bills b JOIN academic_terms t ON t.id=b.term_id LEFT JOIN received p ON p.bill_id=b.id WHERE b.deleted_at IS NULL AND t.year=${year} AND (${termNumber || null}::int IS NULL OR t.term_number=${termNumber || null}) AND (b.paid_amount<>coalesce(p.amount,0) OR b.balance<>b.net_amount-b.paid_amount OR b.net_amount<>b.billed_amount-b.waiver_amount) ORDER BY b.id LIMIT 50`,
+      sql`WITH received AS (SELECT bill_id,sum(amount) amount FROM(SELECT a.bill_id,a.amount FROM fee_payment_allocations a JOIN fee_payments p ON p.id=a.payment_id WHERE NOT p.is_reversed AND p.deleted_at IS NULL UNION ALL SELECT p.bill_id,p.amount_paid FROM fee_payments p WHERE NOT p.is_reversed AND p.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id)) x GROUP BY bill_id) SELECT b.id AS "billId", b.student_id AS "studentId", b.paid_amount AS "storedPaid", coalesce(p.amount,0) AS "recordedPayments", b.balance, b.net_amount AS "netAmount", count(*) OVER()::int AS total FROM student_bills b JOIN academic_terms t ON t.id=b.term_id LEFT JOIN received p ON p.bill_id=b.id WHERE b.deleted_at IS NULL AND t.year=${year} AND (${termNumber || null}::int IS NULL OR t.term_number=${termNumber || null}) AND (b.paid_amount<>coalesce(p.amount,0) OR b.balance<>b.net_amount-b.paid_amount OR b.net_amount<>b.billed_amount-b.waiver_amount) ORDER BY b.id LIMIT 50`,
     );
     const [unlinked] = await db.execute(
-      sql`SELECT count(*)::int AS count FROM fee_payments p LEFT JOIN student_bills b ON b.id=p.bill_id LEFT JOIN academic_terms t ON t.id=b.term_id WHERE p.deleted_at IS NULL AND p.is_reversed=false AND p.academic_year=${year} AND (${termNumber || null}::int IS NULL OR p.term_number=${termNumber || null}) AND (b.id IS NULL OR b.deleted_at IS NOT NULL OR b.student_id<>p.student_id OR t.year<>p.academic_year OR t.term_number<>p.term_number)`,
+      sql`SELECT count(*)::int AS count FROM fee_payments p LEFT JOIN student_bills b ON b.id=p.bill_id LEFT JOIN academic_terms t ON t.id=b.term_id WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND p.academic_year=${year} AND (${termNumber||null}::int IS NULL OR p.term_number=${termNumber||null}) AND (
+       (p.parent_payment_id IS NULL AND NOT EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id) AND (b.id IS NULL OR b.deleted_at IS NOT NULL OR b.student_id<>p.student_id OR t.year<>p.academic_year OR t.term_number<>p.term_number)) OR
+       (p.parent_payment_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id)) OR
+       (EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id) AND ((SELECT sum(a.amount) FROM fee_payment_allocations a WHERE a.payment_id=p.id)<>p.amount_paid OR EXISTS(SELECT 1 FROM fee_payment_allocations a JOIN student_bills ab ON ab.id=a.bill_id WHERE a.payment_id=p.id AND (ab.deleted_at IS NOT NULL OR ab.student_id<>p.student_id OR a.amount<=0))))
+      )`,
     );
     return {
       mismatchCount: Number(mismatches[0]?.total || 0),
@@ -839,33 +648,16 @@ export class FinanceService {
           'Original payment is unavailable or already reversed.',
         );
       if (approve) {
-        if (!payment.billId)
-          throw new FinanceValidationError(
-            'This legacy payment has no bill. Reconcile it before approving a reversal.',
-          );
-        const [bill] = await tx
-          .select()
-          .from(studentBills)
-          .where(eq(studentBills.id, payment.billId))
-          .for('update');
-        if (!bill || bill.deletedAt || bill.studentId !== payment.studentId)
-          throw new FinanceValidationError(
-            'The linked bill is unavailable. Reconcile before reversal.',
-          );
-        await this.assertBillConsistent(tx, bill.id);
-        const paid = cents(bill.paidAmount, true) - cents(payment.amountPaid);
-        if (paid < 0)
-          throw new FinanceValidationError(
-            'Bill and payment totals disagree. Reconcile before reversal.',
-          );
-        await tx
-          .update(studentBills)
-          .set({
-            paidAmount: money(paid),
-            balance: money(cents(bill.netAmount, true) - paid),
-            updatedAt: new Date(),
-          })
-          .where(eq(studentBills.id, bill.id));
+        const splits=await tx.execute(sql`SELECT bill_id AS "billId",amount::text FROM fee_payment_allocations WHERE payment_id=${payment.id}`);
+        const allocation=splits.length?splits:payment.billId?[{billId:payment.billId,amount:payment.amountPaid}]:[];
+        if(!allocation.length)throw new FinanceValidationError('This legacy payment has no bill. Reconcile it before approving a reversal.');
+        const bills=await tx.select().from(studentBills).where(inArray(studentBills.id,allocation.map(a=>String(a.billId)))).orderBy(studentBills.id).for('update');
+        if(bills.length!==allocation.length||bills.some(b=>b.deletedAt||b.studentId!==payment.studentId))throw new FinanceValidationError('A linked bill is unavailable. Reconcile before reversal.');
+        const inconsistent=await tx.execute(sql`SELECT b.id FROM student_bills b WHERE b.id IN (${sql.join(bills.map(b=>sql`${b.id}::uuid`),sql`,`)}) AND (b.paid_amount<>${receivedForBill(sql`b.id`)} OR b.balance<>b.net_amount-b.paid_amount OR b.net_amount<>b.billed_amount-b.waiver_amount) LIMIT 1`);
+        if(inconsistent.length)throw new FinanceValidationError('Bill totals do not match the payment ledger. Reconcile this bill before reversal.');
+        const splitsByBill=new Map(allocation.map(a=>[String(a.billId),cents(a.amount)]));
+        const updates=bills.map(bill=>{const paid=cents(bill.paidAmount,true)-splitsByBill.get(bill.id)!;if(paid<0)throw new FinanceValidationError('Bill and payment totals disagree. Reconcile before reversal.');return{id:bill.id,paid:money(paid),balance:money(cents(bill.netAmount,true)-paid)};});
+        await tx.execute(sql`UPDATE student_bills b SET paid_amount=v.paid,balance=v.balance,updated_at=now() FROM(VALUES ${sql.join(updates.map(b=>sql`(${b.id}::uuid,${b.paid}::numeric,${b.balance}::numeric)`),sql`,`)}) v(id,paid,balance) WHERE b.id=v.id`);
         await tx
           .update(feePayments)
           .set({ isReversed: true, updatedAt: new Date() })
@@ -976,6 +768,8 @@ export class FinanceService {
       return negative?-result:result;
     };
     const opening=minor(account.openingBalance);
+    const allocationRows=payments.length?await db.execute(sql`SELECT a.payment_id AS "paymentId",a.amount::text,t.year,t.term_number AS "termNumber" FROM fee_payment_allocations a JOIN student_bills b ON b.id=a.bill_id JOIN academic_terms t ON t.id=b.term_id WHERE a.payment_id IN (${sql.join(payments.map(p=>sql`${p.id}::uuid`),sql`,`)}) ORDER BY t.year,t.term_number`):[];
+    const allocationMap=new Map<string,any[]>();for(const row of allocationRows){const list=allocationMap.get(String(row.paymentId))||[];list.push(row);allocationMap.set(String(row.paymentId),list);}
     const reversalEvents = payments.length ? await db.select().from(paymentReversals).where(and(
       inArray(paymentReversals.originalPaymentId,payments.map(p=>p.id)),
       sql`${paymentReversals.approvedById} IS NOT NULL`,
@@ -989,9 +783,11 @@ export class FinanceService {
       ...reversalEvents.map(r=>({id:`reversal:${r.id}`,date:r.decidedAt || r.updatedAt,description:`Reversal · ${paymentById.get(r.originalPaymentId)!.receiptNumber} · ${r.reason}`,debit:cents(paymentById.get(r.originalPaymentId)!.amountPaid),credit:0,order:2})),
     ].sort((a,b)=>a.order===-2?-1:b.order===-2?1:a.date.getTime()-b.date.getTime() || a.order-b.order || a.id.localeCompare(b.id));
     let running = 0;
-    const ledger = events.map(event=>{running+=event.debit-event.credit;return {...event,debit:event.debit/100,credit:event.credit/100,balance:running/100};});
+    const ledger = events.map(event=>{running+=event.debit-event.credit;return {...event,allocations:allocationMap.get(event.id.replace(/^payment:/,''))||[],debit:event.debit/100,credit:event.credit/100,balance:running/100};});
+    const deferrals=await db.execute(sql`SELECT d.status,coalesce(nullif(d.decision_reason,''),d.reason) AS reason,d.approved_amount::text AS "approvedAmount",d.until_year AS "untilYear",d.until_term AS "untilTerm",t.year,t.term_number AS "termNumber" FROM fee_deferrals d JOIN academic_terms t ON t.id=d.term_id WHERE d.student_id=${studentId}::uuid AND t.year*3+t.term_number<=${effectiveYear*3+(filters.termNumber||3)} ORDER BY t.year,t.term_number,d.created_at`);
     return {
       ledger,
+      deferrals,
       account,
       openingSources,
       period:{academicYear:effectiveYear,termNumber:filters.termNumber || null},
