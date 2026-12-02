@@ -18,6 +18,8 @@ export function FeePaymentView() {
     (v) =>
       typeof (v as any)?.id === "string" && Number.isInteger((v as any)?.year),
   );
+  const [mode, setMode] = useState<"parent" | "student">("parent");
+  const [selectedStudentId, setSelectedStudentId] = useState<string>();
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [parent, setParent] = useState<any>(null),
@@ -27,14 +29,19 @@ export function FeePaymentView() {
     const timer = setTimeout(() => setQuery(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
-  const parents = useApiResource<any[]>(
+  const lookup = useApiResource<any[]>(
     query.length >= 2
-      ? `/api/finance/parents?search=${encodeURIComponent(query)}`
+      ? `/api/finance/${mode === "parent" ? "parents" : "learners"}?search=${encodeURIComponent(query)}`
       : null,
     (v) =>
       Array.isArray(v) &&
-      v.every(
-        (p) => typeof p?.id === "string" && typeof p?.fullName === "string",
+      v.every((p) =>
+        mode === "parent"
+          ? typeof p?.id === "string" && typeof p?.fullName === "string"
+          : typeof p?.student?.id === "string" &&
+            typeof p?.student?.firstName === "string" &&
+            typeof p?.guardian?.id === "string" &&
+            typeof p?.guardian?.fullName === "string",
       ),
   );
   return (
@@ -42,7 +49,7 @@ export function FeePaymentView() {
       <WorkspaceHeader
         icon={Wallet}
         title="Record Fee Payment"
-        description="Find the linked parent, divide the payment between their children, and issue separate receipts."
+        description="Find a parent or student, divide the payment between linked children, and issue separate receipts."
       >
         <Link className="workspace-button-secondary" to="/learner-balances">
           Learner balances
@@ -63,48 +70,102 @@ export function FeePaymentView() {
             are not accepted.
           </p>
           <section className="workspace-panel space-y-3 p-4">
-            <h2 className="text-sm font-semibold">Find parent</h2>
-            <Field title="Parent name or phone">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">
+                {mode === "parent" ? "Find parent" : "Find student"}
+              </h2>
+              <button
+                type="button"
+                className="text-left text-xs font-semibold text-sky-600 underline dark:text-sky-400"
+                onClick={() => {
+                  setMode(mode === "parent" ? "student" : "parent");
+                  setSearch("");
+                  setQuery("");
+                  setSelectedStudentId(undefined);
+                }}
+              >
+                {mode === "parent"
+                  ? "Search for the student instead"
+                  : "Search for the parent instead"}
+              </button>
+            </div>
+            <Field
+              title={
+                mode === "parent"
+                  ? "Parent name or phone"
+                  : "Student name or KNEC assessment number"
+              }
+            >
               <input
-                aria-label="Parent name or phone"
+                aria-label={
+                  mode === "parent"
+                    ? "Parent name or phone"
+                    : "Student name or KNEC assessment number"
+                }
                 maxLength={100}
                 autoComplete="off"
                 className="workspace-input w-full"
-                placeholder="Search the child’s linked parent"
+                placeholder={
+                  mode === "parent"
+                    ? "Search the child’s linked parent"
+                    : "Search student name or KNEC assessment number"
+                }
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </Field>
             {query.length < 2 && (
               <p className="text-xs text-slate-500">
-                Enter at least two characters. Only children linked to the
-                selected parent can receive this payment.
+                Enter at least two characters.{" "}
+                {mode === "student"
+                  ? "Selecting a student automatically fills their linked parent."
+                  : "Only children linked to the selected parent can receive this payment."}
               </p>
             )}
-            {parents.loading && <ContentSkeleton rows={1} />}
-            {parents.error && (
-              <RequestError message={parents.error} onRetry={parents.refresh} />
+            {lookup.loading && <ContentSkeleton rows={1} />}
+            {lookup.error && (
+              <RequestError message={lookup.error} onRetry={lookup.refresh} />
             )}
-            {parents.data && search.trim() === query && (
+            {lookup.data && query.length >= 2 && search.trim() === query && (
               <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-                {parents.data.map((p) => (
-                  <button
-                    type="button"
-                    key={p.id}
-                    className="block w-full px-3 py-3 text-left hover:bg-sky-50 focus-visible:bg-sky-50 dark:hover:bg-sky-950/30 dark:focus-visible:bg-sky-950/30"
-                    onClick={() => setParent(p)}
-                  >
-                    <span className="block text-sm font-semibold">
-                      {p.fullName}
-                    </span>
-                    <span className="mt-1 block text-xs text-slate-500">
-                      {p.phone} · {p.childCount} linked learners
-                    </span>
-                  </button>
-                ))}
-                {!parents.data.length && (
+                {lookup.data.map((row) => {
+                  const p = mode === "parent" ? row : row.guardian;
+                  const student = mode === "student" ? row.student : null;
+                  const name = student
+                    ? [student.firstName, student.middleName, student.lastName]
+                        .filter(Boolean)
+                        .join(" ")
+                    : p.fullName;
+                  return (
+                    <button
+                      type="button"
+                      key={student?.id || p.id}
+                      className="block w-full px-3 py-3 text-left hover:bg-sky-50 focus-visible:bg-sky-50 dark:hover:bg-sky-950/30 dark:focus-visible:bg-sky-950/30"
+                      onClick={() => {
+                        setSelectedStudentId(student?.id);
+                        if (student) {
+                          setMode("parent");
+                          setSearch(p.fullName);
+                          setQuery("");
+                        }
+                        setParent(p);
+                      }}
+                    >
+                      <span className="block text-sm font-semibold">
+                        {name}
+                      </span>
+                      <span className="mt-1 block text-xs text-slate-500">
+                        {student
+                          ? `${row.class?.name || ""} · KNEC: ${student.assessmentNumber || "Not assigned"} · Parent: ${p.fullName}`
+                          : `${p.phone} · ${p.childCount} linked learners`}
+                      </span>
+                    </button>
+                  );
+                })}
+                {!lookup.data.length && (
                   <p className="p-3 text-sm text-slate-500">
-                    No matching parent found.
+                    No matching {mode === "parent" ? "parent" : "student"}{" "}
+                    found.
                   </p>
                 )}
               </div>
@@ -143,6 +204,7 @@ export function FeePaymentView() {
       {parent && (
         <ParentPaymentModal
           parent={parent}
+          selectedStudentId={selectedStudentId}
           close={() => setParent(null)}
           completed={(value) => {
             setResult(value);
@@ -162,10 +224,12 @@ export function FeePaymentView() {
 }
 function ParentPaymentModal({
   parent,
+  selectedStudentId,
   close,
   completed,
 }: {
   parent: any;
+  selectedStudentId?: string;
   close: () => void;
   completed: (v: any) => void;
 }) {
@@ -175,6 +239,8 @@ function ParentPaymentModal({
       (v as any)?.parent?.id === parent.id &&
       typeof (v as any)?.term?.id === "string" &&
       Array.isArray((v as any)?.children) &&
+      (!selectedStudentId ||
+        (v as any).children.some((c: any) => c.id === selectedStudentId)) &&
       (v as any).children.every(
         (c: any) =>
           typeof c.id === "string" && typeof c.maxPayable === "string",
@@ -195,7 +261,10 @@ function ParentPaymentModal({
     ),
   );
   const submitting = useRef(false);
-  const children = context.data?.children || [];
+  const children = [...(context.data?.children || [])].sort(
+    (a, b) =>
+      Number(b.id === selectedStudentId) - Number(a.id === selectedStudentId),
+  );
   const invalid = children.some((c: any) => {
     const value = amounts[c.id];
     return (
@@ -416,6 +485,11 @@ function ParentPaymentModal({
                     <h3 className="text-sm font-semibold">
                       {child.learnerName}
                     </h3>
+                    {child.id === selectedStudentId && (
+                      <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">
+                        Selected student
+                      </p>
+                    )}
                     <p className="text-xs text-slate-500">
                       {child.className} · KNEC:{" "}
                       {child.assessmentNumber || "Not assigned"}

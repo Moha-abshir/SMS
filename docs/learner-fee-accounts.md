@@ -12,7 +12,7 @@ Saved current-year rates can be shown as **Bill pending** previews for unbilled 
 
 ## Parent-first recording
 
-1. In **Record Fee Payment**, search for the linked parent by name or phone.
+1. In **Record Fee Payment**, search for the linked parent by name or phone. Alternatively, choose **Search for the student instead** and search by student name or KNEC assessment number. Selecting the student fills their linked parent automatically, opens the same family payment modal and shows the selected student first. Siblings remain available. The refreshed family context must still contain that student before any amount can be entered.
 2. Selecting the parent opens a modal containing their related children. Parent identity is read-only and validated against each child's primary guardian in the database.
 3. Each child shows previous unpaid fees, current fees remaining and total outstanding. Enter separate amounts only for the children being paid for. The preview shows how each amount will settle prior/current fees.
 4. Choose Cash or M-Pesa. One completed M-Pesa transaction code can cover the parent payment; it is shared by the separate child receipts and reserved against duplicate use. This is manual receipt recording, not an STK request.
@@ -49,3 +49,5 @@ Back up the intended database and run the read-only finance audit before deploym
 - All 64 unique browser scenarios passed across the full run and targeted reruns. The full run passed 62 scenarios; two test issues were corrected (a misplaced fixture and an exact-text assumption about the mobile pending-bill label), then the affected scenarios passed. The corrected malformed-receipt and optional Head Teacher decision checks also passed. Viewports included 390, 768 and 1366 pixels; phone, tablet and desktop screenshots were visually inspected. Browser responses are synthetic; PostgreSQL integration tests exercise real transactions.
 - The final read-only audit of the disposable parent-payment database reported zero duplicate groups, unlinked payments, inconsistent bills and invalid allocations.
 - The additive initializer was exercised on disposable schema copies. The configured development database was not used for mutation tests. No push or deployment was performed.
+
+Student-search follow-up: the production build passed, all 15 parent-payment API checks passed, and all 14 focused browser checks passed without skips. The new checks cover student/KNEC lookup, automatic parent fill-in, selected-child ordering, sibling availability, payment submission at 390/768/1366 px, and rejection of stale family links. The phone screenshot was visually reviewed. This addition requires no database schema changes.

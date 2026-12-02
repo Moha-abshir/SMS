@@ -2624,3 +2624,181 @@ test('a teacher cannot open parent fee payment entry', async () => {
     await context.close();
   }
 });
+
+for (const width of [390, 768, 1366])
+  test(`student search fills the linked parent and opens the selected child first (${width}px)`, async () => {
+    const { context, page, parent, children, result } =
+      await parentPaymentWorkspace('BURSAR', width);
+    const searches = [],
+      writes = [];
+    try {
+      await page.route('**/api/finance/learners?*', (route) => {
+        searches.push(
+          new URL(route.request().url()).searchParams.get('search'),
+        );
+        return route.fulfill({
+          json: {
+            success: true,
+            data: [
+              {
+                student: {
+                  id: children[1].id,
+                  firstName: 'Ali',
+                  lastName: 'Finance',
+                  assessmentNumber: 'KNEC-SIB',
+                },
+                guardian: parent,
+                class: { name: 'Grade 4' },
+              },
+            ],
+          },
+        });
+      });
+      await page.route('**/api/finance/parent-payments', (route) => {
+        const payload = route.request().postDataJSON();
+        writes.push(payload);
+        return route.fulfill({
+          json: { success: true, data: result(payload) },
+        });
+      });
+      await page.goto(origin + '/fee-payments');
+      await page
+        .getByRole('button', {
+          name: 'Search for the student instead',
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole('textbox', {
+          name: 'Student name or KNEC assessment number',
+          exact: true,
+        })
+        .fill('KNEC-SIB');
+      await page.getByRole('button', { name: /^Ali Finance/ }).click();
+      assert.deepEqual(searches, ['KNEC-SIB']);
+      assert.equal(
+        await page
+          .getByRole('textbox', { name: 'Parent name or phone', exact: true })
+          .inputValue(),
+        parent.fullName,
+      );
+      const dialog = page.getByRole('dialog', {
+        name: 'Parent fee payment',
+        exact: true,
+      });
+      await dialog.getByText('Selected student', { exact: true }).waitFor();
+      assert.equal(
+        await dialog
+          .locator('article')
+          .first()
+          .getByRole('heading')
+          .innerText(),
+        'Ali Finance',
+      );
+      assert.equal(await dialog.getByRole('spinbutton').count(), 2);
+      await dialog
+        .getByRole('spinbutton', {
+          name: 'Amount for Ali Finance (KES)',
+          exact: true,
+        })
+        .fill('1000');
+      assert.ok(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      if (process.env.UI_REVIEW_DIR)
+        await page.screenshot({
+          path: `${process.env.UI_REVIEW_DIR}/student-payment-${width}.png`,
+          fullPage: true,
+        });
+      await dialog
+        .getByRole('button', {
+          name: 'Confirm payment & issue receipts',
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole('heading', {
+          name: 'Separate learner receipts',
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].parentId, parent.id);
+      assert.deepEqual(writes[0].entries, [
+        { studentId: children[1].id, amountPaid: '1000.00' },
+      ]);
+    } finally {
+      await context.close();
+    }
+  });
+
+test('student search rejects a stale family link and can switch back to parent search', async () => {
+  const { context, page, parent } = await parentPaymentWorkspace();
+  try {
+    await page.route('**/api/finance/learners?*', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: [
+            {
+              student: {
+                id: 'no-longer-related',
+                firstName: 'Moved',
+                lastName: 'Student',
+              },
+              guardian: parent,
+              class: { name: 'Grade 4' },
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto(origin + '/fee-payments');
+    await page
+      .getByRole('button', {
+        name: 'Search for the student instead',
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole('textbox', {
+        name: 'Student name or KNEC assessment number',
+        exact: true,
+      })
+      .fill('Moved');
+    await page.getByRole('button', { name: /^Moved Student/ }).click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Parent fee payment',
+      exact: true,
+    });
+    await dialog
+      .getByText('The server returned an unexpected response. Please retry.', {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(await dialog.getByRole('spinbutton').count(), 0);
+    await dialog
+      .getByRole('button', { name: 'Close dialog', exact: true })
+      .click();
+    await page
+      .getByRole('button', {
+        name: 'Search for the student instead',
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole('button', {
+        name: 'Search for the parent instead',
+        exact: true,
+      })
+      .click();
+    assert.equal(
+      await page
+        .getByRole('textbox', { name: 'Parent name or phone', exact: true })
+        .inputValue(),
+      '',
+    );
+  } finally {
+    await context.close();
+  }
+});
