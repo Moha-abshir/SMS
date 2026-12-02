@@ -230,6 +230,7 @@ export function layoutForPath(path: string): SkeletonLayout {
     return 'cards';
   if (path === '/financial-reports') return 'report';
   if (path === '/fee-structures') return 'fees';
+  if (path === '/fee-payments') return 'form';
   if (path === '/finance-audit') return 'audit';
   if (path.includes('timetable') || path === '/exams') return 'timetable';
   if (path === '/settings' || path.includes('wizard') || path === '/login')

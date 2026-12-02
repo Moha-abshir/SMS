@@ -195,6 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       icon: BarChart3,
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS', 'TEACHER'],
     },
+    { path: '/fee-payments', label: 'Record Fee Payment', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },
     { path: '/learner-balances', label: 'Learner Balances', icon: Users, roles: ['HEAD_TEACHER', 'BURSAR'] },
     { path: '/expenses', label: 'Expenses', icon: FileText, roles: ['HEAD_TEACHER', 'BURSAR'] },
     { path: '/other-income', label: 'Other Income', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },

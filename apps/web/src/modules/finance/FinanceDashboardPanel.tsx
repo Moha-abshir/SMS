@@ -23,7 +23,7 @@ const surface =
 export function FinanceQuickActions() {
   const primary = [
     {
-      path: "/finance",
+      path: "/fee-payments",
       title: "Record fee payment",
       description: "Collect fees & issue receipts",
       icon: Wallet,

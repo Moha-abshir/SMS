@@ -1,3 +1,5 @@
+import {Link} from 'react-router-dom';
+import {FeeReceiptModal} from './FeeReceiptModal';
 import {LearnerStatementContent} from './LearnerStatementContent';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { getPublicSettings } from '../../lib/publicSettings';
@@ -26,7 +28,6 @@ import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { RequestError } from '../../components/RequestError';
 import { Modal } from '../../components/Modal';
-import { printElement } from '../../lib/printElement';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
 interface FinancialSummary {
@@ -46,8 +47,8 @@ interface FinancialSummary {
 
 export const FinancialManagementView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'payment' | 'ledger' | 'reversals' | 'statements' | 'history'
-  >('overview');
+    'overview' | 'ledger' | 'reversals' | 'statements' | 'history'
+  >(()=>new URLSearchParams(window.location.search).get('section')==='ledger'?'ledger':'overview');
   const requestedPeriod=new URLSearchParams(window.location.search);
   const requestedYear=Number(requestedPeriod.get('academicYear'));
   const hasRequestedYear=Number.isInteger(requestedYear)&&requestedYear>=2000&&requestedYear<=2200;
@@ -106,7 +107,6 @@ export const FinancialManagementView: React.FC = () => {
     loadingReversals = reversalsResource.loading;
   const [rejectId, setRejectId] = useState<string | null>(null),
     [rejectReason, setRejectReason] = useState('');
-  const [attemptNotice, setAttemptNotice] = useState(false);
 
   // Payments Ledger State
   const [ledgerSearch, setLedgerSearch] = useState('');
@@ -126,23 +126,8 @@ export const FinancialManagementView: React.FC = () => {
   const [reversalReason, setReversalReason] = useState('');
   const [requestingReversal, setRequestingReversal] = useState(false);
 
-  // Payment Entry Form State
+  // Statement learner lookup
   const [studentsList, setStudentsList] = useState<any[]>([]);
-  const [studentSearchQuery, setStudentSearchQuery] = useState('');
-  const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
-  const [recordingPayment, setRecordingPayment] = useState(false);
-  const [paymentForm, setPaymentForm] = useState({
-    amountPaid: '',
-    paymentMethod: 'CASH' as 'CASH' | 'MANUAL_MPESA' | 'BANK_DEPOSIT' | 'CHEQUE' | 'OTHER',
-    mpesaRefCode: '',
-    bankRefNumber: '',
-    paymentDate: '',
-    paidBy: '',
-    notes: '',
-    academicYear: new Date().getFullYear(),
-    termNumber: 1,
-  });
-
   // Receipt Modal State
   const [receiptModalData, setReceiptModalData] = useState<any | null>(null);
 
@@ -167,7 +152,7 @@ export const FinancialManagementView: React.FC = () => {
   }, [year, term,ledgerFrom,ledgerTo]);
 
   useEffect(() => {
-    const query=activeTab==='statements'?statementStudentQuery:studentSearchQuery;
+    const query=activeTab==='statements'?statementStudentQuery:'';
     setStudentsList([]);
     if(query.trim().length<2)return;
     const controller=new AbortController();
@@ -177,128 +162,7 @@ export const FinancialManagementView: React.FC = () => {
         .catch(()=>{if(!controller.signal.aborted)toast.error('Could not search finance learners. Please retry.');});
     },300);
     return()=>{clearTimeout(timer);controller.abort();};
-  },[activeTab,studentSearchQuery,statementStudentQuery]);
-
-  // Handle Record Payment Submission
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedStudent) {
-      toast.error('Please select a learner to record fee payment for');
-      return;
-    }
-    const amount = Number(paymentForm.amountPaid);
-    if (isNaN(amount) || amount <= 0) {
-      toast.error('Please enter a valid positive payment amount');
-      return;
-    }
-    if (!paymentForm.paidBy.trim()) {
-      toast.error('Payer name is required');
-      return;
-    }
-    if (recordingPayment) return;
-
-    try {
-      setRecordingPayment(true);
-      const payload = {
-        studentId: selectedStudent.student.id,
-        amountPaid: paymentForm.amountPaid,
-        paymentMethod: paymentForm.paymentMethod,
-        mpesaRefCode: paymentForm.paymentMethod === 'MANUAL_MPESA' ? paymentForm.mpesaRefCode || undefined : undefined,
-        bankRefNumber: ['BANK_DEPOSIT','CHEQUE'].includes(paymentForm.paymentMethod) ? paymentForm.bankRefNumber || undefined : undefined,
-        paymentDate: paymentForm.paymentDate ? `${paymentForm.paymentDate}T12:00:00+03:00` : undefined,
-        paidBy: paymentForm.paidBy,
-        notes: paymentForm.notes || undefined,
-        academicYear: year,
-        termNumber: Number(term),
-      };
-
-      if (!term)
-        throw new Error('Select a specific term before recording a payment.');
-      const hash = Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest(
-            'SHA-256',
-            new TextEncoder().encode(JSON.stringify(payload)),
-          ),
-        ),
-      )
-        .map((n) => n.toString(16).padStart(2, '0'))
-        .join('');
-      const storageKey = `finance-payment-attempt:${authUser.id}`;
-      let attempt: any = null;
-      try {
-        attempt = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-      } catch {}
-      if (attempt && attempt.signature !== hash) {
-        setAttemptNotice(true);
-        throw new Error(
-          'A previous payment may have been recorded. Retry its original details or check the ledger before starting another payment.',
-        );
-      }
-      if (!attempt) {
-        attempt = { signature: hash, key: crypto.randomUUID() };
-        sessionStorage.setItem(storageKey, JSON.stringify(attempt));
-      }
-      const res = await apiClient.post('/api/finance/payments', {
-        ...payload,
-        requestKey: attempt.key,
-      });
-      const verified = res.data?.data;
-      if (
-        res.data?.success !== true ||
-        typeof verified?.id !== 'string' ||
-        typeof verified.receiptNumber !== 'string' ||
-        verified.studentId !== payload.studentId ||
-        Number(verified.amountPaid) !== Number(payload.amountPaid) ||
-        verified.paymentMethod !== payload.paymentMethod ||
-        verified.academicYear !== payload.academicYear ||
-        verified.termNumber !== payload.termNumber
-      )
-        throw new Error(
-          'The payment response could not be verified. Check the ledger or retry the same details.',
-        );
-      sessionStorage.removeItem(storageKey);
-      setAttemptNotice(false);
-      const createdPayment = res.data.data;
-      toast.success(res.data.message || 'Payment recorded successfully!');
-
-      // Set Receipt Modal Data
-      setReceiptModalData(createdPayment);
-
-      // Reset Form
-      setSelectedStudent(null);
-      setStudentSearchQuery('');
-      setPaymentForm({
-        amountPaid: '',
-        paymentMethod: 'CASH',
-        mpesaRefCode: '',
-        bankRefNumber: '',
-        paymentDate: '',
-        paidBy: '',
-        notes: '',
-        academicYear: new Date().getFullYear(),
-        termNumber: 1,
-      });
-
-      fetchOverview();
-    } catch (error: any) {
-      if (
-        error.response?.status >= 400 &&
-        error.response?.status < 500 &&
-        error.response?.status !== 408 &&
-        error.response?.status !== 429
-      )
-        sessionStorage.removeItem(`finance-payment-attempt:${authUser.id}`);
-      else setAttemptNotice(true);
-      toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          'Failed to record payment',
-      );
-    } finally {
-      setRecordingPayment(false);
-    }
-  };
+  },[activeTab,statementStudentQuery]);
 
   // Handle Request Reversal
   const handleRequestReversal = async () => {
@@ -419,20 +283,6 @@ export const FinancialManagementView: React.FC = () => {
     if (statementStudentId) handleSearchStatement(statementStudentId);
   }, [year, term]);
 
-  // Filtered students for manual payment search
-  const filteredStudents =
-    studentSearchQuery.trim().length >= 2
-      ? studentsList
-          .filter((s) => {
-            const q = studentSearchQuery.toLowerCase();
-            const fullName =
-              `${s.student.firstName} ${s.student.middleName || ''} ${s.student.lastName}`.toLowerCase();
-            const knec = (s.student.assessmentNumber || '').toLowerCase();
-            return fullName.includes(q) || knec.includes(q);
-          })
-          .slice(0, 8)
-      : [];
-
   const filteredPayments = payments;
 
   const collectionRate =
@@ -456,13 +306,7 @@ export const FinancialManagementView: React.FC = () => {
           description="Track collections, record payments, and review fee statements."
         >
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('payment')}
-              className="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl transition-colors shadow-sm cursor-pointer"
-            >
-              Record Fee Payment
-            </button>
+            <Link to={`/fee-payments?${period}`} className="workspace-button-primary">Record Fee Payment</Link>
           </div>
         </WorkspaceHeader>
 
@@ -511,39 +355,6 @@ export const FinancialManagementView: React.FC = () => {
             onGenerated={() => summaryResource.refresh()}
           />
         )}
-        {attemptNotice && (
-          <div className="workspace-panel space-y-2 p-4 text-sm text-amber-700 dark:text-amber-400">
-            <p>
-              A payment attempt is unresolved. Retrying the same details uses
-              the same request key. Check the payment ledger before starting a
-              different payment.
-            </p>
-            <button
-              className="workspace-button-secondary"
-              onClick={() => setActiveTab('ledger')}
-            >
-              Check payment ledger
-            </button>
-            <button
-              className="workspace-button-secondary"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    'Have you checked the ledger and confirmed that a new payment should be started?',
-                  )
-                ) {
-                  sessionStorage.removeItem(
-                    `finance-payment-attempt:${authUser.id}`,
-                  );
-                  setAttemptNotice(false);
-                }
-              }}
-            >
-              Start a new payment after review
-            </button>
-          </div>
-        )}
-
         <Modal
           isOpen={Boolean(rejectId)}
           onClose={() => !processingReversalId && setRejectId(null)}
@@ -592,17 +403,7 @@ export const FinancialManagementView: React.FC = () => {
             Financial Summary
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('payment')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer ${
-              activeTab === 'payment'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'
-            } `}
-          >
-            Record Payment
-          </button>
+
 
           <button
             type="button"
@@ -805,241 +606,6 @@ export const FinancialManagementView: React.FC = () => {
         )}
 
         {/* TAB 2: RECORD FEE PAYMENT */}
-        {activeTab === 'payment' && (
-          <form onSubmit={handleRecordPayment} className="space-y-4 min-w-0">
-            {/* Step 1: Select Student */}
-            <div className="workspace-panel space-y-4 min-w-0">
-              <h3 className="text-sm font-bold text-slate-700">
-                1. Learner Lookup & Identification
-              </h3>
-
-              {selectedStudent ? (
-                <div className="p-4 bg-sky-50 border border-sky-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center font-bold">
-                      <GraduationCap className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900">
-                        {selectedStudent.student.firstName}{' '}
-                        {selectedStudent.student.middleName || ''}{' '}
-                        {selectedStudent.student.lastName}
-                      </h4>
-                      <p className="text-xs text-sky-700 font-semibold">
-                        KNEC: {selectedStudent.student.assessmentNumber} |
-                        Class: {selectedStudent.class.name}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedStudent(null)}
-                    className="px-3 py-1.5 bg-white border border-sky-200 text-slate-700 hover:text-rose-600 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                  >
-                    Change Learner
-                  </button>
-                </div>
-              ) : (
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    placeholder="Type student name or KNEC assessment number..."
-                    value={studentSearchQuery}
-                    onChange={(e) => setStudentSearchQuery(e.target.value)}
-                    className="w-full pl-10 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  />
-
-                  {filteredStudents.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-sky-200 rounded-lg shadow-xl z-20 overflow-hidden divide-y divide-sky-50">
-                      {filteredStudents.map((item) => (
-                        <div
-                          key={item.student.id}
-                          onClick={() => {
-                            setSelectedStudent(item);
-                            setPaymentForm((prev) => ({
-                              ...prev,
-                              paidBy: item.guardian?.fullName || '',
-                            }));
-                            setStudentSearchQuery('');
-                          }}
-                          className="p-3 hover:bg-sky-50 cursor-pointer flex items-center justify-between transition-colors"
-                        >
-                          <div>
-                            <p className="text-xs font-bold text-slate-800">
-                              {item.student.firstName}{' '}
-                              {item.student.middleName || ''}{' '}
-                              {item.student.lastName}
-                            </p>
-                            <p className="text-[10px] text-slate-400">
-                              KNEC:{' '}
-                              <span className="font-mono text-sky-600">
-                                {item.student.assessmentNumber}
-                              </span>{' '}
-                              | Parent: {item.guardian?.fullName}
-                            </p>
-                          </div>
-                          <span className="px-2 py-0.5 bg-sky-50 text-sky-700 text-[10px] font-bold rounded-md border border-slate-200">
-                            {item.class.name}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Step 2: Payment Details */}
-            <div className="workspace-panel space-y-4 min-w-0">
-              <h3 className="text-sm font-bold text-slate-700">
-                2. Transaction Particulars & Amount
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Amount Paid (KES) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    placeholder="e.g. 5000"
-                    value={paymentForm.amountPaid}
-                    onChange={(e) =>
-                      setPaymentForm({
-                        ...paymentForm,
-                        amountPaid: e.target.value,
-                      })
-                    }
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Payment Method *
-                  </label>
-                  <select
-                    value={paymentForm.paymentMethod}
-                    onChange={(e) =>
-                      setPaymentForm({
-                        ...paymentForm,
-                        paymentMethod: e.target.value as
-                          'CASH' | 'MANUAL_MPESA' | 'BANK_DEPOSIT' | 'CHEQUE' | 'OTHER',
-                      })
-                    }
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  >
-                    <option value="CASH">Cash Payment</option>
-                    <option value="MANUAL_MPESA">M-Pesa (Manual Code Entry)</option>
-                    <option value="BANK_DEPOSIT">Bank Deposit</option>
-                    <option value="CHEQUE">Cheque</option>
-                    <option value="OTHER">Other</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Payer Name / Depositor *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Mary Kemboi"
-                    value={paymentForm.paidBy}
-                    onChange={(e) =>
-                      setPaymentForm({ ...paymentForm, paidBy: e.target.value })
-                    }
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  />
-                </div>
-
-                <div><label className="block text-xs font-semibold mb-1">Payment date (leave empty for today)</label><input aria-label="Payment date" type="date" className="w-full rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-950" value={paymentForm.paymentDate} onChange={e=>setPaymentForm({...paymentForm,paymentDate:e.target.value})}/></div>
-                {['BANK_DEPOSIT','CHEQUE'].includes(paymentForm.paymentMethod) && <div><label className="block text-xs font-semibold mb-1">Bank / cheque reference *</label><input aria-label="Bank or cheque reference" required maxLength={50} className="w-full rounded-lg border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-950" value={paymentForm.bankRefNumber} onChange={e=>setPaymentForm({...paymentForm,bankRefNumber:e.target.value})}/></div>}
-                {paymentForm.paymentMethod === 'MANUAL_MPESA' && (
-                  <div className="sm:col-span-2 md:col-span-3">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      M-Pesa Transaction Code *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. QK876XYZ9"
-                      value={paymentForm.mpesaRefCode}
-                      onChange={(e) =>
-                        setPaymentForm({
-                          ...paymentForm,
-                          mpesaRefCode: e.target.value.toUpperCase(),
-                        })
-                      }
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors font-mono"
-                    />
-                  </div>
-                )}
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Academic Year
-                  </label>
-                  <input
-                    type="number"
-                    value={year}
-                    onChange={(e) => setYear(Number(e.target.value))}
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Academic Term
-                  </label>
-                  <select
-                    value={term}
-                    onChange={(e) => setTerm(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  >
-                    <option value={1}>Term 1</option>
-                    <option value={2}>Term 2</option>
-                    <option value={3}>Term 3</option>
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Optional Notes / Remarks
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Cleared Term 1 balance"
-                    value={paymentForm.notes}
-                    onChange={(e) =>
-                      setPaymentForm({ ...paymentForm, notes: e.target.value })
-                    }
-                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={recordingPayment || !selectedStudent || !term}
-                className="w-full sm:w-auto px-6 py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] cursor-pointer"
-              >
-                {recordingPayment && (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                )}
-                {recordingPayment
-                  ? 'Recording Payment...'
-                  : 'Confirm & Issue Official Receipt'}
-              </button>
-            </div>
-          </form>
-        )}
-
         {/* TAB 3: PAYMENTS LEDGER */}
         {activeTab === 'ledger' && (
           <div className="workspace-panel space-y-4 min-w-0">
@@ -1525,139 +1091,8 @@ export const FinancialManagementView: React.FC = () => {
           </Modal>
         )}
 
-        {/* Printable Official Receipt Modal */}
-        {receiptModalData && (
-          <Modal
-            isOpen={!!receiptModalData}
-            onClose={() => setReceiptModalData(null)}
-            title="Official Fee Payment Receipt"
-          >
-            <div className="space-y-4 min-w-0">
-              {/* Printable Receipt Card */}
-              <div
-                id="official-receipt-print"
-                className="p-6 bg-white border border-slate-200 rounded-lg shadow-xs space-y-4"
-              >
-                {/* Receipt Header */}
-                <div className="text-center border-b border-slate-200 pb-4">
-                  <h2 className="text-lg font-black text-slate-900 uppercase tracking-tight">
-                    Eldoret Muslim Academy
-                  </h2>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    P.O. Box 1234, Eldoret, Kenya
-                  </p>
-                  <div className="inline-block px-3 py-0.5 bg-sky-50 text-sky-700 text-[10px] font-bold rounded-full mt-2 border border-sky-200">
-                    OFFICIAL STUDENT FEE RECEIPT
-                  </div>
-                </div>
+        <FeeReceiptModal receipt={receiptModalData} school={statementSchool} onClose={()=>setReceiptModalData(null)}/>
 
-                {/* Receipt Details Grid */}
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                      Receipt Number
-                    </span>
-                    <span className="font-mono font-bold text-sky-600 text-sm">
-                      {receiptModalData.receiptNumber}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                      Date Issued
-                    </span>
-                    <span className="font-semibold text-slate-700">
-                      {new Date(
-                        receiptModalData.paymentDate ||
-                          receiptModalData.createdAt,
-                      ).toLocaleDateString()}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                      Learner Name
-                    </span>
-                    <span className="font-bold text-slate-800">
-                      {receiptModalData.studentName ||
-                        `${receiptModalData.studentFirstName || ''} ${receiptModalData.studentLastName || ''}`}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                      KNEC Assessment No
-                    </span>
-                    <span className="font-mono text-slate-700 font-semibold">
-                      {receiptModalData.assessmentNumber}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                      Payment Channel
-                    </span>
-                    <span className="font-semibold text-slate-800">
-                      {receiptModalData.paymentMethod}
-                    </span>
-                    {(receiptModalData.mpesaRefCode ||
-                      receiptModalData.bankRefNumber) && (
-                      <span className="text-[10px] font-mono text-slate-500 block">
-                        Ref:{' '}
-                        {receiptModalData.mpesaRefCode ||
-                          receiptModalData.bankRefNumber}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                      Received From
-                    </span>
-                    <span className="font-semibold text-slate-800">
-                      {receiptModalData.paidBy}
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-sm">Received by: {receiptModalData.recordedByName || `${authUser.firstName || ''} ${authUser.lastName || ''}`} · {receiptModalData.academicYear} / Term {receiptModalData.termNumber}</p>
-                {receiptModalData.isReversed && <p className="font-bold text-red-700">REVERSED — retained for audit history</p>}
-                {/* Amount Box */}
-                <div className="p-4 bg-sky-50/70 border border-sky-200 rounded-xl flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-sky-800">
-                    Amount Received
-                  </span>
-                  <span className="text-xl font-black text-sky-700">
-                    KES {Number(receiptModalData.amountPaid).toLocaleString()}
-                  </span>
-                </div>
-
-                <div className="pt-2 text-center text-[10px] text-slate-400 border-t border-slate-200">
-                  This is a computer-generated official receipt. Thank you for
-                  your payment.
-                </div>
-              </div>
-
-              {/* Modal Actions */}
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setReceiptModalData(null)}
-                  className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    printElement(
-                      'official-receipt-print',
-                      `Receipt - ${receiptModalData?.receiptNumber || 'Official Receipt'}`,
-                    )
-                  }
-                  className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" /> Print Receipt
-                </button>
-              </div>
-            </div>
-          </Modal>
-        )}
       </div>
     </PageLoadingWrapper>
   );
