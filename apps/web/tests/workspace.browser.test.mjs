@@ -2193,7 +2193,7 @@ async function parentPaymentWorkspace(role = 'BURSAR', width = 390) {
         amountPaid: e.amountPaid,
         paymentMethod: payload.paymentMethod,
         mpesaRefCode: payload.mpesaRefCode,
-        paymentDate: '2026-12-02T09:00:00Z',
+        paymentDate: payload.paymentDate,
         academicYear: term.year,
         termNumber: term.termNumber,
         allocations: [
@@ -2461,6 +2461,7 @@ test('wrong-parent context and missing receipt allocations cannot silently confi
                 studentId: 'learner-finance',
                 paymentMethod: 'CASH',
                 amountPaid: '1000.00',
+                paymentDate: payload.paymentDate,
                 allocations: [],
               },
             ],
@@ -2917,6 +2918,149 @@ for (const width of [390, 768, 1366])
         .waitFor();
       assert.equal(writes.length, 1);
       assert.equal(writes[0].parentId, parent.id);
+    } finally {
+      await context.close();
+    }
+  });
+
+for (const width of [390, 768, 1366])
+  test(`fee payment date is required, editable and sent to the API (${width}px)`, async () => {
+    const { context, page, result, open } = await parentPaymentWorkspace(
+      'BURSAR',
+      width,
+    );
+    const writes = [];
+    try {
+      await page.route('**/api/finance/parent-payments', (route) => {
+        const payload = route.request().postDataJSON();
+        writes.push(payload);
+        return route.fulfill({
+          json: { success: true, data: result(payload) },
+        });
+      });
+      await open();
+      const dialog = page.getByRole('dialog', {
+        name: 'Parent fee payment',
+        exact: true,
+      });
+      await dialog
+        .getByRole('spinbutton', {
+          name: 'Amount for Aisha Finance (KES)',
+          exact: true,
+        })
+        .fill('1000');
+      const date = dialog.getByLabel('Payment date', { exact: true });
+      assert.equal(await date.getAttribute('required'), '');
+      assert.ok(await date.inputValue());
+      await date.fill('');
+      assert.equal(await date.evaluate((el) => el.validity.valueMissing), true);
+      const submit = dialog.getByRole('button', {
+        name: 'Confirm payment & issue receipts',
+        exact: true,
+      });
+      assert.equal(await submit.isDisabled(), true);
+      assert.equal(writes.length, 0);
+      await date.fill('2026-12-01');
+      if(process.env.UI_REVIEW_DIR){await date.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.UI_REVIEW_DIR}/required-date-${width}.png`,fullPage:true});}
+      assert.equal(await submit.isEnabled(), true);
+      await submit.click();
+      await page
+        .getByRole('heading', {
+          name: 'Separate learner receipts',
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(writes[0].paymentDate, '2026-12-01T12:00:00+03:00');
+    } finally {
+      await context.close();
+    }
+  });
+
+test('a changed family with no eligible learners offers retry without an empty payment form', async () => {
+  const { context, page, parent, term, children } =
+    await parentPaymentWorkspace();
+  try {
+    await page.route('**/api/finance/parents/*/payment-context', (route) =>
+      route.fulfill({
+        json: { success: true, data: { parent, term, children: [] } },
+      }),
+    );
+    await page.goto(origin + '/fee-payments');
+    await page
+      .getByRole('textbox', { name: 'Parent name or phone', exact: true })
+      .fill('Parent');
+    await page.getByRole('button', { name: /^Parent Finance/ }).click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Parent fee payment',
+      exact: true,
+    });
+    await dialog.getByText(/No eligible learner accounts were found/).waitFor();
+    assert.equal(
+      await dialog
+        .getByRole('button', {
+          name: 'Confirm payment & issue receipts',
+          exact: true,
+        })
+        .count(),
+      0,
+    );
+    assert.equal(
+      await dialog.getByLabel('Payment date', { exact: true }).count(),
+      0,
+    );
+    await page.route('**/api/finance/parents/*/payment-context', (route) =>
+      route.fulfill({
+        json: { success: true, data: { parent, term, children } },
+      }),
+    );
+    await dialog
+      .getByRole('button', { name: 'Try again', exact: true })
+      .click();
+    await dialog
+      .getByRole('spinbutton', {
+        name: 'Amount for Aisha Finance (KES)',
+        exact: true,
+      })
+      .waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+for (const wrong of ['missing', 'different'])
+  test(`an unverified ${wrong} receipt date cannot silently confirm a payment`, async () => {
+    const { context, page, result, open } = await parentPaymentWorkspace();
+    try {
+      await page.route('**/api/finance/parent-payments', (route) => {
+        const payload = route.request().postDataJSON();
+        const value = result(payload);
+        value.receipts[0].paymentDate =
+          wrong === 'missing' ? undefined : '2026-01-01T12:00:00+03:00';
+        return route.fulfill({ json: { success: true, data: value } });
+      });
+      await open();
+      await page
+        .getByRole('spinbutton', {
+          name: 'Amount for Aisha Finance (KES)',
+          exact: true,
+        })
+        .fill('1000');
+      await page
+        .getByRole('button', {
+          name: 'Confirm payment & issue receipts',
+          exact: true,
+        })
+        .click();
+      await page.getByText(/A payment attempt is unresolved/).waitFor();
+      assert.equal(
+        await page
+          .getByRole('heading', {
+            name: 'Separate learner receipts',
+            exact: true,
+          })
+          .count(),
+        0,
+      );
     } finally {
       await context.close();
     }

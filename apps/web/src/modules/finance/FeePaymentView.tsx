@@ -9,7 +9,7 @@ import { Modal } from "../../components/Modal";
 import { useApiResource } from "../../hooks/useApiResource";
 import { apiClient } from "../../lib/apiClient";
 import { FeeReceiptModal } from "./FeeReceiptModal";
-import { Field, fmt } from "./FinanceWorkspaceParts";
+import { Field, fmt, today } from "./FinanceWorkspaceParts";
 const minor = (value: string) =>
   /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN;
 export function FeePaymentView() {
@@ -157,7 +157,7 @@ export function FeePaymentView() {
                       <span className="mt-1 block text-xs text-slate-500">
                         {student
                           ? `${row.class?.name || ""} · KNEC: ${student.assessmentNumber || "Not assigned"} · Parent: ${p.fullName}`
-                          : `${p.phone} · ${p.childCount} linked learners`}
+                          : `${p.phone} · ${p.childCount} linked ${p.childCount === 1 ? "learner" : "learners"}`}
                       </span>
                     </button>
                   );
@@ -249,7 +249,7 @@ function ParentPaymentModal({
   const [amounts, setAmounts] = useState<Record<string, string>>({}),
     [method, setMethod] = useState("CASH"),
     [reference, setReference] = useState(""),
-    [date, setDate] = useState(""),
+    [date, setDate] = useState(today),
     [notes, setNotes] = useState(""),
     [busy, setBusy] = useState(false);
   const actor = JSON.parse(localStorage.getItem("auth_user") || "{}");
@@ -291,7 +291,13 @@ function ParentPaymentModal({
     : "/finance?section=ledger";
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting.current || invalid || !entries.length || !context.data)
+    if (
+      submitting.current ||
+      invalid ||
+      !entries.length ||
+      !context.data ||
+      !date
+    )
       return;
     submitting.current = true;
     setBusy(true);
@@ -309,7 +315,7 @@ function ParentPaymentModal({
           method === "MANUAL_MPESA"
             ? reference.trim().toUpperCase()
             : undefined,
-        paymentDate: date ? `${date}T12:00:00+03:00` : undefined,
+        paymentDate: `${date}T12:00:00+03:00`,
         notes: notes.trim() || undefined,
       };
       const signature = Array.from(
@@ -366,6 +372,9 @@ function ParentPaymentModal({
             typeof r.receiptNumber !== "string" ||
             minor(String(r.amountPaid)) !== minor(entry.amountPaid) ||
             r.paymentMethod !== method ||
+            !r.paymentDate ||
+            new Date(r.paymentDate).getTime() !==
+              new Date(payload.paymentDate).getTime() ||
             !Array.isArray(r.allocations) ||
             !r.allocations.length ||
             r.allocations.some(
@@ -465,7 +474,13 @@ function ParentPaymentModal({
           </button>
         </div>
       )}
-      {context.data && (
+      {context.data && !children.length && (
+        <RequestError
+          message="No eligible learner accounts were found for this parent. Refresh the family details or choose another parent."
+          onRetry={context.refresh}
+        />
+      )}
+      {context.data && children.length > 0 && (
         <form onSubmit={submit} className="space-y-4">
           <p className="text-xs text-slate-500">
             Term {context.data.term.termNumber} · {context.data.term.year} ·
@@ -553,11 +568,6 @@ function ParentPaymentModal({
                 </article>
               );
             })}
-            {!children.length && (
-              <p className="text-sm text-slate-500">
-                No eligible learners are linked to this parent.
-              </p>
-            )}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field title="Payment method">
                 <select
@@ -585,9 +595,10 @@ function ParentPaymentModal({
                   />
                 </Field>
               )}
-              <Field title="Payment date (optional)">
+              <Field title="Payment date">
                 <input
                   aria-label="Payment date"
+                  required
                   type="date"
                   className="workspace-input w-full"
                   value={date}
@@ -617,6 +628,7 @@ function ParentPaymentModal({
                 busy ||
                 invalid ||
                 !entries.length ||
+                !date ||
                 entries.some(
                   (e: any) =>
                     children.find((c: any) => c.id === e.studentId)
