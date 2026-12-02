@@ -17,9 +17,11 @@ export class FeeStructuresController {
     try {
       return res.json({
         success: true,
-        data: await FeeStructuresService.getFeeMatrix(
-          z.coerce.number().int().min(2000).max(2200).parse(req.query.year),
-        ),
+        data: req.query.year === undefined
+          ? await FeeStructuresService.getCurrentFeeMatrix()
+          : await FeeStructuresService.getFeeMatrix(
+              z.coerce.number().int().min(2000).max(2200).parse(req.query.year),
+            ),
       });
     } catch (error) {
       return res

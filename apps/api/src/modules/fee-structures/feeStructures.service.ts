@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../../config/db.js';
 import {
   feeStructures,
+  systemSettings,
   academicTerms,
   auditLogs,
   classes,
@@ -27,6 +28,16 @@ export interface FeeUpdate {
   totalAmount: number | string;
 }
 export class FeeStructuresService {
+  static async getCurrentFeeMatrix() {
+    const [settings] = await db
+      .select({ year: systemSettings.currentAcademicYear })
+      .from(systemSettings)
+      .where(isNull(systemSettings.deletedAt))
+      .limit(1);
+    if (!settings)
+      throw new Error('Configure the school academic year in settings before managing fees.');
+    return this.getFeeMatrix(settings.year);
+  }
   static async getFeeMatrix(year: number) {
     if (!Number.isInteger(year) || year < 2000 || year > 2200)
       throw new Error('Choose a valid academic year.');

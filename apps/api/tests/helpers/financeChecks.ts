@@ -222,6 +222,7 @@ export async function financeChecks(f: {
     0,
   );
   // Fee reads never create a year or default rates. Batches validate all rows before writing.
+  assert.equal((await FeeStructuresService.getCurrentFeeMatrix()).year, term.year);
   const matrix = await FeeStructuresService.getFeeMatrix(2199);
   assert.equal(matrix.terms.length, 0);
   assert.equal(
