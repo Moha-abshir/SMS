@@ -8,7 +8,6 @@ import {
   ReversalHistoryPanel,
 } from './FinanceReviewPanels';
 import { useApiResource } from '../../hooks/useApiResource';
-import { TermBillingPanel } from './TermBillingPanel';
 import { WorkspaceStats } from '../../components/WorkspaceStats';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useRef } from 'react';
@@ -348,13 +347,7 @@ export const FinancialManagementView: React.FC = () => {
         )}
         {activeTab === 'overview' && <ReconciliationPanel period={period} />}
         {activeTab === 'history' && <ReversalHistoryPanel period={period} />}
-        {activeTab === 'overview' && summary && (
-          <TermBillingPanel
-            year={year}
-            term={term}
-            onGenerated={() => summaryResource.refresh()}
-          />
-        )}
+
         <Modal
           isOpen={Boolean(rejectId)}
           onClose={() => !processingReversalId && setRejectId(null)}

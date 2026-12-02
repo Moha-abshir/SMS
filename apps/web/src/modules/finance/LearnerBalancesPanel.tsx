@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { useApiResource } from "../../hooks/useApiResource";
 import { Modal } from "../../components/Modal";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
@@ -84,13 +83,11 @@ export function Balances({ outstanding, options }: any) {
       ? "Reconciliation needed"
       : !row.balanceComplete
         ? "Fee rate not configured"
-        : row.billPending
-          ? "Bill pending"
-          : Number(row.outstanding) === 0
-            ? "Paid"
-            : row.carryApproved
-              ? "Carry-forward approved"
-              : null;
+        : Number(row.outstanding) === 0
+          ? "Paid"
+          : row.carryApproved
+            ? "Carry-forward approved"
+            : null;
   return (
     <div className="space-y-3">
       {current.loading && <ContentSkeleton layout="form" rows={1} />}
@@ -194,14 +191,6 @@ export function Balances({ outstanding, options }: any) {
               resource={resource}
               skeleton={<ContentSkeleton layout="table" rows={5} />}
             >
-              {resource.data?.items.some((row: any) => row.billPending) && (
-                <p className="px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                  Current fees awaiting bills are previews.{" "}
-                  <Link className="underline" to={`/finance?${period}`}>
-                    Review term bills
-                  </Link>
-                </p>
-              )}
               <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 dark:bg-slate-950/30">

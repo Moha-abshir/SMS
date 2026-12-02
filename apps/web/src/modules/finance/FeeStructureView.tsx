@@ -71,7 +71,7 @@ export const FeeStructureView: React.FC = () => {
     setBusy(true);
     try {
       await apiClient.put("/api/fee-structures/batch", { updates });
-      toast.success("Fee changes saved and effective for new bills.");
+      toast.success("Fee changes saved. Current term fees updated automatically.");
       resource.refresh();
     } catch (e: any) {
       toast.error(e.response?.data?.message || "Could not save fees.");
@@ -109,8 +109,8 @@ export const FeeStructureView: React.FC = () => {
       </WorkspaceHeader>
       <p className="workspace-panel p-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
         Only the Head Teacher can change fee rates. Saved changes take effect
-        immediately for newly generated bills; existing bills and recorded
-        payments keep their original amounts.
+        automatically for the current term. Previous-term charges and recorded
+        payments are retained.
       </p>
       {resource.error && (
         <RequestError message={resource.error} onRetry={resource.refresh} />

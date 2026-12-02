@@ -509,18 +509,6 @@ function ParentPaymentModal({
                       </div>
                     ))}
                   </dl>
-                  {child.billPending && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
-                      Current fees are not yet billed. Only the posted balance
-                      of {fmt(child.maxPayable)} can be collected.{" "}
-                      <Link
-                        className="underline"
-                        to={`/finance?academicYear=${context.data.term.year}&termNumber=${context.data.term.termNumber}`}
-                      >
-                        Review term bills
-                      </Link>
-                    </p>
-                  )}
                   <Field title={`Amount for ${child.learnerName} (KES)`}>
                     <input
                       aria-label={`Amount for ${child.learnerName} (KES)`}
