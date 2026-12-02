@@ -332,10 +332,14 @@ export const SubjectPerformanceView: React.FC = () => {
 
   // Print Subject Performance
   const handlePrint = () => {
-    printElement(
-      'subject-performance-printable-area',
-      `${selectedSubject?.name || 'Subject'} - ${selectedClass?.name || 'Class'} Performance`
-    );
+    const subject = activeAllocInfo?.subjectName || selectedSubject?.name || 'Subject';
+    const className = activeAllocInfo?.className || selectedClass?.name || 'Class';
+    const heading = `${className} – ${subject} Marksheet`;
+    printElement('subject-performance-marksheet', heading, {
+      heading,
+      details: data?.selectedExam?.title,
+      table: true,
+    });
   };
 
   if (loading && !data) {
@@ -370,7 +374,7 @@ export const SubjectPerformanceView: React.FC = () => {
 
   return (
     <div className="w-full min-w-0 px-3 sm:px-5 py-3 space-y-3">
-      <div id="subject-performance-printable-area" className="space-y-3">
+      <div className="space-y-3">
         {/* Step 1: Full-Width Flat Top Header Row (Max Height: ~44px) */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 dark:border-slate-800/80 pb-2.5">
           {/* Left Title, Allocation Pill & Scale Badge */}
@@ -506,7 +510,9 @@ export const SubjectPerformanceView: React.FC = () => {
             <button
               type="button"
               onClick={handlePrint}
+              disabled={!data || loading}
               className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-[#142647] text-slate-700 dark:text-slate-300 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              aria-label="Print Marksheet"
               title="Print Marksheet"
             >
               <Printer className="w-3.5 h-3.5 text-slate-400" />
@@ -855,7 +861,7 @@ export const SubjectPerformanceView: React.FC = () => {
         </div>
 
         {/* Step 5: High-Density Subject Marksheet Table */}
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 shadow-xs overflow-hidden">
+        <div id="subject-performance-marksheet" className="rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 shadow-xs overflow-hidden">
           <div className="grid gap-3 p-3 md:hidden print:hidden">
             {loading ? <ContentSkeleton layout="cards" rows={4}/> : !filteredMarksheet.length ? <p className="p-3 text-sm text-slate-500">No learners match these filters.</p> : filteredMarksheet.map((student: any) => (
               <article key={student.studentId} className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
