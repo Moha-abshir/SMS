@@ -1,67 +1,51 @@
-# Learner balances and statements
+# Parent payments and learner fee accounts
 
-Implemented 2 December 2026 using the approved carry-forward rule. No schema migration or financial data rewrite is required.
+The school policy clarified on 2 December 2026 supersedes the earlier advance-payment workflow. New payments cannot exceed the learner's posted unpaid fees through the current term. Historical receipts and credits are retained; no old payment, charge or bill is erased to impose the new rule.
 
-## What the bursar sees
+## Current term and balances
 
-Learner Balances and Outstanding Fees share one filter panel: academic year, configured term, one grade, learner/guardian search and optional outstanding-amount range. PP1 is selected when available, otherwise the first configured grade. Desktop uses a compact table; phones and tablets use learner cards. The redundant export/print/refresh toolbar and onscreen school letterhead are removed.
+The Head Teacher's configured academic year and explicitly current term are authoritative. Exactly one current term must exist in that school year. Payment entry and learner balances display this period without year/term selectors. A term change while a form is open requires refreshing its balances before a new payment can be accepted. Reporting/history can still inspect archived periods.
 
-The statement uses the same account calculation, with a compact learner header, financial breakdown, chronological ledger and expandable explanation of earlier balances. School branding is retained only when printing the statement.
+Learner Balances defaults to one grade (PP1 when available). Its financial columns are current term fees, payments received this term and **total outstanding**. The separate arrears/advance columns are removed. Total outstanding includes earlier unpaid fees and the current term fee, less recorded payments. Statements explain the opening balance, remaining prior/current fees and the terms each receipt settled.
 
-## Account calculation
+Saved current-year rates can be shown as **Bill pending** previews for unbilled learners. A preview is not a charge. Only posted bills may receive a payment; an older debt can still be paid even when the current term bill has not yet been posted. In that case only the older posted amount is collectible. Existing saved bills retain their fee snapshots.
 
-| Column | Meaning |
-| --- | --- |
-| Expected term fee | Saved bill net amount. For an eligible unbilled learner in the configured current academic year, the saved applicable rate is a clearly labelled **Bill pending** preview. |
-| Arrears brought forward | Earlier posted charges exceeding earlier unreversed receipts. |
-| Advance brought forward | Earlier unreversed receipts exceeding earlier posted charges. |
-| Paid this term | Actual unreversed receipts recorded against the selected academic year/term. Carry-forward is excluded. |
-| Outstanding | Positive remainder of opening balance + expected fee − this term’s cash receipts. |
-| Advance for next term | Surplus after earlier arrears and the selected fee have been covered. |
+## Parent-first recording
 
-For example, a learner billed KES 6,000 in Term 1 who paid KES 8,000 starts Term 2 with a KES 2,000 advance. A Term 2 bill of KES 6,000 and new cash of KES 1,000 leave KES 3,000 outstanding. Term 2 cash collections remain KES 1,000.
+1. In **Record Fee Payment**, search for the linked parent by name or phone.
+2. Selecting the parent opens a modal containing their related children. Parent identity is read-only and validated against each child's primary guardian in the database.
+3. Each child shows previous unpaid fees, current fees remaining and total outstanding. Enter separate amounts only for the children being paid for. The preview shows how each amount will settle prior/current fees.
+4. Choose Cash or M-Pesa. One completed M-Pesa transaction code can cover the parent payment; it is shared by the separate child receipts and reserved against duplicate use. This is manual receipt recording, not an STK request.
+5. Confirm the combined payment. All child entries commit together or none do. Each paid child receives their own numbered printable receipt. Parent-payment totals are not counted again as cash income: reports sum the child receipts once.
 
-A learner with KES 5,500 arrears who pays KES 6,000 against a KES 7,500 new-term fee has KES 500 applied to that fee and KES 7,000 outstanding. The original receipt remains linked to its recorded bill; account allocation does not rewrite invoice snapshots.
+Older positive bill balances are allocated first, in academic year/term order. For example, a child owing KES 3,000 from last term and KES 7,000 this term who pays KES 4,000 receives one receipt showing KES 3,000 for the earlier term and KES 1,000 for this term. Their remaining total is KES 6,000. An amount exceeding the learner's total posted debt is rejected; another sibling's debt is not used to absorb an excess allocation.
 
-## Posting and corrections
+## Carry-forward permission
 
-- Generate formal term bills through **Financial Management → Term billing** before closing a term. A rate preview is not a posted charge and does not become historical arrears. Missing historical charges require a reviewed import; today's rates and class placement cannot establish yesterday's fees.
-- A saved bill always retains its original net fee. A later saved fee change applies only to subsequently generated bills and unbilled previews.
-- A class-specific fee takes precedence over a level rate. Unknown expected fees are shown as a dash with an explanation, rather than zero.
-- Carry-forward is derived from original bills and unreversed receipts, across terms and academic years. Repeated reads create no transfers or payments. Approved reversals recalculate later balances automatically.
-- Dashboard/report outstanding and advances use posted account positions only, excluding previews. Do not add outstanding figures from successive terms: each is a closing account position, not a new charge.
-- Stored bill totals are checked against receipt totals. Inconsistency produces a reconciliation warning; it is not silently repaired. This is internal ledger checking, not bank, M-Pesa or physical-cash reconciliation.
+Fees are due for clearance. An exception requires a recorded Head Teacher decision. From a learner's balance, **Carry-forward** lists their unpaid posted terms and allows a permission request. The reason is optional. The Head Teacher approves/rejects requests in **Carry-forward permissions**, with an optional decision note. Bursars cannot approve, including with old wildcard permissions. Permission is valid through the term following the Head Teacher’s current term at the time of approval; after that it requires another reviewed decision.
 
-Balance queries aggregate charges and receipts separately before joining learners, avoiding receipt/bill multiplication and per-learner query loops. A paginated balance request uses a fixed three database queries including configured-term validation.
+Permission does not waive debt, create another charge, move a receipt or count as a payment. Approved amounts are snapshots of the balance the Head Teacher reviewed. A changed balance must be reviewed again. The balance page distinguishes paid accounts from accounts with approved carry-forward. This finance workflow records clearance/deferral status; it does not modify exam marks or automatically prevent entry of exam results.
 
-## Verification
+## Receipts, corrections and safeguards
 
-Dedicated PostgreSQL tests cover advance and arrears allocation, cash-only totals, unchanged saved bills after fee changes, class overrides, legacy rates without approval metadata and missing rates, reversals, repeat reads, grade filters and carry-forward across academic years. Browser checks cover light/dark layouts at 390, 768 and 1366 pixels, one-grade defaults, distinct filters and responsive statements. Tests use disposable databases and synthetic browser responses; they do not certify external settlement or physical-device behavior.
+- The parent payment, its request keys, child receipts, bill allocations, updated bill totals and audit records commit in one transaction.
+- Bill locks, amount caps and guardian checks protect against simultaneous payments, overpayments and cross-parent assignments. Database round trips stay constant as siblings are added to a batch; inserts are batched.
+- Retrying an uncertain result uses the original key. Changing parent, term, amounts, method or reference requires reviewing history first. The browser journal stores only a fingerprint/key, not private form data. An unresolved payment from the former entry form also requires review.
+- Mismatched/missing receipt data cannot silently confirm a payment. The original server result remains recoverable without creating new receipts.
+- A Head Teacher-approved reversal restores all bill portions allocated by that child's receipt. Sibling receipts remain unchanged. Reversed receipts retain their allocation history.
+- Internal reconciliation and the read-only audit script include allocation rows, while older receipts without allocation rows retain their original bill link. Actual bank/M-Pesa/cash settlement reconciliation remains separate.
+- Existing historical overpayments remain visible as historical credits in statements and reduce the account balance. Historical credits cover the oldest positive bill portions before allocating new cash or requesting carry permission. No new excess payment is accepted, and no fictitious refund/transfer is inserted.
 
-Local verification passed the production build, all 31 API checks without skips, and the 54-test browser suite. Finance provisioning was also repeated using the same `db:push` approach as CI: all 16 bursar/account checks passed on fresh separate databases. CI now provisions `BURSAR_TEST_DATABASE_URL` and `FEE_ACCOUNT_TEST_DATABASE_URL`, so those tests no longer depend on optional local setup.
+## Schema and deployment
 
-After the final phone filter adjustment, the production build passed again and all 8 focused browser scenarios passed, including the explicit pending-fee warning and period-preserving billing link. Phone and desktop screenshots were visually inspected in light/dark themes.
+The rerunnable finance initializer adds `parent_fee_payments`, `parent_fee_payment_keys`, `fee_payment_allocations` and `fee_deferrals`, and nullable parent/group links on receipts. The payer-name snapshot is widened to retain linked parents' full names. Historical bills/payments are not repriced or reallocated. The existing startup migration completes before the API listens.
 
-## Review order
+Back up the intended database and run the read-only finance audit before deployment; rerun it afterward. Review any legacy inconsistencies instead of silently repairing them. Include the new tables in backups. CI provisions a separate parent-payment test database so transaction/concurrency checks do not skip.
 
-1. `bc5178f`: account calculations, statement API, report totals and PostgreSQL regression coverage.
-2. `e21a0a8`: separate finance databases in CI, verified with schema initialization and integration tests.
-3. `d02b32d`: shared responsive statement content and selected-period billing navigation.
-4. `2298ef1`: consolidated learner balance filters, grade views and browser regressions.
-5. The documentation commit containing this file explains the workflow and boundaries.
+## Verification — 2 December 2026
 
-No push or deployment was performed for these changes.
-
-Fee-rate approval was removed on 2 December 2026: only the Head Teacher can save rates, and saving makes them effective for new bills and unbilled previews. Existing saved rates also work without the old approval metadata. Missing rates still block billing. Payment-reversal approval remains unchanged.
-
-The removal of separate fee approval passed the production build, all 31 API tests without skips, and 10 focused browser scenarios. The role checks cover Head Teacher saves and bursar read-only views at 390, 768 and 1366 pixels. Existing bill snapshots and legacy rates without approval metadata are covered by database tests. No configured school database records were changed, and no push was performed.
-
-## Recording fee payments
-
-The sidebar and Overview shortcut open `/fee-payments`, a dedicated payment page for the bursar and Head Teacher. Search by learner name or KNEC number, select a configured academic year/term, review the account balance and record Cash or M-Pesa. M-Pesa requires the completed transaction code; this page records a received payment and does not initiate an STK request.
-
-A posted bill and a valid account response are required before submitting. Unbilled previews link back to term billing. The confirmed receipt can be printed or saved as PDF. Payment history links preserve the chosen academic period. The former payment tab is removed from Financial Management, which retains billing, history, statements and reversal review.
-
-The existing request-key and reference protections remain active. Uncertain outcomes retain the request fingerprint/key for a safe retry; changing details requires reviewing history first. This journal stores no payer or payment details. Invalid or mismatched receipt responses keep the attempt unresolved. New fee payments accept only Cash/M-Pesa on the server; older bank, cheque or other receipts retain their original records.
-
-Payment-page verification passed the production build and all 31 API checks without skips. The full 62-test browser suite passed, followed by 14 final targeted checks after receipt polish. Coverage includes both methods at 390/768/1366 pixels, required M-Pesa references, one-receipt network retries, selected-period preservation, unposted/mismatched accounts, Head Teacher access, teacher denial, and long references/large receipt amounts on phones. Phone and desktop screenshots were reviewed. All financial mutation tests used disposable databases; nothing was pushed.
+- Root production build passed; the API build was rerun successfully after the historical-statement correction.
+- All 46 API checks passed without skips using five separate disposable local databases. Coverage includes simultaneous payments, exact retries, shared sibling M-Pesa references, separate receipts, cross-parent denial, overpayment rejection, stale periods, audit rollback, allocation-aware reversals, optional approval reasons, expiry and historical credit handling.
+- All 64 unique browser scenarios passed across the full run and targeted reruns. The full run passed 62 scenarios; two test issues were corrected (a misplaced fixture and an exact-text assumption about the mobile pending-bill label), then the affected scenarios passed. The corrected malformed-receipt and optional Head Teacher decision checks also passed. Viewports included 390, 768 and 1366 pixels; phone, tablet and desktop screenshots were visually inspected. Browser responses are synthetic; PostgreSQL integration tests exercise real transactions.
+- The final read-only audit of the disposable parent-payment database reported zero duplicate groups, unlinked payments, inconsistent bills and invalid allocations.
+- The additive initializer was exercised on disposable schema copies. The configured development database was not used for mutation tests. No push or deployment was performed.
