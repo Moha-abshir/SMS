@@ -26,6 +26,9 @@ export function Reports({ period, school }: any) {
     (v) => Array.isArray((v as any)?.daily),
   );
   const d = r.data;
+  const periodParams = new URLSearchParams(period);
+  const year = periodParams.get("academicYear");
+  const term = periodParams.get("termNumber");
   const monthly = Object.entries(
     (d?.daily || []).reduce((acc: any, row: any) => {
       const key = row.date.slice(0, 7);
@@ -113,7 +116,7 @@ export function Reports({ period, school }: any) {
               <button
                 className={button}
                 onClick={() =>
-                  printElement("financial-report", "Financial Report")
+                  printElement("financial-report", "Financial Report", { table: true })
                 }
               >
                 Print / Save PDF
@@ -145,10 +148,10 @@ export function Reports({ period, school }: any) {
             <div id="financial-report">
               <SchoolHeader school={school} title="Income and Expense Report" />
               <p className="mb-4 text-sm">
-                {period.split("&").join(" · ").split("=").join(" ")} ·{" "}
-                {from || "Period start"} to {to || "Period end"}
+                {term ? `Term ${term}` : "All terms"} · {year}
+                {(from || to) && <> · {from ? date(from) : "Period start"} to {to ? date(to) : "Period end"}</>}
               </p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3">
                 {[
                   ["Fee collections", d.collections],
                   ["Other income", d.otherIncome],
@@ -186,7 +189,9 @@ export function Reports({ period, school }: any) {
                               ? group === "daily"
                                 ? "Date"
                                 : "Month"
-                              : key}
+                              : key === "method"
+                                ? "Method"
+                                : "Category"}
                           </th>
                           <th className="p-2">Transactions</th>
                           <th className="p-2 text-right">Amount</th>

@@ -59,7 +59,7 @@ export function LearnerStatementContent({ data, school }: any) {
         <p className="text-xs text-slate-500">{period}</p>
         <button
           className={button}
-          onClick={() => printElement(printId, "Learner Fee Statement")}
+          onClick={() => printElement(printId, "Learner Fee Statement", { table: true })}
         >
           <Printer className="mr-1.5 h-3.5 w-3.5" />
           Print statement / Save PDF
