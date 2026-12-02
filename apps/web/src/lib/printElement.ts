@@ -1,175 +1,113 @@
-/**
- * Dedicated, reliable print utility that isolates printable documents inside an invisible iframe.
- * Prevents blank print previews caused by React app parent CSS (overflow: hidden, position: fixed, flex, #root display:none, etc.)
- */
-export function printElement(elementOrId: string | HTMLElement, title: string = 'Print Document') {
+import { toast } from 'react-toastify';
+import printStyles from './printDocument.css?raw';
+
+interface PrintOptions {
+  landscape?: boolean;
+  table?: boolean;
+  heading?: string;
+  details?: string;
+}
+
+const printFrameId = 'sms-print-iframe';
+
+export async function printElement(
+  elementOrId: string | HTMLElement,
+  title: string,
+  options: PrintOptions = {},
+) {
   const element = typeof elementOrId === 'string' ? document.getElementById(elementOrId) : elementOrId;
   if (!element) {
-    window.print();
+    toast.error('The document is not ready to print.');
     return;
   }
 
-  // Remove existing print iframe if any
-  const existingFrame = document.getElementById('sms-print-iframe');
-  if (existingFrame) {
-    existingFrame.remove();
-  }
+  document.getElementById(printFrameId)?.remove();
 
-  // Create an invisible iframe attached directly to document.body
-  const iframe = document.createElement('iframe');
-  iframe.id = 'sms-print-iframe';
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = 'none';
-  iframe.style.visibility = 'hidden';
-  document.body.appendChild(iframe);
+  // A separate document keeps workspace layouts and browser page URLs out of the print job.
+  const frame = document.createElement('iframe');
+  frame.id = printFrameId;
+  frame.title = 'Print document';
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${options.landscape ? 1122 : 794}px;height:1px;border:0;pointer-events:none`;
+  document.body.appendChild(frame);
 
-  const frameDoc = iframe.contentWindow?.document || iframe.contentDocument;
-  if (!frameDoc) {
-    window.print();
+  const printWindow = frame.contentWindow;
+  const printDocument = frame.contentDocument;
+  if (!printWindow || !printDocument) {
+    frame.remove();
+    toast.error('Could not open the print preview.');
     return;
   }
 
-  // Collect style tags and font stylesheets from parent document
-  const styleTags = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
-    .map((tag) => tag.outerHTML)
-    .join('\n');
+  printDocument.open();
+  printDocument.write('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
+  printDocument.close();
+  printDocument.documentElement.lang = document.documentElement.lang || 'en';
+  printDocument.title = title;
 
-  frameDoc.open();
-  frameDoc.write(`
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <base href="${window.location.origin}/" />
-        <title>${title}</title>
-        ${styleTags}
-        <style>
-          @page {
-            size: A4 portrait;
-            margin: ${(element.id === 'contract-document' || element.id === 'leave-slip-printable') ? '0' : '12mm 15mm'};
-          }
-          * {
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-            color-adjust: exact !important;
-          }
-          html, body {
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            font-family: 'Times New Roman', Times, serif;
-          }
-          .no-print {
-            display: none !important;
-          }
-          /* Ensure contract document has top space twice that of sides regardless of printer margin settings */
-          #contract-document {
-            width: 100% !important;
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 30mm 15mm 20mm 15mm !important;
-            border: none !important;
-            box-shadow: none !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            box-sizing: border-box !important;
-          }
-          /* Ensure leave out slip matches physical stationery margins */
-          #leave-slip-printable {
-            width: 100% !important;
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 20mm 15mm 20mm 15mm !important;
-            border: none !important;
-            box-shadow: none !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-            font-size: 11.5pt !important;
-            line-height: 1.6 !important;
-            box-sizing: border-box !important;
-          }
-          /* Other printable sheets stretch naturally */
-          #official-letter-paper,
-          .printable-sheet,
-          .printable-sheet-container {
-            width: 100% !important;
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            border: none !important;
-            box-shadow: none !important;
-            background: #ffffff !important;
-            color: #000000 !important;
-          }
-          /* Prevent awkward page breaks */
-          h1, h2, h3, h4 {
-            page-break-after: avoid;
-            break-after: avoid;
-          }
-          table, tr, td, th {
-            page-break-inside: avoid;
-            break-inside: avoid;
-          }
-          .signature-block, [style*="border-top"] {
-            page-break-inside: avoid;
-            break-inside: avoid;
-          }
-        </style>
-      </head>
-      <body>
-        ${element.outerHTML}
-      </body>
-    </html>
-  `);
-  frameDoc.close();
+  const base = printDocument.createElement('base');
+  base.href = document.baseURI;
+  printDocument.head.appendChild(base);
 
-  // Wait for images (e.g. school logo crest) to load before triggering print dialog
-  const images = frameDoc.querySelectorAll('img');
-  let loaded = 0;
-  const total = images.length;
+  const stylesLoaded = Array.from(document.head.querySelectorAll('style, link[rel="stylesheet"]'), (source) => {
+    const style = printDocument.importNode(source, true);
+    const loaded = style.tagName === 'LINK'
+      ? new Promise<void>((resolve) => {
+        style.addEventListener('load', () => resolve(), { once: true });
+        style.addEventListener('error', () => resolve(), { once: true });
+      })
+      : Promise.resolve();
+    printDocument.head.appendChild(style);
+    return loaded;
+  });
 
-  const trigger = () => {
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } catch (err) {
-      window.print();
+  const documentStyle = printDocument.createElement('style');
+  documentStyle.textContent = `@page { size: A4 ${options.landscape ? 'landscape' : 'portrait'}; margin: 0; }\n${printStyles}`;
+  printDocument.head.appendChild(documentStyle);
+
+  const paper = printDocument.createElement('main');
+  paper.className = options.table ? 'print-paper print-table' : 'print-paper';
+  const content = printDocument.importNode(element, true);
+  content.classList.add('print-content');
+
+  if (options.heading) {
+    const header = printDocument.createElement('header');
+    header.className = 'print-heading';
+    const heading = printDocument.createElement('h1');
+    heading.textContent = options.heading;
+    header.appendChild(heading);
+    if (options.details) {
+      const details = printDocument.createElement('p');
+      details.textContent = options.details;
+      header.appendChild(details);
     }
-  };
+    paper.appendChild(header);
+  }
 
-  if (total === 0) {
-    setTimeout(trigger, 150);
-  } else {
-    let fired = false;
-    const checkAllLoaded = () => {
-      loaded++;
-      if (loaded >= total && !fired) {
-        fired = true;
-        setTimeout(trigger, 150);
-      }
-    };
+  const images = Array.from(content.querySelectorAll('img'), (image) => {
+    image.loading = 'eager';
+    return image;
+  });
+  paper.appendChild(content);
+  printDocument.body.appendChild(paper);
 
-    images.forEach((img) => {
-      if (img.complete && img.naturalHeight !== 0) {
-        checkAllLoaded();
-      } else {
-        img.onload = checkAllLoaded;
-        img.onerror = checkAllLoaded;
-      }
-    });
+  let assetTimeout: number | undefined;
+  try {
+    await Promise.race([
+      Promise.all([...stylesLoaded, ...images.map((image) => image.decode().catch(() => {}))])
+        .then(() => printDocument.fonts.ready),
+      new Promise((resolve) => { assetTimeout = window.setTimeout(resolve, 3000); }),
+    ]);
+    if (!frame.isConnected) return;
 
-    // Fallback in case image takes longer
-    setTimeout(() => {
-      if (!fired) {
-        fired = true;
-        trigger();
-      }
-    }, 800);
+    printWindow.addEventListener('afterprint', () => frame.remove(), { once: true });
+    printWindow.focus();
+    printWindow.print();
+  } catch {
+    frame.remove();
+    toast.error('Could not open the print preview.');
+  } finally {
+    window.clearTimeout(assetTimeout);
   }
 }

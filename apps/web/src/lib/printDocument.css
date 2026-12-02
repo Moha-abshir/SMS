@@ -1,0 +1,153 @@
+/* Zero page margins suppress browser URL/date headers. Repeat the stationery
+   padding when the paper fragments so tables stay inside the printable area. */
+html, body {
+  height: auto !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: white !important;
+  color: #0f172a;
+  color-scheme: light;
+}
+
+.print-paper {
+  padding: 12mm 14mm;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  font: 10pt/1.4 Arial, sans-serif;
+}
+
+.print-paper:has(#contract-document) {
+  padding: 30mm 15mm 20mm;
+}
+
+.print-paper:has(#leave-slip-printable) {
+  padding: 20mm 15mm;
+}
+
+.print-content {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: white !important;
+}
+
+.print-content .no-print {
+  display: none !important;
+}
+
+.print-content :is([class*="overflow-"], [class*="max-h-"]),
+.print-content:is([class*="overflow-"], [class*="max-h-"]) {
+  overflow: visible !important;
+  max-height: none !important;
+}
+
+.print-content :is(.sticky, .fixed) {
+  position: static !important;
+}
+
+.print-content .truncate {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.print-paper :is(h1, h2, h3, h4, caption) {
+  break-after: avoid;
+}
+
+.print-paper :is(tr, .signature-block, [style*="border-top"]) {
+  break-inside: avoid;
+}
+
+.print-paper thead {
+  display: table-header-group;
+}
+
+.print-heading {
+  border-bottom: 2px solid #334155;
+  margin-bottom: 4mm;
+  padding-bottom: 2.5mm;
+  break-inside: avoid;
+  break-after: avoid;
+}
+
+.print-heading h1 {
+  font-size: 17pt;
+  font-weight: bold;
+}
+
+.print-heading p {
+  color: #334155;
+  margin-top: 1mm;
+}
+
+.print-table table {
+  width: 100% !important;
+  min-width: 0 !important;
+  border-collapse: collapse;
+}
+
+.print-table :is(th, td) {
+  min-width: 0 !important;
+  max-width: none !important;
+  width: auto !important;
+  padding: 1.5mm 1.25mm !important;
+  box-shadow: none !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.print-table th {
+  background: #f1f5f9;
+}
+
+.print-table thead svg {
+  display: none;
+}
+
+.print-content .text-slate-400 {
+  color: #475569;
+}
+
+#class-broadsheet table {
+  table-layout: fixed;
+}
+
+#class-broadsheet :is(th, td) {
+  padding: 1mm 0.5mm !important;
+}
+
+#class-broadsheet th {
+  font-size: 8pt;
+}
+
+#class-broadsheet th:first-child {
+  width: 12mm !important;
+}
+
+#class-broadsheet th:nth-child(2) {
+  width: 38mm !important;
+}
+
+#class-broadsheet th:nth-last-child(3) {
+  width: 20mm !important;
+}
+
+#class-broadsheet th:nth-last-child(2) {
+  width: 13mm !important;
+}
+
+#class-broadsheet th:last-child {
+  width: 23mm !important;
+}
+
+#class-broadsheet td .flex {
+  display: block;
+}
