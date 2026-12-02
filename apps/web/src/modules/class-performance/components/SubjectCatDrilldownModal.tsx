@@ -129,10 +129,17 @@ export const SubjectCatDrilldownModal: React.FC<SubjectCatDrilldownModalProps> =
               type="button"
               onClick={() => {
                 if (printRef.current) {
-                  printElement(printRef.current, `${className} - ${subjectName} CAT Breakdown`);
+                  const heading = `${className} – ${subjectName} CAT Breakdown`;
+                  printElement(printRef.current, heading, {
+                    heading,
+                    details: teacherName ? `Subject teacher: ${teacherName}` : undefined,
+                    landscape: true,
+                    table: true,
+                  });
                 }
               }}
               className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-[#162b4d] transition-colors"
+              disabled={loading || Boolean(error) || !subjectCats.length}
               title="Print CAT Marksheet"
             >
               <Printer className="w-4 h-4" />

@@ -310,11 +310,18 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  if (printRef.current) {
-                    printElement(printRef.current, `${data?.cat.className} - ${data?.cat.subjectName} CAT ${data?.cat.catNumber} Marksheet`);
+                  if (printRef.current && data) {
+                    const { cat } = data;
+                    const heading = `${cat.className} – ${cat.subjectName} CAT ${cat.catNumber} Marksheet`;
+                    printElement(printRef.current, heading, {
+                      heading,
+                      details: `Term ${cat.termNumber}, ${cat.academicYear}`,
+                      table: true,
+                    });
                   }
                 }}
                 className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-[#162b4d] transition-colors"
+                disabled={loading || Boolean(loadError) || !data}
                 title="Print Marksheet"
               >
                 <Printer className="w-4 h-4" />
@@ -497,12 +504,13 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                                 }
                               }}
                               placeholder="—"
-                              className={`w-20 h-8 px-2 text-center text-xs font-bold rounded-lg border transition-all ${
+                              className={`print:hidden w-20 h-8 px-2 text-center text-xs font-bold rounded-lg border transition-all ${
                                 hasVal
                                   ? 'border-sky-300 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-950/30 text-sky-900 dark:text-sky-100'
                                   : 'border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200'
                               } focus:outline-hidden focus:ring-1 focus:ring-sky-500`}
                             />
+                            <span className="hidden print:inline">{rawVal || '—'}</span>
                           </td>
 
                           {/* Normalized % */}
@@ -538,8 +546,9 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                               value={entry.remarks}
                               onChange={(e) => handleRemarkChange(learner.studentId, e.target.value)}
                               placeholder="Add optional remarks..."
-                              className="w-full h-7 px-2.5 text-xs rounded-md border border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
+                              className="print:hidden w-full h-7 px-2.5 text-xs rounded-md border border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
                             />
+                            <span className="hidden whitespace-pre-wrap print:inline">{entry.remarks}</span>
                           </td>
                         </tr>
                       );
