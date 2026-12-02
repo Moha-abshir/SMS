@@ -1176,12 +1176,14 @@ async function financeWorkspace(role = 'BURSAR', width = 390) {
     class: { name: 'Grade 6' },
     guardian: { fullName: 'Parent Finance' },
   };
+  await page.route('**/api/bursar/options', route=>route.fulfill({json:{success:true,data:{school:{schoolName:'Review school',currentAcademicYear:2026},classes:[],categories:[],terms:[{id:'term-one',year:2026,termNumber:1,isCurrent:true},{id:'term-two',year:2026,termNumber:2}]}}}));
   await page.route('**/api/finance/**', (route) => {
     const url = new URL(route.request().url());
     requests.push(url);
     let data = {};
     if (url.pathname.endsWith('/summary')) data = summary;
     if (url.pathname.endsWith('/learners')) data = [learner];
+    if (url.pathname.endsWith('/statement')) data={student:{id:learner.student.id,fullName:'Aisha Finance',className:'Grade 6'},period:{academicYear:Number(url.searchParams.get('academicYear')),termNumber:Number(url.searchParams.get('termNumber'))},account:{billCount:1,expectedAmount:'200.00',paidAmount:'100.00',arrearsBroughtForward:'0.00',advanceBroughtForward:'0.00',outstanding:'100.00',advanceForNextTerm:'0.00'},summary:{totalBalance:100,ledgerReconciles:true},ledger:[],bills:[],payments:[]};
     if (url.pathname.endsWith('/billing-preview'))
       data = {
         eligible: 2,
@@ -1360,10 +1362,7 @@ for (const failure of ['NETWORK', 'SERVER'])
           }),
         });
       });
-      await page.goto(origin + '/finance');
-      await page
-        .getByRole('button', { name: 'Record Fee Payment', exact: true })
-        .click();
+      await page.goto(origin + '/fee-payments');
       await page
         .getByPlaceholder('Type student name or KNEC assessment number...')
         .fill('Aisha');
@@ -1861,7 +1860,7 @@ for (const width of [390, 768, 1366]) {
         const actionBox=await actions.boundingBox(), statBox=await stats.boundingBox();
         assert.ok(actionBox.y+actionBox.height<=statBox.y, 'Shortcuts must appear before the financial stats');
         for (const [label,href] of [
-          ['Record fee payment','/finance'],['Record expense','/expenses'],
+          ['Record fee payment','/fee-payments'],['Record expense','/expenses'],
           ['Find learner balance','/learner-balances'],['View reports','/financial-reports'],
           ['Outstanding fees','/outstanding-fees'],['Other income','/other-income'],
           ['Fee structures','/fee-structures'],['Finance audit','/finance-audit'],
@@ -2206,6 +2205,267 @@ test("unbilled learner fees remain labelled previews with a scoped billing link"
       .filter({ visible: true })
       .first()
       .waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+for (const width of [390, 768, 1366])
+  for (const method of ["CASH", "MANUAL_MPESA"])
+    test(`dedicated fee payments record ${method} and issue a receipt (${width}px)`, async () => {
+      const { context, page, requests } = await financeWorkspace(
+        "BURSAR",
+        width,
+      );
+      const writes = [];
+      try {
+        await page.route("**/api/finance/payments", (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          const payload = route.request().postDataJSON();
+          writes.push(payload);
+          return route.fulfill({
+            json: {
+              success: true,
+              data: {
+                ...payload,
+                id: "receipt-payment",
+                receiptNumber: "REC-DEDICATED",
+                studentName: "Aisha Finance",
+                assessmentNumber: "KNEC-FIN",
+                paymentDate: "2026-12-02T09:00:00Z",
+                recordedByName: "Review Bursar",
+              },
+            },
+          });
+        });
+        await page.goto(origin + "/fee-payments");
+        await page
+          .getByRole("heading", {
+            name: "Record Fee Payment",
+            exact: true,
+            level: 1,
+          })
+          .waitFor();
+        const methods = page.getByRole("combobox", {
+          name: "Payment method",
+          exact: true,
+        });
+        assert.deepEqual(await methods.locator("option").allTextContents(), [
+          "Cash",
+          "M-Pesa",
+        ]);
+        assert.ok(
+          requests.every(
+            (url) =>
+              !url.pathname.endsWith("/summary") &&
+              !url.pathname.endsWith("/reconciliation"),
+          ),
+        );
+        await page
+          .getByPlaceholder("Type student name or KNEC assessment number...")
+          .fill("Aisha");
+        await page.getByRole("button", { name: /^Aisha Finance/ }).click();
+        await page
+          .getByRole("combobox", { name: "Payment term", exact: true })
+          .selectOption("2");
+        await page
+          .getByRole("spinbutton", { name: "Amount paid (KES)", exact: true })
+          .fill("100.50");
+        await methods.selectOption(method);
+        const confirm = page.getByRole("button", {
+          name: "Confirm & Issue Official Receipt",
+          exact: true,
+        });
+        await page.locator('button[type="submit"]:not([disabled])').waitFor();
+        if (method === "MANUAL_MPESA") {
+          await confirm.click();
+          assert.equal(writes.length, 0);
+          await page
+            .getByRole("textbox", {
+              name: "M-Pesa transaction code",
+              exact: true,
+            })
+            .fill(" ref123 ");
+        }
+        assert.equal(
+          await page
+            .getByRole("textbox", { name: "Payer name", exact: true })
+            .inputValue(),
+          "Parent Finance",
+        );
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        if (process.env.UI_REVIEW_DIR)
+          await page.screenshot({
+            path: `${process.env.UI_REVIEW_DIR}/fee-payment-${method}-${width}.png`,
+            fullPage: true,
+          });
+        await confirm.click();
+        const receipt = page.getByRole("dialog", {
+          name: "Official Fee Payment Receipt",
+          exact: true,
+        });
+        await receipt.getByText("REC-DEDICATED", { exact: true }).waitFor();
+        assert.equal(writes.length, 1);
+        assert.ok(writes[0].requestKey);
+        assert.equal(writes[0].paymentMethod, method);
+        assert.equal(writes[0].academicYear, 2026);
+        assert.equal(writes[0].termNumber, 2);
+        assert.equal(writes[0].amountPaid, "100.50");
+        assert.equal(
+          writes[0].mpesaRefCode,
+          method === "MANUAL_MPESA" ? "REF123" : undefined,
+        );
+        await receipt
+          .getByText(method === "CASH" ? "Cash" : "M-Pesa", { exact: true })
+          .waitFor();
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        if (process.env.UI_REVIEW_DIR)
+          await page.screenshot({
+            path: `${process.env.UI_REVIEW_DIR}/fee-receipt-${method}-${width}.png`,
+            fullPage: true,
+          });
+      } finally {
+        await context.close();
+      }
+    });
+
+test("dedicated fee payments reject unposted and mismatched learner account responses", async () => {
+  for (const mismatch of [false, true]) {
+    const { context, page } = await financeWorkspace();
+    try {
+      await page.route("**/api/finance/students/*/statement?*", (route) =>
+        route.fulfill({
+          json: {
+            success: true,
+            data: {
+              student: {
+                id: mismatch ? "wrong-learner" : "learner-finance",
+                fullName: "Aisha Finance",
+              },
+              period: { academicYear: 2026, termNumber: 1 },
+              account: {
+                billCount: 0,
+                expectedAmount: "6000.00",
+                paidAmount: "0.00",
+                outstanding: "6000.00",
+              },
+              summary: { ledgerReconciles: true },
+            },
+          },
+        }),
+      );
+      await page.goto(origin + "/fee-payments");
+      await page
+        .getByPlaceholder("Type student name or KNEC assessment number...")
+        .fill("Aisha");
+      await page.getByRole("button", { name: /^Aisha Finance/ }).click();
+      if (mismatch)
+        await page
+          .getByText(
+            "The server returned an unexpected response. Please retry.",
+            { exact: true },
+          )
+          .waitFor();
+      else
+        await page
+          .getByText(
+            "No bill has been posted for this learner and term. Review term billing before recording a payment.",
+            { exact: true },
+          )
+          .waitFor();
+      assert.equal(
+        await page
+          .getByRole("button", {
+            name: "Confirm & Issue Official Receipt",
+            exact: true,
+          })
+          .isDisabled(),
+        true,
+      );
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test("fee payment page keeps long references and large receipts readable on phones", async () => {
+  const { context, page } = await financeWorkspace("HEAD_TEACHER", 390);
+  try {
+    await page.route("**/api/finance/payments", (route) => {
+      const payload = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            ...payload,
+            id: "large-payment",
+            receiptNumber: "REC-2026-0001",
+            studentName: "Aisha Finance",
+            assessmentNumber: null,
+            paymentDate: "2026-12-02T12:00:00Z",
+          },
+        },
+      });
+    });
+    await page.goto(origin + "/fee-payments");
+    await page
+      .getByPlaceholder("Type student name or KNEC assessment number...")
+      .fill("Aisha");
+    await page.getByRole("button", { name: /^Aisha Finance/ }).click();
+    await page
+      .getByRole("combobox", { name: "Payment method", exact: true })
+      .selectOption("MANUAL_MPESA");
+    await page
+      .getByRole("textbox", { name: "M-Pesa transaction code", exact: true })
+      .fill("X".repeat(50));
+    await page
+      .getByRole("spinbutton", { name: "Amount paid (KES)", exact: true })
+      .fill("99999999.99");
+    await page.locator('button[type="submit"]:not([disabled])').waitFor();
+    await page
+      .getByRole("button", {
+        name: "Confirm & Issue Official Receipt",
+        exact: true,
+      })
+      .click();
+    const receipt = page.getByRole("dialog", {
+      name: "Official Fee Payment Receipt",
+      exact: true,
+    });
+    await receipt.getByText("KES 99,999,999.99", { exact: true }).waitFor();
+    await receipt.getByText("Not assigned", { exact: true }).waitFor();
+    assert.ok(await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test("a teacher cannot open the fee payment page", async () => {
+  const { context, page } = await workspace("TEACHER", 390);
+  try {
+    await page.goto(origin + "/fee-payments");
+    await page
+      .getByRole("heading", { name: "Permission Denied", exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Record Fee Payment", exact: true })
+        .count(),
+      0,
+    );
   } finally {
     await context.close();
   }

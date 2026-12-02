@@ -55,3 +55,13 @@ No push or deployment was performed for these changes.
 Fee-rate approval was removed on 2 December 2026: only the Head Teacher can save rates, and saving makes them effective for new bills and unbilled previews. Existing saved rates also work without the old approval metadata. Missing rates still block billing. Payment-reversal approval remains unchanged.
 
 The removal of separate fee approval passed the production build, all 31 API tests without skips, and 10 focused browser scenarios. The role checks cover Head Teacher saves and bursar read-only views at 390, 768 and 1366 pixels. Existing bill snapshots and legacy rates without approval metadata are covered by database tests. No configured school database records were changed, and no push was performed.
+
+## Recording fee payments
+
+The sidebar and Overview shortcut open `/fee-payments`, a dedicated payment page for the bursar and Head Teacher. Search by learner name or KNEC number, select a configured academic year/term, review the account balance and record Cash or M-Pesa. M-Pesa requires the completed transaction code; this page records a received payment and does not initiate an STK request.
+
+A posted bill and a valid account response are required before submitting. Unbilled previews link back to term billing. The confirmed receipt can be printed or saved as PDF. Payment history links preserve the chosen academic period. The former payment tab is removed from Financial Management, which retains billing, history, statements and reversal review.
+
+The existing request-key and reference protections remain active. Uncertain outcomes retain the request fingerprint/key for a safe retry; changing details requires reviewing history first. This journal stores no payer or payment details. Invalid or mismatched receipt responses keep the attempt unresolved. New fee payments accept only Cash/M-Pesa on the server; older bank, cheque or other receipts retain their original records.
+
+Payment-page verification passed the production build and all 31 API checks without skips. The full 62-test browser suite passed, followed by 14 final targeted checks after receipt polish. Coverage includes both methods at 390/768/1366 pixels, required M-Pesa references, one-receipt network retries, selected-period preservation, unposted/mismatched accounts, Head Teacher access, teacher denial, and long references/large receipt amounts on phones. Phone and desktop screenshots were reviewed. All financial mutation tests used disposable databases; nothing was pushed.
