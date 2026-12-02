@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
-import React, { useEffect, useState } from "react";
-import { SlidersHorizontal, ChevronDown, FileText } from "lucide-react";
+import React, { useEffect, useState, useId, useRef } from "react";
+import { createPortal } from "react-dom";
+import { SlidersHorizontal, ChevronDown, FileText, Info } from "lucide-react";
 import { useApiResource } from "../../hooks/useApiResource";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
@@ -13,6 +14,116 @@ import {
   fmt,
 } from "./FinanceWorkspaceParts";
 import { LearnerStatementContent } from "./LearnerStatementContent";
+
+const balanceHelp: Record<string, string> = {
+  arrearsBroughtForward:
+    "Unpaid fees from earlier terms. This amount is added to what the learner owes this term.",
+  advanceBroughtForward:
+    "Extra money paid in earlier terms. This amount reduces what the learner needs to pay this term.",
+};
+
+/** Render outside the scrolling table so the explanation cannot be clipped. */
+function BalanceLabel({ label, field }: { label: string; field: string }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const tooltip = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{
+    left: number;
+    top: number;
+    above: boolean;
+  } | null>(null);
+  const description = balanceHelp[field];
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelHide = () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+  };
+  const close = () => {
+    cancelHide();
+    setPosition(null);
+  };
+  const hide = () => {
+    cancelHide();
+    hideTimer.current = setTimeout(close, 150);
+  };
+  useEffect(() => () => cancelHide(), []);
+  const show = () => {
+    cancelHide();
+    const rect = trigger.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(260, window.innerWidth - 24);
+    const above = window.innerHeight - rect.bottom < 110;
+    setPosition({
+      left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
+      top: above ? rect.top - 8 : rect.bottom + 8,
+      above,
+    });
+  };
+  useEffect(() => {
+    if (!position) return;
+    const dismiss = (event: PointerEvent) => {
+      if (
+        !trigger.current?.contains(event.target as Node) &&
+        !tooltip.current?.contains(event.target as Node)
+      )
+        close();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [Boolean(position)]);
+  if (!description) return <>{label}</>;
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-describedby={position ? id : undefined}
+        className="inline-flex items-center gap-1 text-inherit [text-transform:inherit] focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") show();
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") hide();
+        }}
+        onFocus={show}
+        onBlur={close}
+        onClick={show}
+      >
+        <span>{label}</span>
+        <Info aria-hidden="true" className="h-3 w-3 shrink-0" />
+      </button>
+      {position &&
+        createPortal(
+          <div
+            ref={tooltip}
+            id={id}
+            role="tooltip"
+            onPointerEnter={cancelHide}
+            onPointerLeave={hide}
+            className="fixed z-[100] w-[260px] max-w-[calc(100vw-24px)] rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed text-slate-700 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            style={{
+              left: position.left,
+              top: position.top,
+              transform: position.above ? "translateY(-100%)" : undefined,
+            }}
+          >
+            {description}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 export function Balances({
   outstanding,
@@ -254,9 +365,13 @@ export function Balances({
                 <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 dark:bg-slate-950/40 dark:text-slate-400">
                   <tr>
                     <th className="px-3 py-3">Learner / KNEC</th>
-                    {amountFields.map(([label]) => (
+                    {amountFields.map(([label, field]) => (
                       <th key={label} className="max-w-32 px-2 py-3 text-right">
-                        {label}
+                        {balanceHelp[field] ? (
+                          <BalanceLabel label={label} field={field} />
+                        ) : (
+                          label
+                        )}
                       </th>
                     ))}
                     <th className="px-3 py-3">
@@ -331,7 +446,11 @@ export function Balances({
                     {amountFields.map(([label, key]) => (
                       <div key={key} className="min-w-0">
                         <dt className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
-                          {label}
+                          {balanceHelp[key] ? (
+                            <BalanceLabel label={label} field={key} />
+                          ) : (
+                            label
+                          )}
                         </dt>
                         <dd className="mt-1 break-words font-mono text-xs font-semibold">
                           {money(row[key])}
