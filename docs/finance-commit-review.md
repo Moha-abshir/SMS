@@ -43,7 +43,7 @@ Main files: `apps/api/src/modules/finance/financeRules.ts`, `apps/api/tests/fina
 
 ### 4. Fee preparation and approval — `9a74903`
 
-A bursar can prepare rates; a changed or concurrently edited rate needs another head review. Existing bills are not repriced.
+Only the Head Teacher can edit rates; the bursar can view them. A changed or concurrently edited rate needs another Head Teacher review. The fee page uses the configured current school year automatically. Existing bills are not repriced.
 
 Main files: `apps/api/src/modules/fee-structures/feeStructures.service.ts`, `apps/api/src/modules/fee-structures/feeStructures.controller.ts`, `apps/api/src/modules/fee-structures/feeStructures.routes.ts`, `apps/web/src/modules/finance/FeeStructureView.tsx`.
 
