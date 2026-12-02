@@ -21,14 +21,20 @@ export async function feeAccountProjection(f: AccountPeriod) {
     : null;
   const first = f.academicYear * 3 + (f.termNumber || 1),
     last = f.academicYear * 3 + (f.termNumber || 3);
-  const base = sql`WITH charge_totals AS (
+  const base = sql`WITH bill_receipts AS (
+    SELECT bill_id,sum(amount) paid FROM (
+      SELECT a.bill_id,a.amount FROM fee_payment_allocations a JOIN fee_payments p ON p.id=a.payment_id WHERE p.deleted_at IS NULL AND NOT p.is_reversed
+      UNION ALL SELECT p.bill_id,p.amount_paid FROM fee_payments p WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND NOT EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id)
+    ) received GROUP BY bill_id
+  ), charge_totals AS (
     SELECT b.student_id,
       coalesce(sum(b.net_amount) FILTER(WHERE t.year*3+t.term_number < ${first}),0) prior_charges,
       coalesce(sum(b.net_amount) FILTER(WHERE t.year*3+t.term_number BETWEEN ${first} AND ${last}),0) term_charges,
       count(*) FILTER(WHERE t.year*3+t.term_number BETWEEN ${first} AND ${last}) bill_count,
       sum(b.balance) stored_balance,
+      bool_and(b.paid_amount=coalesce(br.paid,0) AND b.balance=b.net_amount-b.paid_amount AND b.net_amount=b.billed_amount-b.waiver_amount) stored_consistent,
       count(*) history_count
-    FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
+    FROM student_bills b JOIN academic_terms t ON t.id=b.term_id LEFT JOIN bill_receipts br ON br.bill_id=b.id
     WHERE b.deleted_at IS NULL AND t.year*3+t.term_number <= ${last} GROUP BY b.student_id
   ), receipt_totals AS (
     SELECT p.student_id,
@@ -42,7 +48,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
       s.assessment_number AS "assessmentNumber",s.status,c.id AS "classId",c.name AS "className",c.level_category AS "levelCategory",
       g.full_name AS "guardianName",g.phone_number AS "guardianPhone",
       coalesce(ch.prior_charges,0)-coalesce(r.prior_paid,0) opening,
-      coalesce(ch.stored_balance,0) stored_balance,
+      coalesce(ch.stored_balance,0) stored_balance,coalesce(ch.stored_consistent,true) stored_consistent,
       coalesce(ch.term_charges,0) posted_expected,coalesce(r.term_paid,0) paid,
       coalesce(ch.bill_count,0)::int AS "billCount",
       CASE WHEN coalesce(ch.bill_count,0)>0 THEN ch.term_charges
@@ -61,12 +67,12 @@ export async function feeAccountProjection(f: AccountPeriod) {
     WHERE (s.deleted_at IS NULL AND s.status='ACTIVE' ${term ? sql`AND s.admission_date<=${term.endDate}::date` : sql``})
       OR ch.history_count>0 OR r.history_count>0
   ), accounts AS (
-    SELECT *,expected::text AS "expectedAmount",paid::text AS "paidAmount",opening::text AS "openingBalance",
+    SELECT *,greatest(opening-least(greatest(opening,0),paid),0)::text AS "previousBalance",greatest(opening+coalesce(expected,0)-paid-greatest(opening-least(greatest(opening,0),paid),0),0)::text AS "currentBalance",expected::text AS "expectedAmount",paid::text AS "paidAmount",opening::text AS "openingBalance",
       greatest(opening,0)::text AS "arrearsBroughtForward",greatest(-opening,0)::text AS "advanceBroughtForward",
       greatest(opening+coalesce(expected,0)-paid,0)::text AS outstanding,
       CASE WHEN expected IS NOT NULL THEN greatest(paid-opening-expected,0)::text END AS "advanceForNextTerm",
       (opening+posted_expected-paid)::text AS "postedClosingBalance",
-      (stored_balance=opening+posted_expected-paid) AS "recordsConsistent",
+      stored_consistent AS "recordsConsistent",
       (opening+coalesce(expected,0)-paid)::text AS "closingBalance",
       least(greatest(opening,0),paid)::text AS "paidToArrears",
       CASE WHEN expected IS NOT NULL THEN least(expected,greatest(paid-opening,0))::text END AS "appliedToTerm",

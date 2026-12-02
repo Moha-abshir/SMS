@@ -60,7 +60,7 @@ export class BursarService {
       ${f.maxBalance !== undefined ? sql`AND outstanding::numeric<=${money(cents(f.maxBalance,true))}::numeric` : sql``}`;
     const [items, total] = await Promise.all([
       db.execute(
-        sql`${base} SELECT *,"expectedAmount" AS expected,"paidAmount" AS paid,"advanceForNextTerm" AS credit FROM accounts ${where} ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
+        sql`${base} SELECT *,NOT EXISTS(SELECT 1 FROM(SELECT cb.term_id,greatest(cb.balance,0) balance,coalesce(sum(greatest(cb.balance,0)) OVER(ORDER BY ct.year,ct.term_number,cb.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) earlier,sum(greatest(-cb.balance,0)) OVER() credit FROM student_bills cb JOIN academic_terms ct ON ct.id=cb.term_id WHERE cb.student_id=accounts.id AND cb.deleted_at IS NULL AND ct.year*3+ct.term_number<=${f.academicYear*3+(f.termNumber||3)}) due WHERE greatest(due.balance-greatest(due.credit-due.earlier,0),0)>coalesce((SELECT max(d.approved_amount) FROM fee_deferrals d WHERE d.student_id=accounts.id AND d.term_id=due.term_id AND d.status='APPROVED' AND d.until_year*3+d.until_term>=${f.academicYear*3+(f.termNumber||3)}),0)) AS "carryApproved","expectedAmount" AS expected,"paidAmount" AS paid,"advanceForNextTerm" AS credit FROM accounts ${where} ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
       ),
       db.execute(sql`${base} SELECT count(*)::int total FROM accounts ${where}`),
     ]);
@@ -378,7 +378,7 @@ export class BursarService {
     f: Period & { limit: number; offset: number; search: string },
   ) {
     const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
-    const where = sql`WHERE a.entity_name IN ('fee_payments','student_bills','payment_reversals','fee_structures','expenses','other_income','expense_categories')
+    const where = sql`WHERE a.entity_name IN ('fee_payments','student_bills','payment_reversals','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals')
       AND extract(year FROM a.created_at AT TIME ZONE 'Africa/Nairobi')=${f.academicYear} ${range(sql`(a.created_at AT TIME ZONE 'Africa/Nairobi')::date`, f)}
       ${f.search ? sql`AND (a.action ILIKE ${pattern} OR concat_ws(' ',u.first_name,u.last_name) ILIKE ${pattern} OR a.entity_id::text ILIKE ${pattern})` : sql``}`;
     const [items, total] = await Promise.all([

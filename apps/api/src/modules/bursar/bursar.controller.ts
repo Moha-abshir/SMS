@@ -8,7 +8,7 @@ import {
   periodFilters,
   validateAttachment,
 } from "./bursar.rules.js";
-import { FinanceValidationError } from "../finance/financeRules.js";
+import { currentFinanceTerm, FinanceValidationError } from "../finance/financeRules.js";
 import { logServerError } from "../../utils/publicError.js";
 
 type Action = (req: Request) => Promise<unknown>;
@@ -41,9 +41,13 @@ export class BursarController {
   static exportBalances = bursarRead((req) =>
     BursarService.exportBalances(balanceFilters.parse(req.query)),
   );
-  static balances = bursarRead((req) =>
-    BursarService.balances(balanceFilters.parse(req.query)),
-  );
+  static balances = bursarRead(async(req) => {
+    const term=await currentFinanceTerm();
+    if((req.query.academicYear!==undefined&&Number(req.query.academicYear)!==term.year)||(req.query.termNumber!==undefined&&Number(req.query.termNumber)!==term.termNumber))throw new FinanceValidationError('Learner balances use the current school term. Reload this page.');
+    if(req.query.currentTermId && req.query.currentTermId!==term.id)throw new FinanceValidationError('The school term changed. Refresh the current period.');
+    const result=await BursarService.balances(balanceFilters.parse({...req.query,academicYear:term.year,termNumber:term.termNumber}));
+    return {...result,period:term};
+  });
   static report = bursarRead((req) =>
     BursarService.report(periodFilters.parse(req.query)),
   );

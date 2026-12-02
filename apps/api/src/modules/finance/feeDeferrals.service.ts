@@ -1,0 +1,131 @@
+import { db } from "../../config/db.js";
+import { sql } from "@school/shared";
+import {
+  currentFinanceTerm,
+  billDebts,
+  type FinanceTransaction,
+  cents,
+  money,
+  financeAudit,
+  FinanceValidationError,
+} from "./financeRules.js";
+export class FeeDeferralsService {
+  static async options(studentId: string) {
+    const term = await currentFinanceTerm();
+    const rows = await db.execute(
+      sql`SELECT b.id,b.term_id AS "termId",t.year,t.term_number AS "termNumber",b.balance::text,(SELECT d.status FROM fee_deferrals d WHERE d.student_id=b.student_id AND d.term_id=b.term_id ORDER BY d.created_at DESC,d.id DESC LIMIT 1) status FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id=${studentId}::uuid AND b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber} ORDER BY b.id`,
+    );
+    return billDebts(rows as any[])
+      .filter((b) => b.dueMinor > 0)
+      .map((b) => ({ ...b, amount: money(b.dueMinor) }));
+  }
+  private static async debts(
+    tx: FinanceTransaction,
+    studentId: string,
+    current: { year: number; termNumber: number },
+  ) {
+    const rows = await tx.execute(
+      sql`SELECT b.id,b.term_id AS "termId",t.year,t.term_number AS "termNumber",b.balance::text FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id=${studentId}::uuid AND b.deleted_at IS NULL AND t.year*3+t.term_number<=${current.year * 3 + current.termNumber} ORDER BY b.id FOR UPDATE OF b`,
+    );
+    return billDebts(rows as any[]);
+  }
+  static async list(offset = 0) {
+    const term = await currentFinanceTerm();
+    const items = await db.execute(
+      sql`WITH raw AS(SELECT b.student_id,b.term_id,greatest(b.balance,0) positive,coalesce(sum(greatest(b.balance,0)) OVER(PARTITION BY b.student_id ORDER BY t.year,t.term_number,b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) earlier,sum(greatest(-b.balance,0)) OVER(PARTITION BY b.student_id) credit FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber}),debt AS(SELECT *,greatest(positive-greatest(credit-earlier,0),0) due FROM raw) SELECT d.id,d.student_id AS "studentId",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "learnerName",g.full_name AS "parentName",t.year,t.term_number AS "termNumber",d.amount::text AS "requestedAmount",d.approved_amount::text AS "approvedAmount",debt.due::text AS amount,d.status,d.reason,d.until_year AS "untilYear",d.until_term AS "untilTerm",d.decision_reason AS "decisionReason",count(*) OVER()::int total FROM fee_deferrals d JOIN students s ON s.id=d.student_id JOIN guardians g ON g.id=s.primary_guardian_id JOIN academic_terms t ON t.id=d.term_id JOIN debt ON debt.student_id=d.student_id AND debt.term_id=d.term_id ORDER BY (d.status='PENDING') DESC,d.created_at DESC,d.id LIMIT 25 OFFSET ${offset}`,
+    );
+    return { items, total: items[0]?.total || 0, currentTerm: term };
+  }
+  static async request(
+    studentId: string,
+    termId: string,
+    reason: string | undefined,
+    actorId: string,
+  ) {
+    return db.transaction(async (tx) => {
+      const current = await currentFinanceTerm(tx, true);
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`deferral:${studentId}:${termId}`},0))`,
+      );
+      const bill = (await this.debts(tx, studentId, current)).find(
+        (b) => b.termId === termId && b.dueMinor > 0,
+      );
+      if (!bill)
+        throw new FinanceValidationError(
+          "No unpaid posted fee is available for this term.",
+        );
+      const [pending] = await tx.execute(
+        sql`SELECT * FROM fee_deferrals WHERE student_id=${studentId}::uuid AND term_id=${termId}::uuid AND status='PENDING'`,
+      );
+      if (pending) return pending;
+      const [row] = await tx.execute(
+        sql`INSERT INTO fee_deferrals(student_id,term_id,amount,reason,requested_by_id) VALUES(${studentId}::uuid,${termId}::uuid,${money(bill.dueMinor)},${reason?.trim() || null},${actorId}::uuid) RETURNING *`,
+      );
+      await financeAudit(
+        tx,
+        actorId,
+        "FEE_CARRY_REQUESTED",
+        "fee_deferrals",
+        String(row.id),
+        null,
+        row,
+      );
+      return row;
+    });
+  }
+  static async decide(
+    id: string,
+    approve: boolean,
+    expectedAmount: string,
+    reason: string | undefined,
+    actorId: string,
+    role: string,
+    expectedPeriod?: string,
+  ) {
+    if (role !== "HEAD_TEACHER")
+      throw Object.assign(
+        new Error("Only the Head Teacher can approve carry-forward."),
+        { status: 403 },
+      );
+    return db.transaction(async (tx) => {
+      const current = await currentFinanceTerm(tx, true);
+      if (expectedPeriod && expectedPeriod !== current.id)
+        throw new FinanceValidationError(
+          "The school term changed. Refresh and review the request.",
+        );
+      const untilYear = current.year + (current.termNumber === 3 ? 1 : 0),
+        untilTerm = (current.termNumber % 3) + 1;
+      const [row] = await tx.execute(
+        sql`SELECT * FROM fee_deferrals WHERE id=${id}::uuid FOR UPDATE`,
+      );
+      if (!row || row.status !== "PENDING")
+        throw new FinanceValidationError(
+          "This request has already been decided or is unavailable.",
+        );
+      const bill = (await this.debts(tx, String(row.student_id), current)).find(
+        (b) => b.termId === row.term_id,
+      );
+      if (approve && (!bill || bill.dueMinor <= 0))
+        throw new FinanceValidationError(
+          "These fees have already been cleared. Refresh the requests.",
+        );
+      if (approve && bill!.dueMinor !== cents(expectedAmount))
+        throw new FinanceValidationError(
+          "The balance changed. Refresh and review the remaining amount.",
+        );
+      const [saved] = await tx.execute(
+        sql`UPDATE fee_deferrals SET until_year=${approve ? untilYear : null},until_term=${approve ? untilTerm : null},status=${approve ? "APPROVED" : "REJECTED"},approved_amount=${approve ? money(bill!.dueMinor) : null},decided_by_id=${actorId}::uuid,decided_at=now(),decision_reason=${reason?.trim() || null} WHERE id=${id}::uuid RETURNING *`,
+      );
+      await financeAudit(
+        tx,
+        actorId,
+        approve ? "FEE_CARRY_APPROVED" : "FEE_CARRY_REJECTED",
+        "fee_deferrals",
+        id,
+        row,
+        saved,
+      );
+      return saved;
+    });
+  }
+}
