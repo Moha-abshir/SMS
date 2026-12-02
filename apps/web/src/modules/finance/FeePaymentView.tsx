@@ -26,11 +26,11 @@ export function FeePaymentView() {
     [result, setResult] = useState<any>(null),
     [receipt, setReceipt] = useState<any>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 300);
+    const timer = setTimeout(() => setQuery(search.trim()), 1000);
     return () => clearTimeout(timer);
   }, [search]);
   const lookup = useApiResource<any[]>(
-    query.length >= 2
+    query.length >= 2 && !parent
       ? `/api/finance/${mode === "parent" ? "parents" : "learners"}?search=${encodeURIComponent(query)}`
       : null,
     (v) =>

@@ -2802,3 +2802,79 @@ test('student search rejects a stale family link and can switch back to parent s
     await context.close();
   }
 });
+
+for (const mode of ['parent', 'student'])
+  test(`fee ${mode} search waits for one idle second and cancels pending typing`, async () => {
+    const { context, page, parent } = await parentPaymentWorkspace();
+    const requests = [];
+    try {
+      const endpoint = mode === 'parent' ? 'parents' : 'learners';
+      await page.route(`**/api/finance/${endpoint}?*`, (route) => {
+        requests.push(
+          new URL(route.request().url()).searchParams.get('search'),
+        );
+        return route.fulfill({
+          json: {
+            success: true,
+            data:
+              mode === 'parent'
+                ? [parent]
+                : [
+                    {
+                      student: {
+                        id: 'learner-finance',
+                        firstName: 'Aisha',
+                        lastName: 'Finance',
+                      },
+                      guardian: parent,
+                      class: { name: 'Grade 6' },
+                    },
+                  ],
+          },
+        });
+      });
+      await page.clock.install({time:new Date('2026-12-02T10:00:00Z')});
+      await page.goto(origin + '/fee-payments');
+      await page
+        .getByRole('textbox', { name: 'Parent name or phone', exact: true })
+        .waitFor();
+      await page.clock.pauseAt(new Date('2026-12-02T10:01:00Z'));
+      if (mode === 'student')
+        await page
+          .getByRole('button', {
+            name: 'Search for the student instead',
+            exact: true,
+          })
+          .click();
+      const input = page.getByRole('textbox', {
+        name:
+          mode === 'parent'
+            ? 'Parent name or phone'
+            : 'Student name or KNEC assessment number',
+        exact: true,
+      });
+      await input.fill('Pa');
+      await page.clock.runFor(600);
+      assert.deepEqual(requests, []);
+      await input.fill('Pare');
+      await page.clock.runFor(600);
+      assert.deepEqual(requests, []);
+      await input.fill('Parent');
+      await page.clock.runFor(999);
+      assert.deepEqual(requests, []);
+      await page.clock.runFor(1);
+      await page
+        .getByRole('button', {
+          name: mode === 'parent' ? /^Parent Finance/ : /^Aisha Finance/,
+        })
+        .waitFor();
+      assert.deepEqual(requests, ['Parent']);
+      await input.fill('Parent X');
+      await page.clock.runFor(600);
+      await input.fill('');
+      await page.clock.runFor(1500);
+      assert.deepEqual(requests, ['Parent']);
+    } finally {
+      await context.close();
+    }
+  });
