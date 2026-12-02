@@ -107,6 +107,34 @@ export function FeeReceiptModal({ receipt, school, onClose }: any) {
             </p>
           )}
           {/* Amount Box */}
+          {receipt.parentPaymentId && (
+            <p className="text-xs text-slate-500">
+              This receipt records this learner’s share of the parent’s payment.
+            </p>
+          )}
+          {!!receipt.allocations?.length && (
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <h3 className="text-xs font-semibold">
+                Payment allocation — older fees first
+              </h3>
+              {receipt.allocations.map((a: any, i: number) => (
+                <p
+                  key={i}
+                  className="flex flex-wrap justify-between gap-2 text-xs"
+                >
+                  <span>
+                    Term {a.termNumber} / {a.year}
+                  </span>
+                  <strong>
+                    {Number(a.amount).toLocaleString("en-KE", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </strong>
+                </p>
+              ))}
+            </div>
+          )}
           <div className="p-4 bg-sky-50/70 border border-sky-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-sky-800">
               Amount Received
