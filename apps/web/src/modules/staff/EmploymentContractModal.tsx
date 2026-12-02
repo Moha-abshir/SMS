@@ -95,42 +95,6 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
 
   return (
     <>
-      {/* Print-only stylesheet — fallback for direct browser print shortcut */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden;
-          }
-          #contract-document,
-          #contract-document * {
-            visibility: visible;
-          }
-          #contract-document {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 30mm 15mm 20mm 15mm !important;
-            border: none !important;
-            box-shadow: none !important;
-            background: white !important;
-            color: black !important;
-            font-size: 11pt !important;
-            line-height: 1.45 !important;
-            box-sizing: border-box !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-        }
-      `}</style>
-
       {/* Full-screen modal overlay */}
       {/* Full-screen modal overlay */}
       <div

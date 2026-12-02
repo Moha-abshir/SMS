@@ -114,45 +114,6 @@ export const OfficialLetterView: React.FC = () => {
       transition={{ duration: 0.2 }}
       className="workspace-page max-w-5xl mx-auto"
     >
-      {/* Print CSS isolation styles */}
-      <style>{`
-        @media print {
-          body * {
-            visibility: hidden;
-          }
-          #official-letter-print-root, #official-letter-print-root * {
-            visibility: visible;
-          }
-          #official-letter-print-root {
-            position: fixed !important;
-            inset: 0 !important;
-            top: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            bottom: 0 !important;
-            z-index: 999999 !important;
-            background: white !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-          #official-letter-paper {
-            max-width: 100% !important;
-            margin: 0 !important;
-            padding: 12mm 16mm !important;
-            border: none !important;
-            box-shadow: none !important;
-            background: white !important;
-          }
-          .no-print {
-            display: none !important;
-          }
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-        }
-      `}</style>
-
       {/* Header Banner */}
       <WorkspaceHeader icon={FileText} title="Official Letters" description="Draft school letters and browse saved correspondence.">
 <button
@@ -397,7 +358,7 @@ export const OfficialLetterView: React.FC = () => {
               </div>
 
               {/* Footer Signature & School Stamp Block */}
-              <div className="pt-8 border-t border-slate-200 grid grid-cols-2 gap-6 text-xs text-slate-900">
+              <div className="signature-block pt-8 border-t border-slate-200 grid grid-cols-2 gap-6 text-xs text-slate-900">
                 <div className="space-y-1">
                   <p className="font-semibold">Yours faithfully,</p>
                   <div className="pt-8">
