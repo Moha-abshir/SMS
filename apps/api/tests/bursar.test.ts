@@ -118,9 +118,11 @@ test(
       await db.insert(schema.academicTerms).values({
         year,
         termNumber: 1,
+        isCurrent:true,
         startDate: "2026-01-01",
         endDate: "2026-04-01",
       });
+      await db.insert(schema.systemSettings).values({currentAcademicYear:year});
       const f = { academicYear: year, termNumber: 1 };
       const category = await S.category(`Category ${suffix}`, "Test", user.id);
       const entry = entryInput.parse({

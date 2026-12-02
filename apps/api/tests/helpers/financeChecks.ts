@@ -66,7 +66,7 @@ export async function financeChecks(f: {
         { ...base, requestKey: randomUUID(), termNumber: 9 },
         teacherId,
       ),
-    /explicit/,
+    /current academic term/,
   );
   await assert.rejects(
     () =>
@@ -74,7 +74,7 @@ export async function financeChecks(f: {
         { ...base, requestKey: randomUUID(), academicYear: 2190 },
         teacherId,
       ),
-    /not been configured/,
+    /not been configured|current academic term/,
   );
   await assert.rejects(
     () =>
@@ -185,7 +185,7 @@ export async function financeChecks(f: {
         { ...base, requestKey: randomUUID() },
         teacherId,
       ),
-    /reconcile this bill/,
+    /reconcile this bill|reconcile before/,
   );
   await db
     .update(s.studentBills)
@@ -308,7 +308,7 @@ export async function financeChecks(f: {
         { ...base, studentId: late.id, requestKey: randomUUID() },
         teacherId,
       ),
-    /No bill exists/,
+    /No unpaid posted bill|Overpayments/,
   );
   const [oldTerm] = await db
     .insert(s.academicTerms)
@@ -334,26 +334,11 @@ export async function financeChecks(f: {
       balance: '10.00',
     })
     .returning();
-  const oldPayment = await FinanceService.recordPayment(
-    {
-      ...base,
-      academicYear: 2001,
-      termNumber: 1,
-      billId: oldBill.id,
-      requestKey: randomUUID(),
-    },
-    teacherId,
-  );
-  assert.equal(oldPayment.academicYear, 2001);
-  assert.equal(
-    (
-      await FinanceService.getStudentStatement(learnerId, {
-        academicYear: 2001,
-        termNumber: 1,
-      })
-    ).payments.length,
-    1,
-  );
+  const oldPayment = await FinanceService.recordPayment({...base,studentId:learnerId,billId:oldBill.id,requestKey:randomUUID()},teacherId);
+  assert.equal(oldPayment.academicYear,term.year);
+  const [settledOld]=await db.select().from(s.studentBills).where(s.eq(s.studentBills.id,oldBill.id));
+  // The old bill is settled first even though cash is recorded in the current school term.
+  assert.equal(settledOld.paidAmount,base.amountPaid);
   const coverage = await FinanceService.previewBilling(
     term.year,
     term.termNumber,

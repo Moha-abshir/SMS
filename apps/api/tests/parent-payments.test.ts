@@ -1,0 +1,642 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import postgres from "postgres";
+import * as s from "@school/shared";
+import { db } from "../src/config/db.js";
+import { ParentPaymentsService as P } from "../src/modules/finance/parentPayments.service.js";
+import { FeeDeferralsService as D } from "../src/modules/finance/feeDeferrals.service.js";
+import { FinanceService as F } from "../src/modules/finance/finance.service.js";
+import { BursarService } from "../src/modules/bursar/bursar.service.js";
+
+test(
+  "parent payments allocate oldest debt, reject excess and retain separate child receipts",
+  { skip: !process.env.PARENT_PAYMENT_TEST_DATABASE_URL, timeout: 120000 },
+  async (t) => {
+    const client = postgres(process.env.PARENT_PAYMENT_TEST_DATABASE_URL!, {
+      max: 10,
+    });
+    let queries = 0;
+    const local = s.drizzle(client, {
+      logger: {
+        logQuery() {
+          queries++;
+        },
+      },
+    });
+    const methods = [
+      "select",
+      "insert",
+      "update",
+      "delete",
+      "execute",
+      "transaction",
+    ] as const;
+    const originals = new Map(methods.map((k) => [k, db[k]]));
+    for (const k of methods)
+      (db as any)[k] = (local[k] as Function).bind(local);
+    try {
+      const suffix = randomUUID().slice(0, 8);
+      const [role] = await db
+        .insert(s.roles)
+        .values({ name: "FAMILY_" + suffix })
+        .returning();
+      const makeUser = async (label: string) =>
+        (
+          await db
+            .insert(s.users)
+            .values({
+              roleId: role.id,
+              email: label + suffix + "@example.test",
+              firstName: label,
+              lastName: "Family",
+              nationalId: label + suffix,
+              phoneNumber: label + suffix,
+              passwordHash: "fixture",
+            })
+            .returning()
+        )[0];
+      const head = await makeUser("Head"),
+        bursar = await makeUser("Bursar");
+      await db.insert(s.systemSettings).values({ currentAcademicYear: 2026 });
+      const terms = await db
+        .insert(s.academicTerms)
+        .values([
+          {
+            year: 2026,
+            termNumber: 1,
+            startDate: "2026-01-01",
+            endDate: "2026-04-01",
+          },
+          {
+            year: 2026,
+            termNumber: 2,
+            startDate: "2026-05-01",
+            endDate: "2026-08-01",
+            isCurrent: true,
+          },
+        ])
+        .returning();
+      const parents = await db
+        .insert(s.guardians)
+        .values([
+          {
+            fullName: "Parent One",
+            phoneNumber: suffix + "1",
+            idNumber: suffix + "1",
+          },
+          {
+            fullName: "Parent Two",
+            phoneNumber: suffix + "2",
+            idNumber: suffix + "2",
+          },
+        ])
+        .returning();
+      const [cls] = await db
+        .insert(s.classes)
+        .values({ name: "PP1", numericOrder: 2, levelCategory: "PPE" })
+        .returning();
+      const children = await db
+        .insert(s.students)
+        .values(
+          ["Aisha", "Ali", "Foreign"].map((name, i) => ({
+            firstName: name,
+            lastName: "Family",
+            gender: "FEMALE" as const,
+            primaryGuardianId: parents[i === 2 ? 1 : 0].id,
+            classId: cls.id,
+            admissionDate: "2026-01-01",
+          })),
+        )
+        .returning();
+      await db.insert(s.feeStructures).values({
+        termId: terms[1].id,
+        levelCategory: "PPE",
+        totalAmount: "7000.00",
+      });
+      const bill = async (
+        index: number,
+        term: number,
+        amount: string,
+        paid = "0.00",
+      ) =>
+        (
+          await db
+            .insert(s.studentBills)
+            .values({
+              studentId: children[index].id,
+              termId: terms[term - 1].id,
+              title: `Term ${term}`,
+              billedAmount: amount,
+              netAmount: amount,
+              paidAmount: paid,
+              balance: (Number(amount) - Number(paid)).toFixed(2),
+            })
+            .returning()
+        )[0];
+      const aOld = await bill(0, 1, "6000.00", "2000.00"),
+        aCurrent = await bill(0, 2, "7000.00"),
+        bOld = await bill(1, 1, "3000.00"),
+        bCurrent = await bill(1, 2, "7000.00");
+      await bill(2, 2, "7000.00");
+      await db.insert(s.feePayments).values({
+        studentId: children[0].id,
+        billId: aOld.id,
+        receiptNumber: "LEGACY-" + suffix,
+        amountPaid: "2000.00",
+        paymentMethod: "CASH",
+        paidBy: "Parent One",
+        academicYear: 2026,
+        termNumber: 1,
+        recordedById: bursar.id,
+      });
+      const input = (
+        entries: { studentId: string; amountPaid: string }[],
+        extra: any = {},
+      ) => ({
+        requestKey: randomUUID(),
+        parentId: parents[0].id,
+        currentTermId: terms[1].id,
+        paymentMethod: "CASH",
+        entries,
+        ...extra,
+      });
+      const balances = async () =>
+        db.select().from(s.studentBills).orderBy(s.studentBills.id);
+      let partial: any,
+        second: any,
+        family: any,
+        initialQueries = 0;
+      await t.test(
+        "parent lookup returns only related children and distinguishes prior/current fees",
+        async () => {
+          const found = await P.search("Parent One");
+          assert.equal(found.length, 1);
+          const ctx = await P.context(parents[0].id);
+          assert.equal(ctx.children.length, 2);
+          const a = ctx.children.find((c: any) => c.id === children[0].id)!;
+          assert.equal(a.previousBalance, "4000.00");
+          assert.equal(a.currentBalance, "7000.00");
+          assert.equal(a.maxPayable, "11000.00");
+        },
+      );
+      await t.test(
+        "carry-forward requires the Head Teacher and permits an omitted reason",
+        async () => {
+          const request = await D.request(
+            children[0].id,
+            terms[0].id,
+            undefined,
+            bursar.id,
+          );
+          assert.equal(request.reason, null);
+          await assert.rejects(
+            () =>
+              D.decide(
+                String(request.id),
+                true,
+                "4000.00",
+                undefined,
+                bursar.id,
+                "BURSAR",
+              ),
+            /Only the Head/,
+          );
+          await D.decide(
+            String(request.id),
+            true,
+            "4000.00",
+            undefined,
+            head.id,
+            "HEAD_TEACHER",
+          );
+          assert.equal(
+            (await balances()).find((b) => b.id === aOld.id)!.balance,
+            "4000.00",
+          );
+        },
+      );
+      await t.test(
+        "partial cash clears prior debt without touching current fees",
+        async () => {
+          const before = queries;
+          partial = await P.record(
+            input([{ studentId: children[0].id, amountPaid: "1500.00" }], {
+              paidBy: "Forged payer",
+            }),
+            bursar.id,
+          );
+          initialQueries = queries - before;
+          assert.equal(partial.receipts[0].paidBy, "Parent One");
+          assert.equal(partial.receipts[0].allocations.length, 1);
+          assert.equal(partial.receipts[0].allocations[0].termNumber, 1);
+          const rows = await balances();
+          assert.equal(rows.find((b) => b.id === aOld.id)!.balance, "2500.00");
+          assert.equal(
+            rows.find((b) => b.id === aCurrent.id)!.paidAmount,
+            "0.00",
+          );
+          second = await P.record(
+            input([{ studentId: children[0].id, amountPaid: "3500.00" }]),
+            bursar.id,
+          );
+          assert.deepEqual(
+            second.receipts[0].allocations.map((a: any) => a.amount),
+            ["2500.00", "1000.00"],
+          );
+        },
+      );
+      await t.test(
+        "one M-Pesa payment creates two child receipts, exactly one cash total and stable retries",
+        async () => {
+          const payload = input(
+            [
+              { studentId: children[0].id, amountPaid: "2000.00" },
+              { studentId: children[1].id, amountPaid: "5000.00" },
+            ],
+            {
+              paymentMethod: "MANUAL_MPESA",
+              mpesaRefCode: " FAMILY" + suffix + " ",
+            },
+          );
+          const attempts = await Promise.all(
+            Array.from({ length: 6 }, () => P.record(payload, bursar.id)),
+          );
+          family = attempts[0];
+          assert.equal(new Set(attempts.map((a) => a.id)).size, 1);
+          assert.equal(family.receipts.length, 2);
+          assert.equal(
+            new Set(family.receipts.map((r: any) => r.receiptNumber)).size,
+            2,
+          );
+          assert.equal(family.amount, "7000.00");
+          assert.equal(
+            new Set(family.receipts.map((r: any) => String(r.paymentDate)))
+              .size,
+            1,
+          );
+          const receiptB = family.receipts.find(
+            (r: any) => r.studentId === children[1].id,
+          )!;
+          assert.deepEqual(
+            receiptB.allocations.map((a: any) => a.amount),
+            ["3000.00", "2000.00"],
+          );
+          assert.equal(
+            (
+              await P.record(
+                { ...payload, requestKey: randomUUID() },
+                bursar.id,
+              )
+            ).id,
+            family.id,
+          );
+          await assert.rejects(
+            () =>
+              P.record(
+                {
+                  ...payload,
+                  entries: [{ studentId: children[0].id, amountPaid: "1.00" }],
+                },
+                bursar.id,
+              ),
+            /request key/,
+          );
+          const totals = await F.getFinancialSummary(2026, 2);
+          assert.equal(totals.totalCollected, 12000);
+          assert.equal(totals.totalOutstanding, 16000);
+        },
+      );
+      await t.test(
+        "excess, cross-parent children and stale periods roll back the whole parent payment",
+        async () => {
+          const before = await balances();
+          const count = (await db.select().from(s.feePayments)).length;
+          await assert.rejects(
+            () =>
+              P.record(
+                input([
+                  { studentId: children[0].id, amountPaid: "4000.01" },
+                  { studentId: children[1].id, amountPaid: "1.00" },
+                ]),
+                bursar.id,
+              ),
+            /Overpayments/,
+          );
+          await assert.rejects(
+            () =>
+              P.record(
+                input([
+                  { studentId: children[0].id, amountPaid: "1.00" },
+                  { studentId: children[2].id, amountPaid: "1.00" },
+                ]),
+                bursar.id,
+              ),
+            /not linked/,
+          );
+          await assert.rejects(
+            () =>
+              P.record(
+                input([{ studentId: children[0].id, amountPaid: "1.00" }], {
+                  currentTermId: terms[0].id,
+                }),
+                bursar.id,
+              ),
+            /term changed/,
+          );
+          assert.deepEqual(await balances(), before);
+          assert.equal((await db.select().from(s.feePayments)).length, count);
+        },
+      );
+      await t.test(
+        "concurrent payments cannot overpay the same learner",
+        async () => {
+          const results = await Promise.allSettled(
+            [1, 2].map(() =>
+              P.record(
+                input([{ studentId: children[0].id, amountPaid: "3000.00" }]),
+                bursar.id,
+              ),
+            ),
+          );
+          assert.equal(
+            results.filter((r) => r.status === "fulfilled").length,
+            1,
+          );
+          assert.equal(
+            (await balances()).find((b) => b.id === aCurrent.id)!.balance,
+            "1000.00",
+          );
+        },
+      );
+      await t.test(
+        "reversing one child receipt restores its allocations without changing siblings",
+        async () => {
+          const receipt = family.receipts.find(
+            (r: any) => r.studentId === children[0].id,
+          )!;
+          const request = await F.requestReversal(
+            receipt.id,
+            "Wrong amount",
+            bursar.id,
+          );
+          await F.approveReversal(request.id, head.id, "HEAD_TEACHER");
+          const rows = await balances();
+          assert.equal(
+            rows.find((b) => b.id === aCurrent.id)!.balance,
+            "3000.00",
+          );
+          assert.equal(
+            rows.find((b) => b.id === bCurrent.id)!.balance,
+            "5000.00",
+          );
+          assert.equal(rows.find((b) => b.id === aOld.id)!.balance, "0.00");
+          const statement = await F.getStudentStatement(children[0].id, {
+            academicYear: 2026,
+            termNumber: 2,
+          });
+          assert.equal(statement.summary.ledgerReconciles, true);
+          assert.equal(statement.summary.totalBalance, 3000);
+          assert.ok(statement.ledger.some((r) => r.allocations.length === 2));
+          const reconciliation = await F.reconciliation(2026, 2);
+          assert.equal(reconciliation.mismatchCount, 0);
+          assert.equal(reconciliation.unlinkedPayments, 0);
+        },
+      );
+      await t.test(
+        "approval is a permission, never a charge/payment, and stale balances require review",
+        async () => {
+          const request = await D.request(
+            children[1].id,
+            terms[1].id,
+            "",
+            bursar.id,
+          );
+          await assert.rejects(
+            () =>
+              D.decide(
+                String(request.id),
+                true,
+                "7000.00",
+                "",
+                head.id,
+                "HEAD_TEACHER",
+              ),
+            /balance changed/,
+          );
+          const before = (await db.select().from(s.feePayments)).length;
+          await D.decide(
+            String(request.id),
+            true,
+            "5000.00",
+            undefined,
+            head.id,
+            "HEAD_TEACHER",
+          );
+          assert.equal((await db.select().from(s.feePayments)).length, before);
+          const page = await BursarService.balances({
+            academicYear: 2026,
+            termNumber: 2,
+            classId: cls.id,
+            search: "",
+            limit: 25,
+            offset: 0,
+          });
+          assert.equal(
+            page.items.find((r: any) => r.id === children[1].id)?.carryApproved,
+            true,
+          );
+        },
+      );
+      await t.test(
+        "audit failure rolls back group, receipts, allocations and balances together",
+        async () => {
+          const payload = input([
+            { studentId: children[0].id, amountPaid: "100.00" },
+          ]);
+          const before = await balances();
+          const count = (await db.select().from(s.feePayments)).length;
+          await client.unsafe(
+            "CREATE FUNCTION family_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$",
+          );
+          await client.unsafe(
+            "CREATE TRIGGER family_audit_fail BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION family_audit_failure()",
+          );
+          try {
+            await assert.rejects(() => P.record(payload, bursar.id));
+          } finally {
+            await client.unsafe("DROP TRIGGER family_audit_fail ON audit_logs");
+            await client.unsafe("DROP FUNCTION family_audit_failure()");
+          }
+          assert.deepEqual(await balances(), before);
+          assert.equal((await db.select().from(s.feePayments)).length, count);
+          await P.record(payload, bursar.id);
+        },
+      );
+      await t.test(
+        "database round trips stay constant when one payment covers multiple children",
+        async () => {
+          const before = queries;
+          await P.record(
+            input([
+              { studentId: children[0].id, amountPaid: "100.00" },
+              { studentId: children[1].id, amountPaid: "100.00" },
+            ]),
+            bursar.id,
+          );
+          assert.equal(queries - before, initialQueries);
+        },
+      );
+      await t.test(
+        "corrupted allocation totals are detected before another payment is accepted",
+        async () => {
+          const id = partial.receipts[0].id;
+          await db
+            .update(s.feePayments)
+            .set({ amountPaid: "1501.00" })
+            .where(s.eq(s.feePayments.id, id));
+          try {
+            await assert.rejects(
+              () =>
+                P.record(
+                  input([{ studentId: children[0].id, amountPaid: "100.00" }]),
+                  bursar.id,
+                ),
+              /reconciliation/,
+            );
+            assert.equal((await F.reconciliation(2026, 2)).unlinkedPayments, 1);
+          } finally {
+            await db
+              .update(s.feePayments)
+              .set({ amountPaid: "1500.00" })
+              .where(s.eq(s.feePayments.id, id));
+          }
+        },
+      );
+      await t.test(
+        "historical credit covers oldest debt before new cash and permission requests",
+        async () => {
+          const [oldTerm] = await db
+            .insert(s.academicTerms)
+            .values({
+              year: 2025,
+              termNumber: 3,
+              startDate: "2025-09-01",
+              endDate: "2025-12-01",
+            })
+            .returning();
+          const [creditBill] = await db
+            .insert(s.studentBills)
+            .values({
+              studentId: children[2].id,
+              termId: oldTerm.id,
+              title: "Historical credit",
+              billedAmount: "6000.00",
+              netAmount: "6000.00",
+              paidAmount: "8000.00",
+              balance: "-2000.00",
+            })
+            .returning();
+          await db.insert(s.feePayments).values({
+            studentId: children[2].id,
+            billId: creditBill.id,
+            receiptNumber: "OLD-CREDIT-" + suffix,
+            amountPaid: "8000.00",
+            paymentMethod: "CASH",
+            paidBy: "Parent Two",
+            academicYear: 2025,
+            termNumber: 3,
+            recordedById: bursar.id,
+          });
+          const prior = await bill(2, 1, "3000.00");
+          const options = await D.options(children[2].id);
+          assert.equal(
+            options.find((r: any) => r.termId === terms[0].id)?.amount,
+            "1000.00",
+          );
+          const receipt = await P.record(
+            input([{ studentId: children[2].id, amountPaid: "2000.00" }], {
+              parentId: parents[1].id,
+            }),
+            bursar.id,
+          );
+          assert.deepEqual(
+            receipt.receipts[0].allocations.map((a: any) => [
+              a.termNumber,
+              a.amount,
+            ]),
+            [
+              [1, "1000.00"],
+              [2, "1000.00"],
+            ],
+          );
+          const ctx = await P.context(parents[1].id);
+          assert.equal(ctx.children[0].previousBalance, "0.00");
+          assert.equal(ctx.children[0].maxPayable, "6000.00");
+          assert.equal(
+            (await D.options(children[2].id)).some(
+              (r: any) => r.termId === terms[0].id,
+            ),
+            false,
+          );
+          assert.equal(
+            (
+              await db
+                .select()
+                .from(s.studentBills)
+                .where(s.eq(s.studentBills.id, prior.id))
+            )[0].balance,
+            "2000.00",
+          );
+        },
+      );
+      await t.test(
+        "earlier-term statements remain reconciled after later cash settles old debt",
+        async () => {
+          const statement = await F.getStudentStatement(children[0].id, {
+            academicYear: 2026,
+            termNumber: 1,
+          });
+          assert.equal(statement.summary.totalBalance, 4000);
+          assert.equal(statement.summary.ledgerReconciles, true);
+        },
+      );
+      await t.test(
+        "Head Teacher permission expires after the following term",
+        async () => {
+          const requests = await D.list();
+          const approved = requests.items.find(
+            (r: any) =>
+              r.studentId === children[1].id && r.status === "APPROVED",
+          );
+          assert.equal(approved?.untilYear, 2026);
+          assert.equal(approved?.untilTerm, 3);
+          await db.update(s.academicTerms).set({ isCurrent: false });
+          await db.update(s.systemSettings).set({ currentAcademicYear: 2027 });
+          await db.insert(s.academicTerms).values({
+            year: 2027,
+            termNumber: 1,
+            startDate: "2027-01-01",
+            endDate: "2027-04-01",
+            isCurrent: true,
+          });
+          const page = await BursarService.balances({
+            academicYear: 2027,
+            termNumber: 1,
+            classId: cls.id,
+            search: "",
+            limit: 25,
+            offset: 0,
+          });
+          assert.equal(
+            page.items.find((r: any) => r.id === children[1].id)?.carryApproved,
+            false,
+          );
+        },
+      );
+    } finally {
+      for (const k of methods) (db as any)[k] = originals.get(k);
+      await client.end();
+    }
+  },
+);

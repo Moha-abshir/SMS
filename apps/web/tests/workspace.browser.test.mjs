@@ -124,6 +124,8 @@ async function workspace(role = 'TEACHER', width = 390, roleField = 'roleName') 
     let data = [];
     if (path === '/api/settings/public' || path === '/api/settings')
       data = { schoolName: 'Review school', currentAcademicYear: 2026 };
+    if(path === '/api/finance/current-period')data={id:'term-one',year:2026,termNumber:1,schoolName:'Review school'};
+    if(path === '/api/finance/carry-forward')data={items:[],total:0};
     if (path === '/api/teacher/workstation')
       data = {
         classTeacher: { ...cls, classId: cls.id, className: cls.name },
@@ -1320,81 +1322,6 @@ for (const width of [390, 768, 1366])
     }
   });
 
-for (const failure of ['NETWORK', 'SERVER'])
-  test(`a failed cash request (${failure}) retries with the same key and opens one receipt`, async () => {
-    const { context, page } = await financeWorkspace();
-    const writes = [];
-    try {
-      await page.route('**/api/finance/payments', (route) => {
-        if (route.request().method() !== 'POST') return route.fallback();
-        writes.push(route.request().postDataJSON());
-        if (writes.length === 1)
-          return failure === 'NETWORK'
-            ? route.abort('failed')
-            : route.fulfill({
-                status: 503,
-                contentType: 'application/json',
-                body: JSON.stringify({
-                  success: false,
-                  message:
-                    'Payment could not be confirmed. Retry the same request.',
-                }),
-              });
-        return route.fulfill({
-          contentType: 'application/json',
-          body: JSON.stringify({
-            success: true,
-            data: {
-              id: 'accepted-payment',
-              studentId: 'learner-finance',
-              academicYear: 2026,
-              termNumber: 1,
-              receiptNumber: 'REC-SAFE-1',
-              amountPaid: '100.00',
-              paymentMethod: 'CASH',
-              studentName: 'Aisha Finance',
-              assessmentNumber: 'KNEC-FIN',
-              className: 'Grade 6',
-              billTitle: 'Term 1 2026',
-              paidBy: 'Parent Finance',
-              paymentDate: '2026-11-22T08:00:00Z',
-            },
-          }),
-        });
-      });
-      await page.goto(origin + '/fee-payments');
-      await page
-        .getByPlaceholder('Type student name or KNEC assessment number...')
-        .fill('Aisha');
-      await page.getByText('Aisha Finance', { exact: true }).click();
-      await page.getByPlaceholder('e.g. 5000').fill('100.00');
-      await page.getByPlaceholder('e.g. Mary Kemboi').fill('Parent Finance');
-      await page
-        .getByRole('button', {
-          name: 'Confirm & Issue Official Receipt',
-          exact: true,
-        })
-        .click();
-      await page
-        .getByText('A payment attempt is unresolved.', { exact: false })
-        .waitFor();
-      await page
-        .getByRole('button', {
-          name: 'Confirm & Issue Official Receipt',
-          exact: true,
-        })
-        .click();
-      await page.getByText('REC-SAFE-1', { exact: true }).first().waitFor();
-      assert.equal(writes.length, 2);
-      assert.equal(writes[0].requestKey, writes[1].requestKey);
-      assert(writes[0].requestKey);
-      assert.equal(writes[1].academicYear, 2026);
-      assert.equal(writes[1].termNumber, 1);
-    } finally {
-      await context.close();
-    }
-  });
-
 test('head teacher saves fees without approval and bursar remains read-only', async () => {
   for (const width of [390, 768, 1366]) for (const role of ['BURSAR', 'HEAD_TEACHER']) {
     const { context, page } = await workspace(role, width);
@@ -1474,6 +1401,8 @@ test('head teacher saves fees without approval and bursar remains read-only', as
       if (role === 'BURSAR') {
         assert.equal(await approve.count(), 0);
         assert.equal(await page.getByRole('spinbutton').count(),0);
+
+
         assert.equal(await page.getByRole('button',{name:'Save fee changes',exact:true}).count(),0);
         assert.deepEqual(writes,[]);
       } else {
@@ -1632,6 +1561,7 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
       };
     if (url.pathname.endsWith('/balances'))
       data = {
+        period:{id:'term-one',year:2026,termNumber:1},
         items: [
           {
             id: 'learner-1',
@@ -1835,7 +1765,7 @@ test('finance metadata placeholders match each destination layout', async () => 
       assert.equal(await page.getByRole('status', {name:'Loading content'}).count(), 1);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       release();
-      await page.getByRole('combobox', {name:'Academic year', exact:true}).waitFor();
+      await page.getByRole('combobox', {name:path==='/learner-balances'||path==='/outstanding-fees'?'Grade':'Academic year', exact:true}).waitFor();
     } finally {release(); await context.close();}
   }
 });
@@ -1876,8 +1806,8 @@ for (const width of [390, 768, 1366]) {
   }
 }
 
-async function learnerAccountWorkspace(width, theme = "dark", pending = false) {
-  const setup = await bursarWorkspace("BURSAR", width);
+async function learnerAccountWorkspace(width, theme = "dark", pending = false, role = "BURSAR") {
+  const setup = await bursarWorkspace(role, width);
   const { page, context } = setup;
   const requests = [];
   await context.addInitScript(
@@ -1905,6 +1835,7 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false) {
   await page.route("**/api/bursar/options", (route) =>
     route.fulfill({ json: { success: true, data: options } }),
   );
+  await page.route('**/api/finance/current-period',route=>route.fulfill({json:{success:true,data:{id:'t2',year:2026,termNumber:2}}}));
   const rowFor = (classId) => ({
     id: `learner-${classId}`,
     classId,
@@ -1934,6 +1865,7 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false) {
         data: {
           items: classId ? [rowFor(classId)] : [],
           total: classId ? 1 : 0,
+          period:{id:"t2",year:2026,termNumber:2},
         },
       },
     });
@@ -2036,13 +1968,13 @@ for (const width of [390, 768, 1366])
           await page
             .getByRole("combobox", { name: "Academic year", exact: true })
             .count(),
-          1,
+          0,
         );
         assert.equal(
           await page
             .getByRole("combobox", { name: "Term", exact: true })
             .count(),
-          1,
+          0,
         );
         assert.equal(
           await page
@@ -2184,7 +2116,7 @@ test("unbilled learner fees remain labelled previews with a scoped billing link"
       "/finance?academicYear=2026&termNumber=2",
     );
     await page
-      .getByText("Bill pending", { exact: true })
+      .getByText(/Bill pending/)
       .filter({ visible: true })
       .first()
       .waitFor();
@@ -2210,259 +2142,481 @@ test("unbilled learner fees remain labelled previews with a scoped billing link"
   }
 });
 
+async function parentPaymentWorkspace(role = 'BURSAR', width = 390) {
+  const setup = await financeWorkspace(role, width);
+  const { page } = setup;
+  const term = {
+    id: 'term-one',
+    year: 2026,
+    termNumber: 1,
+    schoolName: 'Review school',
+  };
+  const parent = {
+    id: 'parent-one',
+    fullName: 'Parent Finance',
+    phone: '0700000000',
+    childCount: 2,
+  };
+  const children = [
+    {
+      id: 'learner-finance',
+      learnerName: 'Aisha Finance',
+      className: 'Grade 6',
+      assessmentNumber: 'KNEC-FIN',
+      previousBalance: '3000.00',
+      currentBalance: '7000.00',
+      outstanding: '10000.00',
+      maxPayable: '10000.00',
+      recordsConsistent: true,
+      billCount: 2,
+    },
+    {
+      id: 'learner-sibling',
+      learnerName: 'Ali Finance',
+      className: 'Grade 4',
+      assessmentNumber: 'KNEC-SIB',
+      previousBalance: '2000.00',
+      currentBalance: '7000.00',
+      outstanding: '9000.00',
+      maxPayable: '9000.00',
+      recordsConsistent: true,
+      billCount: 2,
+    },
+  ];
+  await page.route('**/api/finance/current-period', (route) =>
+    route.fulfill({ json: { success: true, data: term } }),
+  );
+  await page.route('**/api/finance/parents?*', (route) =>
+    route.fulfill({ json: { success: true, data: [parent] } }),
+  );
+  await page.route('**/api/finance/parents/*/payment-context', (route) =>
+    route.fulfill({
+      json: { success: true, data: { parent, term, children } },
+    }),
+  );
+  const result = (payload) => ({
+    id: 'family-payment',
+    parentId: parent.id,
+    parentName: parent.fullName,
+    term,
+    amount: payload.entries
+      .reduce((n, e) => n + Number(e.amountPaid), 0)
+      .toFixed(2),
+    receipts: payload.entries.map((e, i) => {
+      const child = children.find((c) => c.id === e.studentId);
+      const prior = Math.min(
+        Number(child.previousBalance),
+        Number(e.amountPaid),
+      );
+      return {
+        id: 'receipt-' + i,
+        receiptNumber: 'REC-FAMILY-' + i,
+        studentId: e.studentId,
+        studentName: child.learnerName,
+        assessmentNumber: child.assessmentNumber,
+        paidBy: parent.fullName,
+        amountPaid: e.amountPaid,
+        paymentMethod: payload.paymentMethod,
+        mpesaRefCode: payload.mpesaRefCode,
+        paymentDate: '2026-12-02T09:00:00Z',
+        academicYear: term.year,
+        termNumber: term.termNumber,
+        allocations: [
+          { year: 2025, termNumber: 3, amount: prior.toFixed(2) },
+          ...(Number(e.amountPaid) > prior
+            ? [
+                {
+                  year: 2026,
+                  termNumber: 1,
+                  amount: (Number(e.amountPaid) - prior).toFixed(2),
+                },
+              ]
+            : []),
+        ],
+      };
+    }),
+  });
+  const open = async () => {
+    await page.goto(origin + '/fee-payments');
+    await page
+      .getByRole('textbox', { name: 'Parent name or phone', exact: true })
+      .fill('Parent');
+    await page.getByRole('button', { name: /^Parent Finance/ }).click();
+    await page
+      .getByRole('spinbutton', {
+        name: 'Amount for Aisha Finance (KES)',
+        exact: true,
+      })
+      .waitFor();
+  };
+  return { ...setup, term, parent, children, result, open };
+}
 for (const width of [390, 768, 1366])
-  for (const method of ["CASH", "MANUAL_MPESA"])
-    test(`dedicated fee payments record ${method} and issue a receipt (${width}px)`, async () => {
-      const { context, page, requests } = await financeWorkspace(
-        "BURSAR",
+  for (const method of ['CASH', 'MANUAL_MPESA'])
+    test(`parent payment modal records ${method} with separate sibling receipts (${width}px)`, async () => {
+      const { context, page, result, open } = await parentPaymentWorkspace(
+        'BURSAR',
         width,
       );
       const writes = [];
       try {
-        await page.route("**/api/finance/payments", (route) => {
-          if (route.request().method() !== "POST") return route.fallback();
+        await page.route('**/api/finance/parent-payments', (route) => {
           const payload = route.request().postDataJSON();
           writes.push(payload);
           return route.fulfill({
-            json: {
-              success: true,
-              data: {
-                ...payload,
-                id: "receipt-payment",
-                receiptNumber: "REC-DEDICATED",
-                studentName: "Aisha Finance",
-                assessmentNumber: "KNEC-FIN",
-                paymentDate: "2026-12-02T09:00:00Z",
-                recordedByName: "Review Bursar",
-              },
-            },
+            json: { success: true, data: result(payload) },
           });
         });
-        await page.goto(origin + "/fee-payments");
-        await page
-          .getByRole("heading", {
-            name: "Record Fee Payment",
-            exact: true,
-            level: 1,
-          })
-          .waitFor();
-        const methods = page.getByRole("combobox", {
-          name: "Payment method",
+        await open();
+        const dialog = page.getByRole('dialog', {
+          name: 'Parent fee payment',
           exact: true,
         });
-        assert.deepEqual(await methods.locator("option").allTextContents(), [
-          "Cash",
-          "M-Pesa",
-        ]);
-        assert.ok(
-          requests.every(
-            (url) =>
-              !url.pathname.endsWith("/summary") &&
-              !url.pathname.endsWith("/reconciliation"),
-          ),
+        assert.equal(
+          await dialog
+            .getByRole('textbox', { name: 'Payer name', exact: true })
+            .count(),
+          0,
         );
-        await page
-          .getByPlaceholder("Type student name or KNEC assessment number...")
-          .fill("Aisha");
-        await page.getByRole("button", { name: /^Aisha Finance/ }).click();
-        await page
-          .getByRole("combobox", { name: "Payment term", exact: true })
-          .selectOption("2");
-        await page
-          .getByRole("spinbutton", { name: "Amount paid (KES)", exact: true })
-          .fill("100.50");
-        await methods.selectOption(method);
-        const confirm = page.getByRole("button", {
-          name: "Confirm & Issue Official Receipt",
+        assert.equal(
+          await page
+            .getByRole('combobox', { name: /Academic year|Payment term/ })
+            .count(),
+          0,
+        );
+        const select = dialog.getByRole('combobox', {
+          name: 'Payment method',
           exact: true,
         });
-        await page.locator('button[type="submit"]:not([disabled])').waitFor();
-        if (method === "MANUAL_MPESA") {
-          await confirm.click();
-          assert.equal(writes.length, 0);
-          await page
-            .getByRole("textbox", {
-              name: "M-Pesa transaction code",
+        assert.deepEqual(await select.locator('option').allTextContents(), [
+          'Cash',
+          'M-Pesa',
+        ]);
+        const a = dialog.getByRole('spinbutton', {
+          name: 'Amount for Aisha Finance (KES)',
+          exact: true,
+        });
+        await a.fill('10000.01');
+        await dialog.getByText(/This exceeds the learner/).waitFor();
+        assert.equal(
+          await dialog
+            .getByRole('button', {
+              name: 'Confirm payment & issue receipts',
               exact: true,
             })
-            .fill(" ref123 ");
-        }
-        assert.equal(
-          await page
-            .getByRole("textbox", { name: "Payer name", exact: true })
-            .inputValue(),
-          "Parent Finance",
+            .isDisabled(),
+          true,
         );
+        await a.fill('4000.00');
+        await dialog
+          .getByRole('spinbutton', {
+            name: 'Amount for Ali Finance (KES)',
+            exact: true,
+          })
+          .fill('2000.00');
+        await select.selectOption(method);
+        if (method === 'MANUAL_MPESA') {
+          await dialog
+            .getByRole('button', {
+              name: 'Confirm payment & issue receipts',
+              exact: true,
+            })
+            .click();
+          assert.equal(writes.length, 0);
+          await dialog
+            .getByRole('textbox', {
+              name: 'M-Pesa transaction code',
+              exact: true,
+            })
+            .fill(' family123 ');
+        }
         assert.ok(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
+          await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
         );
         if (process.env.UI_REVIEW_DIR)
           await page.screenshot({
-            path: `${process.env.UI_REVIEW_DIR}/fee-payment-${method}-${width}.png`,
+            path: `${process.env.UI_REVIEW_DIR}/parent-payment-${method}-${width}.png`,
             fullPage: true,
           });
-        await confirm.click();
-        const receipt = page.getByRole("dialog", {
-          name: "Official Fee Payment Receipt",
-          exact: true,
-        });
-        await receipt.getByText("REC-DEDICATED", { exact: true }).waitFor();
+        await dialog
+          .getByRole('button', {
+            name: 'Confirm payment & issue receipts',
+            exact: true,
+          })
+          .click();
+        await page
+          .getByRole('heading', {
+            name: 'Separate learner receipts',
+            exact: true,
+          })
+          .waitFor();
         assert.equal(writes.length, 1);
         assert.ok(writes[0].requestKey);
-        assert.equal(writes[0].paymentMethod, method);
-        assert.equal(writes[0].academicYear, 2026);
-        assert.equal(writes[0].termNumber, 2);
-        assert.equal(writes[0].amountPaid, "100.50");
+        assert.equal(writes[0].parentId, 'parent-one');
+        assert.equal(writes[0].currentTermId, 'term-one');
+        assert.equal(writes[0].entries.length, 2);
+        assert.equal(writes[0].paidBy, undefined);
         assert.equal(
           writes[0].mpesaRefCode,
-          method === "MANUAL_MPESA" ? "REF123" : undefined,
+          method === 'MANUAL_MPESA' ? 'FAMILY123' : undefined,
         );
-        await receipt
-          .getByText(method === "CASH" ? "Cash" : "M-Pesa", { exact: true })
-          .waitFor();
+        await page
+          .getByRole('button', {
+            name: 'View receipt for Aisha Finance',
+            exact: true,
+          })
+          .click();
+        const receipt = page.getByRole('dialog', {
+          name: 'Official Fee Payment Receipt',
+          exact: true,
+        });
+        await receipt.getByText('REC-FAMILY-0', { exact: true }).waitFor();
+        await receipt.getByText('Term 3 / 2025', { exact: true }).waitFor();
+        await receipt.getByText('Term 1 / 2026', { exact: true }).waitFor();
         assert.ok(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
+          await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth),
         );
-        if (process.env.UI_REVIEW_DIR)
-          await page.screenshot({
-            path: `${process.env.UI_REVIEW_DIR}/fee-receipt-${method}-${width}.png`,
-            fullPage: true,
-          });
       } finally {
         await context.close();
       }
     });
-
-test("dedicated fee payments reject unposted and mismatched learner account responses", async () => {
-  for (const mismatch of [false, true]) {
-    const { context, page } = await financeWorkspace();
+for (const failure of ['NETWORK', 'SERVER'])
+  test(`a failed parent payment (${failure}) retries with one key and one set of receipts`, async () => {
+    const { context, page, result, open } = await parentPaymentWorkspace();
+    const writes = [];
     try {
-      await page.route("**/api/finance/students/*/statement?*", (route) =>
+      await page.route('**/api/finance/parent-payments', (route) => {
+        const payload = route.request().postDataJSON();
+        writes.push(payload);
+        if (writes.length === 1)
+          return failure === 'NETWORK'
+            ? route.abort('failed')
+            : route.fulfill({
+                status: 503,
+                json: {
+                  success: false,
+                  message: 'Payment outcome unconfirmed.',
+                },
+              });
+        return route.fulfill({
+          json: { success: true, data: result(payload) },
+        });
+      });
+      await open();
+      await page
+        .getByRole('spinbutton', {
+          name: 'Amount for Aisha Finance (KES)',
+          exact: true,
+        })
+        .fill('1000');
+      await page
+        .getByRole('button', {
+          name: 'Confirm payment & issue receipts',
+          exact: true,
+        })
+        .click();
+      await page.getByText(/A payment attempt is unresolved/).waitFor();
+      await page
+        .getByRole('button', {
+          name: 'Confirm payment & issue receipts',
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole('heading', {
+          name: 'Separate learner receipts',
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(writes.length, 2);
+      assert.equal(writes[0].requestKey, writes[1].requestKey);
+      assert.deepEqual(writes[0].entries, writes[1].entries);
+    } finally {
+      await context.close();
+    }
+  });
+test('wrong-parent context and missing receipt allocations cannot silently confirm a payment', async () => {
+  const { context, page, parent, children, term, open } =
+    await parentPaymentWorkspace();
+  try {
+    await page.route('**/api/finance/parents/*/payment-context', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: { parent: { ...parent, id: 'wrong-parent' }, term, children },
+        },
+      }),
+    );
+    await page.goto(origin + '/fee-payments');
+    await page
+      .getByRole('textbox', { name: 'Parent name or phone', exact: true })
+      .fill('Parent');
+    await page.getByRole('button', { name: /^Parent Finance/ }).click();
+    await page
+      .getByText('The server returned an unexpected response. Please retry.', {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(await page.getByRole('spinbutton').count(), 0);
+    await page.route('**/api/finance/parents/*/payment-context', (route) =>
+      route.fulfill({
+        json: { success: true, data: { parent, term, children } },
+      }),
+    );
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await page
+      .getByRole('spinbutton', {
+        name: 'Amount for Aisha Finance (KES)',
+        exact: true,
+      })
+      .fill('1000');
+    await page.route('**/api/finance/parent-payments', (route) => {
+      const payload = route.request().postDataJSON();
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            parentId: parent.id,
+            term,
+            amount: '1000.00',
+            receipts: [
+              {
+                id: 'bad-receipt',
+                receiptNumber: 'REC-BAD',
+                studentId: 'learner-finance',
+                paymentMethod: 'CASH',
+                amountPaid: '1000.00',
+                allocations: [],
+              },
+            ],
+          },
+        },
+      });
+    });
+    await page
+      .getByRole('button', {
+        name: 'Confirm payment & issue receipts',
+        exact: true,
+      })
+      .click();
+    await page.getByText(/A payment attempt is unresolved/).waitFor();
+    assert.equal(
+      await page
+        .getByRole('heading', {
+          name: 'Separate learner receipts',
+          exact: true,
+        })
+        .count(),
+      0,
+    );
+  } finally {
+    await context.close();
+  }
+});
+test('carry-forward reasons are optional and approval controls are Head Teacher only', async () => {
+  for (const role of ['BURSAR', 'HEAD_TEACHER']) {
+    const { context, page } = await learnerAccountWorkspace(
+      390,
+      'dark',
+      false,
+      role,
+    );
+    let requested, decision;
+    try {
+      await page.route('**/api/finance/students/*/carry-options', (route) =>
+        route.fulfill({
+          json: {
+            success: true,
+            data: [
+              {
+                termId: 'prior-term',
+                year: 2025,
+                termNumber: 3,
+                amount: '3000.00',
+              },
+            ],
+          },
+        }),
+      );
+      await page.route('**/api/finance/carry-forward?*', (route) =>
         route.fulfill({
           json: {
             success: true,
             data: {
-              student: {
-                id: mismatch ? "wrong-learner" : "learner-finance",
-                fullName: "Aisha Finance",
-              },
-              period: { academicYear: 2026, termNumber: 1 },
-              account: {
-                billCount: 0,
-                expectedAmount: "6000.00",
-                paidAmount: "0.00",
-                outstanding: "6000.00",
-              },
-              summary: { ledgerReconciles: true },
+              items: [
+                {
+                  id: 'request-one',
+                  studentId: 'learner-pp1',
+                  learnerName: 'Aisha Account',
+                  parentName: 'Parent Account',
+                  year: 2025,
+                  termNumber: 3,
+                  amount: '3000.00',
+                  status: 'PENDING',
+                },
+              ],
+              total: 1,
+              currentTerm: { id: 't2', year: 2026, termNumber: 2 },
             },
           },
         }),
       );
-      await page.goto(origin + "/fee-payments");
+      await page.route('**/api/finance/carry-forward', (route) => {
+        requested = route.request().postDataJSON();
+        return route.fulfill({ json: { success: true, data: {} } });
+      });
+      await page.route('**/api/finance/carry-forward/*/decision', (route) => {
+        decision = route.request().postDataJSON();
+        return route.fulfill({ json: { success: true, data: {} } });
+      });
+      await page.goto(origin + '/learner-balances');
       await page
-        .getByPlaceholder("Type student name or KNEC assessment number...")
-        .fill("Aisha");
-      await page.getByRole("button", { name: /^Aisha Finance/ }).click();
-      if (mismatch)
+        .getByRole('button', { name: 'Carry-forward', exact: true })
+        .filter({ visible: true })
+        .first()
+        .click();
+      const dialog = page.getByRole('dialog', {
+        name: 'Request carry-forward permission',
+        exact: true,
+      });
+      await dialog
+        .getByRole('button', { name: 'Request permission', exact: true })
+        .click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal(requested.reason, undefined);
+      if (role === 'HEAD_TEACHER') {
         await page
-          .getByText(
-            "The server returned an unexpected response. Please retry.",
-            { exact: true },
-          )
+          .getByRole('button', { name: 'Approve carry-forward', exact: true })
+          .click();
+        await page
+          .getByText('Carry-forward approved.', { exact: true })
           .waitFor();
-      else
-        await page
-          .getByText(
-            "No bill has been posted for this learner and term. Review term billing before recording a payment.",
-            { exact: true },
-          )
-          .waitFor();
-      assert.equal(
-        await page
-          .getByRole("button", {
-            name: "Confirm & Issue Official Receipt",
-            exact: true,
-          })
-          .isDisabled(),
-        true,
-      );
+        assert.equal(decision.approve, true);
+        assert.equal(decision.reason, undefined);
+        assert.equal(decision.currentTermId, 't2');
+      } else
+        assert.equal(
+          await page
+            .getByRole('button', { name: 'Approve carry-forward', exact: true })
+            .count(),
+          0,
+        );
     } finally {
       await context.close();
     }
   }
 });
 
-test("fee payment page keeps long references and large receipts readable on phones", async () => {
-  const { context, page } = await financeWorkspace("HEAD_TEACHER", 390);
+test('a teacher cannot open parent fee payment entry', async () => {
+  const { context, page } = await workspace('TEACHER', 390);
   try {
-    await page.route("**/api/finance/payments", (route) => {
-      const payload = route.request().postDataJSON();
-      return route.fulfill({
-        json: {
-          success: true,
-          data: {
-            ...payload,
-            id: "large-payment",
-            receiptNumber: "REC-2026-0001",
-            studentName: "Aisha Finance",
-            assessmentNumber: null,
-            paymentDate: "2026-12-02T12:00:00Z",
-          },
-        },
-      });
-    });
-    await page.goto(origin + "/fee-payments");
+    await page.goto(origin + '/fee-payments');
     await page
-      .getByPlaceholder("Type student name or KNEC assessment number...")
-      .fill("Aisha");
-    await page.getByRole("button", { name: /^Aisha Finance/ }).click();
-    await page
-      .getByRole("combobox", { name: "Payment method", exact: true })
-      .selectOption("MANUAL_MPESA");
-    await page
-      .getByRole("textbox", { name: "M-Pesa transaction code", exact: true })
-      .fill("X".repeat(50));
-    await page
-      .getByRole("spinbutton", { name: "Amount paid (KES)", exact: true })
-      .fill("99999999.99");
-    await page.locator('button[type="submit"]:not([disabled])').waitFor();
-    await page
-      .getByRole("button", {
-        name: "Confirm & Issue Official Receipt",
-        exact: true,
-      })
-      .click();
-    const receipt = page.getByRole("dialog", {
-      name: "Official Fee Payment Receipt",
-      exact: true,
-    });
-    await receipt.getByText("KES 99,999,999.99", { exact: true }).waitFor();
-    await receipt.getByText("Not assigned", { exact: true }).waitFor();
-    assert.ok(await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    assert.ok(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    );
-  } finally {
-    await context.close();
-  }
-});
-
-test("a teacher cannot open the fee payment page", async () => {
-  const { context, page } = await workspace("TEACHER", 390);
-  try {
-    await page.goto(origin + "/fee-payments");
-    await page
-      .getByRole("heading", { name: "Permission Denied", exact: true })
+      .getByRole('heading', { name: 'Permission Denied', exact: true })
       .waitFor();
     assert.equal(
       await page
-        .getByRole("link", { name: "Record Fee Payment", exact: true })
+        .getByRole('link', { name: 'Record Fee Payment', exact: true })
         .count(),
       0,
     );

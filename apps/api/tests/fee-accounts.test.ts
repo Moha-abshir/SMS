@@ -172,19 +172,12 @@ test(
       );
       await FinanceService.generateBills(2026, 1, head.id);
       await FinanceService.generateBills(2026, 2, head.id);
-      const pay = (studentId: string, termNumber: number, amountPaid: string) =>
-        FinanceService.recordPayment(
-          {
-            requestKey: randomUUID(),
-            studentId,
-            academicYear: 2026,
-            termNumber,
-            amountPaid,
-            paymentMethod: "CASH",
-            paidBy: "Account Parent",
-          },
-          bursar.id,
-        );
+      // Historical fixtures intentionally retain pre-policy overpayments; new recording forbids them.
+      const pay=async(studentId:string,termNumber:number,amountPaid:string)=>{
+        const [bill]=await db.select().from(s.studentBills).where(s.and(s.eq(s.studentBills.studentId,studentId),s.eq(s.studentBills.termId,terms[termNumber-1].id)));
+        const [payment]=await db.insert(s.feePayments).values({studentId,billId:bill.id,receiptNumber:`LEGACY-${randomUUID()}`,amountPaid,paymentMethod:'CASH',paidBy:'Account Parent',academicYear:2026,termNumber,recordedById:bursar.id}).returning();
+        const paid=Number(bill.paidAmount)+Number(amountPaid);await db.update(s.studentBills).set({paidAmount:paid.toFixed(2),balance:(Number(bill.netAmount)-paid).toFixed(2)}).where(s.eq(s.studentBills.id,bill.id));return payment;
+      };
       const overpayment = await pay(a.id, 1, "8000.00");
       await pay(a.id, 2, "1000.00");
       await pay(b.id, 1, "2000.00");

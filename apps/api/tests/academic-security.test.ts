@@ -38,7 +38,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     const [subject] = await db.insert(schema.subjects).values({ name: 'Math', code: suffix, levelCategory: 'JUNIOR' }).returning();
     await db.insert(schema.teacherSubjectAllocations).values({ academicYear: 2080, classId: cls.id, subjectId: subject.id, teacherId: teacher.id });
     const [{ nextYear }] = await db.select({ nextYear: schema.sql<number>`coalesce(max(${schema.academicTerms.year}), 2079)::int + 1` }).from(schema.academicTerms);
-    const [term] = await db.insert(schema.academicTerms).values({ year: nextYear, termNumber: 1, startDate: '2080-01-01', endDate: '2080-04-01' }).returning();
+    const [term] = await db.insert(schema.academicTerms).values({ year: nextYear, termNumber: 1, isCurrent:true, startDate: '2080-01-01', endDate: '2080-04-01' }).returning();
     const [guardian] = await db.insert(schema.guardians).values({ fullName: 'Test', phoneNumber: suffix, idNumber: suffix }).returning();
     const [learner] = await db.insert(schema.students).values({ assessmentNumber: suffix, firstName: 'Learner', lastName: 'Test', gender: 'MALE', classId: cls.id, primaryGuardianId: guardian.id, admissionDate: '2080-01-01', status: 'ACTIVE' }).returning();
     const cat = await CatsService.createCat(teacher.id, { classId: cls.id, subjectId: subject.id, catNumber: 1, termId: term.id }, actor);
