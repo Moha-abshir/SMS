@@ -286,7 +286,7 @@ export async function financeChecks(f: {
         .from(s.studentBills)
         .where(s.eq(s.studentBills.id, billId))
     )[0].netAmount,
-    '7000.00',
+    '7500.00',
   );
   const [guardian] = await db.select().from(s.guardians).limit(1);
   const [late] = await db
@@ -302,14 +302,8 @@ export async function financeChecks(f: {
       status: 'ACTIVE',
     })
     .returning();
-  await assert.rejects(
-    () =>
-      FinanceService.recordPayment(
-        { ...base, studentId: late.id, requestKey: randomUUID() },
-        teacherId,
-      ),
-    /No unpaid posted bill|Overpayments/,
-  );
+  const automaticPayment=await FinanceService.recordPayment({...base,studentId:late.id,requestKey:randomUUID()},teacherId);
+  assert.equal(automaticPayment.amountPaid,base.amountPaid);
   const [oldTerm] = await db
     .insert(s.academicTerms)
     .values({
@@ -343,7 +337,7 @@ export async function financeChecks(f: {
     term.year,
     term.termNumber,
   );
-  assert(coverage.newBills >= 1);
+  assert.equal(coverage.newBills,0); // Payment/admission processing already applied current fees.
   await FinanceService.generateBills(term.year, term.termNumber, teacherId);
   await FinanceService.generateBills(term.year, term.termNumber, teacherId);
   const lateBills = await db

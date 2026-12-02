@@ -1263,7 +1263,7 @@ for (const width of [390, 768, 1366])
     try {
       await page.goto(origin + '/finance');
       await page
-        .getByRole('heading', { name: 'Term billing', exact: true })
+        .getByRole('heading', { name: 'Internal balance checks', exact: true })
         .waitFor();
       if (process.env.UI_REVIEW_DIR) {
         await page.getByText('0 bill mismatch(es)', { exact: false }).waitFor();
@@ -1408,7 +1408,7 @@ test('head teacher saves fees without approval and bursar remains read-only', as
       } else {
         await page.getByLabel('Pre-Primary Term 1 fee',{exact:true}).fill('6200');
         await page.getByRole('button',{name:'Save fee changes',exact:true}).click();
-        await page.getByText('Fee changes saved and effective for new bills.',{exact:true}).waitFor();
+        await page.getByText('Fee changes saved. Current term fees updated automatically.',{exact:true}).waitFor();
         assert.deepEqual(writes,[{updates:[{id:'rate-one',totalAmount:'6200'}]}]);
         assert.equal(await approve.count(), 0);
 
@@ -1425,48 +1425,31 @@ test('head teacher saves fees without approval and bursar remains read-only', as
   }
 });
 
-test('billing generation requires an explicit confirmation', async () => {
+test('finance has no manual bill generation step', async () => {
   const { context, page } = await financeWorkspace();
   const writes = [];
   try {
-    await page.route('**/api/finance/billing-preview?*', (route) =>
-      route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: {
-            eligible: 2,
-            alreadyBilled: 0,
-            newBills: 2,
-            totalNewAmount: '14000.00',
-            missingFeeClasses: [],
-            canGenerate: true,
-          },
-        }),
-      }),
-    );
     await page.route('**/api/finance/billing', (route) => {
-      writes.push(route.request().postDataJSON());
-      return route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: { created: 2, alreadyBilled: 0 },
-        }),
-      });
+      writes.push(route.request().method());
+      return route.fulfill({ json: { success: true, data: {} } });
     });
     await page.goto(origin + '/finance');
     await page
-      .getByRole('button', { name: 'Review term bills', exact: true })
-      .click();
-    assert.equal(writes.length, 0);
-    await page
-      .getByRole('button', { name: 'Confirm bill generation', exact: true })
-      .click();
-    await page
-      .getByRole('heading', { name: 'Generate term bills?', exact: true })
-      .waitFor({ state: 'hidden' });
-    assert.deepEqual(writes, [{ academicYear: 2026, termNumber: 1 }]);
+      .getByRole('heading', { name: 'Internal balance checks', exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Review term bills', exact: true })
+        .count(),
+      0,
+    );
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Confirm bill generation', exact: true })
+        .count(),
+      0,
+    );
+    assert.deepEqual(writes, []);
   } finally {
     await context.close();
   }
@@ -1851,7 +1834,7 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false, r
     advanceBroughtForward: classId === "pp1" ? "2000.00" : "0.00",
     advanceForNextTerm: "0.00",
     balanceComplete: true,
-    billPending: pending,
+    feeFromStructure: pending,
     billCount: pending ? 0 : 1,
     status: "ACTIVE",
   });
@@ -1922,9 +1905,7 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false, r
             {
               id: "bill",
               date: "2026-05-01",
-              description: pending
-                ? "Saved term fee — bill pending"
-                : "Term 2 fee",
+              description: "Term 2 fee",
               debit: 6000,
               credit: 0,
               balance: 4000,
@@ -2070,12 +2051,12 @@ for (const width of [390, 768, 1366])
     });
   }
 
-test("term billing link preserves the selected accounting period", async () => {
+test("finance history preserves the selected accounting period", async () => {
   const { context, page, requests } = await financeWorkspace("BURSAR", 390);
   try {
     await page.goto(origin + "/finance?academicYear=2025&termNumber=2");
     await page
-      .getByRole("heading", { name: "Term billing", exact: true })
+      .getByRole("heading", { name: "Internal balance checks", exact: true })
       .waitFor();
     assert.equal(
       await page
@@ -2092,7 +2073,7 @@ test("term billing link preserves the selected accounting period", async () => {
     assert.ok(
       requests.some(
         (url) =>
-          url.pathname.endsWith("/billing-preview") &&
+          url.pathname.endsWith("/reconciliation") &&
           url.searchParams.get("academicYear") === "2025" &&
           url.searchParams.get("termNumber") === "2",
       ),
@@ -2102,41 +2083,35 @@ test("term billing link preserves the selected accounting period", async () => {
   }
 });
 
-test("unbilled learner fees remain labelled previews with a scoped billing link", async () => {
-  const { context, page } = await learnerAccountWorkspace(390, "light", true);
+test('current fee balances and statements need no billing controls', async () => {
+  const { context, page } = await learnerAccountWorkspace(390, 'light', true);
   try {
-    await page.goto(origin + "/learner-balances");
-    const link = page.getByRole("link", {
-      name: "Review term bills",
-      exact: true,
-    });
-    await link.waitFor();
-    assert.equal(
-      await link.getAttribute("href"),
-      "/finance?academicYear=2026&termNumber=2",
-    );
+    await page.goto(origin + '/learner-balances');
     await page
-      .getByText(/Bill pending/)
+      .getByText('Aisha Account', { exact: true })
       .filter({ visible: true })
-      .first()
       .waitFor();
+    assert.equal(
+      await page
+        .getByRole('link', { name: 'Review term bills', exact: true })
+        .count(),
+      0,
+    );
+    assert.equal(await page.getByText(/Bill pending/).count(), 0);
     await page
-      .getByRole("button", { name: /^Statement/ })
+      .getByRole('button', { name: /^Statement/ })
       .filter({ visible: true })
       .first()
       .click();
-    const dialog = page.getByRole("dialog", {
-      name: "Learner fee statement",
+    const dialog = page.getByRole('dialog', {
+      name: 'Learner fee statement',
       exact: true,
     });
     await dialog
-      .getByText(/Bill pending: the saved term fee is shown as a preview/)
-      .waitFor();
-    await dialog
-      .getByText("Saved term fee — bill pending", { exact: true })
+      .getByText('Term 2 fee', { exact: true })
       .filter({ visible: true })
-      .first()
       .waitFor();
+    assert.equal(await dialog.getByText(/bill pending|preview/i).count(), 0);
   } finally {
     await context.close();
   }
@@ -2874,6 +2849,74 @@ for (const mode of ['parent', 'student'])
       await input.fill('');
       await page.clock.runFor(1500);
       assert.deepEqual(requests, ['Parent']);
+    } finally {
+      await context.close();
+    }
+  });
+
+for (const width of [390, 768, 1366])
+  test(`configured current fees can be paid without manual billing (${width}px)`, async () => {
+    const { context, page, children, parent, result, open } =
+      await parentPaymentWorkspace('BURSAR', width);
+    const writes = [];
+    children[0] = {
+      ...children[0],
+      previousBalance: '0.00',
+      currentBalance: '7000.00',
+      outstanding: '7000.00',
+      maxPayable: '7000.00',
+      billCount: 0,
+      feeFromStructure: true,
+    };
+    try {
+      await page.route('**/api/finance/parent-payments', (route) => {
+        const payload = route.request().postDataJSON();
+        writes.push(payload);
+        const value = result(payload);
+        value.receipts[0].allocations = [
+          { year: 2026, termNumber: 1, amount: '1000.00' },
+        ];
+        return route.fulfill({ json: { success: true, data: value } });
+      });
+      await open();
+      const dialog = page.getByRole('dialog', {
+        name: 'Parent fee payment',
+        exact: true,
+      });
+      const input = dialog.getByRole('spinbutton', {
+        name: 'Amount for Aisha Finance (KES)',
+        exact: true,
+      });
+      assert.equal(await input.isEnabled(), true);
+      assert.equal(
+        await dialog
+          .getByText(/not yet billed|posted balance|Review term bills/)
+          .count(),
+        0,
+      );
+      await input.fill('1000');
+      assert.ok(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      if (process.env.UI_REVIEW_DIR)
+        await page.screenshot({
+          path: `${process.env.UI_REVIEW_DIR}/automatic-fees-${width}.png`,
+          fullPage: true,
+        });
+      await dialog
+        .getByRole('button', {
+          name: 'Confirm payment & issue receipts',
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole('heading', {
+          name: 'Separate learner receipts',
+          exact: true,
+        })
+        .waitFor();
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].parentId, parent.id);
     } finally {
       await context.close();
     }

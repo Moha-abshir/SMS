@@ -1,0 +1,347 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import postgres from "postgres";
+import * as s from "@school/shared";
+import { db } from "../src/config/db.js";
+import { CurrentFeesService as C } from "../src/modules/finance/currentFees.service.js";
+import { ParentPaymentsService as P } from "../src/modules/finance/parentPayments.service.js";
+import { FinanceService as F } from "../src/modules/finance/finance.service.js";
+import { AcademicTermsService as T } from "../src/modules/academic-terms/academicTerms.service.js";
+import { FeeStructuresService as Rates } from "../src/modules/fee-structures/feeStructures.service.js";
+import { AdmissionsService as Admissions } from "../src/modules/admissions/admissions.service.js";
+import { SettingsService } from "../src/modules/settings/settings.service.js";
+
+test(
+  "term selection automatically applies fees and retains old debt without a billing step",
+  { skip: !process.env.AUTOMATIC_FEE_TEST_DATABASE_URL, timeout: 120000 },
+  async (t) => {
+    const client = postgres(process.env.AUTOMATIC_FEE_TEST_DATABASE_URL!, {
+      max: 10,
+    });
+    const local = s.drizzle(client);
+    const methods = [
+      "select",
+      "insert",
+      "update",
+      "delete",
+      "execute",
+      "transaction",
+    ] as const;
+    const originals = new Map(methods.map((k) => [k, db[k]]));
+    for (const k of methods)
+      (db as any)[k] = (local[k] as Function).bind(local);
+    try {
+      const suffix = randomUUID().slice(0, 8);
+      const [role] = await db
+        .insert(s.roles)
+        .values({ name: "AUTO_" + suffix })
+        .returning();
+      const [head] = await db
+        .insert(s.users)
+        .values({
+          roleId: role.id,
+          email: suffix + "@example.test",
+          firstName: "Head",
+          lastName: "Auto",
+          passwordHash: "fixture",
+          nationalId: suffix,
+          phoneNumber: suffix,
+        })
+        .returning();
+      await db.insert(s.systemSettings).values({ currentAcademicYear: 2026 });
+      const terms = await db
+        .insert(s.academicTerms)
+        .values(
+          [1, 2, 3].map((n) => ({
+            year: 2026,
+            termNumber: n,
+            startDate: `2026-0${(n - 1) * 4 + 1}-01`,
+            endDate:
+              n === 1 ? "2026-04-30" : n === 2 ? "2026-08-31" : "2026-12-31",
+            isCurrent: n === 1,
+          })),
+        )
+        .returning();
+      const [cls] = await db
+        .insert(s.classes)
+        .values({
+          name: "Grade 2",
+          numericOrder: 5,
+          levelCategory: "LOWER_PRIMARY",
+        })
+        .returning();
+      const [parent] = await db
+        .insert(s.guardians)
+        .values({
+          fullName: "Auto Parent",
+          phoneNumber: suffix,
+          idNumber: suffix,
+        })
+        .returning();
+      const children = await db
+        .insert(s.students)
+        .values(
+          ["Aisha", "Ali"].map((firstName) => ({
+            firstName,
+            status: "ACTIVE" as const,
+            lastName: "Auto",
+            gender: "FEMALE" as const,
+            primaryGuardianId: parent.id,
+            classId: cls.id,
+            admissionDate: "2026-01-01",
+          })),
+        )
+        .returning();
+      const rates = await db
+        .insert(s.feeStructures)
+        .values(
+          terms.map((term, i) => ({
+            termId: term.id,
+            levelCategory: "LOWER_PRIMARY" as const,
+            totalAmount: String(7000 + i * 1000),
+          })),
+        )
+        .returning();
+      const pay = (amount: string, termId = terms[0].id) =>
+        P.record(
+          {
+            requestKey: randomUUID(),
+            parentId: parent.id,
+            currentTermId: termId,
+            paymentMethod: "CASH",
+            entries: [{ studentId: children[0].id, amountPaid: amount }],
+          },
+          head.id,
+        );
+      const bills = () => db.select().from(s.studentBills);
+      await t.test(
+        "saved current fees are immediately payable and statement reads do not create charges",
+        async () => {
+          const ctx = await P.context(parent.id);
+          assert.equal(ctx.children[0].maxPayable, "7000.00");
+          assert.equal(ctx.children[0].currentBalance, "7000.00");
+          const statement = await F.getStudentStatement(children[0].id, {
+            academicYear: 2026,
+            termNumber: 1,
+          });
+          assert.equal(statement.summary.totalBalance, 7000);
+          assert.equal(statement.summary.ledgerReconciles, true);
+          assert.equal((await bills()).length, 0);
+          const receipt = await pay("1000");
+          assert.equal(receipt.receipts[0].allocations[0].amount, "1000.00");
+          assert.equal((await bills()).length, 1);
+        },
+      );
+      await t.test(
+        "activating term two retains unpaid term-one fees and applies current fees automatically",
+        async () => {
+          await T.updateTerm(terms[1].id, { isCurrent: true }, head.id);
+          const ctx = await P.context(parent.id);
+          const a = ctx.children.find((c: any) => c.id === children[0].id)!;
+          assert.equal(a.previousBalance, "6000.00");
+          assert.equal(a.currentBalance, "8000.00");
+          assert.equal(a.maxPayable, "14000.00");
+          assert.equal((await bills()).length, 4);
+          const receipt = await pay("6500", terms[1].id);
+          assert.deepEqual(
+            receipt.receipts[0].allocations.map((a: any) => [
+              a.termNumber,
+              a.amount,
+            ]),
+            [
+              [1, "6000.00"],
+              [2, "500.00"],
+            ],
+          );
+          const statement = await F.getStudentStatement(children[0].id, {
+            academicYear: 2026,
+            termNumber: 2,
+          });
+          assert.equal(statement.account.previousBalance, "0.00");
+          assert.equal(statement.account.currentBalance, "7500.00");
+          assert.equal(statement.summary.ledgerReconciles, true);
+          await assert.rejects(
+            () => pay("7500.01", terms[1].id),
+            /Overpayments/,
+          );
+          await assert.rejects(() => pay("1", terms[0].id), /term changed/);
+        },
+      );
+      await t.test(
+        "current fee edits update current charges while historical charges and payments stay intact",
+        async () => {
+          await Rates.batchUpdate(
+            [{ id: rates[1].id, totalAmount: "8500" }],
+            head.id,
+          );
+          const all = await bills();
+          const current = all.find(
+            (b) => b.studentId === children[0].id && b.termId === terms[1].id,
+          )!;
+          assert.equal(current.billedAmount, "8500.00");
+          assert.equal(current.paidAmount, "500.00");
+          assert.equal(current.balance, "8000.00");
+          assert.equal(
+            all.find(
+              (b) => b.studentId === children[0].id && b.termId === terms[0].id,
+            )?.billedAmount,
+            "7000.00",
+          );
+          await assert.rejects(
+            () =>
+              Rates.batchUpdate(
+                [{ id: rates[1].id, totalAmount: "400" }],
+                head.id,
+              ),
+            /already paid/,
+          );
+          assert.equal(
+            (
+              await db
+                .select()
+                .from(s.feeStructures)
+                .where(s.eq(s.feeStructures.id, rates[1].id))
+            )[0].totalAmount,
+            "8500.00",
+          );
+          await Rates.batchUpdate(
+            [{ id: rates[2].id, totalAmount: "9500" }],
+            head.id,
+          );
+          assert.equal(
+            (await bills()).some((b) => b.termId === terms[2].id),
+            false,
+          );
+        },
+      );
+      await t.test(
+        "automatic fee synchronization and a split receipt reversal use consistent locks",
+        async () => {
+          const [requester] = await db
+            .insert(s.users)
+            .values({
+              roleId: role.id,
+              email: "requester" + suffix + "@example.test",
+              firstName: "Bursar",
+              lastName: "Auto",
+              passwordHash: "fixture",
+              nationalId: "b" + suffix,
+              phoneNumber: "b" + suffix,
+            })
+            .returning();
+          const payment = await pay("100", terms[1].id);
+          const request = await F.requestReversal(
+            String(payment.receipts[0].id),
+            "Correction",
+            requester.id,
+          );
+          await Promise.all([
+            C.synchronize(head.id),
+            F.approveReversal(request.id, head.id, "HEAD_TEACHER"),
+          ]);
+          const ctx = await P.context(parent.id);
+          assert.equal(
+            ctx.children.find((c: any) => c.id === children[0].id)?.maxPayable,
+            "8000.00",
+          );
+        },
+      );
+      await t.test(
+        "a learner admitted mid-term receives only the active term fee automatically",
+        async () => {
+          const learner = await Admissions.admitStudent(
+            {
+              firstName: "Late",
+              lastName: "Auto",
+              gender: "FEMALE",
+              classId: cls.id,
+              admissionDate: "2026-06-01",
+            },
+            { existingGuardianId: parent.id },
+            head.id,
+            true,
+          );
+          const own = (await bills()).filter((b) => b.studentId === learner.id);
+          assert.equal(own.length, 1);
+          assert.equal(own[0].termId, terms[1].id);
+          assert.equal(own[0].netAmount, "8500.00");
+        },
+      );
+      await t.test(
+        "concurrent repeated term activation and synchronization never duplicate fees",
+        async () => {
+          await Promise.all([
+            T.updateTerm(terms[2].id, { isCurrent: true }, head.id),
+            T.updateTerm(terms[2].id, { isCurrent: true }, head.id),
+          ]);
+          const count = (await bills()).length;
+          const audits = (await db.select().from(s.auditLogs)).length;
+          await Promise.all([C.synchronize(head.id), C.synchronize(head.id)]);
+          assert.equal((await bills()).length, count);
+          assert.equal((await db.select().from(s.auditLogs)).length, audits);
+          assert.equal(
+            (await bills()).filter((b) => b.termId === terms[2].id).length,
+            3,
+          );
+          const ctx = await P.context(parent.id);
+          const a = ctx.children.find((c: any) => c.id === children[0].id)!;
+          assert.equal(a.previousBalance, "8000.00");
+          assert.equal(a.currentBalance, "9500.00");
+        },
+      );
+      await t.test(
+        "an audit failure rolls back term selection and automatic charges together",
+        async () => {
+          const [future] = await db
+            .insert(s.academicTerms)
+            .values({
+              year: 2027,
+              termNumber: 1,
+              startDate: "2027-01-01",
+              endDate: "2027-04-30",
+            })
+            .returning();
+          await client.unsafe(
+            "CREATE FUNCTION auto_fee_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$",
+          );
+          await client.unsafe(
+            "CREATE TRIGGER auto_fee_fail BEFORE INSERT ON audit_logs FOR EACH ROW EXECUTE FUNCTION auto_fee_fail()",
+          );
+          try {
+            await assert.rejects(() =>
+              T.updateTerm(terms[0].id, { isCurrent: true }, head.id),
+            );
+          } finally {
+            await client.unsafe("DROP TRIGGER auto_fee_fail ON audit_logs");
+            await client.unsafe("DROP FUNCTION auto_fee_fail()");
+          }
+          assert.equal((await T.getCurrentTerm(2026))?.id, terms[2].id);
+          await db.insert(s.feeStructures).values({
+            termId: future.id,
+            levelCategory: "LOWER_PRIMARY",
+            totalAmount: "10000",
+          });
+          await T.updateTerm(future.id, { isCurrent: true }, head.id);
+          await SettingsService.updateSettings(
+            { currentAcademicYear: 2027 },
+            head.id,
+          );
+          assert.equal(
+            (await bills()).filter((b) => b.termId === future.id).length,
+            3,
+          );
+          assert.equal(
+            (await bills()).find(
+              (b) => b.studentId === children[0].id && b.termId === terms[2].id,
+            )?.netAmount,
+            "9500.00",
+          );
+        },
+      );
+    } finally {
+      for (const k of methods) (db as any)[k] = originals.get(k);
+      await client.end();
+    }
+  },
+);

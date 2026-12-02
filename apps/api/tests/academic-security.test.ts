@@ -152,6 +152,9 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
         const reply=await fetch(`http://127.0.0.1:${port}${path}`,{method:'PUT',headers:{authorization:`Bearer ${bursarToken}`,'content-type':'application/json'},body:JSON.stringify(path.endsWith('/batch')?{updates:[{id:sub.id,totalAmount:'1.00'}]}:{totalAmount:'1.00'})});
         assert.equal(reply.status,403,path);await reply.json();
       }
+      for(const [path,body] of [[`/api/academic-terms/${term.id}`,{isCurrent:true}],['/api/settings',{currentAcademicYear:term.year}]] as const){
+        const reply=await fetch(`http://127.0.0.1:${port}${path}`,{method:'PUT',headers:{authorization:`Bearer ${bursarToken}`,'content-type':'application/json'},body:JSON.stringify(body)});assert.equal(reply.status,403);await reply.json();
+      }
       const currentMatrix=await fetch(`http://127.0.0.1:${port}/api/fee-structures`,{headers:{authorization:`Bearer ${bursarToken}`}});
       assert.equal(currentMatrix.status,200);assert.equal((await currentMatrix.json() as any).data.year,term.year);
       const feeId=configuredFees.find(fee=>fee.levelCategory==='JUNIOR')!.id;
@@ -159,7 +162,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       const headEdit=await fetch(`http://127.0.0.1:${port}/api/fee-structures/${feeId}`,{method:'PUT',headers:{authorization:`Bearer ${headToken}`,'content-type':'application/json'},body:JSON.stringify({totalAmount:'7600.00'})});
       assert.equal(headEdit.status,200);assert.equal((await headEdit.json() as any).data.totalAmount,'7600.00');
       const [preservedBill]=await db.select().from(schema.studentBills).where(schema.eq(schema.studentBills.id,bill.id));
-      assert.equal(preservedBill.netAmount,'7000.00');
+      assert.equal(preservedBill.netAmount,'7600.00');
       const savedPaymentTransaction=db.transaction;
       try {
         (db as any).transaction=()=>{throw Object.assign(new Error('Synthetic connection loss near commit'),{code:'ECONNRESET'});};

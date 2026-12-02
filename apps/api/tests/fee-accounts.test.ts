@@ -115,6 +115,7 @@ test(
           {
             year: 2026,
             termNumber: 2,
+            isCurrent: true,
             startDate: "2026-05-01",
             endDate: "2026-08-01",
           },
@@ -166,11 +167,11 @@ test(
           assert.equal(result.items[0].id, a.id);
           assert.equal(result.items[0].expected, "6000.00");
           assert.equal(result.items[0].outstanding, "6000.00");
-          assert.equal(result.items[0].billPending, true);
+          assert.equal(result.items[0].feeFromStructure, true);
           assert.equal((await db.select().from(s.studentBills)).length, 0);
         },
       );
-      await FinanceService.generateBills(2026, 1, head.id);
+      await db.insert(s.studentBills).values([{studentId:a.id,termId:terms[0].id,title:'Historical term 1',billedAmount:'6000.00',netAmount:'6000.00',balance:'6000.00'},{studentId:b.id,termId:terms[0].id,title:'Historical term 1',billedAmount:'7500.00',netAmount:'7500.00',balance:'7500.00'}]);
       await FinanceService.generateBills(2026, 2, head.id);
       // Historical fixtures intentionally retain pre-policy overpayments; new recording forbids them.
       const pay=async(studentId:string,termNumber:number,amountPaid:string)=>{
@@ -233,7 +234,7 @@ test(
         },
       );
       await t.test(
-        "saved bill amounts survive fee edits; new learners immediately get the saved new rate",
+        "current fee edits apply automatically while previous charges remain intact",
         async () => {
           const rate = rates.find(
             (r) => r.termId === terms[1].id && r.levelCategory === "PPE",
@@ -244,7 +245,7 @@ test(
           );
           assert.equal(
             (await learnerFeeAccount(a.id, period)).account.expectedAmount,
-            "6000.00",
+            "7000.00",
           );
           const late = await learner("Late", pp1.id, "2026-05-02");
           assert.equal(
@@ -256,6 +257,8 @@ test(
       await t.test(
         "legacy class overrides need no approval; missing rates remain unknown",
         async () => {
+          await db.update(s.academicTerms).set({isCurrent:false});
+          await db.update(s.academicTerms).set({isCurrent:true}).where(s.eq(s.academicTerms.id,terms[2].id));
           const [override] = await db
             .insert(s.feeStructures)
             .values({
@@ -301,6 +304,8 @@ test(
           assert.equal(missing.account.expectedAmount, null);
           assert.equal(missing.account.balanceComplete, false);
           assert.equal(missing.account.advanceForNextTerm, null);
+          await db.update(s.academicTerms).set({isCurrent:false});
+          await db.update(s.academicTerms).set({isCurrent:true}).where(s.eq(s.academicTerms.id,terms[1].id));
         },
       );
       await t.test(
@@ -323,8 +328,8 @@ test(
               period,
             );
             assert.equal(statement.account.arrearsBroughtForward, "6000.00");
-            assert.equal(statement.account.outstanding, "11000.00");
-            assert.equal(statement.ledger.at(-1)?.balance, 11000);
+            assert.equal(statement.account.outstanding, "12000.00");
+            assert.equal(statement.ledger.at(-1)?.balance, 12000);
             assert.equal(statement.summary.ledgerReconciles, true);
           }
           assert.equal((await db.select().from(s.feePayments)).length, before);
@@ -334,13 +339,14 @@ test(
         "carry-forward crosses academic years using posted history, not guessed historical grades",
         async () => {
           await db.update(s.systemSettings).set({ currentAcademicYear: 2027 });
+          await db.update(s.academicTerms).set({isCurrent:true}).where(s.eq(s.academicTerms.id,terms[3].id));
           await FinanceService.generateBills(2027, 1, head.id);
           const account = (
             await learnerFeeAccount(a.id, { academicYear: 2027, termNumber: 1 })
           ).account;
-          assert.equal(account.arrearsBroughtForward, "11000.00");
+          assert.equal(account.arrearsBroughtForward, "12000.00");
           assert.equal(account.expectedAmount, "6500.00");
-          assert.equal(account.outstanding, "17500.00");
+          assert.equal(account.outstanding, "18500.00");
         },
       );
     } finally {

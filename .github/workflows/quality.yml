@@ -32,6 +32,7 @@ jobs:
       SECURITY_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_security
       TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/postgres
       BURSAR_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_bursar
+      AUTOMATIC_FEE_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_automatic_fees
       PARENT_PAYMENT_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_parent_payments
       FEE_ACCOUNT_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_fee_accounts
     steps:
@@ -70,6 +71,7 @@ jobs:
             await client.unsafe('CREATE DATABASE sms_bursar');
             await client.unsafe('CREATE DATABASE sms_fee_accounts');
             await client.unsafe('CREATE DATABASE sms_parent_payments');
+            await client.unsafe('CREATE DATABASE sms_automatic_fees');
           } finally { await client.end(); }
           JS
       - name: Initialize finance test schemas
@@ -77,4 +79,5 @@ jobs:
           DATABASE_URL="$BURSAR_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$FEE_ACCOUNT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$PARENT_PAYMENT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$AUTOMATIC_FEE_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
       - run: npm --workspace=@school/api test
