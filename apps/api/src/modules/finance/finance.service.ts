@@ -230,12 +230,12 @@ export class FinanceService {
       );
     const amount = cents(input.amountPaid);
     if (
-      !['CASH', 'MANUAL_MPESA', 'BANK_DEPOSIT', 'CHEQUE', 'OTHER'].includes(
+      !['CASH', 'MANUAL_MPESA'].includes(
         input.paymentMethod,
       )
     )
       throw new FinanceValidationError(
-        'Select a supported manual payment method. STK payments require verified provider confirmation.',
+        'Choose Cash or M-Pesa. STK payments require verified provider confirmation.',
       );
     const mpesa = input.mpesaRefCode?.trim().toUpperCase() || null,
       bank = input.bankRefNumber?.trim().toUpperCase() || null;

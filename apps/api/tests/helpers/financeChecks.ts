@@ -25,6 +25,9 @@ export async function financeChecks(f: {
     amountPaid: '0.10',
     requestKey: randomUUID(),
   };
+  for (const paymentMethod of ['BANK_DEPOSIT','CHEQUE','OTHER'] as const) {
+    await assert.rejects(() => FinanceService.recordPayment({...base,paymentMethod},teacherId),/Cash or M-Pesa/);
+  }
   const [beforeBill] = await db
     .select()
     .from(s.studentBills)
