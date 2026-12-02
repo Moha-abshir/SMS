@@ -12,12 +12,11 @@ const headOnly = (req: Request, res: Response, next: NextFunction) => {
   if (req.user?.roleName !== 'HEAD_TEACHER')
     return res.status(403).json({
       success: false,
-      message: 'Only the Head Teacher can change or approve fee structures.',
+      message: 'Only the Head Teacher can change fee structures.',
     });
   next();
 };
 
-router.post('/terms/:termId/approve', headOnly, FeeStructuresController.approveTerm);
 router.put('/batch', headOnly, FeeStructuresController.batchUpdateFeeStructures);
 router.put('/:id', headOnly, FeeStructuresController.updateFeeStructure);
 

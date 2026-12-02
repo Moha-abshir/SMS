@@ -13,7 +13,7 @@ import {
   asc,
   sql,
 } from '@school/shared';
-import { cents, money, financeAudit } from '../finance/financeRules.js';
+import { cents, money } from '../finance/financeRules.js';
 const labels = {
   PPE: 'Pre-Primary',
   LOWER_PRIMARY: 'Lower Primary',
@@ -95,8 +95,6 @@ export class FeeStructuresService {
                 id: row?.id || null,
                 termId: term?.id || null,
                 amount: row ? Number(row.totalAmount) : null,
-                approved: Boolean(row?.approvedAt),
-                approvedAt: row?.approvedAt || null,
               },
             ];
           }),
@@ -219,70 +217,6 @@ export class FeeStructuresService {
           })),
         );
       return [...unchanged, ...saved];
-    });
-  }
-  static async approveTerm(
-    termId: string,
-    actorId: string,
-    expected: Array<{ id: string; totalAmount: string | number }>,
-  ) {
-    return db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended('fee-configuration',0))`,
-      );
-      const [term] = await tx
-        .select()
-        .from(academicTerms)
-        .where(
-          and(eq(academicTerms.id, termId), isNull(academicTerms.deletedAt)),
-        );
-      if (!term) throw new Error('Academic term not found.');
-      const structures = await tx
-        .select()
-        .from(feeStructures)
-        .where(
-          and(
-            eq(feeStructures.termId, termId),
-            isNull(feeStructures.deletedAt),
-          ),
-        );
-      if (!structures.length)
-        throw new Error('Configure fees before approval.');
-      const reviewed = new Map(
-        expected.map((row) => [row.id, money(cents(row.totalAmount, true))]),
-      );
-      if (
-        reviewed.size !== structures.length ||
-        structures.some((row) => reviewed.get(row.id) !== row.totalAmount)
-      )
-        throw new Error(
-          'Fee rates changed since your review. Refresh and review the saved amounts again.',
-        );
-      for (const row of structures) cents(row.totalAmount, true);
-      const saved = await tx
-        .update(feeStructures)
-        .set({
-          approvedAt: new Date(),
-          approvedById: actorId,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(feeStructures.termId, termId),
-            isNull(feeStructures.deletedAt),
-          ),
-        )
-        .returning();
-      await financeAudit(
-        tx,
-        actorId,
-        'TERM_FEES_APPROVED',
-        'academic_terms',
-        termId,
-        structures,
-        saved,
-      );
-      return saved;
     });
   }
 }

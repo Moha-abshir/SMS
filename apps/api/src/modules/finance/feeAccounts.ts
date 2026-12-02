@@ -5,7 +5,7 @@ import { FinanceValidationError, termForFinance } from "./financeRules.js";
 export type AccountPeriod = { academicYear: number; termNumber?: number };
 /** Read model: carrying a balance never creates a payment, transfer or another charge.
  * Saved bills are immutable charge snapshots. Only the selected, unbilled current
- * term may use a reviewed fee rate as an explicitly labelled billing preview.
+ * term may use a saved fee rate as an explicitly labelled billing preview.
  */
 export async function feeAccountProjection(f: AccountPeriod) {
   if (
@@ -50,8 +50,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
           term
             ? sql`WHEN s.deleted_at IS NULL AND s.status='ACTIVE' AND s.admission_date <= ${term.endDate}::date
           AND ${f.academicYear}=(SELECT current_academic_year FROM system_settings WHERE deleted_at IS NULL LIMIT 1)
-          THEN CASE WHEN cf.id IS NOT NULL THEN CASE WHEN cf.approved_at IS NOT NULL THEN cf.total_amount END
-            ELSE CASE WHEN lf.approved_at IS NOT NULL THEN lf.total_amount END END`
+          THEN CASE WHEN cf.id IS NOT NULL THEN cf.total_amount ELSE lf.total_amount END`
             : sql`ELSE 0`
         }
         END expected

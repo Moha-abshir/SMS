@@ -275,33 +275,7 @@ export async function financeChecks(f: {
     [{ id: fee.id, totalAmount: '7500.00' }],
     teacherId,
   );
-  assert.equal(
-    (
-      await db
-        .select()
-        .from(s.feeStructures)
-        .where(s.eq(s.feeStructures.id, fee.id))
-    )[0].approvedAt,
-    null,
-  );
-  await assert.rejects(
-    () =>
-      FeeStructuresService.approveTerm(
-        term.id,
-        headId,
-        fees.map((row) => ({ id: row.id, totalAmount: row.totalAmount })),
-      ),
-    /changed since/,
-  );
-  const currentFees = await db
-    .select()
-    .from(s.feeStructures)
-    .where(s.eq(s.feeStructures.termId, term.id));
-  await FeeStructuresService.approveTerm(
-    term.id,
-    headId,
-    currentFees.map((row) => ({ id: row.id, totalAmount: row.totalAmount })),
-  );
+  // Head Teacher saves are usable immediately; no second approval call is needed.
   assert.equal(
     (
       await db

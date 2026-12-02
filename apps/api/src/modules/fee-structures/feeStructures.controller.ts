@@ -73,39 +73,4 @@ export class FeeStructuresController {
         });
     }
   }
-  static async approveTerm(req: Request, res: Response) {
-    if (req.user?.roleName !== 'HEAD_TEACHER')
-      return res
-        .status(403)
-        .json({
-          success: false,
-          message: 'Only the Head Teacher can approve fees.',
-        });
-    try {
-      return res.json({
-        success: true,
-        data: await FeeStructuresService.approveTerm(
-          z.uuid().parse(req.params.termId),
-          req.user.id,
-          z
-            .array(
-              z.object({
-                id: z.uuid(),
-                totalAmount: z.union([z.string(), z.number()]),
-              }),
-            )
-            .min(1)
-            .max(1000)
-            .parse(req.body.expected),
-        ),
-      });
-    } catch (error) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: publicErrorMessage(error, 'Could not approve fees.'),
-        });
-    }
-  }
 }

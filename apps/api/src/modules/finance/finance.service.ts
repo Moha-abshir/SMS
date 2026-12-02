@@ -137,7 +137,7 @@ export class FinanceService {
       .flatMap((row) => {
         const fee =
           byClass.get(row.class.id) || byLevel.get(row.class.levelCategory);
-        if (!fee?.approvedAt) {
+        if (!fee) {
           missing.add(row.class.name);
           return [];
         }
@@ -189,7 +189,7 @@ export class FinanceService {
       const plan = await this.billingPlan(year, number, tx);
       if (plan.missing.length)
         throw new FinanceValidationError(
-          `Configure and approve fees for: ${plan.missing.join(', ')}.`,
+          `Configure fees for: ${plan.missing.join(', ')}.`,
         );
       for (let offset = 0; offset < plan.proposed.length; offset += 500)
         await tx
@@ -372,7 +372,7 @@ export class FinanceService {
         .for('update');
       if (!bill)
         throw new FinanceValidationError(
-          'No bill exists for this learner and term. Generate approved term bills first.',
+          'No bill exists for this learner and term. Generate term bills first.',
         );
       await this.assertBillConsistent(tx, bill.id);
       // Receipt numbering is serialized, while bill balances are locked per learner.
@@ -983,7 +983,7 @@ export class FinanceService {
     const paymentById = new Map(payments.map(p=>[p.id,p]));
     const events = [
       ...(opening ? [{id:'opening',date:new Date(`${term?.startDate || `${effectiveYear}-01-01`}T00:00:00+03:00`),description:opening>0?'Arrears brought forward':'Advance brought forward',debit:Math.max(opening,0),credit:Math.max(-opening,0),order:-2}] : []),
-      ...(account.billPending ? [{id:'fee-preview',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:'Approved term fee — bill pending',debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
+      ...(account.billPending ? [{id:'fee-preview',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:'Saved term fee — bill pending',debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
       ...bills.map(b=>({id:`bill:${b.id}`,date:b.createdAt,description:b.title,debit:cents(b.netAmount,true),credit:0,order:0})),
       ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:1})),
       ...reversalEvents.map(r=>({id:`reversal:${r.id}`,date:r.decidedAt || r.updatedAt,description:`Reversal · ${paymentById.get(r.originalPaymentId)!.receiptNumber} · ${r.reason}`,debit:cents(paymentById.get(r.originalPaymentId)!.amountPaid),credit:0,order:2})),

@@ -140,22 +140,18 @@ test(
               termId: term.id,
               levelCategory: "PPE" as const,
               totalAmount: term.year === 2026 ? "6000.00" : "6500.00",
-              approvedById: head.id,
-              approvedAt: new Date(),
             },
             {
               termId: term.id,
               levelCategory: "UPPER_PRIMARY" as const,
               totalAmount: term.year === 2026 ? "7500.00" : "8000.00",
-              approvedById: head.id,
-              approvedAt: new Date(),
             },
           ]),
         )
         .returning();
       const period = { academicYear: 2026, termNumber: 2 };
       await t.test(
-        "unbilled expected fees use approved rates and grade filters without writing bills",
+        "unbilled expected fees use saved rates without approval and grade filters without writing bills",
         async () => {
           const before = queries;
           const result = await BursarService.balances({
@@ -244,7 +240,7 @@ test(
         },
       );
       await t.test(
-        "saved bill amounts survive fee edits; new learners get the approved new rate",
+        "saved bill amounts survive fee edits; new learners immediately get the saved new rate",
         async () => {
           const rate = rates.find(
             (r) => r.termId === terms[1].id && r.levelCategory === "PPE",
@@ -252,15 +248,6 @@ test(
           await FeeStructuresService.batchUpdate(
             [{ id: rate.id, totalAmount: "7000.00" }],
             head.id,
-          );
-          const saved = await db
-            .select()
-            .from(s.feeStructures)
-            .where(s.eq(s.feeStructures.termId, terms[1].id));
-          await FeeStructuresService.approveTerm(
-            terms[1].id,
-            head.id,
-            saved.map((r) => ({ id: r.id, totalAmount: r.totalAmount })),
           );
           assert.equal(
             (await learnerFeeAccount(a.id, period)).account.expectedAmount,
@@ -274,7 +261,7 @@ test(
         },
       );
       await t.test(
-        "a class override wins and an unapproved override never falls back to a lower rate",
+        "legacy class overrides need no approval; missing rates remain unknown",
         async () => {
           const [override] = await db
             .insert(s.feeStructures)
@@ -283,8 +270,6 @@ test(
               classId: pp1.id,
               levelCategory: "PPE",
               totalAmount: "9000.00",
-              approvedById: head.id,
-              approvedAt: new Date(),
             })
             .returning();
           assert.equal(
@@ -304,9 +289,25 @@ test(
             academicYear: 2026,
             termNumber: 3,
           });
-          assert.equal(account.expectedAmount, null);
-          assert.equal(account.balanceComplete, false);
-          assert.equal(account.advanceForNextTerm, null);
+          assert.equal(account.expectedAmount, "9000.00");
+          assert.equal(account.balanceComplete, true);
+          // Truly missing rates still block billing and cannot invent zero fees.
+          await db
+            .update(s.feeStructures)
+            .set({ deletedAt: new Date() })
+            .where(
+              s.and(
+                s.eq(s.feeStructures.termId, terms[2].id),
+                s.eq(s.feeStructures.levelCategory, "PPE"),
+              ),
+            );
+          const missing = await learnerFeeAccount(a.id, {
+            academicYear: 2026,
+            termNumber: 3,
+          });
+          assert.equal(missing.account.expectedAmount, null);
+          assert.equal(missing.account.balanceComplete, false);
+          assert.equal(missing.account.advanceForNextTerm, null);
         },
       );
       await t.test(

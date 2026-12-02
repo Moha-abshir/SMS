@@ -143,8 +143,8 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       const denied = await fetch(`http://127.0.0.1:${port}/api/mark-submissions/${sub.id}/scores`, { headers: { authorization: `Bearer ${token}` } });
       assert.equal(denied.status, 403);
       const bursarToken=jwt.sign({...other,roleName:'BURSAR',email:outsider.email,tokenVersion:1,permissions:['*','finance:reversal_approve']},env.JWT_SECRET,{expiresIn:'5m'});
-      for(const path of [`/api/finance/reversals/${reversal.id}/approve`,`/api/fee-structures/terms/${term.id}/approve`]){
-        const reply=await fetch(`http://127.0.0.1:${port}${path}`,{method:path.endsWith('/terms/'+term.id+'/approve')?'POST':'PUT',headers:{authorization:`Bearer ${bursarToken}`,'content-type':'application/json'},body:JSON.stringify({})});
+      for(const path of [`/api/finance/reversals/${reversal.id}/approve`]){
+        const reply=await fetch(`http://127.0.0.1:${port}${path}`,{method:'PUT',headers:{authorization:`Bearer ${bursarToken}`,'content-type':'application/json'},body:JSON.stringify({})});
         assert.equal(reply.status,403,path);await reply.json();
       }
       // Old wildcard/edit claims must not let a bursar change school charges.
