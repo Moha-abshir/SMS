@@ -57,6 +57,15 @@ export class ParentPaymentsService {
       sql`SELECT g.id,g.full_name AS "fullName",g.phone_number AS phone,count(s.id)::int AS "childCount" FROM guardians g JOIN students s ON s.primary_guardian_id=g.id WHERE g.deleted_at IS NULL AND (g.full_name ILIKE ${pattern} OR g.phone_number ILIKE ${pattern}) AND ((s.deleted_at IS NULL AND s.status='ACTIVE') OR EXISTS(SELECT 1 FROM student_bills b WHERE b.student_id=s.id AND b.deleted_at IS NULL)) GROUP BY g.id ORDER BY g.full_name,g.id LIMIT 25`,
     );
   }
+  static async searchLearners(search: string) {
+    const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
+    return db.execute(sql`SELECT json_build_object('id',s.id,'firstName',s.first_name,'middleName',s.middle_name,'lastName',s.last_name,'assessmentNumber',s.assessment_number,'status',s.status) student,
+      json_build_object('id',g.id,'fullName',g.full_name,'phone',g.phone_number) guardian,json_build_object('name',c.name) class
+      FROM students s JOIN guardians g ON g.id=s.primary_guardian_id JOIN classes c ON c.id=s.class_id
+      WHERE g.deleted_at IS NULL AND ((s.deleted_at IS NULL AND s.status='ACTIVE') OR EXISTS(SELECT 1 FROM student_bills b WHERE b.student_id=s.id AND b.deleted_at IS NULL))
+      AND (concat_ws(' ',s.first_name,s.middle_name,s.last_name) ILIKE ${pattern} OR s.assessment_number ILIKE ${pattern})
+      ORDER BY s.first_name,s.last_name,s.id LIMIT 25`);
+  }
   static async context(parentId: string) {
     const term = await currentFinanceTerm();
     const [parent] = await db.execute(

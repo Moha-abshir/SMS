@@ -101,6 +101,7 @@ test(
         .values(
           ["Aisha", "Ali", "Foreign"].map((name, i) => ({
             firstName: name,
+            assessmentNumber: i === 0 ? "ASSESS-" + suffix : null,
             lastName: "Family",
             gender: "FEMALE" as const,
             primaryGuardianId: parents[i === 2 ? 1 : 0].id,
@@ -178,6 +179,14 @@ test(
           assert.equal(a.previousBalance, "4000.00");
           assert.equal(a.currentBalance, "7000.00");
           assert.equal(a.maxPayable, "11000.00");
+          const learners = await P.searchLearners("Aisha");
+          assert.equal(learners.length, 1);
+          assert.equal((learners[0].student as any).id, children[0].id);
+          assert.equal((learners[0].guardian as any).id, parents[0].id);
+          assert.equal((learners[0].guardian as any).fullName, "Parent One");
+          const byAssessment = await P.searchLearners("ASSESS-" + suffix);
+          assert.equal((byAssessment[0].student as any).id, children[0].id);
+          assert.equal((await P.searchLearners("%_")).length, 0);
         },
       );
       await t.test(
