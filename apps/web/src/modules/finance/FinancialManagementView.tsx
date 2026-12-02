@@ -287,7 +287,7 @@ export const FinancialManagementView: React.FC = () => {
 
   const collectionRate =
     summary?.totalBilled && summary.totalBilled > 0
-      ? Math.round((summary.totalCollected / summary.totalBilled) * 100)
+      ? Math.min(100,Math.round((summary.totalPaidFromBills / summary.totalBilled) * 100))
       : 0;
 
   return (

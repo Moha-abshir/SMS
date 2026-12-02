@@ -13,25 +13,44 @@ export function LearnerStatementContent({ data, school }: any) {
   const isTerm = Boolean(data.period?.termNumber);
   const metrics = [
     [
-      isTerm ? "Expected term fee" : "Fees for the year",
+      isTerm ? "Current term fees" : "Fees for the year",
       account ? account.expectedAmount : data.summary.totalBilled,
     ],
-    ["Arrears brought forward", account?.arrearsBroughtForward || "0.00"],
-    ["Advance brought forward", account?.advanceBroughtForward || "0.00"],
     [
-      isTerm ? "Paid this term" : "Paid this year",
+      "Previous unpaid fees at opening",
+      account?.arrearsBroughtForward || "0.00",
+    ],
+    [
+      isTerm ? "Payments this term" : "Payments this year",
       account?.paidAmount ?? data.summary.totalPaid,
     ],
     [
-      "Outstanding",
-      account?.outstanding ?? Math.max(data.summary.totalBalance, 0),
+      "Previous fees remaining",
+      account?.previousBalance ??
+        Math.max(
+          Number(account?.openingBalance || 0) -
+            Number(account?.paidToArrears || 0),
+          0,
+        ),
     ],
     [
-      isTerm ? "Advance for next term" : "Advance carried forward",
-      account?.advanceForNextTerm ??
-        (account?.balanceComplete === false
-          ? null
-          : Math.max(-data.summary.totalBalance, 0)),
+      "Current fees remaining",
+      account?.balanceComplete === false
+        ? null
+        : (account?.currentBalance ??
+          Math.max(
+            Number(account?.outstanding || 0) -
+              Math.max(
+                Number(account?.openingBalance || 0) -
+                  Number(account?.paidToArrears || 0),
+                0,
+              ),
+            0,
+          )),
+    ],
+    [
+      "Total outstanding",
+      account?.outstanding ?? Math.max(data.summary.totalBalance, 0),
     ],
   ];
   return (
@@ -70,9 +89,9 @@ export function LearnerStatementContent({ data, school }: any) {
         </header>
         {account?.billPending && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">
-            Bill pending: the saved term fee is shown as a preview. It has
-            not been posted as a bill. Earlier balances use saved bills and
-            recorded receipts.
+            Bill pending: the saved term fee is shown as a preview. It has not
+            been posted as a bill. Earlier balances use saved bills and recorded
+            receipts.
           </p>
         )}
         {account?.balanceComplete === false && (
@@ -108,11 +127,35 @@ export function LearnerStatementContent({ data, school }: any) {
         </dl>
         {account && (
           <p className="text-[10px] leading-relaxed text-slate-500">
-            Cash receipts for this period: {amount(account.paidAmount)}. Applied
-            to earlier arrears: {amount(account.paidToArrears)}. Applied to this
-            period’s fees, including advances: {amount(account.appliedToTerm)}.
-            Brought-forward amounts are not counted as new cash receipts.
+            Cash received in this period: {amount(account.paidAmount)}. Applied
+            to previous unpaid fees: {amount(account.paidToArrears)}. Applied to
+            this period’s fees, after previous fees:{" "}
+            {amount(account.appliedToTerm)}. Previous debt is not counted as a
+            new charge or new cash receipt. New overpayments are not accepted.
           </p>
+        )}
+        {Number(account?.advanceBroughtForward) > 0 && (
+          <p className="text-xs text-slate-500">
+            Historical credit of {fmt(account.advanceBroughtForward)} is
+            included in this account. Existing payments are retained; no new
+            excess payment is accepted.
+          </p>
+        )}
+        {!!data.deferrals?.length && (
+          <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <summary className="text-xs font-semibold">
+              Carry-forward decisions
+            </summary>
+            {data.deferrals.map((d: any, i: number) => (
+              <p key={i} className="mt-2 text-xs text-slate-500">
+                Term {d.termNumber} / {d.year} · {d.status}
+                {d.approvedAmount
+                  ? ` · Permission for ${fmt(d.approvedAmount)}`
+                  : ""}
+                {d.untilYear?` · Until Term ${d.untilTerm} / ${d.untilYear}`:""}{d.reason ? ` · ${d.reason}` : ""}
+              </p>
+            ))}
+          </details>
         )}
         <div className="hidden overflow-x-auto sm:block print:block">
           <table className="w-full min-w-[560px] text-left text-xs">
@@ -137,7 +180,15 @@ export function LearnerStatementContent({ data, school }: any) {
                   <td className="whitespace-nowrap px-2 py-3">
                     {date(row.date)}
                   </td>
-                  <td className="px-2 py-3">{row.description}</td>
+                  <td className="px-2 py-3">
+                    {row.description}
+                    {row.allocations?.map((a: any, i: number) => (
+                      <p key={i} className="mt-1 text-[10px] text-slate-500">
+                        Applied to Term {a.termNumber} / {a.year}:{" "}
+                        {fmt(a.amount)}
+                      </p>
+                    ))}
+                  </td>
                   <td className="whitespace-nowrap px-2 py-3 font-mono">
                     {row.debit ? fmt(row.debit) : "—"}
                   </td>
@@ -162,6 +213,11 @@ export function LearnerStatementContent({ data, school }: any) {
               <p className="mt-1 break-words text-xs font-semibold">
                 {row.description}
               </p>
+              {row.allocations?.map((a: any, i: number) => (
+                <p key={i} className="mt-1 text-[10px] text-slate-500">
+                  Applied to Term {a.termNumber} / {a.year}: {fmt(a.amount)}
+                </p>
+              ))}
               <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
                 <p className="text-slate-500">
                   {row.debit ? "Charge" : "Payment / advance"}
