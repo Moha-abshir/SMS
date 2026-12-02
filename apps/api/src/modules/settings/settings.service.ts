@@ -1,3 +1,4 @@
+import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
 import { systemSettings, eq } from '@school/shared';
 
@@ -58,27 +59,38 @@ export class SettingsService {
     }
   }
 
-  static async updateSettings(data: {
-    schoolName?: string;
-    schoolMotto?: string;
-    contactPhone?: string;
-    contactEmail?: string;
-    address?: string;
-    poBox?: string;
-    county?: string;
-    logoUrl?: string;
-    absenceSmsThreshold?: number;
-    currentAcademicYear?: number;
-  }) {
+  static async updateSettings(
+    data: {
+      schoolName?: string;
+      schoolMotto?: string;
+      contactPhone?: string;
+      contactEmail?: string;
+      address?: string;
+      poBox?: string;
+      county?: string;
+      logoUrl?: string;
+      absenceSmsThreshold?: number;
+      currentAcademicYear?: number;
+    },
+    actorId?: string,
+  ) {
     const current = await this.getSettings();
-    const [updated] = await db
-      .update(systemSettings)
-      .set({
-        ...data,
-        updatedAt: new Date(),
-      })
-      .where(eq(systemSettings.id, current.id))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      if (data.currentAcademicYear !== undefined)
+        await CurrentFeesService.apply(tx, actorId);
+      const [saved] = await tx
+        .update(systemSettings)
+        .set({
+          ...data,
+          updatedAt: new Date(),
+        })
+        .where(eq(systemSettings.id, current.id))
+        .returning();
+      if (data.currentAcademicYear !== undefined)
+        await CurrentFeesService.apply(tx, actorId);
+      return saved;
+    });
 
     if (updated) {
       cachedSettings = updated;
@@ -88,4 +100,3 @@ export class SettingsService {
     return updated || { ...current, ...data };
   }
 }
-

@@ -37,7 +37,8 @@ export class SettingsController {
 
   static async updateSettings(req: Request, res: Response) {
     try {
-      const updated = await SettingsService.updateSettings(req.body);
+      if (req.body.currentAcademicYear !== undefined && req.user?.roleName !== "HEAD_TEACHER") return res.status(403).json({success:false,message:"Only the Head Teacher can change the school academic year."});
+      const updated = await SettingsService.updateSettings(req.body, req.user?.id);
       return res.status(200).json({ success: true, data: updated, message: 'School settings updated successfully' });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to update settings') });

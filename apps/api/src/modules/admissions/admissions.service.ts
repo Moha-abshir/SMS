@@ -1,3 +1,4 @@
+import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
 import { students, guardians, classes, eq, isNull, desc, ilike, or, inArray } from '@school/shared';
 
@@ -69,67 +70,86 @@ export class AdmissionsService {
       relationship?: string;
     },
     admittedById: string,
-    isDirectActive = true
+    isDirectActive = true,
   ) {
-    const [targetClass] = await db.select().from(classes).where(eq(classes.id, studentData.classId));
-    if (!targetClass || targetClass.deletedAt) throw new Error('Select a valid class for admission.');
-    const assessmentNumber = studentData.assessmentNumber?.trim() || null;
-    if (targetClass.numericOrder > 6 && !assessmentNumber)
-      throw new Error('KNEC assessment number is required for Grade 4 and above.');
-    if (assessmentNumber && assessmentNumber.length > 50) throw new Error('Assessment number must be at most 50 characters.');
-    let targetGuardianId = guardianData.existingGuardianId;
-
-    if (!targetGuardianId) {
-      // Create new guardian if not linked to an existing one
-      if (!guardianData.fullName || !guardianData.phoneNumber || !guardianData.idNumber) {
-        throw new Error('Guardian full name, phone number, and ID number are required');
-      }
-
-      // Check if guardian with this ID number already exists
-      const [existingGuardian] = await db
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      const [targetClass] = await tx
         .select()
-        .from(guardians)
-        .where(eq(guardians.idNumber, guardianData.idNumber.trim()));
+        .from(classes)
+        .where(eq(classes.id, studentData.classId));
+      if (!targetClass || targetClass.deletedAt)
+        throw new Error('Select a valid class for admission.');
+      const assessmentNumber = studentData.assessmentNumber?.trim() || null;
+      if (targetClass.numericOrder > 6 && !assessmentNumber)
+        throw new Error(
+          'KNEC assessment number is required for Grade 4 and above.',
+        );
+      if (assessmentNumber && assessmentNumber.length > 50)
+        throw new Error('Assessment number must be at most 50 characters.');
+      let targetGuardianId = guardianData.existingGuardianId;
 
-      if (existingGuardian) {
-        targetGuardianId = existingGuardian.id;
-      } else {
-        const [newGuardian] = await db
-          .insert(guardians)
-          .values({
-            fullName: guardianData.fullName.trim(),
-            phoneNumber: guardianData.phoneNumber.trim(),
-            idNumber: guardianData.idNumber.trim(),
-            address: guardianData.address?.trim(),
-            emergencyContact: guardianData.emergencyContact?.trim(),
-            relationship: guardianData.relationship?.trim() || 'Parent/Guardian',
-            createdBy: admittedById,
-          })
-          .returning();
-        targetGuardianId = newGuardian.id;
+      if (!targetGuardianId) {
+        // Create new guardian if not linked to an existing one
+        if (
+          !guardianData.fullName ||
+          !guardianData.phoneNumber ||
+          !guardianData.idNumber
+        ) {
+          throw new Error(
+            'Guardian full name, phone number, and ID number are required',
+          );
+        }
+
+        // Check if guardian with this ID number already exists
+        const [existingGuardian] = await tx
+          .select()
+          .from(guardians)
+          .where(eq(guardians.idNumber, guardianData.idNumber.trim()));
+
+        if (existingGuardian) {
+          targetGuardianId = existingGuardian.id;
+        } else {
+          const [newGuardian] = await tx
+            .insert(guardians)
+            .values({
+              fullName: guardianData.fullName.trim(),
+              phoneNumber: guardianData.phoneNumber.trim(),
+              idNumber: guardianData.idNumber.trim(),
+              address: guardianData.address?.trim(),
+              emergencyContact: guardianData.emergencyContact?.trim(),
+              relationship:
+                guardianData.relationship?.trim() || 'Parent/Guardian',
+              createdBy: admittedById,
+            })
+            .returning();
+          targetGuardianId = newGuardian.id;
+        }
       }
-    }
 
-    // Insert student record with KNEC Assessment Number
-    const [newStudent] = await db
-      .insert(students)
-      .values({
-        assessmentNumber,
-        firstName: studentData.firstName.trim(),
-        middleName: studentData.middleName?.trim(),
-        lastName: studentData.lastName.trim(),
-        gender: studentData.gender,
-        previousGrade: studentData.previousGrade?.trim(),
-        classId: studentData.classId,
-        primaryGuardianId: targetGuardianId!,
-        admissionDate: studentData.admissionDate || new Date().toISOString().split('T')[0],
-        approvedById: isDirectActive ? admittedById : null,
-        status: isDirectActive ? 'ACTIVE' : 'PENDING',
-        createdBy: admittedById,
-      })
-      .returning();
+      // Insert student record with KNEC Assessment Number
+      const [newStudent] = await tx
+        .insert(students)
+        .values({
+          assessmentNumber,
+          firstName: studentData.firstName.trim(),
+          middleName: studentData.middleName?.trim(),
+          lastName: studentData.lastName.trim(),
+          gender: studentData.gender,
+          previousGrade: studentData.previousGrade?.trim(),
+          classId: studentData.classId,
+          primaryGuardianId: targetGuardianId!,
+          admissionDate:
+            studentData.admissionDate || new Date().toISOString().split('T')[0],
+          approvedById: isDirectActive ? admittedById : null,
+          status: isDirectActive ? 'ACTIVE' : 'PENDING',
+          createdBy: admittedById,
+        })
+        .returning();
 
-    return newStudent;
+      await CurrentFeesService.apply(tx, admittedById);
+      return newStudent;
+    });
   }
 
   static getImportTemplateCsv(): string {
@@ -310,6 +330,7 @@ export class AdmissionsService {
 
     let insertedCount = 0;
     await db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
       const guardiansByIdentity = new Map<string, any>();
       for (const item of validRows) if (!guardiansByIdentity.has(item.guardian.idNumber)) guardiansByIdentity.set(item.guardian.idNumber, item.guardian);
       const guardianValues = [...guardiansByIdentity.values()].map(guardian => ({ ...guardian, createdBy: admittedById }));
@@ -322,6 +343,7 @@ export class AdmissionsService {
         approvedById: isDirectActive ? admittedById : null, status: isDirectActive ? 'ACTIVE' as const : 'PENDING' as const, createdBy: admittedById }));
       for (let offset = 0; offset < studentValues.length; offset += 500)
         await tx.insert(students).values(studentValues.slice(offset, offset + 500));
+      await CurrentFeesService.apply(tx,admittedById);
       insertedCount = studentValues.length;
     });
 
@@ -333,60 +355,92 @@ export class AdmissionsService {
   }
 
   static async approveAdmission(studentId: string, approvedById: string) {
-    const [updated] = await db
-      .update(students)
-      .set({
-        status: 'ACTIVE',
-        approvedById,
-        updatedAt: new Date(),
-      })
-      .where(eq(students.id, studentId))
-      .returning();
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      await CurrentFeesService.apply(tx);
+      const [updated] = await tx
+        .update(students)
+        .set({
+          status: 'ACTIVE',
+          approvedById,
+          updatedAt: new Date(),
+        })
+        .where(eq(students.id, studentId))
+        .returning();
 
-    return updated;
+      await CurrentFeesService.apply(tx);
+      return updated;
+    });
   }
 
-  static async rejectAdmission(studentId: string, reason: string, rejectedById: string) {
-    const [updated] = await db
-      .update(students)
-      .set({
-        status: 'EXPELLED',
-        approvedById: rejectedById,
-        deletedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(students.id, studentId))
-      .returning();
+  static async rejectAdmission(
+    studentId: string,
+    reason: string,
+    rejectedById: string,
+  ) {
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      await CurrentFeesService.apply(tx);
+      const [updated] = await tx
+        .update(students)
+        .set({
+          status: 'EXPELLED',
+          approvedById: rejectedById,
+          deletedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(students.id, studentId))
+        .returning();
 
-    return updated;
+      await CurrentFeesService.apply(tx);
+      return updated;
+    });
   }
 
-  static async expelStudent(studentId: string, reason: string, expelledById: string) {
-    const [updated] = await db
-      .update(students)
-      .set({
-        status: 'EXPELLED',
-        approvedById: expelledById,
-        updatedAt: new Date(),
-      })
-      .where(eq(students.id, studentId))
-      .returning();
+  static async expelStudent(
+    studentId: string,
+    reason: string,
+    expelledById: string,
+  ) {
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      await CurrentFeesService.apply(tx);
+      const [updated] = await tx
+        .update(students)
+        .set({
+          status: 'EXPELLED',
+          approvedById: expelledById,
+          updatedAt: new Date(),
+        })
+        .where(eq(students.id, studentId))
+        .returning();
 
-    return updated;
+      await CurrentFeesService.apply(tx);
+      return updated;
+    });
   }
 
-  static async transferStudent(studentId: string, reason: string, approvedById: string) {
-    const [updated] = await db
-      .update(students)
-      .set({
-        status: 'TRANSFERRED',
-        approvedById,
-        updatedAt: new Date(),
-      })
-      .where(eq(students.id, studentId))
-      .returning();
+  static async transferStudent(
+    studentId: string,
+    reason: string,
+    approvedById: string,
+  ) {
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      await CurrentFeesService.apply(tx);
+      const [updated] = await tx
+        .update(students)
+        .set({
+          status: 'TRANSFERRED',
+          approvedById,
+          updatedAt: new Date(),
+        })
+        .where(eq(students.id, studentId))
+        .returning();
 
-    return updated;
+      await CurrentFeesService.apply(tx);
+      return updated;
+    });
   }
 
   static async getPendingAdmissions() {

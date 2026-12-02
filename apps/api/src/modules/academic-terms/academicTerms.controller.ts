@@ -26,8 +26,9 @@ export class AcademicTermsController {
     try {
       const { id } = req.params;
       const { startDate, endDate, isCurrent } = req.body;
+      if (isCurrent !== undefined && req.user?.roleName !== "HEAD_TEACHER") return res.status(403).json({success:false,message:"Only the Head Teacher can select the current school term."});
 
-      const updated = await AcademicTermsService.updateTerm(id, { startDate, endDate, isCurrent });
+      const updated = await AcademicTermsService.updateTerm(id, { startDate, endDate, isCurrent }, req.user?.id);
       res.json({ success: true, message: 'Academic term updated successfully', data: updated });
     } catch (error: any) {
       res.status(400).json({ success: false, message: 'Failed to update academic term dates' });

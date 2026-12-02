@@ -1,5 +1,6 @@
+import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
-import { academicTerms, eq, asc, isNull, and } from '@school/shared';
+import { academicTerms, auditLogs, eq, asc, isNull, and } from '@school/shared';
 
 export class AcademicTermsService {
   static async ensureThreeTerms(year: number = 2026) {
@@ -75,32 +76,68 @@ export class AcademicTermsService {
     return current || null;
   }
 
-  static async updateTerm(id: string, data: {
-    startDate?: string;
-    endDate?: string;
-    isCurrent?: boolean;
-  }) {
-    if (data.isCurrent) {
-      const [targetTerm] = await db.select().from(academicTerms).where(eq(academicTerms.id, id));
-      if (targetTerm) {
-        await db
-          .update(academicTerms)
-          .set({ isCurrent: false })
-          .where(and(eq(academicTerms.year, targetTerm.year), eq(academicTerms.isCurrent, true)));
+  static async updateTerm(
+    id: string,
+    data: {
+      startDate?: string;
+      endDate?: string;
+      isCurrent?: boolean;
+    },
+    actorId?: string,
+  ) {
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      const [before] = await tx
+        .select()
+        .from(academicTerms)
+        .where(eq(academicTerms.id, id));
+      if (!before || before.deletedAt)
+        throw new Error('Academic term not found.');
+
+      await CurrentFeesService.apply(tx, actorId);
+      if (data.isCurrent) {
+        const [targetTerm] = await tx
+          .select()
+          .from(academicTerms)
+          .where(eq(academicTerms.id, id));
+        if (targetTerm) {
+          await tx
+            .update(academicTerms)
+            .set({ isCurrent: false })
+            .where(
+              and(
+                eq(academicTerms.year, targetTerm.year),
+                eq(academicTerms.isCurrent, true),
+              ),
+            );
+        }
       }
-    }
 
-    const updatePayload: any = { updatedAt: new Date() };
-    if (data.startDate) updatePayload.startDate = data.startDate;
-    if (data.endDate) updatePayload.endDate = data.endDate;
-    if (data.isCurrent !== undefined) updatePayload.isCurrent = data.isCurrent;
+      const updatePayload: any = { updatedAt: new Date() };
+      if (data.startDate) updatePayload.startDate = data.startDate;
+      if (data.endDate) updatePayload.endDate = data.endDate;
+      if (data.isCurrent !== undefined)
+        updatePayload.isCurrent = data.isCurrent;
 
-    const [updated] = await db
-      .update(academicTerms)
-      .set(updatePayload)
-      .where(eq(academicTerms.id, id))
-      .returning();
+      const [updated] = await tx
+        .update(academicTerms)
+        .set(updatePayload)
+        .where(eq(academicTerms.id, id))
+        .returning();
 
-    return updated;
+      await CurrentFeesService.apply(tx, actorId);
+      await tx
+        .insert(auditLogs)
+        .values({
+          actorId: actorId || null,
+          userIdentifier: actorId || 'SYSTEM_TERM_UPDATE',
+          action: 'ACADEMIC_TERM_CHANGED',
+          entityName: 'academic_terms',
+          entityId: id,
+          oldValues: before,
+          newValues: updated,
+        });
+      return updated;
+    });
   }
 }

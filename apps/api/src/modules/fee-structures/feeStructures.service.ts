@@ -1,3 +1,4 @@
+import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../config/db.js';
 import {
@@ -189,7 +190,7 @@ export class FeeStructuresService {
           updatedAt: new Date(),
         });
       }
-      if (!values.length) return unchanged;
+      if (!values.length) { await CurrentFeesService.apply(tx,actorId,true); return unchanged; }
       const saved = await tx
         .insert(feeStructures)
         .values(values)
@@ -216,6 +217,7 @@ export class FeeStructuresService {
             newValues: row,
           })),
         );
+      await CurrentFeesService.apply(tx,actorId,true);
       return [...unchanged, ...saved];
     });
   }
