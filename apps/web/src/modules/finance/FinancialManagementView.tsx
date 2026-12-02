@@ -1,3 +1,4 @@
+import {LearnerStatementContent} from './LearnerStatementContent';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { getPublicSettings } from '../../lib/publicSettings';
 import {
@@ -47,12 +48,18 @@ export const FinancialManagementView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'payment' | 'ledger' | 'reversals' | 'statements' | 'history'
   >('overview');
-  const [year, setYear] = useState(new Date().getFullYear());
+  const requestedPeriod=new URLSearchParams(window.location.search);
+  const requestedYear=Number(requestedPeriod.get('academicYear'));
+  const hasRequestedYear=Number.isInteger(requestedYear)&&requestedYear>=2000&&requestedYear<=2200;
+  const requestedTerm=Number(requestedPeriod.get('termNumber'));
+  const [year, setYear] = useState(hasRequestedYear?requestedYear:new Date().getFullYear());
+  const [statementSchool,setStatementSchool]=useState<any>(null);
   useEffect(() => {
     let active = true;
     getPublicSettings()
       .then((res) => {
-        if (active && Number.isInteger(res.data?.data?.currentAcademicYear))
+        if(active)setStatementSchool(res.data?.data || null);
+        if (active && !hasRequestedYear && Number.isInteger(res.data?.data?.currentAcademicYear))
           setYear(res.data.data.currentAcademicYear);
       })
       .catch(() => {});
@@ -60,7 +67,7 @@ export const FinancialManagementView: React.FC = () => {
       active = false;
     };
   }, []);
-  const [term, setTerm] = useState('1');
+  const [term, setTerm] = useState([1,2,3].includes(requestedTerm)?String(requestedTerm):'1');
   const [reversalPage, setReversalPage] = useState(0);
   const [ledgerFrom,setLedgerFrom]=useState(''),[ledgerTo,setLedgerTo]=useState('');
   const [ledgerPage, setLedgerPage] = useState(0),
@@ -649,9 +656,8 @@ export const FinancialManagementView: React.FC = () => {
         {activeTab === 'overview' && summary && (
           <div className="space-y-4 min-w-0">
             <p className="text-xs text-slate-500">
-              Credits held on existing bills: KES{' '}
-              {(summary?.totalCredits || 0).toLocaleString()}. Credit transfers
-              and carry-forward are not automatic.
+              Advance available at the end of this period: KES{' '}
+              {(summary?.totalCredits || 0).toLocaleString()}. Arrears and advances carry forward automatically in each learner’s account; they are not new cash receipts.
             </p>
             <WorkspaceStats
               items={[
@@ -1430,142 +1436,7 @@ export const FinancialManagementView: React.FC = () => {
             ) : loadingStatement ? (
               <ContentSkeleton layout="statement" rows={4}/>
             ) : statementData ? (
-              <div className="workspace-panel space-y-5">
-                {/* Statement Header Card */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-sky-50/70 border border-slate-200 rounded-lg">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-sky-600">
-                      Official Fee Statement
-                    </span>
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900">
-                      {statementData.student.fullName}
-                    </h3>
-                    <p className="text-xs text-slate-500 font-medium">
-                      KNEC:{' '}
-                      <span className="font-mono text-sky-700">
-                        {statementData.student.assessmentNumber}
-                      </span>{' '}
-                      | Class: {statementData.student.className}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-4">
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-500 font-bold block uppercase">
-                        Net Outstanding Balance
-                      </span>
-                      <span className="text-xl sm:text-2xl font-black text-slate-900 block leading-tight">
-                        KES{' '}
-                        {statementData.summary.totalBalance.toLocaleString()}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Itemized Bills */}
-                <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Itemized Fee Invoices
-                  </h4>
-                  <div
-                    className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll"
-                    role="region"
-                    aria-label="Scrollable table"
-                    tabIndex={0}
-                  >
-                    <table className="w-full text-left text-xs min-w-[600px]">
-                      <thead className="bg-sky-50 text-sky-900 font-bold">
-                        <tr>
-                          <th className="p-2.5">Invoice / Term</th>
-                          <th className="p-2.5">Billed</th>
-                          <th className="p-2.5">Waiver</th>
-                          <th className="p-2.5">Paid</th>
-                          <th className="p-2.5">Balance</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {statementData.bills?.map((b: any) => (
-                          <tr key={b.id}>
-                            <td className="p-2.5 font-bold text-slate-800">
-                              {b.title}
-                            </td>
-                            <td className="p-2.5 font-semibold text-slate-700">
-                              KES {Number(b.billedAmount).toLocaleString()}
-                            </td>
-                            <td className="p-2.5 text-slate-500">
-                              KES {Number(b.waiverAmount).toLocaleString()}
-                            </td>
-                            <td className="p-2.5 font-bold text-sky-600">
-                              KES {Number(b.paidAmount).toLocaleString()}
-                            </td>
-                            <td className="p-2.5 font-black text-slate-900">
-                              KES {Number(b.balance).toLocaleString()}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Receipts History */}
-                <div className="space-y-2 pt-3 border-t border-slate-200">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Payment Receipts History
-                  </h4>
-                  {statementData.payments?.length === 0 ? (
-                    <p className="text-xs text-slate-400 italic py-3">
-                      No receipts recorded for this learner yet.
-                    </p>
-                  ) : (
-                    <div
-                      className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll"
-                      role="region"
-                      aria-label="Scrollable table"
-                      tabIndex={0}
-                    >
-                      <table className="w-full text-left text-xs min-w-[600px]">
-                        <thead className="bg-sky-50 text-sky-900 font-bold">
-                          <tr>
-                            <th className="p-2.5">Receipt #</th>
-                            <th className="p-2.5">Date</th>
-                            <th className="p-2.5">Method</th>
-                            <th className="p-2.5">Amount</th>
-                            <th className="p-2.5">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {statementData.payments?.map((pm: any) => (
-                            <tr key={pm.id}>
-                              <td className="p-2.5 font-mono font-bold text-sky-600">
-                                {pm.receiptNumber}
-                              </td>
-                              <td className="p-2.5 text-slate-500">
-                                {new Date(pm.paymentDate).toLocaleDateString()}
-                              </td>
-                              <td className="p-2.5">{pm.paymentMethod}</td>
-                              <td className="p-2.5 font-black text-slate-900">
-                                KES {Number(pm.amountPaid).toLocaleString()}
-                              </td>
-                              <td className="p-2.5">
-                                <span
-                                  className={`px-2 py-0.5 text-[10px] font-bold rounded-md ${
-                                    pm.isReversed
-                                      ? 'bg-rose-50 text-rose-700'
-                                      : 'bg-sky-50 text-sky-700'
-                                  } `}
-                                >
-                                  {pm.isReversed ? 'REVERSED' : 'CLEARED'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <div className="workspace-panel p-3 sm:p-4"><LearnerStatementContent data={statementData} school={statementSchool}/></div>
             ) : (
               <div className="p-8 text-center text-slate-400 bg-white rounded-lg border border-slate-200">
                 <p className="text-xs">
