@@ -1,3 +1,4 @@
+import {learnerFeeAccount,postedAccountTotals} from './feeAccounts.js';
 import { createHash } from 'node:crypto';
 import { db } from '../../config/db.js';
 import {
@@ -611,6 +612,7 @@ export class FinanceService {
           termNumber ? eq(feePayments.termNumber, termNumber) : undefined,
         ),
       );
+    const accountTotals = await postedAccountTotals({academicYear:year,termNumber});
     const methodBreakdown = Object.fromEntries(
       paymentTotals.map((row) => [
         row.method,
@@ -628,8 +630,8 @@ export class FinanceService {
       totalTransactions: paymentTotals.reduce((sum, row) => sum + row.count, 0),
       totalBilled: Number(totals.billed),
       totalPaidFromBills: Number(totals.paid),
-      totalOutstanding: Number(totals.outstanding),
-      totalCredits: Number(totals.credits),
+      totalOutstanding: Number(accountTotals.outstanding),
+      totalCredits: Number(accountTotals.credits),
       totalWaivers: Number(totals.waivers),
       methodBreakdown,
       pendingReversalsCount: pendingCount,
@@ -964,30 +966,35 @@ export class FinanceService {
       )
       .orderBy(desc(feePayments.paymentDate));
 
-    let totalBilled = 0;
-    let totalPaid = 0;
-    let totalBalance = 0;
-
-    bills.forEach((b) => {
-      totalBilled += Math.round(Number(b.billedAmount) * 100);
-      totalPaid += Math.round(Number(b.paidAmount) * 100);
-      totalBalance += Math.round(Number(b.balance) * 100);
-    });
-
+    const effectiveYear=filters.academicYear || new Date().getFullYear();
+    const {account,openingSources,term} = await learnerFeeAccount(studentId,{academicYear:effectiveYear,termNumber:filters.termNumber});
+    const minor=(value:unknown)=>{
+      const text=String(value ?? '0');const negative=text.startsWith('-');
+      const [whole,fraction='']=text.replace(/^-/,'').split('.');
+      const result=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+      if(!Number.isSafeInteger(result))throw new FinanceValidationError('Account total exceeds the supported range.');
+      return negative?-result:result;
+    };
+    const opening=minor(account.openingBalance);
     const reversalEvents = payments.length ? await db.select().from(paymentReversals).where(and(
       inArray(paymentReversals.originalPaymentId,payments.map(p=>p.id)),
       sql`${paymentReversals.approvedById} IS NOT NULL`,
     )) : [];
     const paymentById = new Map(payments.map(p=>[p.id,p]));
     const events = [
+      ...(opening ? [{id:'opening',date:new Date(`${term?.startDate || `${effectiveYear}-01-01`}T00:00:00+03:00`),description:opening>0?'Arrears brought forward':'Advance brought forward',debit:Math.max(opening,0),credit:Math.max(-opening,0),order:-2}] : []),
+      ...(account.billPending ? [{id:'fee-preview',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:'Approved term fee — bill pending',debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
       ...bills.map(b=>({id:`bill:${b.id}`,date:b.createdAt,description:b.title,debit:cents(b.netAmount,true),credit:0,order:0})),
       ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:1})),
       ...reversalEvents.map(r=>({id:`reversal:${r.id}`,date:r.decidedAt || r.updatedAt,description:`Reversal · ${paymentById.get(r.originalPaymentId)!.receiptNumber} · ${r.reason}`,debit:cents(paymentById.get(r.originalPaymentId)!.amountPaid),credit:0,order:2})),
-    ].sort((a,b)=>a.date.getTime()-b.date.getTime() || a.order-b.order || a.id.localeCompare(b.id));
+    ].sort((a,b)=>a.order===-2?-1:b.order===-2?1:a.date.getTime()-b.date.getTime() || a.order-b.order || a.id.localeCompare(b.id));
     let running = 0;
     const ledger = events.map(event=>{running+=event.debit-event.credit;return {...event,debit:event.debit/100,credit:event.credit/100,balance:running/100};});
     return {
       ledger,
+      account,
+      openingSources,
+      period:{academicYear:effectiveYear,termNumber:filters.termNumber || null},
       student: {
         id: student.student.id,
         fullName:
@@ -998,11 +1005,11 @@ export class FinanceService {
         className: student.class.name,
       },
       summary: {
-        totalBilled: totalBilled / 100,
-        totalPaid: totalPaid / 100,
-        totalBalance: totalBalance / 100,
+        totalBilled: Number(account.expectedAmount || 0),
+        totalPaid: Number(account.paidAmount),
+        totalBalance: Number(account.closingBalance),
         ledgerBalance: running / 100,
-        ledgerReconciles: running === totalBalance,
+        ledgerReconciles: running === minor(account.closingBalance) && account.recordsConsistent === true,
       },
       bills,
       payments,

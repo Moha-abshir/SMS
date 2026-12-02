@@ -1,3 +1,4 @@
+import {feeAccountProjection,postedAccountTotals} from '../finance/feeAccounts.js';
 import { createHash, randomUUID } from "node:crypto";
 import { sql, expenses, otherIncome } from "@school/shared";
 import { db } from "../../config/db.js";
@@ -49,31 +50,19 @@ export class BursarService {
     },
   ) {
     const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
-    const base = sql`WITH bills AS (
-      SELECT b.student_id, sum(b.net_amount) expected, sum(b.paid_amount) paid,
-      sum(greatest(b.balance,0)) outstanding, sum(greatest(-b.balance,0)) credit, count(*) bill_count
-      FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
-      WHERE b.deleted_at IS NULL AND ${scope(sql`t.year`, sql`t.term_number`, f)} GROUP BY b.student_id
-    ), learners AS (
-      SELECT s.id,concat_ws(' ',s.first_name,nullif(trim(s.middle_name),''),s.last_name) AS "learnerName",
-      s.assessment_number AS "assessmentNumber",s.status,c.id AS "classId",c.name AS "className",c.level_category AS "levelCategory",
-      g.full_name AS "guardianName",g.phone_number AS "guardianPhone",
-      coalesce(b.expected,0)::text AS expected,coalesce(b.paid,0)::text AS paid,
-      coalesce(b.outstanding,0)::text AS outstanding,coalesce(b.credit,0)::text AS credit,coalesce(b.bill_count,0)::int AS "billCount"
-      FROM students s JOIN classes c ON c.id=s.class_id JOIN guardians g ON g.id=s.primary_guardian_id
-      LEFT JOIN bills b ON b.student_id=s.id WHERE (s.deleted_at IS NULL OR b.student_id IS NOT NULL)
-      AND (s.status='ACTIVE' OR b.student_id IS NOT NULL)
-      ${f.classId ? sql`AND c.id=${f.classId}` : sql``} ${f.level ? sql`AND c.level_category::text=${f.level}` : sql``}
-      ${f.search ? sql`AND (concat_ws(' ',s.first_name,s.middle_name,s.last_name) ILIKE ${pattern} OR s.assessment_number ILIKE ${pattern} OR g.full_name ILIKE ${pattern} OR g.phone_number ILIKE ${pattern})` : sql``}
-      ${f.outstanding === "true" ? sql`AND b.outstanding > 0` : sql``}
-      ${f.minBalance !== undefined ? sql`AND coalesce(b.outstanding,0) >= ${money(cents(f.minBalance, true))}::numeric` : sql``}
-      ${f.maxBalance !== undefined ? sql`AND coalesce(b.outstanding,0) <= ${money(cents(f.maxBalance, true))}::numeric` : sql``}
-    )`;
+    const {base} = await feeAccountProjection(f);
+    const where = sql`WHERE true
+      ${f.classId ? sql`AND "classId"=${f.classId}::uuid` : sql``}
+      ${f.level ? sql`AND "levelCategory"::text=${f.level}` : sql``}
+      ${f.search ? sql`AND ("learnerName" ILIKE ${pattern} OR "assessmentNumber" ILIKE ${pattern} OR "guardianName" ILIKE ${pattern} OR "guardianPhone" ILIKE ${pattern})` : sql``}
+      ${f.outstanding==='true' ? sql`AND outstanding::numeric>0` : sql``}
+      ${f.minBalance !== undefined ? sql`AND outstanding::numeric>=${money(cents(f.minBalance,true))}::numeric` : sql``}
+      ${f.maxBalance !== undefined ? sql`AND outstanding::numeric<=${money(cents(f.maxBalance,true))}::numeric` : sql``}`;
     const [items, total] = await Promise.all([
       db.execute(
-        sql`${base} SELECT * FROM learners ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
+        sql`${base} SELECT *,"expectedAmount" AS expected,"paidAmount" AS paid,"advanceForNextTerm" AS credit FROM accounts ${where} ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
       ),
-      db.execute(sql`${base} SELECT count(*)::int total FROM learners`),
+      db.execute(sql`${base} SELECT count(*)::int total FROM accounts ${where}`),
     ]);
     return { items, total: total[0].total, limit: f.limit, offset: f.offset };
   }
@@ -336,9 +325,7 @@ export class BursarService {
         db.execute(
           sql`SELECT p.payment_method method,sum(p.amount_paid)::text amount,count(*)::int count FROM fee_payments p WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND ${scope(sql`p.academic_year`, sql`p.term_number`, f)} ${range(day, f)} GROUP BY p.payment_method`,
         ),
-        db.execute(sql`SELECT coalesce(sum(greatest(b.balance,0)),0)::text outstanding,coalesce(sum(greatest(-b.balance,0)),0)::text credits,
-        count(DISTINCT b.student_id) FILTER (WHERE b.balance > 0)::int learners
-        FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.deleted_at IS NULL AND ${scope(sql`t.year`, sql`t.term_number`, f)}`),
+        postedAccountTotals(f),
       ]);
     const total = (rows: any[]): bigint =>
       rows.reduce<bigint>((sum, row) => {
@@ -362,9 +349,9 @@ export class BursarService {
       daily,
       expenseCategories: expenseTotals,
       methods,
-      outstanding: outstanding[0],
+      outstanding,
       basis:
-        "Recorded receipts less voided/reversed transactions; not a bank reconciliation. Outstanding balances reflect current balances for the selected academic period, not an as-of-date balance.",
+        "Recorded receipts less voided/reversed transactions; not a bank reconciliation. Outstanding balances include earlier posted arrears and advances through the selected academic period. Unbilled fee previews are excluded; this is not an as-of-date cash balance.",
     };
   }
   static async dashboard(f: Period) {

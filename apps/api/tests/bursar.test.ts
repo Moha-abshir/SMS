@@ -308,31 +308,6 @@ test(
             paidAmount: "120.00",
             balance: "-20.00",
           });
-          const before = queries;
-          const result = await S.balances({
-            ...f,
-            search: "",
-            limit: 25,
-            offset: 0,
-            classId: cls.id,
-          });
-          assert.equal(queries - before, 2);
-          assert.equal(result.total, 1);
-          assert.equal(result.items[0].outstanding, "0");
-          assert.equal(result.items[0].credit, "20.00");
-          assert.equal(
-            (
-              await S.balances({
-                ...f,
-                search: "",
-                limit: 25,
-                offset: 0,
-                classId: cls.id,
-                outstanding: "true",
-              })
-            ).total,
-            0,
-          );
           await db.insert(schema.feePayments).values({
             studentId: learner.id,
             billId: (
@@ -349,6 +324,31 @@ test(
             termNumber: 1,
             recordedById: user.id,
           });
+          const before = queries;
+          const result = await S.balances({
+            ...f,
+            search: "",
+            limit: 25,
+            offset: 0,
+            classId: cls.id,
+          });
+          assert.equal(queries - before, 3);
+          assert.equal(result.total, 1);
+          assert.equal(result.items[0].outstanding, "0");
+          assert.equal(result.items[0].credit, "20.00");
+          assert.equal(
+            (
+              await S.balances({
+                ...f,
+                search: "",
+                limit: 25,
+                offset: 0,
+                classId: cls.id,
+                outstanding: "true",
+              })
+            ).total,
+            0,
+          );
           const statement = await FinanceService.getStudentStatement(
             learner.id,
             f,
