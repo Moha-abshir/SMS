@@ -1,6 +1,6 @@
 # Parent payments and learner fee accounts
 
-The school policy clarified on 2 December 2026 supersedes the earlier advance-payment workflow. New payments cannot exceed the learner's posted unpaid fees through the current term. Historical receipts and credits are retained; no old payment, charge or bill is erased to impose the new rule.
+The school policy clarified on 2 December 2026 supersedes the earlier advance-payment workflow. New payments cannot exceed the learner's unpaid fees through the Head Teacher's current term. Historical receipts and credits are retained; no old payment, charge or bill is erased to impose the new rule.
 
 ## Current term and balances
 
@@ -8,7 +8,11 @@ The Head Teacher's configured academic year and explicitly current term are auth
 
 Learner Balances defaults to one grade (PP1 when available). Its financial columns are current term fees, payments received this term and **total outstanding**. The separate arrears/advance columns are removed. Total outstanding includes earlier unpaid fees and the current term fee, less recorded payments. Statements explain the opening balance, remaining prior/current fees and the terms each receipt settled.
 
-Saved current-year rates can be shown as **Bill pending** previews for unbilled learners. A preview is not a charge. Only posted bills may receive a payment; an older debt can still be paid even when the current term bill has not yet been posted. In that case only the older posted amount is collectible. Existing saved bills retain their fee snapshots.
+The Head Teacher’s selected term and saved fee structure make current fees payable automatically. The bursar does not generate bills, and there is no “Bill pending” or “posted balance only” payment restriction. Total outstanding includes the current term’s fees and any unpaid earlier charges. Class-specific rates take precedence over education-level rates; missing rates are not guessed.
+
+Internal term-charge records support statements, payment allocation and audits. They are created automatically at term/year changes, fee saves, active admissions/approvals and application startup; recording a payment also creates any missing selected learners’ current charges in the same transaction. Reads remain read-only. Switching terms preserves the departing term’s unpaid fees and applies the new term once. Repeating a switch or synchronization cannot duplicate fees. No unrecorded historical fees are reconstructed from a learner’s current grade.
+
+Saving a current-term fee change updates active learners’ current charges while retaining their paid amounts and waivers. Previous-term charges stay unchanged. A reduction below an existing waiver or an amount already paid requires a reviewed account correction; it cannot silently manufacture an excess payment or refund. Saving future-term rates does not charge them before that term becomes current. Learners admitted after an earlier term do not receive a guessed earlier charge.
 
 ## Parent-first recording
 
@@ -18,7 +22,7 @@ Saved current-year rates can be shown as **Bill pending** previews for unbilled 
 4. Choose Cash or M-Pesa. One completed M-Pesa transaction code can cover the parent payment; it is shared by the separate child receipts and reserved against duplicate use. This is manual receipt recording, not an STK request.
 5. Confirm the combined payment. All child entries commit together or none do. Each paid child receives their own numbered printable receipt. Parent-payment totals are not counted again as cash income: reports sum the child receipts once.
 
-Older positive bill balances are allocated first, in academic year/term order. For example, a child owing KES 3,000 from last term and KES 7,000 this term who pays KES 4,000 receives one receipt showing KES 3,000 for the earlier term and KES 1,000 for this term. Their remaining total is KES 6,000. An amount exceeding the learner's total posted debt is rejected; another sibling's debt is not used to absorb an excess allocation.
+Older positive bill balances are allocated first, in academic year/term order. For example, a child owing KES 3,000 from last term and KES 7,000 this term who pays KES 4,000 receives one receipt showing KES 3,000 for the earlier term and KES 1,000 for this term. Their remaining total is KES 6,000. An amount exceeding the learner's total outstanding debt is rejected; another sibling's debt is not used to absorb an excess allocation.
 
 ## Carry-forward permission
 
@@ -38,11 +42,11 @@ Permission does not waive debt, create another charge, move a receipt or count a
 
 ## Schema and deployment
 
-The rerunnable finance initializer adds `parent_fee_payments`, `parent_fee_payment_keys`, `fee_payment_allocations` and `fee_deferrals`, and nullable parent/group links on receipts. The payer-name snapshot is widened to retain linked parents' full names. Historical bills/payments are not repriced or reallocated. The existing startup migration completes before the API listens.
+The rerunnable finance initializer adds `parent_fee_payments`, `parent_fee_payment_keys`, `fee_payment_allocations` and `fee_deferrals`, and nullable parent/group links on receipts. The payer-name snapshot is widened to retain linked parents' full names. Historical bills/payments are not repriced or reallocated. The existing startup migration completes before the API listens; automatic current-fee catch-up then adds any missing current charges with audit records. This policy change requires no new database tables.
 
 Back up the intended database and run the read-only finance audit before deployment; rerun it afterward. Review any legacy inconsistencies instead of silently repairing them. Include the new tables in backups. CI provisions a separate parent-payment test database so transaction/concurrency checks do not skip.
 
-## Verification — 2 December 2026
+## Earlier verification — 2 December 2026 (before automatic term fees)
 
 - Root production build passed; the API build was rerun successfully after the historical-statement correction.
 - All 46 API checks passed without skips using five separate disposable local databases. Coverage includes simultaneous payments, exact retries, shared sibling M-Pesa references, separate receipts, cross-parent denial, overpayment rejection, stale periods, audit rollback, allocation-aware reversals, optional approval reasons, expiry and historical credit handling.
@@ -53,3 +57,11 @@ Back up the intended database and run the read-only finance audit before deploym
 Student-search follow-up: the production build passed, all 15 parent-payment API checks passed, and all 14 focused browser checks passed without skips. The new checks cover student/KNEC lookup, automatic parent fill-in, selected-child ordering, sibling availability, payment submission at 390/768/1366 px, and rejection of stale family links. The phone screenshot was visually reviewed. This addition requires no database schema changes.
 
 Debounce follow-up: the web production build and six focused browser checks passed. Controlled-clock checks verify that both search modes send no requests during typing, send one request after a full idle second, and cancel a queued search when the input is cleared.
+
+## Automatic term fees — final verification, 2 December 2026
+
+This revision supersedes the earlier manual billing/preview restriction. The bursar can immediately collect the configured current term fee, plus earlier unpaid amounts, without creating bills manually. The Head Teacher alone can select the school term/year, including when an old bursar token contains wildcard permissions.
+
+The root production build passed, followed by an API rebuild after the final backend changes. The complete API run passed all 54 checks without skips, including automatic charges, read-only account queries, Term 1 → Term 2 arrears-first allocation, current-rate changes, historical amount preservation, new admissions, concurrent repeated term selection, audit rollback and concurrent reversal handling. The complete browser run passed all 73 scenarios without skips, including enabled payment inputs without manual billing at 390/768/1366 px. The phone layout was visually inspected.
+
+Read-only audits of the disposable automatic-fee and parent-payment databases both reported zero duplicate groups, unlinked payments, inconsistent bills and invalid allocations. Test mutations were confined to disposable local databases. Startup catch-up will create missing current-term charge records on deployment; existing prior-term debt is retained, and missing historical charges are not guessed. No push or deployment was performed.
