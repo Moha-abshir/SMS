@@ -1397,9 +1397,9 @@ for (const failure of ['NETWORK', 'SERVER'])
   });
 
 test('fee approval reviews exact saved amounts and bursars cannot approve', async () => {
-  for (const role of ['BURSAR', 'HEAD_TEACHER']) {
-    const { context, page } = await workspace(role, 390);
-    const approvals = [];
+  for (const width of [390, 768, 1366]) for (const role of ['BURSAR', 'HEAD_TEACHER']) {
+    const { context, page } = await workspace(role, width);
+    const approvals = [], writes = [];
     try {
       const rate = {
         id: 'rate-one',
@@ -1414,12 +1414,13 @@ test('fee approval reviews exact saved amounts and bursars cannot approve', asyn
         amount: 6000,
         approved: false,
       };
-      await page.route('**/api/fee-structures?*', (route) =>
+      await page.route(/\/api\/fee-structures(?:\?.*)?$/, (route) =>
         route.fulfill({
           contentType: 'application/json',
           body: JSON.stringify({
             success: true,
             data: {
+              year: 2026,
               terms: [{ id: 'term-one', year: 2026, termNumber: 1 }],
               savedRates: [rate],
               matrix: [
@@ -1445,6 +1446,11 @@ test('fee approval reviews exact saved amounts and bursars cannot approve', asyn
           }),
         }),
       );
+      await page.route('**/api/fee-structures/batch', route => {
+        writes.push(route.request().postDataJSON());
+        rate.totalAmount = '6200.00'; cell.amount = 6200;
+        return route.fulfill({json:{success:true,data:[]}});
+      });
       await page.route(
         '**/api/fee-structures/terms/term-one/approve',
         (route) => {
@@ -1463,11 +1469,20 @@ test('fee approval reviews exact saved amounts and bursars cannot approve', asyn
         name: 'Review & approve Term 1',
         exact: true,
       });
-      if (role === 'BURSAR') assert.equal(await approve.count(), 0);
-      else {
+      assert.equal(await page.getByLabel('Fee academic year', {exact:true}).count(),0);
+      if (role === 'BURSAR') {
+        assert.equal(await approve.count(), 0);
+        assert.equal(await page.getByRole('spinbutton').count(),0);
+        assert.equal(await page.getByRole('button',{name:'Save fee changes',exact:true}).count(),0);
+        assert.deepEqual(writes,[]);
+      } else {
+        await page.getByLabel('Pre-Primary Term 1 fee',{exact:true}).fill('6200');
+        await page.getByRole('button',{name:'Save fee changes',exact:true}).click();
+        await page.getByText('Fee changes saved. Review and approve the term rates before generating bills.',{exact:true}).waitFor();
         await approve.click();
+        assert.deepEqual(writes,[{updates:[{id:'rate-one',totalAmount:'6200'}]}]);
         assert.equal(approvals.length, 0);
-        await page.getByText('PPE: KES 6,000', { exact: true }).waitFor();
+        await page.getByText('PPE: KES 6,200', { exact: true }).waitFor();
         await page
           .getByRole('button', { name: 'Confirm fee approval', exact: true })
           .click();
@@ -1478,7 +1493,7 @@ test('fee approval reviews exact saved amounts and bursars cannot approve', asyn
           })
           .waitFor({ state: 'hidden' });
         assert.deepEqual(approvals, [
-          { expected: [{ id: 'rate-one', totalAmount: '6000.00' }] },
+          { expected: [{ id: 'rate-one', totalAmount: '6200.00' }] },
         ]);
       }
       assert(
@@ -1561,7 +1576,7 @@ test('finance failures show retry states without inventing zero balances or miss
     await page.unroute(pattern);
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await page.getByText('Collected', { exact: true }).waitFor();
-    await page.route('**/api/fee-structures?*', (route) =>
+    await page.route(/\/api\/fee-structures(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 503,
         contentType: 'application/json',

@@ -61,7 +61,7 @@ export function FinanceQuickActions() {
     {
       path: "/fee-structures",
       title: "Fee structures",
-      description: "Prepare rates for Head Teacher review",
+      description: "View the school’s approved fee rates",
     },
     {
       path: "/finance-audit",

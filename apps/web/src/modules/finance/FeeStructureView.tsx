@@ -1,5 +1,4 @@
 import { ContentSkeleton } from '../../components/ContentSkeleton';
-import { getPublicSettings } from '../../lib/publicSettings';
 import React, { useEffect, useState } from 'react';
 import { Calculator } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -22,26 +21,15 @@ type Row = {
   term3: Cell;
 };
 export const FeeStructureView: React.FC = () => {
-  const [year, setYear] = useState(new Date().getFullYear());
-  useEffect(() => {
-    let active = true;
-    getPublicSettings()
-      .then((res) => {
-        if (active && Number.isInteger(res.data?.data?.currentAcademicYear))
-          setYear(res.data.data.currentAcademicYear);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
   const resource = useApiResource<{
+    year: number;
     terms: any[];
     matrix: Row[];
     savedRates: any[];
   }>(
-    `/api/fee-structures?year=${year}`,
+    '/api/fee-structures',
     (v: any) =>
+      Number.isInteger(v?.year) &&
       Array.isArray(v?.matrix) &&
       Array.isArray(v?.terms) &&
       Array.isArray(v?.savedRates),
@@ -61,7 +49,9 @@ export const FeeStructureView: React.FC = () => {
       });
     setAmounts(values);
   }, [resource.data]);
+  const year = resource.data?.year;
   const save = async () => {
+    if (!isHead) return;
     const updates = (resource.data?.matrix || []).flatMap((row) =>
       [row.term1, row.term2, row.term3].flatMap((cell, index) => {
         const value = amounts[key(row, index)] ?? '';
@@ -85,7 +75,7 @@ export const FeeStructureView: React.FC = () => {
     try {
       await apiClient.put('/api/fee-structures/batch', { updates });
       toast.success(
-        'Fees saved for head teacher approval. Existing bills were not changed.',
+        'Fee changes saved. Review and approve the term rates before generating bills.',
       );
       resource.refresh();
     } catch (e: any) {
@@ -106,37 +96,32 @@ export const FeeStructureView: React.FC = () => {
       <WorkspaceHeader
         icon={Calculator}
         title="Fee Structures"
-        description="Prepare term rates, approve them, then generate learner bills."
+        description={
+          isHead
+            ? 'Set and review the school’s term fee rates.'
+            : 'View the school’s term fee rates.'
+        }
       >
-        <button
-          className="workspace-button-primary"
-          disabled={busy || resource.loading || !resource.data || !dirty}
-          onClick={save}
-        >
-          {busy ? 'Saving…' : 'Save fee changes'}
-        </button>
+        {isHead && (
+          <button
+            className="workspace-button-primary"
+            disabled={busy || resource.loading || !resource.data || !dirty}
+            onClick={save}
+          >
+            {busy ? 'Saving…' : 'Save fee changes'}
+          </button>
+        )}
       </WorkspaceHeader>
-      <label className="block max-w-xs space-y-1 text-xs font-semibold">
-        Academic year
-        <input
-          aria-label="Fee academic year"
-          type="number"
-          min="2000"
-          max="2200"
-          className="workspace-input w-full"
-          value={year}
-          onChange={(e) => setYear(Number(e.target.value))}
-        />
-      </label>
       <p className="workspace-panel p-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-        Bursars prepare rates; the head teacher approves each term. Saving a
-        changed amount removes its approval. Approved rates apply to newly
-        generated bills; existing bills keep their original amounts.
+        Only the Head Teacher can change and approve fee rates. The current
+        school fee schedule can be updated at any time. Approved rates apply to
+        newly generated bills; existing bills and recorded payments keep their
+        original amounts.
       </p>
       {resource.error && (
         <RequestError message={resource.error} onRetry={resource.refresh} />
       )}
-      {resource.loading && <ContentSkeleton layout="fees" rows={4}/>}
+      {resource.loading && <ContentSkeleton layout="fees" rows={4} />}
       {resource.data && !resource.data.terms.length && (
         <p className="workspace-panel p-4 text-sm">
           No academic terms exist for {year}. Ask the head teacher to configure
@@ -181,23 +166,34 @@ export const FeeStructureView: React.FC = () => {
                                 : 'Not configured'}
                           </span>
                         </span>
-                        <input
-                          aria-label={`${row.title} Term ${number} fee`}
-                          type="number"
-                          min="0"
-                          max="99999999.99"
-                          step="0.01"
-                          className="workspace-input w-full"
-                          value={amounts[key(row, number - 1)] ?? ''}
-                          disabled={busy || resource.loading}
-                          onChange={(e) =>
-                            setAmounts((current) => ({
-                              ...current,
-                              [key(row, number - 1)]: e.target.value,
-                            }))
-                          }
-                          placeholder="Enter an explicit amount"
-                        />
+                        {isHead ? (
+                          <input
+                            aria-label={`${row.title} Term ${number} fee`}
+                            type="number"
+                            min="0"
+                            max="99999999.99"
+                            step="0.01"
+                            className="workspace-input w-full"
+                            value={amounts[key(row, number - 1)] ?? ''}
+                            disabled={busy || resource.loading}
+                            onChange={(e) =>
+                              setAmounts((current) => ({
+                                ...current,
+                                [key(row, number - 1)]: e.target.value,
+                              }))
+                            }
+                            placeholder="Enter an explicit amount"
+                          />
+                        ) : (
+                          <p
+                            aria-label={`${row.title} Term ${number} fee`}
+                            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-100"
+                          >
+                            {cell.amount == null
+                              ? 'Not configured'
+                              : `KES ${cell.amount.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                          </p>
+                        )}
                       </label>
                     );
                   })
