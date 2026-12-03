@@ -215,6 +215,41 @@ for (const width of [390, 1366])
     }
   });
 
+for (const width of [390, 1366]) {
+  test(`school sidebar groups student and fee pages and opens the active branch (${width}px)`, async () => {
+    const { context, page } = await workspace('HEAD_TEACHER', width);
+    const open = async () => {
+      if (width < 1024) await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
+    };
+    try {
+      await page.goto(origin + '/learner-balances');
+      await open();
+      const nav = page.getByRole('navigation', { name: 'Workspaces' });
+      const students = nav.getByRole('button', { name: 'Students', exact: true });
+      const fees = nav.getByRole('button', { name: 'Fees & Payments', exact: true });
+      const balanceLink = nav.getByRole('link', { name: 'Learner Balances', exact: true });
+      await balanceLink.waitFor();
+      assert.equal(await fees.getAttribute('aria-expanded'), 'true');
+      assert.equal(await balanceLink.getAttribute('aria-current'), 'page');
+      assert.equal(await students.getAttribute('aria-expanded'), 'false');
+      assert.equal(await nav.getByRole('link', { name: 'Admissions & Students', exact: true }).count(), 0);
+      await students.click();
+      const admissions = nav.getByRole('link', { name: 'Admissions & Students', exact: true });
+      await admissions.waitFor();
+      const group = await students.getAttribute('aria-controls');
+      assert.equal(await nav.locator(`#${group}`).getByRole('link', { name: 'Learner Balances', exact: true }).count(), 0);
+      await admissions.click();
+      await page.waitForURL('**/admissions');
+      await open();
+      await nav.locator('a[href="/admissions"][aria-current="page"]').waitFor();
+      await students.click();
+      await admissions.waitFor({ state: 'hidden' });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test('marksheet first open renders learner rows, and a failed request can be retried', async () => {
   const { context, page } = await workspace();
   try {

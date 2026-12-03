@@ -2,18 +2,29 @@ import { getPublicSettings } from '../lib/publicSettings';
 import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  TrendingUp, Users, UserPlus, CalendarCheck, BookOpen, Calculator,
-  Settings, FileText, Package, Clock, LogOut,
-  Activity, Menu, X, School, ClipboardCheck, Calendar, Layers, Award, BarChart3
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  Menu,
+  School,
+  X,
 } from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
 import { isSelfContainedClass } from '@school/shared/types';
 
-export interface NavItem {
+const navigationGroups = [
+  'Students',
+  'Academics',
+  'Fees & Payments',
+  'Finance & Reporting',
+  'School Administration',
+] as const;
+
+interface NavItem {
   path: string;
   label: string;
-  icon: any;
+  group?: (typeof navigationGroups)[number];
   roles?: string[]; // Allowed roles (if omitted, visible to all)
   isClassTeacherFeature?: boolean; // Visible if user is an active Class Teacher
   isClassTeacherUpperFeature?: boolean; // Visible if Class Teacher of Upper Primary or Junior Secondary (Grades 4-9)
@@ -27,10 +38,14 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
-  const [collapsed, setCollapsed] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
+    {},
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
-  const [schoolName, setSchoolName] = useState<string>('Eldoret Muslim Academy');
+  const [schoolName, setSchoolName] = useState<string>(
+    'Eldoret Muslim Academy',
+  );
 
   // Initialize state with cache if available to prevent flicker during async fetch
   const getCachedWs = () => {
@@ -44,7 +59,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
   const initialWs = getCachedWs();
   const initialClassTeacher = initialWs?.classTeacher || null;
   const initialIsClassTeacher = Boolean(initialClassTeacher);
-  const initialHasSubjectAllocations = Array.isArray(initialWs?.subjectAllocations) && initialWs.subjectAllocations.length > 0;
+  const initialHasSubjectAllocations =
+    Array.isArray(initialWs?.subjectAllocations) &&
+    initialWs.subjectAllocations.length > 0;
   const initialIsLower = initialClassTeacher
     ? isSelfContainedClass({
         levelCategory: initialClassTeacher.levelCategory,
@@ -53,14 +70,22 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       })
     : false;
 
-  const [isClassTeacher, setIsClassTeacher] = useState<boolean>(initialIsClassTeacher);
-  const [assignedClassName, setAssignedClassName] = useState<string | null>(initialClassTeacher?.className || null);
-  const [isLowerPrimaryOrPP, setIsLowerPrimaryOrPP] = useState<boolean>(initialIsLower);
-  const [hasSubjectAllocations, setHasSubjectAllocations] = useState<boolean>(initialHasSubjectAllocations);
+  const [isClassTeacher, setIsClassTeacher] = useState<boolean>(
+    initialIsClassTeacher,
+  );
+  const [assignedClassName, setAssignedClassName] = useState<string | null>(
+    initialClassTeacher?.className || null,
+  );
+  const [isLowerPrimaryOrPP, setIsLowerPrimaryOrPP] =
+    useState<boolean>(initialIsLower);
+  const [hasSubjectAllocations, setHasSubjectAllocations] = useState<boolean>(
+    initialHasSubjectAllocations,
+  );
 
   const location = useLocation();
   const userRole = String(user?.roleName || user?.role || 'TEACHER');
-  const isDeputy = userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
+  const isDeputy =
+    userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
 
   // Lock body scroll only when mobile drawer is open
   useEffect(() => {
@@ -88,20 +113,29 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
   }, [mobileOpen]);
 
   useEffect(() => {
-    getPublicSettings().then((res) => {
-      if (res.data.data) {
-        if (res.data.data.logoUrl) setLogoUrl(res.data.data.logoUrl);
-        if (res.data.data.schoolName) setSchoolName(res.data.data.schoolName);
-      }
-    }).catch(() => {});
+    getPublicSettings()
+      .then((res) => {
+        if (res.data.data) {
+          if (res.data.data.logoUrl) setLogoUrl(res.data.data.logoUrl);
+          if (res.data.data.schoolName) setSchoolName(res.data.data.schoolName);
+        }
+      })
+      .catch(() => {});
 
     // Teacher workstation check for class teacher assignment and level category
-    const canHaveTeacherWorkstation = ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole);
+    const canHaveTeacherWorkstation = [
+      'TEACHER',
+      'HEAD_TEACHER',
+      'DEPUTY_HEAD',
+      'DEPUTY_HEAD_TEACHER',
+      'DOS',
+    ].includes(userRole);
     if (!canHaveTeacherWorkstation) {
       return;
     }
 
-    apiClient.get('/api/teacher/workstation')
+    apiClient
+      .get('/api/teacher/workstation')
       .then((res) => {
         const ws = res.data?.data || res.data;
         if (!ws) return;
@@ -123,7 +157,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
           setIsLowerPrimaryOrPP(false);
         }
 
-        if (Array.isArray(ws?.subjectAllocations) && ws.subjectAllocations.length > 0) {
+        if (
+          Array.isArray(ws?.subjectAllocations) &&
+          ws.subjectAllocations.length > 0
+        ) {
           setHasSubjectAllocations(true);
         } else {
           setHasSubjectAllocations(false);
@@ -134,75 +171,215 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
 
   // Strict Navigation Items defined per system role according to blueprint & requirements
   const allNavItems: NavItem[] = [
-    { path: '/overview', label: 'Overview', icon: TrendingUp },
-    { path: '/settings', label: 'School Settings', icon: Settings, roles: ['HEAD_TEACHER'] },
-    { path: '/staff', label: 'Staff Management', icon: Users, roles: ['HEAD_TEACHER', 'SECRETARY'] },
-    { path: '/admissions', label: 'Admissions & Students', icon: UserPlus, roles: ['HEAD_TEACHER', 'SECRETARY'] },
-    { path: '/letters', label: 'Official Letters', icon: FileText, roles: ['HEAD_TEACHER'] },
-    { path: '/fee-structures', label: 'Fee Structures', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/allocations', label: 'Class & Teacher Allocations', icon: BookOpen, roles: ['DEPUTY_HEAD'] },
+    { path: '/overview', label: 'Overview' },
+    {
+      path: '/settings',
+      label: 'School Settings',
+      group: 'School Administration',
+      roles: ['HEAD_TEACHER'],
+    },
+    {
+      path: '/staff',
+      label: 'Staff Management',
+      group: 'School Administration',
+      roles: ['HEAD_TEACHER', 'SECRETARY'],
+    },
+    {
+      path: '/admissions',
+      label: 'Admissions & Students',
+      group: 'Students',
+      roles: ['HEAD_TEACHER', 'SECRETARY'],
+    },
+    {
+      path: '/letters',
+      label: 'Official Letters',
+      group: 'School Administration',
+      roles: ['HEAD_TEACHER'],
+    },
+    {
+      path: '/fee-structures',
+      label: 'Fee Structures',
+      group: 'Fees & Payments',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/allocations',
+      label: 'Class & Teacher Allocations',
+      group: 'Academics',
+      roles: ['DEPUTY_HEAD'],
+    },
     {
       path: '/timetable',
       label: isDeputy ? 'School Timetable' : 'My Timetable',
-      icon: Calendar,
+      group: 'Academics',
       roles: ['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER'],
     },
-    { path: '/inventory', label: 'School Inventory', icon: Package, roles: ['DEPUTY_HEAD'] },
-    { path: '/leave-requests', label: 'Teacher Leave-Outs', icon: Clock, roles: ['DEPUTY_HEAD'] },
-    { path: '/attendance', label: 'Attendance Oversight', icon: CalendarCheck, roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'SECRETARY'] },
+    {
+      path: '/inventory',
+      label: 'School Inventory',
+      group: 'School Administration',
+      roles: ['DEPUTY_HEAD'],
+    },
+    {
+      path: '/leave-requests',
+      label: 'Teacher Leave-Outs',
+      group: 'School Administration',
+      roles: ['DEPUTY_HEAD'],
+    },
+    {
+      path: '/attendance',
+      label: 'Attendance Oversight',
+      group: 'Students',
+      roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'SECRETARY'],
+    },
     {
       path: '/class-register',
       label: 'Daily Class Register',
-      icon: CalendarCheck,
+      group: 'Students',
       isClassTeacherFeature: true,
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      roles: [
+        'TEACHER',
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+      ],
     },
     {
       path: '/my-learners',
       label: 'Class Learners',
-      icon: Users,
+      group: 'Students',
       isClassTeacherFeature: true,
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      roles: [
+        'TEACHER',
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+      ],
     },
     {
       path: '/class-exam-progress',
       label: 'Class Exam Progress',
-      icon: Layers,
+      group: 'Academics',
       isClassTeacherFeature: true,
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      roles: [
+        'TEACHER',
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+      ],
     },
-    { path: '/cat-performance', label: 'CAT Performance', icon: Activity, roles: ['DOS', 'TEACHER'] },
-    { path: '/exams', label: 'Exam Timetabling', icon: BookOpen, roles: ['DOS'] },
-    { path: '/marking-allocations', label: 'Marking Allocations', icon: BookOpen, roles: ['DOS'] },
-    { path: '/mark-review', label: 'Exam Mark Review', icon: ClipboardCheck, roles: ['DOS'] },
-    { path: '/marks-entry', label: 'Marksheet Entry', icon: BookOpen, roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS'] },
+    {
+      path: '/cat-performance',
+      label: 'CAT Performance',
+      group: 'Academics',
+      roles: ['DOS', 'TEACHER'],
+    },
+    {
+      path: '/exams',
+      label: 'Exam Timetabling',
+      group: 'Academics',
+      roles: ['DOS'],
+    },
+    {
+      path: '/marking-allocations',
+      label: 'Marking Allocations',
+      group: 'Academics',
+      roles: ['DOS'],
+    },
+    {
+      path: '/mark-review',
+      label: 'Exam Mark Review',
+      group: 'Academics',
+      roles: ['DOS'],
+    },
+    {
+      path: '/marks-entry',
+      label: 'Marksheet Entry',
+      group: 'Academics',
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS'],
+    },
     {
       path: '/class-performance',
       label: 'Class Performance',
-      icon: Award,
+      group: 'Academics',
       isClassTeacherFeature: true,
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      roles: [
+        'TEACHER',
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+      ],
     },
     {
       path: '/school-results',
       label: 'Schoolwide Results',
-      icon: Award,
+      group: 'Academics',
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
     },
     {
       path: '/subject-performance',
       label: 'Subject Performance',
-      icon: BarChart3,
-      roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS', 'TEACHER'],
+      group: 'Academics',
+      roles: [
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+        'TEACHER',
+      ],
     },
-    { path: '/fee-payments', label: 'Record Fee Payment', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/learner-balances', label: 'Learner Balances', icon: Users, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/expenses', label: 'Expenses', icon: FileText, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/other-income', label: 'Other Income', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/outstanding-fees', label: 'Outstanding Fees', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/financial-reports', label: 'Financial Reports', icon: BarChart3, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/finance-audit', label: 'Finance Audit', icon: ClipboardCheck, roles: ['HEAD_TEACHER', 'BURSAR'] },
-    { path: '/finance', label: 'Financial Management', icon: Calculator, roles: ['HEAD_TEACHER', 'BURSAR'] },
+    {
+      path: '/fee-payments',
+      label: 'Record Fee Payment',
+      group: 'Fees & Payments',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/learner-balances',
+      label: 'Learner Balances',
+      group: 'Fees & Payments',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/expenses',
+      label: 'Expenses',
+      group: 'Finance & Reporting',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/other-income',
+      label: 'Other Income',
+      group: 'Finance & Reporting',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/outstanding-fees',
+      label: 'Outstanding Fees',
+      group: 'Fees & Payments',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/financial-reports',
+      label: 'Financial Reports',
+      group: 'Finance & Reporting',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/finance-audit',
+      label: 'Finance Audit',
+      group: 'Finance & Reporting',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
+    {
+      path: '/finance',
+      label: 'Financial Management',
+      group: 'Fees & Payments',
+      roles: ['HEAD_TEACHER', 'BURSAR'],
+    },
   ];
 
   // Filter items based on logged in user role, active Class Teacher assignment, and class level
@@ -211,7 +388,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     if (item.roles) {
       const hasRole = item.roles.some((role) => {
         if (role === 'DEPUTY_HEAD') {
-          return userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
+          return (
+            userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER'
+          );
         }
         return userRole === role;
       });
@@ -224,13 +403,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     }
 
     // Class Exam Progress is exclusive to Upper Primary / Junior Secondary Class Teachers (Grades 4-9)
-    if (item.isClassTeacherUpperFeature && (!isClassTeacher || isLowerPrimaryOrPP)) {
+    if (
+      item.isClassTeacherUpperFeature &&
+      (!isClassTeacher || isLowerPrimaryOrPP)
+    ) {
       return false;
     }
 
     // 3. Specific contextual rules for TEACHER role
     if (userRole === 'TEACHER') {
-      if (item.path === '/cat-performance' && !isClassTeacher && !hasSubjectAllocations) return false;
+      if (
+        item.path === '/cat-performance' &&
+        !isClassTeacher &&
+        !hasSubjectAllocations
+      )
+        return false;
       // Class Performance: strictly visible ONLY for active Class Teachers
       if (item.path === '/class-performance' && !isClassTeacher) {
         return false;
@@ -250,6 +437,37 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     return true;
   });
 
+  const isActive = (path: string) =>
+    location.pathname === path ||
+    location.pathname.startsWith(`${path}/`) ||
+    (path === '/overview' && location.pathname === '/');
+  const activeGroup = navItems.find((item) => isActive(item.path))?.group;
+
+  useEffect(() => {
+    if (activeGroup)
+      setExpandedGroups((groups) => ({ ...groups, [activeGroup]: true }));
+  }, [activeGroup, location.pathname]);
+
+  const renderLink = (item: NavItem, nested = false) => (
+    <NavLink
+      key={item.path}
+      to={item.path}
+      onClick={() => setMobileOpen(false)}
+      className={`flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-xs leading-snug transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 ${
+        isActive(item.path)
+          ? 'bg-sky-100 font-semibold text-sky-800 dark:bg-[#102c4c] dark:text-sky-200'
+          : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#0d1c38] dark:hover:text-white'
+      } ${nested ? 'relative before:absolute before:-left-2.5 before:top-1/2 before:w-2.5 before:border-t before:border-slate-200 dark:before:border-[#253956]' : ''}`}
+    >
+      <span>{item.label}</span>
+      {item.isClassTeacherFeature && assignedClassName && (
+        <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 text-[9px] font-semibold text-sky-700 dark:bg-sky-950 dark:text-sky-300">
+          {assignedClassName}
+        </span>
+      )}
+    </NavLink>
+  );
+
   return (
     <>
       {/* Mobile Top Header */}
@@ -262,19 +480,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
             aria-controls="school-navigation"
             className="p-2 text-slate-600 hover:text-sky-600 hover:bg-sky-50 dark:text-slate-400 dark:hover:text-sky-400 dark:hover:bg-[#0d1c38] rounded-xl shrink-0 cursor-pointer transition-colors"
           >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            {mobileOpen ? (
+              <X className="w-5 h-5" />
+            ) : (
+              <Menu className="w-5 h-5" />
+            )}
           </button>
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl border border-sky-100 bg-sky-50/50 dark:border-[#162d50] dark:bg-[#0d1c38]/60 flex items-center justify-center overflow-hidden p-1 shadow-xs shrink-0">
               {logoUrl ? (
-                <img src={logoUrl} alt="Logo" className="w-full h-full object-contain" />
+                <img
+                  src={logoUrl}
+                  alt="Logo"
+                  className="w-full h-full object-contain"
+                />
               ) : (
                 <School className="w-5 h-5 text-sky-500" />
               )}
             </div>
             <div className="min-w-0">
-              <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block leading-tight truncate">{schoolName}</span>
-              <span className="text-[10px] text-sky-600 dark:text-sky-400 font-semibold block">Staff Portal</span>
+              <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block leading-tight truncate">
+                {schoolName}
+              </span>
+              <span className="text-[10px] text-sky-600 dark:text-sky-400 font-semibold block">
+                Staff Portal
+              </span>
             </div>
           </div>
         </div>
@@ -295,42 +525,36 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       <aside
         id="school-navigation"
         aria-label="School navigation"
-        className={`fixed lg:sticky top-0 bottom-0 left-0 z-50 bg-white/85 backdrop-blur-xl border-r border-sky-100/90 dark:bg-[#081020]/95 dark:border-[#112038] flex flex-col h-dvh max-h-dvh justify-between shadow-glass transition-all duration-300 shrink-0 w-72 max-w-[85vw] ${
-          collapsed ? 'lg:w-20' : 'lg:w-64'
-        } ${mobileOpen ? 'visible translate-x-0 shadow-2xl' : 'invisible lg:visible -translate-x-full lg:translate-x-0'}`}
+        className={`fixed lg:sticky top-0 bottom-0 left-0 z-50 flex h-dvh max-h-dvh w-72 max-w-[85vw] shrink-0 flex-col border-r border-sky-100/90 bg-white/95 shadow-glass backdrop-blur-xl transition-transform duration-300 dark:border-[#112038] dark:bg-[#081020]/95 lg:w-64 ${
+          mobileOpen
+            ? 'visible translate-x-0 shadow-2xl'
+            : 'invisible -translate-x-full lg:visible lg:translate-x-0'
+        }`}
       >
-        {/* Top Branding Section */}
         <div className="shrink-0 border-b border-sky-100/70 dark:border-[#112038]">
-          <div className={`p-4 flex items-center justify-between transition-all ${collapsed ? 'lg:justify-center' : 'lg:justify-between'}`}>
-            <div
-              onClick={() => {
-                if (window.innerWidth >= 1024) {
-                  setCollapsed(!collapsed);
-                }
-              }}
-              title={collapsed ? "Click to expand sidebar" : "Click to collapse sidebar"}
-              className={`flex items-center gap-3 overflow-hidden min-w-0 select-none group/logo ${
-                collapsed ? 'lg:cursor-e-resize lg:justify-center' : 'lg:cursor-w-resize flex-1'
-              }`}
-            >
-              <div
-                className={`w-10 h-10 shrink-0 rounded-xl border border-sky-100 bg-sky-50/60 dark:border-[#162d50] dark:bg-[#0d1c38]/60 flex items-center justify-center overflow-hidden p-1 shadow-xs transition-all duration-200 group-hover/logo:scale-105 group-hover/logo:border-sky-300 dark:group-hover/logo:border-sky-500 group-hover/logo:shadow-md ${
-                  collapsed ? 'lg:cursor-e-resize' : 'lg:cursor-w-resize'
-                }`}
-              >
+          <div className="flex items-center justify-between gap-2 p-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-sky-100 bg-sky-50/60 p-1 dark:border-[#162d50] dark:bg-[#0d1c38]/60">
                 {logoUrl ? (
-                  <img src={logoUrl} alt="School Logo" className="w-full h-full object-contain pointer-events-none" />
+                  <img
+                    src={logoUrl}
+                    alt="School Logo"
+                    className="h-full w-full object-contain"
+                  />
                 ) : (
-                  <School className="w-5 h-5 text-sky-500" />
+                  <School className="h-5 w-5 text-sky-500" />
                 )}
               </div>
-              <div className={`truncate min-w-0 ${collapsed ? 'block lg:hidden' : 'block'}`}>
-                <h1 className="text-xs font-black text-slate-900 dark:text-slate-100 uppercase tracking-wider truncate group-hover/logo:text-sky-700 dark:group-hover/logo:text-sky-300 transition-colors">
+              <div className="min-w-0">
+                <p
+                  className="truncate text-xs font-bold tracking-wide text-slate-900 dark:text-slate-100"
+                  title={schoolName}
+                >
                   {schoolName}
-                </h1>
-                <span className="text-[10px] font-bold text-sky-600 dark:text-sky-400 block mt-0.5">
+                </p>
+                <p className="mt-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-400">
                   {userRole.replace(/_/g, ' ')}
-                </span>
+                </p>
               </div>
             </div>
 
@@ -347,79 +571,73 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
           </div>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="p-3 space-y-1 overflow-y-auto flex-1 min-h-0">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = location.pathname === item.path || (item.path === '/overview' && location.pathname === '/');
-
+        <nav
+          aria-label="Workspaces"
+          className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3"
+        >
+          {navItems
+            .filter((item) => !item.group)
+            .map((item) => renderLink(item))}
+          {navigationGroups.map((group, index) => {
+            const items = navItems.filter((item) => item.group === group);
+            if (!items.length) return null;
+            const active = group === activeGroup;
+            const expanded = expandedGroups[group] ?? active;
+            const id = `navigation-group-${index}`;
+            const Chevron = expanded ? ChevronDown : ChevronRight;
             return (
-              <NavLink
-                key={item.path}
-                to={item.path}
-                onClick={() => setMobileOpen(false)}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[42px] rounded-xl font-bold text-xs transition-all ${
-                  isActive
-                    ? 'bg-sky-500 text-white shadow-md shadow-sky-500/20 dark:bg-sky-600 dark:shadow-sky-900/30'
-                    : 'text-slate-600 hover:bg-sky-50/80 hover:text-sky-700 dark:text-slate-400 dark:hover:bg-[#0d1c38] dark:hover:text-sky-300'
-                } ${collapsed ? 'lg:justify-center lg:px-0' : ''}`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-sky-500 dark:text-slate-500 dark:group-hover:text-sky-400'}`} />
-                <div className={`flex items-center justify-between gap-1.5 flex-1 min-w-0 ${collapsed ? 'flex lg:hidden' : 'flex'}`}>
-                  <span className="truncate">{item.label}</span>
-                  {(item.isClassTeacherFeature || item.isClassTeacherUpperFeature || item.path === '/class-performance') && assignedClassName && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0 ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-sky-100 text-sky-700 dark:bg-[#072648] dark:text-sky-300'
-                      }`}
-                    >
-                      {assignedClassName}
-                    </span>
-                  )}
+              <div key={group}>
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={id}
+                  onClick={() =>
+                    setExpandedGroups((groups) => ({
+                      ...groups,
+                      [group]: !expanded,
+                    }))
+                  }
+                  className={`flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 ${
+                    active
+                      ? 'text-sky-800 dark:text-sky-300'
+                      : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#0d1c38]'
+                  }`}
+                >
+                  <Chevron aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  {group}
+                </button>
+                <div
+                  id={id}
+                  hidden={!expanded}
+                  className="ml-4 space-y-0.5 border-l border-slate-200 pl-2.5 dark:border-[#253956]"
+                >
+                  {items.map((item) => renderLink(item, true))}
                 </div>
-              </NavLink>
+              </div>
             );
           })}
         </nav>
 
-        {/* Bottom Profile & Actions */}
-        <div className="p-3 border-t border-sky-100/70 dark:border-[#112038] space-y-2">
-          {/* Theme Mode Switcher */}
-          <div className="w-full">
-            <div className={collapsed ? 'block lg:hidden' : 'block'}>
-              <ThemeToggle variant="pill" className="w-full" />
-            </div>
-            {collapsed && (
-              <div className="hidden lg:block">
-                <ThemeToggle variant="icon" className="mx-auto" />
-              </div>
-            )}
+        <div className="space-y-2 border-t border-sky-100/70 p-3 dark:border-[#112038]">
+          <ThemeToggle variant="pill" className="w-full" />
+          <div className="min-w-0 rounded-lg px-2 py-1">
+            <p className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+              {user?.firstName} {user?.lastName}
+            </p>
+            <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+              {user?.email}
+            </p>
           </div>
-
-          <div className={`px-3 py-2 bg-sky-50/50 border border-sky-100/70 dark:bg-[#0c1830]/80 dark:border-[#162d50] rounded-xl flex items-center justify-between gap-2 ${collapsed ? 'block lg:hidden' : 'block'}`}>
-            <div className="truncate min-w-0">
-              <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                {user?.firstName} {user?.lastName}
-              </p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">{user?.email}</p>
-            </div>
-          </div>
-
           <button
+            type="button"
             onClick={onLogout}
-            className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 min-h-[44px] text-xs font-bold text-slate-500 hover:text-rose-600 hover:bg-rose-50/70 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/30 rounded-xl transition-all cursor-pointer ${
-              collapsed ? 'lg:justify-center lg:px-0' : ''
-            }`}
+            className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700 dark:text-slate-300 dark:hover:bg-rose-950/30 dark:hover:text-rose-300"
           >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span className={collapsed ? 'inline lg:hidden' : 'inline'}>Sign Out</span>
+            <LogOut aria-hidden="true" className="h-4 w-4 shrink-0" />
+            Sign Out
           </button>
         </div>
       </aside>
     </>
   );
 };
-
