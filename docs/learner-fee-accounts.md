@@ -26,7 +26,7 @@ Older positive bill balances are allocated first, in academic year/term order. F
 
 ## Carry-forward permission
 
-Fees are due for clearance. An exception requires a recorded Head Teacher decision. From a learner's balance, **Carry-forward** lists their unpaid posted terms and allows a permission request. The reason is optional. The Head Teacher approves/rejects requests in **Carry-forward permissions**, with an optional decision note. Bursars cannot approve, including with old wildcard permissions. Permission is valid through the term following the Head Teacher’s current term at the time of approval; after that it requires another reviewed decision.
+Fees are due for clearance. An exception requires a recorded Head Teacher decision. From a learner's balance, **Carry-forward** lists their unpaid posted terms. The bursar can request permission, and the Head Teacher can carry the balance forward directly with an optional reason. The Head Teacher approves or rejects bursar requests in **Carry-forward review**, with an optional decision note. Bursars cannot approve, including with old wildcard permissions. Permission is valid through the term following the Head Teacher’s current term at the time of approval; after that it requires another reviewed decision.
 
 Permission does not waive debt, create another charge, move a receipt or count as a payment. Approved amounts are snapshots of the balance the Head Teacher reviewed. A changed balance must be reviewed again. The balance page distinguishes paid accounts from accounts with approved carry-forward. This finance workflow records clearance/deferral status; it does not modify exam marks or automatically prevent entry of exam results.
 

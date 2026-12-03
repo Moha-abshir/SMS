@@ -2598,7 +2598,7 @@ test('wrong-parent context and missing receipt allocations cannot silently confi
     await context.close();
   }
 });
-test('carry-forward reasons are optional and approval controls are Head Teacher only', async () => {
+test('bursars request carry-forward and the Head Teacher can carry it directly or review requests', async () => {
   for (const role of ['BURSAR', 'HEAD_TEACHER']) {
     const { context, page } = await learnerAccountWorkspace(
       390,
@@ -2648,7 +2648,7 @@ test('carry-forward reasons are optional and approval controls are Head Teacher 
       );
       await page.route('**/api/finance/carry-forward', (route) => {
         requested = route.request().postDataJSON();
-        return route.fulfill({ json: { success: true, data: {} } });
+        return route.fulfill({ json: { success: true, data: { status: role === 'HEAD_TEACHER' ? 'APPROVED' : 'PENDING' } } });
       });
       await page.route('**/api/finance/carry-forward/*/decision', (route) => {
         decision = route.request().postDataJSON();
@@ -2661,15 +2661,29 @@ test('carry-forward reasons are optional and approval controls are Head Teacher 
         .first()
         .click();
       const dialog = page.getByRole('dialog', {
-        name: 'Request carry-forward permission',
+        name: role === 'HEAD_TEACHER' ? 'Carry balance forward' : 'Request carry-forward permission',
         exact: true,
       });
       await dialog
-        .getByRole('button', { name: 'Request permission', exact: true })
+        .getByRole('button', { name: role === 'HEAD_TEACHER' ? 'Carry forward' : 'Request permission', exact: true })
         .click();
       await dialog.waitFor({ state: 'hidden' });
       assert.equal(requested.reason, undefined);
+      assert.equal(requested.currentTermId, 't2');
+      assert.equal(decision, undefined);
+      await page.getByText(
+        role === 'HEAD_TEACHER'
+          ? 'Balance carried forward to Term 3, 2026.'
+          : 'Carry-forward request sent to the Head Teacher.',
+        { exact: true },
+      ).waitFor();
+      await page.getByRole('button', {
+        name: role === 'HEAD_TEACHER' ? 'Carry-forward review' : 'Carry-forward requests',
+        exact: true,
+      }).click();
+      await page.getByText(/Aisha Account · Term 3/).waitFor();
       if (role === 'HEAD_TEACHER') {
+        assert.equal(requested.expectedAmount, '3000.00');
         await page
           .getByRole('button', { name: 'Approve carry-forward', exact: true })
           .click();

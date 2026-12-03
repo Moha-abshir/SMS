@@ -6,27 +6,86 @@ import { RequestError } from "../../components/RequestError";
 import { useApiResource } from "../../hooks/useApiResource";
 import { apiClient } from "../../lib/apiClient";
 import { fmt } from "./FinanceWorkspaceParts";
-export function CarryForwardDialog({ student, close, changed }: any) {
-  const resource = useApiResource<any[]>(
+interface CarryForwardDialogProps {
+  student: { id: string; name: string };
+  currentTerm: { id: string; year: number; termNumber: number };
+  isHeadTeacher: boolean;
+  close: () => void;
+  changed: () => void;
+}
+
+interface CarryOption {
+  termId: string;
+  year: number;
+  termNumber: number;
+  amount: string;
+  status?: "PENDING" | "APPROVED" | "REJECTED";
+  alreadyCarried?: boolean;
+}
+
+export function CarryForwardDialog({
+  student,
+  currentTerm,
+  isHeadTeacher,
+  close,
+  changed,
+}: CarryForwardDialogProps) {
+  const resource = useApiResource<CarryOption[]>(
     `/api/finance/students/${student.id}/carry-options`,
     Array.isArray,
   );
   const [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false);
+  const nextTerm = (currentTerm.termNumber % 3) + 1;
+  const nextYear = currentTerm.year + (nextTerm === 1 ? 1 : 0);
+  const submit = async (row: CarryOption) => {
+    setBusy(true);
+    try {
+      const response = await apiClient.post("/api/finance/carry-forward", {
+        studentId: student.id,
+        termId: row.termId,
+        currentTermId: currentTerm.id,
+        expectedAmount: isHeadTeacher ? row.amount : undefined,
+        reason: reason.trim() || undefined,
+      });
+      const status = response.data?.data?.status;
+      toast.success(
+        status === "APPROVED"
+          ? `Balance carried forward to Term ${nextTerm}, ${nextYear}.`
+          : "Carry-forward request sent to the Head Teacher.",
+      );
+      changed();
+      close();
+    } catch (error: any) {
+      toast.error(
+        error.response?.data?.message || "Could not submit the carry-forward.",
+      );
+      resource.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Modal
       isOpen
-      title="Request carry-forward permission"
+      title={
+        isHeadTeacher
+          ? "Carry balance forward"
+          : "Request carry-forward permission"
+      }
       onClose={() => {
         if (!busy) close();
       }}
       maxWidth="max-w-xl"
     >
-      <p className="text-sm font-semibold">{student.name}</p>
-      <p className="text-xs text-slate-500">
-        Only the Head Teacher can approve carrying unpaid fees forward. Approval
-        does not remove the debt.
-      </p>
+      <div className="rounded-lg border border-sky-100 bg-sky-50/60 p-3 dark:border-[#1a3556] dark:bg-[#10213b]">
+        <p className="text-sm font-semibold">{student.name}</p>
+        <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+          {isHeadTeacher
+            ? `Carry unpaid fees forward to Term ${nextTerm}, ${nextYear}. The amount owed stays the same.`
+            : "The Head Teacher reviews your request. The amount owed stays the same."}
+        </p>
+      </div>
       <label className="block space-y-1 text-xs">
         Reason (optional)
         <textarea
@@ -53,37 +112,26 @@ export function CarryForwardDialog({ student, close, changed }: any) {
             </p>
             <p className="text-xs text-slate-500">
               Unpaid: {fmt(row.amount)}
-              {row.status ? ` · ${row.status}` : ""}
+              {row.status === "PENDING" ? " · Awaiting review" : ""}
             </p>
           </div>
           <button
             type="button"
             className="workspace-button-secondary"
-            disabled={busy || row.status === "PENDING"}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await apiClient.post("/api/finance/carry-forward", {
-                  studentId: student.id,
-                  termId: row.termId,
-                  reason: reason.trim() || undefined,
-                });
-                toast.success(
-                  "Carry-forward request sent to the Head Teacher.",
-                );
-                changed();
-                close();
-              } catch (error: any) {
-                toast.error(
-                  error.response?.data?.message ||
-                    "Could not submit the request.",
-                );
-              } finally {
-                setBusy(false);
-              }
-            }}
+            disabled={
+              busy ||
+              row.alreadyCarried ||
+              (!isHeadTeacher && row.status === "PENDING")
+            }
+            onClick={() => submit(row)}
           >
-            Request permission
+            {row.alreadyCarried
+              ? "Already carried forward"
+              : !isHeadTeacher && row.status === "PENDING"
+                ? "Awaiting review"
+                : isHeadTeacher
+                  ? "Carry forward"
+                  : "Request permission"}
           </button>
         </div>
       ))}
@@ -95,12 +143,18 @@ export function CarryForwardDialog({ student, close, changed }: any) {
     </Modal>
   );
 }
-export function FeeCarryForwardPanel({ revision, changed }: any) {
+export function FeeCarryForwardPanel({
+  revision,
+  changed,
+  isHeadTeacher,
+}: {
+  revision: number;
+  changed: () => void;
+  isHeadTeacher: boolean;
+}) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [page, setPage] = useState(0),
     [busy, setBusy] = useState<string | null>(null);
-  const role = JSON.parse(localStorage.getItem("auth_user") || "{}");
-  const head = (role.roleName || role.role) === "HEAD_TEACHER";
   const resource = useApiResource<any>(
     `/api/finance/carry-forward?offset=${page * 25}&revision=${revision}`,
     (v) => Array.isArray((v as any)?.items),
@@ -130,11 +184,18 @@ export function FeeCarryForwardPanel({ revision, changed }: any) {
   };
   return (
     <section className="workspace-panel space-y-3 p-4">
-      <h2 className="text-sm font-semibold">Carry-forward permissions</h2>
-      <p className="text-xs text-slate-500">
-        Unpaid fees require the Head Teacher’s permission to be carried forward.
-        Reasons are optional; all decisions remain in the audit history.
-      </p>
+      <div className="border-b border-slate-200 pb-3 dark:border-slate-800">
+        <h2 className="text-sm font-semibold">
+          {isHeadTeacher
+            ? "Review carry-forward requests"
+            : "Carry-forward history"}
+        </h2>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {isHeadTeacher
+            ? "Review bursar requests and see balances already carried forward."
+            : "Track whether the Head Teacher has reviewed your requests."}
+        </p>
+      </div>
       {resource.loading && <ContentSkeleton rows={1} />}
       {resource.error && (
         <RequestError message={resource.error} onRetry={resource.refresh} />
@@ -142,37 +203,55 @@ export function FeeCarryForwardPanel({ revision, changed }: any) {
       {resource.data?.items.map((row: any) => (
         <article
           key={row.id}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
+          className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800"
         >
-          <div className="min-w-0">
-            <p className="break-words text-xs font-semibold">
-              {row.learnerName} · Term {row.termNumber} / {row.year}
-            </p>
-            <p className="text-xs text-slate-500">
-              Parent: {row.parentName} · Remaining {fmt(row.amount)} ·{" "}
-              {row.status}
-            </p>
+          <div className="space-y-2 p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="break-words text-sm font-semibold">
+                  {row.learnerName} · Term {row.termNumber} / {row.year}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {row.parentName} · Remaining {fmt(row.amount)}
+                </p>
+              </div>
+              <span
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
+                  row.status === "APPROVED"
+                    ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    : row.status === "REJECTED"
+                      ? "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                      : "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                }`}
+              >
+                {row.status === "APPROVED"
+                  ? "Carried forward"
+                  : row.status === "REJECTED"
+                    ? "Rejected"
+                    : "Awaiting review"}
+              </span>
+            </div>
+            {row.status === "APPROVED" && row.untilYear && (
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Permitted through Term {row.untilTerm} / {row.untilYear}
+              </p>
+            )}
             {row.reason && (
-              <p className="mt-1 break-words text-xs text-slate-500">
+              <p className="break-words text-xs text-slate-600 dark:text-slate-300">
                 Reason: {row.reason}
               </p>
             )}
+            {row.decisionReason && (
+              <p className="break-words text-xs text-slate-600 dark:text-slate-300">
+                Head Teacher’s note: {row.decisionReason}
+              </p>
+            )}
           </div>
-          {row.status === "APPROVED" && row.untilYear && (
-            <p className="text-xs text-slate-500">
-              Permitted through Term {row.untilTerm} / {row.untilYear}
-            </p>
-          )}
-          {row.decisionReason && (
-            <p className="text-xs text-slate-500">
-              Head Teacher’s note: {row.decisionReason}
-            </p>
-          )}
-          {head && row.status === "PENDING" && (
-            <div className="flex flex-wrap gap-2">
+          {isHeadTeacher && row.status === "PENDING" && (
+            <div className="grid items-start gap-2.5 border-t border-slate-200 bg-slate-50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] dark:border-slate-800 dark:bg-[#091326]">
               <input
                 aria-label={`Decision reason for ${row.learnerName} (optional)`}
-                placeholder="Reason (optional)"
+                placeholder="Decision reason (optional)"
                 maxLength={2000}
                 className="workspace-input w-full"
                 value={reasons[row.id] || ""}
@@ -183,20 +262,24 @@ export function FeeCarryForwardPanel({ revision, changed }: any) {
                   }))
                 }
               />
-              <button
-                className="workspace-button-primary"
-                disabled={Boolean(busy) || Number(row.amount) <= 0}
-                onClick={() => decide(row, true)}
-              >
-                Approve carry-forward
-              </button>
-              <button
-                className="workspace-button-secondary"
-                disabled={Boolean(busy)}
-                onClick={() => decide(row, false)}
-              >
-                Reject request
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="workspace-button-secondary"
+                  disabled={Boolean(busy)}
+                  onClick={() => decide(row, false)}
+                >
+                  Reject request
+                </button>
+                <button
+                  type="button"
+                  className="workspace-button-primary"
+                  disabled={Boolean(busy) || Number(row.amount) <= 0}
+                  onClick={() => decide(row, true)}
+                >
+                  Approve carry-forward
+                </button>
+              </div>
             </div>
           )}
         </article>
@@ -216,7 +299,7 @@ export function FeeCarryForwardPanel({ revision, changed }: any) {
           <span>Page {page + 1}</span>
           <button
             className="workspace-button-secondary"
-            disabled={(page + 1) * 25 >= resource.data.total}
+            disabled={(page + 1) * 25 >= (resource.data?.total ?? 0)}
             onClick={() => setPage(page + 1)}
           >
             Next requests

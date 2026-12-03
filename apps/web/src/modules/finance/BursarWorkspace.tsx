@@ -5,7 +5,8 @@ import {
 import React, { useEffect, useState } from "react";
 import { useApiResource } from "../../hooks/useApiResource";
 import { WorkspaceHeader } from "../../components/WorkspaceHeader";
-import { BarChart3, CalendarCheck } from "lucide-react";
+import { Link } from "react-router-dom";
+import { BarChart3, CalendarCheck, Users, Wallet } from "lucide-react";
 import {
   Dashboard,
   FinanceQuickActions,
@@ -68,9 +69,18 @@ export function BursarWorkspace({ page }: { page: Page }) {
   };
   const isBalancePage = page === "balances" || page === "outstanding";
   const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
-  const bursar = (authUser.roleName || authUser.role) === "BURSAR";
+  const role = authUser.roleName || authUser.role;
+  const bursar = role === "BURSAR";
   return (
-    <div className={page === "dashboard" ? "space-y-3.5" : "space-y-5"}>
+    <div
+      className={
+        page === "dashboard"
+          ? "space-y-3.5"
+          : isBalancePage
+            ? "workspace-page"
+            : "space-y-5"
+      }
+    >
       {page === "dashboard" ? (
         <>
           <header className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
@@ -108,11 +118,20 @@ export function BursarWorkspace({ page }: { page: Page }) {
         </>
       ) : (
         <WorkspaceHeader
-          icon={BarChart3}
+          icon={isBalancePage ? Users : BarChart3}
           title={names[page]}
-          description="School finance · collections, balances and spending"
+          description={
+            isBalancePage
+              ? "Find learner accounts, open fee statements, and manage carry-forward."
+              : "School finance · collections, balances and spending"
+          }
         >
-          {!isBalancePage && (
+          {isBalancePage ? (
+            <Link to="/fee-payments" className="workspace-button-primary gap-2">
+              <Wallet aria-hidden="true" className="h-4 w-4" />
+              Record payment
+            </Link>
+          ) : (
             <button className={button} onClick={options.refresh}>
               Refresh settings
             </button>
@@ -187,10 +206,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
             {page === "dashboard" && <Dashboard period={period} />}
             {(page === "balances" || page === "outstanding") && (
               <Balances
-                year={year}
-                term={term}
-                setYear={setYear}
-                setTerm={setTerm}
+                isHeadTeacher={role === "HEAD_TEACHER"}
                 outstanding={page === "outstanding"}
                 options={options.data}
               />
