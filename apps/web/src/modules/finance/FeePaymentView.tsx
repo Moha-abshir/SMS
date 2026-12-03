@@ -512,7 +512,7 @@ function ParentPaymentModal({
                   </div>
                   <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {[
-                      ["Previous fees remaining", child.previousBalance],
+                      ["Previous term fees remaining", child.previousBalance],
                       ["Current fees remaining", child.currentBalance],
                       ["Total outstanding", child.outstanding],
                     ].map(([label, value]) => (
