@@ -16,6 +16,10 @@ import { RequestError } from "../../components/RequestError";
 import { Modal } from "../../components/Modal";
 import { useApiResource } from "../../hooks/useApiResource";
 import { apiClient } from "../../lib/apiClient";
+import {
+  PaymentCarryForwardDialog,
+  type PaymentCarryDetails,
+} from "./PaymentCarryForwardDialog";
 import { FeeReceiptModal } from "./FeeReceiptModal";
 import { Field, fmt, today } from "./FinanceWorkspaceParts";
 const minor = (value: string) =>
@@ -26,6 +30,12 @@ export function FeePaymentView() {
     (v) =>
       typeof (v as any)?.id === "string" && Number.isInteger((v as any)?.year),
   );
+  const actor = JSON.parse(localStorage.getItem("auth_user") || "{}");
+  const isBursar = (actor.roleName || actor.role) === "BURSAR";
+  const [carryPayment, setCarryPayment] = useState<PaymentCarryDetails | null>(
+    null,
+  );
+  const [showCarryPrompt, setShowCarryPrompt] = useState(false);
   const [mode, setMode] = useState<"parent" | "student">("parent");
   const [selectedStudentId, setSelectedStudentId] = useState<string>();
   const [search, setSearch] = useState(""),
@@ -248,6 +258,15 @@ export function FeePaymentView() {
           <p className="text-xs text-slate-500">
             {result.parentName} · Total received {fmt(result.amount)}
           </p>
+          {!!carryPayment?.carryForwardOptions.length && (
+            <button
+              type="button"
+              className="workspace-button-secondary"
+              onClick={() => setShowCarryPrompt(true)}
+            >
+              Request carry-forward
+            </button>
+          )}
           <div className="grid gap-3 md:grid-cols-2">
             {result.receipts.map((r: any) => (
               <article
@@ -277,9 +296,24 @@ export function FeePaymentView() {
           close={() => setParent(null)}
           completed={(value) => {
             setResult(value);
+            const canRequest =
+              isBursar &&
+              Array.isArray(value.carryForwardOptions) &&
+              value.carryForwardOptions.length > 0;
+            setCarryPayment(canRequest ? value : null);
+            setShowCarryPrompt(canRequest);
             setParent(null);
             setSearch("");
             setQuery("");
+          }}
+        />
+      )}
+      {carryPayment && showCarryPrompt && (
+        <PaymentCarryForwardDialog
+          payment={carryPayment}
+          close={() => setShowCarryPrompt(false)}
+          updateOptions={(options) => {
+            setCarryPayment({ ...carryPayment, carryForwardOptions: options });
           }}
         />
       )}

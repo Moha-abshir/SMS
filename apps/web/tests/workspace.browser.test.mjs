@@ -3188,3 +3188,161 @@ for (const wrong of ['missing', 'different'])
       await context.close();
     }
   });
+
+test('a partial payment offers carry-forward without leaving the receipts page', async () => {
+  const { context, page, result, open } = await parentPaymentWorkspace(
+    'BURSAR',
+    390,
+  );
+  const requests = [];
+  const options = [
+    {
+      studentId: 'learner-finance',
+      termId: 'term-one',
+      year: 2026,
+      termNumber: 1,
+      amount: '2500.00',
+    },
+    {
+      studentId: 'learner-sibling',
+      termId: 'term-one',
+      year: 2026,
+      termNumber: 1,
+      amount: '3000.00',
+    },
+  ];
+  let payments = 0;
+  try {
+    await page.route('**/api/finance/parent-payments', (route) => {
+      payments++;
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            ...result(route.request().postDataJSON()),
+            carryForwardOptions: options,
+          },
+        },
+      });
+    });
+    await page.route(
+      '**/api/finance/parent-payments/family-payment/carry-forward',
+      (route) => {
+        if (route.request().method() === 'GET') {
+          return route.fulfill({
+            json: {
+              success: true,
+              data: [{ ...options[0], amount: '2000.00' }, options[1]],
+            },
+          });
+        }
+        requests.push(route.request().postDataJSON());
+        if (requests.length === 1) {
+          return route.fulfill({
+            status: 400,
+            json: {
+              success: false,
+              message: 'A balance changed. Refresh the remaining fees.',
+            },
+          });
+        }
+        return route.fulfill({
+          json: { success: true, data: { requested: 1 } },
+        });
+      },
+    );
+    await open();
+    await page
+      .getByLabel('Amount for Aisha Finance (KES)', { exact: true })
+      .fill('7500');
+    await page
+      .getByLabel('Amount for Ali Finance (KES)', { exact: true })
+      .fill('6000');
+    await page
+      .getByRole('button', { name: 'Confirm payment & issue receipts' })
+      .click();
+    const prompt = page.getByRole('dialog', {
+      name: 'Request carry-forward for remaining fees?',
+    });
+    await prompt.waitFor();
+    if (process.env.UI_REVIEW_DIR) {
+      await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/post-payment-carry-forward.png` });
+    }
+    assert.equal(requests.length, 0);
+    await prompt.getByRole('button', { name: 'Not now' }).click();
+    await page
+      .getByRole('button', { name: 'Request carry-forward', exact: true })
+      .click();
+    await prompt.getByRole('checkbox', { name: /Ali Finance/ }).uncheck();
+    await prompt.getByLabel('Reason (optional)').fill('Family request');
+    await prompt
+      .getByRole('button', { name: 'Send request to Head Teacher' })
+      .click();
+    await prompt
+      .getByRole('alert')
+      .getByText(/A balance changed/)
+      .waitFor();
+    await prompt
+      .getByRole('button', { name: 'Refresh remaining fees' })
+      .click();
+    await prompt.getByText('KES 2,000.00').waitFor();
+    await prompt
+      .getByRole('button', { name: 'Send request to Head Teacher' })
+      .click();
+    await prompt.waitFor({ state: 'hidden' });
+    assert.deepEqual(
+      requests,
+      ['2500.00', '2000.00'].map((expectedAmount) => ({
+        selections: [
+          { studentId: 'learner-finance', termId: 'term-one', expectedAmount },
+        ],
+        reason: 'Family request',
+      })),
+    );
+    assert.equal(payments, 1);
+    await page
+      .getByRole('button', { name: 'View receipt for Aisha Finance' })
+      .click();
+    await page
+      .getByRole('dialog', { name: 'Official Fee Payment Receipt' })
+      .waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test('a fully paid learner goes straight to the receipt', async () => {
+  const { context, page, result, open } = await parentPaymentWorkspace();
+  try {
+    await page.route('**/api/finance/parent-payments', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: {
+            ...result(route.request().postDataJSON()),
+            carryForwardOptions: [],
+          },
+        },
+      }),
+    );
+    await open();
+    await page
+      .getByLabel('Amount for Aisha Finance (KES)', { exact: true })
+      .fill('10000');
+    await page
+      .getByRole('button', { name: 'Confirm payment & issue receipts' })
+      .click();
+    await page
+      .getByRole('button', { name: 'View receipt for Aisha Finance' })
+      .waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Request carry-forward', exact: true })
+        .count(),
+      0,
+    );
+  } finally {
+    await context.close();
+  }
+});
