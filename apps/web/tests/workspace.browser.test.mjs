@@ -2012,9 +2012,10 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false, r
               balance: 4000,
             },
             {
-              id: "receipt",
-              date: "2026-05-10",
-              description: "REC-ACCOUNT",
+              id: "payment:receipt",
+              date: "2026-05-10T12:00:00+03:00",
+              description: "REC-ACCOUNT · MANUAL_MPESA",
+              allocations: [{ termNumber: 2, year: 2026, amount: "1000.00" }],
               debit: 0,
               credit: 1000,
               balance: 3000,
@@ -2113,16 +2114,31 @@ for (const width of [390, 768, 1366])
           .filter({ visible: true })
           .first()
           .waitFor();
-        await dialog
-          .getByText(/Carried forward to Term 2 \/ 2026/)
-          .filter({ visible: true })
-          .waitFor();
-        await dialog.getByText("KES 1,250.00", { exact: true }).filter({ visible: true }).waitFor();
-        if (width === 390) {
-          const carryEntry = dialog.getByRole("article").filter({ hasText: "Carried forward to Term 2 / 2026" });
-          await carryEntry.getByText("KES 3,000.00", { exact: true }).waitFor();
-          assert.equal(await carryEntry.getByText("Payment / advance", { exact: true }).count(), 0);
+        const carrySummary = dialog.getByRole("region", { name: "Approved carry-forwards" });
+        await carrySummary.getByText("Carried forward to Term 2 / 2026", { exact: true }).waitFor();
+        await carrySummary.getByText("1,250.00", { exact: true }).waitFor();
+        await dialog.getByText("10 May 2026", { exact: true }).filter({ visible: true }).waitFor();
+        await dialog.getByText("M-Pesa", { exact: true }).filter({ visible: true }).waitFor();
+        await dialog.getByText("Dr = balance due · Cr = credit", { exact: true }).waitFor();
+
+        const opening = dialog.getByText("Opening balance (KES)", { exact: true }).locator("..");
+        assert.match(await opening.innerText(), /2,000\.00\s*Cr/);
+        const closing = dialog.getByText("Closing balance (KES)", { exact: true }).locator("..");
+        assert.match(await closing.innerText(), /3,000\.00\s*Dr/);
+
+        if (width >= 768) {
+          const table = dialog.getByRole("table");
+          for (const label of ["Charges (KES)", "Paid (KES)", "Balance (KES)"]) {
+            const header = table.getByRole("columnheader", { name: label, exact: true });
+            assert.equal(await header.evaluate((el) => getComputedStyle(el).textAlign), "right");
+          }
+          const paid = table.getByRole("row").filter({ hasText: "REC-ACCOUNT" }).getByRole("cell").nth(3);
+          assert.equal(await paid.innerText(), "1,000.00");
+          assert.equal(await paid.evaluate((el) => getComputedStyle(el).fontVariantNumeric), "tabular-nums");
+          assert.equal(await table.getByText(/Carried forward to/).count(), 0);
+          assert.equal(await table.getByText(/Advance brought forward/).count(), 0);
         }
+
         if (width === 390 && theme === "dark") {
           await page.evaluate(() => {
             const append = document.body.appendChild;
@@ -2130,9 +2146,12 @@ for (const width of [390, 768, 1366])
               const result = append.call(this, element);
               if (element instanceof HTMLIFrameElement) {
                 element.contentWindow.print = () => {
-                  const row = Array.from(element.contentDocument.querySelectorAll("tbody tr"))
-                    .find((entry) => entry.textContent.includes("Carried forward to Term 2 / 2026"));
-                  window.printedCarryRow = row ? Array.from(row.cells, cell => cell.textContent.trim()) : [];
+                  const sheet = element.contentDocument;
+                  window.printedLedger = {
+                    transactions: sheet.querySelector("tbody").textContent,
+                    approvals: sheet.querySelector('[aria-label="Approved carry-forwards"]').textContent,
+                    headers: sheet.querySelector("thead").textContent,
+                  };
                   element.contentWindow.dispatchEvent(new Event("afterprint"));
                 };
               }
@@ -2140,10 +2159,12 @@ for (const width of [390, 768, 1366])
             };
           });
           await dialog.getByRole("button", { name: "Print statement / Save PDF" }).click();
-          const printed = await page.waitForFunction(() => window.printedCarryRow);
-          const row = await printed.jsonValue();
-          assert.match(row[1], /Approved amount KES 1,250\.00/);
-          assert.deepEqual(row.slice(2), ["—", "—", "KES 3,000.00"]);
+          const printed = await page.waitForFunction(() => window.printedLedger);
+          const ledger = await printed.jsonValue();
+          assert.match(ledger.headers, /Paid \(KES\)/);
+          assert.match(ledger.transactions, /REC-ACCOUNT/);
+          assert.doesNotMatch(ledger.transactions, /KES|Carried forward to/);
+          assert.match(ledger.approvals, /Carried forward to Term 2.*1,250\.00/s);
         }
         assert.equal(
           await dialog.getByRole("img", { name: "School logo" }).count(),

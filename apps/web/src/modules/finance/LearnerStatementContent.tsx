@@ -1,20 +1,8 @@
 import React, { useId } from "react";
 import { Printer } from "lucide-react";
 import { printElement } from "../../lib/printElement";
-import { fmt, date, SchoolHeader, button } from "./FinanceWorkspaceParts";
-
-function CarryForwardAmount({
-  value,
-}: {
-  value: { amount: string; sourceTerm: number; sourceYear: number };
-}) {
-  return (
-    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-      Approved amount <strong>{fmt(value.amount)}</strong> · From Term{" "}
-      {value.sourceTerm} / {value.sourceYear}
-    </p>
-  );
-}
+import { fmt, SchoolHeader, button } from "./FinanceWorkspaceParts";
+import { LearnerStatementLedger } from "./LearnerStatementLedger";
 
 export function LearnerStatementContent({ data, school }: any) {
   const printId = `fee-statement-${useId().replace(/:/g, "")}`;
@@ -175,97 +163,13 @@ export function LearnerStatementContent({ data, school }: any) {
             ))}
           </details>
         )}
-        <div className="hidden overflow-x-auto sm:block print:block">
-          <table className="w-full min-w-[560px] text-left text-xs">
-            <thead className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-500 dark:border-slate-800">
-              <tr>
-                {[
-                  "Date",
-                  "Details",
-                  "Charges",
-                  "Payments / advances",
-                  "Running balance",
-                ].map((label) => (
-                  <th className="px-2 py-2" key={label}>
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {data.ledger.map((row: any) => (
-                <tr key={row.id}>
-                  <td className="whitespace-nowrap px-2 py-3">
-                    {date(row.date)}
-                  </td>
-                  <td className="px-2 py-3">
-                    {row.description}
-                    {row.carryForward && (
-                      <CarryForwardAmount value={row.carryForward} />
-                    )}
-                    {row.allocations?.map((a: any, i: number) => (
-                      <p key={i} className="mt-1 text-[10px] text-slate-500">
-                        Applied to Term {a.termNumber} / {a.year}:{" "}
-                        {fmt(a.amount)}
-                      </p>
-                    ))}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-3 font-mono">
-                    {row.debit ? fmt(row.debit) : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-3 font-mono">
-                    {row.credit ? fmt(row.credit) : "—"}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-3 font-mono">
-                    {fmt(row.balance)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="space-y-2 sm:hidden print:hidden">
-          {data.ledger.map((row: any) => (
-            <article
-              key={row.id}
-              className="rounded-lg border border-slate-200 p-3 dark:border-slate-800"
-            >
-              <p className="text-[10px] text-slate-500">{date(row.date)}</p>
-              <p className="mt-1 break-words text-xs font-semibold">
-                {row.description}
-              </p>
-              {row.carryForward && (
-                <CarryForwardAmount value={row.carryForward} />
-              )}
-              {row.allocations?.map((a: any, i: number) => (
-                <p key={i} className="mt-1 text-[10px] text-slate-500">
-                  Applied to Term {a.termNumber} / {a.year}: {fmt(a.amount)}
-                </p>
-              ))}
-              <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
-                {!row.carryForward && (
-                  <p className="text-slate-500">
-                    {row.debit ? "Charge" : "Payment / advance"}
-                    <strong className="mt-1 block break-words font-mono text-xs text-slate-800 dark:text-slate-100">
-                      {fmt(row.debit || row.credit)}
-                    </strong>
-                  </p>
-                )}
-                <p className="text-slate-500">
-                  Running balance
-                  <strong className="mt-1 block break-words font-mono text-xs text-slate-800 dark:text-slate-100">
-                    {fmt(row.balance)}
-                  </strong>
-                </p>
-              </div>
-            </article>
-          ))}
-        </div>
-        {!data.ledger.length && (
-          <p className="py-3 text-xs text-slate-500">
-            No transactions for this period.
-          </p>
-        )}
+        <LearnerStatementLedger
+          rows={data.ledger}
+          openingBalance={account?.openingBalance}
+          closingBalance={
+            data.summary.ledgerBalance ?? data.summary.totalBalance
+          }
+        />
         {!!data.openingSources?.length && (
           <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
             <summary className="cursor-pointer text-xs font-semibold text-sky-600 dark:text-sky-400">
