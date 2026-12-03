@@ -240,6 +240,7 @@ test(
           );
           initialQueries = queries - before;
           assert.equal(partial.receipts[0].paidBy, "Parent One");
+          assert.equal(partial.receipts[0].balanceAfterPayment, "9500.00");
           assert.equal(partial.receipts[0].allocations.length, 1);
           assert.equal(partial.receipts[0].allocations[0].termNumber, 1);
           const rows = await balances();
@@ -256,6 +257,9 @@ test(
             second.receipts[0].allocations.map((a: any) => a.amount),
             ["2500.00", "1000.00"],
           );
+          assert.equal(second.receipts[0].balanceAfterPayment, "6000.00");
+          const reprint = await F.getReceipt(String(partial.receipts[0].id));
+          assert.equal(reprint.balanceAfterPayment, "9500.00");
         },
       );
       await t.test(

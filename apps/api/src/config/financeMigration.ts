@@ -6,7 +6,7 @@ export async function initializeFinanceSchema() {
     sql`ALTER TABLE fee_structures ADD COLUMN IF NOT EXISTS approved_by_id uuid REFERENCES users(id), ADD COLUMN IF NOT EXISTS approved_at timestamptz`,
   );
   await db.execute(
-    sql`ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS request_key uuid, ADD COLUMN IF NOT EXISTS request_fingerprint varchar(64)`,
+    sql`ALTER TABLE fee_payments ADD COLUMN IF NOT EXISTS request_key uuid, ADD COLUMN IF NOT EXISTS request_fingerprint varchar(64), ADD COLUMN IF NOT EXISTS balance_after_payment numeric(16,2)`,
   );
   await db.execute(
     sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_payments_request_key_uq ON fee_payments(request_key)`,

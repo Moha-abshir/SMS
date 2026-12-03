@@ -120,6 +120,7 @@ export const feePayments = pgTable('fee_payments', {
   studentId: uuid('student_id').notNull().references(() => students.id),
   billId: uuid('bill_id').references(() => studentBills.id),
   amountPaid: decimal('amount_paid', { precision: 10, scale: 2 }).notNull(),
+  balanceAfterPayment: decimal('balance_after_payment', { precision: 16, scale: 2 }),
   paymentMethod: paymentMethodEnum('payment_method').notNull(),
   mpesaRefCode: varchar('mpesa_ref_code', { length: 50 }),
   bankRefNumber: varchar('bank_ref_number', { length: 50 }),

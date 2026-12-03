@@ -240,6 +240,7 @@ export class FinanceService {
         : 'Learner',
       assessmentNumber: info?.student.assessmentNumber,
       className: info?.class.name,
+      levelCategory: info?.class.levelCategory,
       billTitle: info?.bill?.title,
       recordedByName: info ? `${info.receiver.firstName} ${info.receiver.lastName}` : undefined,
     };

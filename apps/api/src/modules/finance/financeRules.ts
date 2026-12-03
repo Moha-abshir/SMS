@@ -87,7 +87,7 @@ export async function currentFinanceTerm(
   lock = false,
 ) {
   const rows = await reader.execute(
-    sql`SELECT t.id,t.year,t.term_number AS "termNumber",s.school_name AS "schoolName",s.address,s.logo_url AS "logoUrl",t.start_date AS "startDate",t.end_date AS "endDate" FROM academic_terms t JOIN system_settings s ON s.current_academic_year=t.year WHERE s.deleted_at IS NULL AND t.deleted_at IS NULL AND t.is_current ${lock ? sql`FOR SHARE OF t,s` : sql``}`,
+    sql`SELECT t.id,t.year,t.term_number AS "termNumber",s.school_name AS "schoolName",s.address,s.po_box AS "poBox",s.contact_phone AS "contactPhone",s.logo_url AS "logoUrl",t.start_date AS "startDate",t.end_date AS "endDate" FROM academic_terms t JOIN system_settings s ON s.current_academic_year=t.year WHERE s.deleted_at IS NULL AND t.deleted_at IS NULL AND t.is_current ${lock ? sql`FOR SHARE OF t,s` : sql``}`,
   );
   if (rows.length !== 1)
     throw new FinanceValidationError(
