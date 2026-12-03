@@ -2639,8 +2639,20 @@ test('bursars request carry-forward and the Head Teacher can carry it directly o
                   amount: '3000.00',
                   status: 'PENDING',
                 },
+                {
+                  id: 'approved-request',
+                  studentId: 'learner-pp1',
+                  learnerName: 'Aisha Account',
+                  parentName: 'Parent Account',
+                  year: 2026,
+                  termNumber: 1,
+                  amount: '500.00',
+                  status: 'APPROVED',
+                  untilYear: 2026,
+                  untilTerm: 2,
+                },
               ],
-              total: 1,
+              total: 2,
               currentTerm: { id: 't2', year: 2026, termNumber: 2 },
             },
           },
@@ -2682,6 +2694,7 @@ test('bursars request carry-forward and the Head Teacher can carry it directly o
         exact: true,
       }).click();
       await page.getByText(/Aisha Account · Term 3/).waitFor();
+      await page.getByText('Carried to Term 2 · 2026', { exact: true }).waitFor();
       if (role === 'HEAD_TEACHER') {
         assert.equal(requested.expectedAmount, '3000.00');
         await page

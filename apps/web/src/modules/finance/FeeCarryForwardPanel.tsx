@@ -225,17 +225,14 @@ export function FeeCarryForwardPanel({
                 }`}
               >
                 {row.status === "APPROVED"
-                  ? "Carried forward"
+                  ? row.untilTerm && row.untilYear
+                    ? `Carried to Term ${row.untilTerm} · ${row.untilYear}`
+                    : "Carried forward"
                   : row.status === "REJECTED"
                     ? "Rejected"
                     : "Awaiting review"}
               </span>
             </div>
-            {row.status === "APPROVED" && row.untilYear && (
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Permitted through Term {row.untilTerm} / {row.untilYear}
-              </p>
-            )}
             {row.reason && (
               <p className="break-words text-xs text-slate-600 dark:text-slate-300">
                 Reason: {row.reason}
