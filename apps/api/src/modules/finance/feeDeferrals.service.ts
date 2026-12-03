@@ -1,6 +1,6 @@
 import { CurrentFeesService } from "./currentFees.service.js";
 import { db } from "../../config/db.js";
-import { sql } from "@school/shared";
+import { auditLogs, feeDeferrals, sql } from "@school/shared";
 import {
   currentFinanceTerm,
   billDebts,
@@ -18,30 +18,164 @@ function nextFinancePeriod(current: { year: number; termNumber: number }) {
   };
 }
 
+type FinancePeriod = { id: string; year: number; termNumber: number };
+type CarrySelection = {
+  studentId: string;
+  termId: string;
+  expectedAmount: string;
+};
+
+function optionKey(row: { studentId: string; termId: string }) {
+  return `${row.studentId}:${row.termId}`;
+}
+
 export class FeeDeferralsService {
   static async options(studentId: string) {
     const term = await currentFinanceTerm();
+    return this.optionsForLearners(db, term, [studentId]);
+  }
+
+  static async optionsForLearners(
+    reader: Pick<FinanceTransaction, "execute">,
+    term: FinancePeriod,
+    studentIds: string[],
+  ) {
+    if (!studentIds.length) return [];
     const { untilYear, untilTerm } = nextFinancePeriod(term);
-    const rows = await db.execute(
-      sql`SELECT b.id,b.term_id AS "termId",t.year,t.term_number AS "termNumber",b.balance::text,
-        (SELECT d.status FROM fee_deferrals d WHERE d.student_id=b.student_id AND d.term_id=b.term_id ORDER BY d.created_at DESC,d.id DESC LIMIT 1) status,
+    const rows = await reader.execute<{
+      id: string;
+      studentId: string;
+      termId: string;
+      year: number;
+      termNumber: number;
+      balance: string;
+      status: string | null;
+      carriedAmount: string | null;
+    }>(
+      sql`SELECT b.id,b.student_id AS "studentId",b.term_id AS "termId",t.year,t.term_number AS "termNumber",b.balance::text,
+        (SELECT d.status FROM fee_deferrals d WHERE d.student_id=b.student_id AND d.term_id=b.term_id
+          ORDER BY (d.status='PENDING') DESC,d.created_at DESC,d.id DESC LIMIT 1) status,
         (SELECT max(d.approved_amount)::text FROM fee_deferrals d
          WHERE d.student_id=b.student_id AND d.term_id=b.term_id AND d.status='APPROVED'
            AND d.until_year*3+d.until_term>=${untilYear * 3 + untilTerm}) AS "carriedAmount"
         FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
-        WHERE b.student_id=${studentId}::uuid AND b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber} ORDER BY b.id`,
+        WHERE b.student_id IN (${sql.join(
+          studentIds.map((id) => sql`${id}::uuid`),
+          sql`,`,
+        )})
+          AND b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber}
+          AND EXISTS (
+            SELECT 1 FROM academic_terms active JOIN system_settings settings ON settings.current_academic_year=active.year
+            WHERE active.id=${term.id}::uuid AND active.is_current AND active.deleted_at IS NULL AND settings.deleted_at IS NULL
+          )
+        ORDER BY b.student_id,b.id`,
     );
-    const carriedByTerm = new Map(
-      rows.map((row) => [row.termId, row.carriedAmount]),
+    const byLearner = new Map<string, (typeof rows)[number][]>();
+    for (const row of rows) {
+      const bills = byLearner.get(row.studentId) ?? [];
+      bills.push(row);
+      byLearner.set(row.studentId, bills);
+    }
+    return [...byLearner.values()].flatMap((bills) =>
+      billDebts(bills)
+        .filter((bill) => bill.dueMinor > 0)
+        .map((bill) => ({
+          ...bill,
+          amount: money(bill.dueMinor),
+          alreadyCarried:
+            cents(bill.carriedAmount ?? "0", true) >= bill.dueMinor,
+        })),
     );
-    return billDebts(rows as any[])
-      .filter((b) => b.dueMinor > 0)
-      .map((b) => ({
-        ...b,
-        amount: money(b.dueMinor),
-        alreadyCarried:
-          cents(carriedByTerm.get(b.termId) ?? "0", true) >= b.dueMinor,
-      }));
+  }
+
+  private static async paidLearners(
+    reader: Pick<FinanceTransaction, "execute">,
+    paymentId: string,
+    actorId: string,
+    termId: string,
+  ) {
+    const receipts = await reader.execute<{ studentId: string }>(sql`
+      SELECT p.student_id AS "studentId"
+      FROM fee_payments p JOIN parent_fee_payments family ON family.id=p.parent_payment_id
+      WHERE family.id=${paymentId}::uuid AND family.actor_id=${actorId}::uuid
+        AND family.term_id=${termId}::uuid AND p.deleted_at IS NULL AND NOT p.is_reversed
+    `);
+    if (!receipts.length)
+      throw new FinanceValidationError(
+        "This payment is unavailable for carry-forward in the current term.",
+      );
+    return receipts.map((receipt) => receipt.studentId);
+  }
+
+  static async paymentOptions(paymentId: string, actorId: string) {
+    const term = await currentFinanceTerm();
+    const learners = await this.paidLearners(db, paymentId, actorId, term.id);
+    return (await this.optionsForLearners(db, term, learners)).filter(
+      (row) => !row.alreadyCarried && row.status !== "PENDING",
+    );
+  }
+
+  static async requestAfterPayment(
+    paymentId: string,
+    actorId: string,
+    selections: CarrySelection[],
+    reason?: string,
+  ) {
+    const keys = selections.map(optionKey);
+    if (new Set(keys).size !== keys.length)
+      throw new FinanceValidationError("Select each balance once.");
+
+    return db.transaction(async (tx) => {
+      // Shared with payments, reversals, term changes and individual carry-forward decisions.
+      await CurrentFeesService.lock(tx);
+      const term = await currentFinanceTerm(tx, true);
+      const learners = new Set(
+        await this.paidLearners(tx, paymentId, actorId, term.id),
+      );
+      if (selections.some((row) => !learners.has(row.studentId))) {
+        throw new FinanceValidationError(
+          "Only learners included in this payment can be requested here.",
+        );
+      }
+
+      const options = await this.optionsForLearners(tx, term, [...learners]);
+      const byKey = new Map(options.map((row) => [optionKey(row), row]));
+      const requests: (typeof feeDeferrals.$inferInsert)[] = [];
+      for (const selection of selections) {
+        const row = byKey.get(optionKey(selection));
+        if (row?.status === "PENDING" || row?.alreadyCarried) continue;
+        if (!row || cents(selection.expectedAmount) !== cents(row.amount)) {
+          throw new FinanceValidationError(
+            "A balance changed. Refresh the remaining fees and review your selection.",
+          );
+        }
+        requests.push({
+          studentId: row.studentId,
+          termId: row.termId,
+          amount: row.amount,
+          reason: reason?.trim() || null,
+          requestedById: actorId,
+        });
+      }
+
+      if (requests.length) {
+        const saved = await tx
+          .insert(feeDeferrals)
+          .values(requests)
+          .returning();
+        await tx.insert(auditLogs).values(
+          saved.map((row) => ({
+            actorId,
+            userIdentifier: actorId,
+            action: "FEE_CARRY_REQUESTED",
+            entityName: "fee_deferrals",
+            entityId: row.id,
+            newValues: row,
+          })),
+        );
+      }
+      return { requested: requests.length };
+    });
   }
   private static async debts(
     tx: FinanceTransaction,

@@ -79,6 +79,53 @@ router.post(
   ),
 );
 router.get(
+  '/parent-payments/:id/carry-forward',
+  authorizePermission('finance:record_payment'),
+  respond((req: any) => {
+    if (req.user.roleName !== 'BURSAR')
+      throw Object.assign(
+        new Error('Only the bursar can request carry-forward here.'),
+        { status: 403 },
+      );
+    return FeeDeferralsService.paymentOptions(
+      z.uuid().parse(req.params.id),
+      req.user.id,
+    );
+  }),
+);
+router.post(
+  '/parent-payments/:id/carry-forward',
+  authorizePermission('finance:record_payment'),
+  respond((req: any) => {
+    if (req.user.roleName !== 'BURSAR')
+      throw Object.assign(
+        new Error('Only the bursar can request carry-forward here.'),
+        { status: 403 },
+      );
+    const body = z
+      .object({
+        selections: z
+          .array(
+            z.object({
+              studentId: z.uuid(),
+              termId: z.uuid(),
+              expectedAmount: z.string().max(20),
+            }),
+          )
+          .min(1)
+          .max(500),
+        reason: z.string().trim().max(2000).optional(),
+      })
+      .parse(req.body);
+    return FeeDeferralsService.requestAfterPayment(
+      z.uuid().parse(req.params.id),
+      req.user.id,
+      body.selections,
+      body.reason,
+    );
+  }, true),
+);
+router.get(
   '/carry-forward',
   authorizePermission('finance:view'),
   respond((req: any) =>

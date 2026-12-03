@@ -691,6 +691,89 @@ test(
         },
       );
       await t.test(
+        "post-payment carry-forward uses the remaining debt and is safe to retry",
+        async () => {
+          const payload = input(
+            [{ studentId: children[2].id, amountPaid: "1000.00" }],
+            { parentId: parents[1].id },
+          );
+          const paid = await P.record(payload, bursar.id);
+          const paymentId = String(paid.id);
+          assert.deepEqual(paid.carryForwardOptions, [
+            {
+              studentId: children[2].id,
+              termId: terms[1].id,
+              year: 2026,
+              termNumber: 2,
+              amount: "5000.00",
+            },
+          ]);
+          const selection = {
+            studentId: children[2].id,
+            termId: terms[1].id,
+            expectedAmount: "5000.00",
+          };
+          await assert.rejects(
+            () => D.requestAfterPayment(paymentId, head.id, [selection]),
+            /unavailable/,
+          );
+          await assert.rejects(
+            () =>
+              D.requestAfterPayment(paymentId, bursar.id, [
+                { ...selection, studentId: children[0].id },
+              ]),
+            /included in this payment/,
+          );
+          await assert.rejects(
+            () =>
+              D.requestAfterPayment(paymentId, bursar.id, [
+                { ...selection, expectedAmount: "6000.00" },
+              ]),
+            /balance changed/,
+          );
+          assert.equal(
+            (await D.paymentOptions(paymentId, bursar.id))[0].amount,
+            "5000.00",
+          );
+
+          const results = await Promise.all([
+            D.requestAfterPayment(
+              paymentId,
+              bursar.id,
+              [selection],
+              "Family request",
+            ),
+            D.requestAfterPayment(
+              paymentId,
+              bursar.id,
+              [selection],
+              "Family request",
+            ),
+          ]);
+          assert.deepEqual(results.map((row) => row.requested).sort(), [0, 1]);
+          assert.deepEqual(await D.paymentOptions(paymentId, bursar.id), []);
+          const replay = await P.record(payload, bursar.id);
+          assert.equal(replay.receipts[0].id, paid.receipts[0].id);
+          assert.deepEqual(replay.carryForwardOptions, []);
+
+          const items = (await D.list()).items.filter(
+            (row) => row.studentId === children[2].id,
+          );
+          assert.equal(items.length, 1);
+          assert.equal(items[0].requestedAmount, "5000.00");
+          assert.equal(items[0].reason, "Family request");
+          assert.equal(items[0].status, "PENDING");
+
+          const finalPayment = await P.record(
+            input([{ studentId: children[2].id, amountPaid: "5000.00" }], {
+              parentId: parents[1].id,
+            }),
+            bursar.id,
+          );
+          assert.deepEqual(finalPayment.carryForwardOptions, []);
+        },
+      );
+      await t.test(
         "Head Teacher permission expires after the following term",
         async () => {
           const requests = await D.list();

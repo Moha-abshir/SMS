@@ -1,3 +1,4 @@
+import { FeeDeferralsService } from "./feeDeferrals.service.js";
 import { financeLearnerEligibility } from "./learnerEligibility.js";
 import { CurrentFeesService } from "./currentFees.service.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -142,7 +143,22 @@ export class ParentPaymentsService {
       throw new FinanceValidationError(
         "An original receipt was reversed or archived. This request key cannot be reused.",
       );
-    return { ...group, receipts, alreadyRecorded };
+    const carryForwardOptions = (
+      await FeeDeferralsService.optionsForLearners(
+        tx,
+        group.term as { id: string; year: number; termNumber: number },
+        receipts.map((receipt) => String(receipt.studentId)),
+      )
+    )
+      .filter((row) => !row.alreadyCarried && row.status !== "PENDING")
+      .map(({ studentId, termId, year, termNumber, amount }) => ({
+        studentId,
+        termId,
+        year,
+        termNumber,
+        amount,
+      }));
+    return { ...group, receipts, alreadyRecorded, carryForwardOptions };
   }
   static async record(raw: unknown, actorId: string) {
     const input = parentPaymentInput.parse(raw);
