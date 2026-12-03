@@ -198,7 +198,9 @@ test(
             terms[0].id,
             undefined,
             bursar.id,
+            "BURSAR",
           );
+          assert.equal(request.status, "PENDING");
           assert.equal(request.reason, null);
           await assert.rejects(
             () =>
@@ -421,6 +423,7 @@ test(
             terms[1].id,
             "",
             bursar.id,
+            "BURSAR",
           );
           await assert.rejects(
             () =>
@@ -435,14 +438,20 @@ test(
             /balance changed/,
           );
           const before = (await db.select().from(s.feePayments)).length;
-          await D.decide(
-            String(request.id),
-            true,
-            "5000.00",
-            undefined,
+          const completed = await D.request(
+            children[1].id,
+            terms[1].id,
+            "Reviewed at the office",
             head.id,
             "HEAD_TEACHER",
+            terms[1].id,
+            "5000.00",
           );
+          assert.equal(completed.id, request.id);
+          assert.equal(completed.requested_by_id, bursar.id);
+          assert.equal(completed.decided_by_id, head.id);
+          assert.equal(completed.decision_reason, "Reviewed at the office");
+          assert.equal(completed.status, "APPROVED");
           assert.equal((await db.select().from(s.feePayments)).length, before);
           const page = await BursarService.balances({
             academicYear: 2026,
@@ -456,6 +465,76 @@ test(
             page.items.find((r: any) => r.id === children[1].id)?.carryApproved,
             true,
           );
+        },
+      );
+      await t.test(
+        "Head Teacher carry-forward is immediate, audited and safe to retry",
+        async () => {
+          const studentId = children[0].id;
+          const sourceTermId = terms[1].id;
+          const option = (await D.options(studentId)).find(
+            (row) => row.termId === sourceTermId,
+          )!;
+          assert.equal(option.alreadyCarried, false);
+          await assert.rejects(
+            () =>
+              D.request(
+                studentId,
+                sourceTermId,
+                undefined,
+                head.id,
+                "HEAD_TEACHER",
+                terms[0].id,
+                option.amount,
+              ),
+            /school term changed/,
+          );
+          await assert.rejects(
+            () =>
+              D.request(
+                studentId,
+                sourceTermId,
+                undefined,
+                head.id,
+                "HEAD_TEACHER",
+                terms[1].id,
+                "1.00",
+              ),
+            /balance changed/,
+          );
+          const before = await balances();
+          const carry = () =>
+            D.request(
+              studentId,
+              sourceTermId,
+              undefined,
+              head.id,
+              "HEAD_TEACHER",
+              terms[1].id,
+              option.amount,
+            );
+          const [approved, retry] = await Promise.all([carry(), carry()]);
+          assert.equal(approved.status, "APPROVED");
+          assert.equal(approved.approved_amount, option.amount);
+          assert.equal(approved.until_year, 2026);
+          assert.equal(approved.until_term, 3);
+          assert.equal(approved.decided_by_id, head.id);
+          assert.equal(retry.id, approved.id);
+          assert.equal(
+            (await D.options(studentId)).find(
+              (row) => row.termId === sourceTermId,
+            )?.alreadyCarried,
+            true,
+          );
+          const audit = await db
+            .select()
+            .from(s.auditLogs)
+            .where(s.eq(s.auditLogs.entityId, String(approved.id)));
+          assert.deepEqual(
+            audit.map((entry) => entry.action),
+            ["FEE_CARRY_RECORDED"],
+          );
+          assert.deepEqual(await balances(), before);
         },
       );
       await t.test(

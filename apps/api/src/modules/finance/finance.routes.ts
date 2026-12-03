@@ -109,6 +109,8 @@ router.post(
         studentId: z.uuid(),
         termId: z.uuid(),
         reason: z.string().trim().max(2000).optional(),
+        currentTermId: z.uuid().optional(),
+        expectedAmount: z.string().optional(),
       })
       .parse(req.body);
     return FeeDeferralsService.request(
@@ -116,6 +118,9 @@ router.post(
       body.termId,
       body.reason,
       req.user.id,
+      req.user.roleName,
+      body.currentTermId,
+      body.expectedAmount,
     );
   }, true),
 );
