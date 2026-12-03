@@ -3,6 +3,7 @@ import printStyles from './printDocument.css?raw';
 
 interface PrintOptions {
   landscape?: boolean;
+  pageSize?: 'A5';
   table?: boolean;
   heading?: string;
   details?: string;
@@ -24,12 +25,14 @@ export async function printElement(
   document.getElementById(printFrameId)?.remove();
 
   // A separate document keeps workspace layouts and browser page URLs out of the print job.
+  const pageSize = options.pageSize ?? 'A4';
+  const width = pageSize === 'A5' ? (options.landscape ? 794 : 559) : (options.landscape ? 1122 : 794);
   const frame = document.createElement('iframe');
   frame.id = printFrameId;
   frame.title = 'Print document';
   frame.tabIndex = -1;
   frame.setAttribute('aria-hidden', 'true');
-  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${options.landscape ? 1122 : 794}px;height:1px;border:0;pointer-events:none`;
+  frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${width}px;height:1px;border:0;pointer-events:none`;
   document.body.appendChild(frame);
 
   const printWindow = frame.contentWindow;
@@ -63,7 +66,7 @@ export async function printElement(
   });
 
   const documentStyle = printDocument.createElement('style');
-  documentStyle.textContent = `@page { size: A4 ${options.landscape ? 'landscape' : 'portrait'}; margin: 0; }\n${printStyles}`;
+  documentStyle.textContent = `@page { size: ${pageSize} ${options.landscape ? 'landscape' : 'portrait'}; margin: 0; }\n${printStyles}`;
   printDocument.head.appendChild(documentStyle);
 
   const paper = printDocument.createElement('main');

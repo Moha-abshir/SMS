@@ -2226,6 +2226,8 @@ async function parentPaymentWorkspace(role = 'BURSAR', width = 390) {
     year: 2026,
     termNumber: 1,
     schoolName: 'Review school',
+    poBox: 'P.O. Box 7768 - 30100, Eldoret',
+    contactPhone: '0700 581 843',
   };
   const parent = {
     id: 'parent-one',
@@ -2289,9 +2291,12 @@ async function parentPaymentWorkspace(role = 'BURSAR', width = 390) {
         receiptNumber: 'REC-FAMILY-' + i,
         studentId: e.studentId,
         studentName: child.learnerName,
+        className: child.className,
+        recordedByName: 'Review Bursar',
         assessmentNumber: child.assessmentNumber,
         paidBy: parent.fullName,
         amountPaid: e.amountPaid,
+        balanceAfterPayment: (Number(child.outstanding) - Number(e.amountPaid)).toFixed(2),
         paymentMethod: payload.paymentMethod,
         mpesaRefCode: payload.mpesaRefCode,
         paymentDate: payload.paymentDate,
@@ -2345,7 +2350,9 @@ for (const width of [390, 768, 1366])
         });
         if (process.env.UI_REVIEW_DIR && method === 'CASH') {
           await page.goto(origin + '/fee-payments');
-          await page.getByRole('textbox', { name: 'Parent name or phone' }).waitFor();
+          await page
+            .getByRole('textbox', { name: 'Parent name or phone' })
+            .waitFor();
           await page.screenshot({
             path: `${process.env.UI_REVIEW_DIR}/record-fee-payment-${width}.png`,
             fullPage: true,
@@ -2460,6 +2467,57 @@ for (const width of [390, 768, 1366])
         assert.ok(
           await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth),
         );
+        await receipt
+          .getByRole('columnheader', { name: 'Being payment of' })
+          .waitFor();
+        await receipt.getByText('P.O. Box 7768 - 30100, Eldoret').waitFor();
+        await receipt
+          .getByText('four thousand only', { exact: true })
+          .waitFor();
+        await receipt.getByText('M-Pesa reference', { exact: true }).waitFor();
+        assert.equal(await receipt.getByText(/Cheque No/i).count(), 0);
+        if (method === 'MANUAL_MPESA')
+          await receipt.getByText('FAMILY123', { exact: true }).waitFor();
+        if (width === 390 && method === 'MANUAL_MPESA') {
+          if (process.env.UI_REVIEW_DIR) {
+            await receipt.screenshot({
+              path: `${process.env.UI_REVIEW_DIR}/school-fee-receipt.png`,
+            });
+          }
+          await page.evaluate(() => {
+            const append = document.body.appendChild;
+            document.body.appendChild = function (element) {
+              const result = append.call(this, element);
+              if (element instanceof HTMLIFrameElement) {
+                element.contentWindow.print = () => {
+                  const sheet = element.contentDocument;
+                  window.printedReceipt = {
+                    text: sheet.body.textContent,
+                    paperHeight: sheet
+                      .querySelector('main')
+                      .getBoundingClientRect().height,
+                    controls:
+                      sheet.querySelectorAll('button, nav, #root').length,
+                    pageRule: Array.from(
+                      sheet.querySelectorAll('style'),
+                      (style) => style.textContent,
+                    ).find((css) => css.includes('@page')),
+                  };
+                  element.contentWindow.dispatchEvent(new Event('afterprint'));
+                };
+              }
+              return result;
+            };
+          });
+          await receipt.getByRole('button', { name: 'Print Receipt' }).click();
+          const print = await page.waitForFunction(() => window.printedReceipt);
+          const sheet = await print.jsonValue();
+          assert.match(sheet.pageRule, /size: A5 portrait/);
+          assert.match(sheet.text, /M-Pesa referenceFAMILY123/);
+          assert.match(sheet.text, /Balance \(Kshs\.\)6,000\.00/);
+          assert.equal(sheet.controls, 0);
+          assert.ok(sheet.paperHeight < (210 * 96) / 25.4);
+        }
       } finally {
         await context.close();
       }

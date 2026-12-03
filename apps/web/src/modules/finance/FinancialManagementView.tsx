@@ -129,6 +129,16 @@ export const FinancialManagementView: React.FC = () => {
   const [studentsList, setStudentsList] = useState<any[]>([]);
   // Receipt Modal State
   const [receiptModalData, setReceiptModalData] = useState<any | null>(null);
+  const openReceipt = async (id: string) => {
+    try {
+      const response = await apiClient.get(`/api/finance/receipts/${id}`);
+      if (!response.data?.data?.receiptNumber) throw new Error('Missing receipt');
+      setReceiptModalData(response.data.data);
+    } catch {
+      toast.error('Could not load receipt. Please retry.');
+    }
+  };
+
 
   // Student Fee Statement State
   const [statementStudentQuery, setStatementStudentQuery] = useState('');
@@ -663,7 +673,7 @@ export const FinancialManagementView: React.FC = () => {
                       <tr key={p.id} className="hover:bg-sky-50/40">
                         <td className="py-3 px-4 font-mono font-bold text-sky-600">
                           <span>{p.receiptNumber}</span>
-                          <button className="block mt-1 text-xs text-sky-600" onClick={async()=>{try{const res=await apiClient.get(`/api/finance/receipts/${p.id}`);setReceiptModalData(res.data.data);}catch{toast.error('Could not load receipt. Please retry.');}}}>View receipt</button>
+                          <button className="block mt-1 text-xs text-sky-600" onClick={() => openReceipt(p.id)}>View receipt</button>
                         </td>
                         <td className="py-3 px-4 font-bold text-slate-800">
                           {p.studentFirstName} {p.studentLastName}
@@ -705,7 +715,7 @@ export const FinancialManagementView: React.FC = () => {
                           <div className="flex items-center justify-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setReceiptModalData(p)}
+                              onClick={() => openReceipt(p.id)}
                               className="px-2 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors"
                               title="View / Print Receipt"
                             >

@@ -2,180 +2,337 @@ import React, { useId } from "react";
 import { Printer } from "lucide-react";
 import { Modal } from "../../components/Modal";
 import { printElement } from "../../lib/printElement";
-export function FeeReceiptModal({ receipt, school, onClose }: any) {
+import "./feeReceipt.css";
+
+interface ReceiptAllocation {
+  billId?: string;
+  termNumber: number;
+  year: number;
+  amount: string | number;
+}
+
+interface FeeReceipt {
+  receiptNumber: string;
+  studentName?: string;
+  studentFirstName?: string;
+  studentLastName?: string;
+  className?: string;
+  levelCategory?: string;
+  assessmentNumber?: string | null;
+  amountPaid: string | number;
+  balanceAfterPayment?: string | number | null;
+  paidBy?: string;
+  paymentDate?: string;
+  createdAt?: string;
+  recordedByName?: string;
+  academicYear?: number;
+  termNumber?: number;
+  paymentMethod: string;
+  mpesaRefCode?: string | null;
+  bankRefNumber?: string | null;
+  isReversed?: boolean;
+  allocations?: ReceiptAllocation[];
+}
+
+interface ReceiptSchool {
+  schoolName?: string;
+  logoUrl?: string | null;
+  poBox?: string | null;
+  address?: string | null;
+  contactPhone?: string | null;
+}
+
+const units = [
+  "",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
+];
+const historicalMethods: Record<string, string> = {
+  BANK_DEPOSIT: "Bank deposit",
+  CHEQUE: "Cheque",
+  OTHER: "Other",
+};
+const tens = [
+  "",
+  "",
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+];
+const shillings = new Intl.NumberFormat("en-KE", { maximumFractionDigits: 0 });
+const currency = new Intl.NumberFormat("en-KE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const receiptDate = new Intl.DateTimeFormat("en-KE", {
+  dateStyle: "short",
+  timeZone: "Africa/Nairobi",
+});
+
+function words(value: number): string {
+  if (value === 0) return "zero";
+  if (value < 20) return units[value];
+  if (value < 100) {
+    const unit = value % 10;
+    return tens[Math.floor(value / 10)] + (unit ? `-${units[unit]}` : "");
+  }
+  for (const [scale, name] of [
+    [1_000_000, "million"],
+    [1_000, "thousand"],
+    [100, "hundred"],
+  ] as const) {
+    if (value < scale) continue;
+    const remainder = value % scale;
+    return `${words(Math.floor(value / scale))} ${name}${remainder ? `${remainder < 100 ? " and " : " "}${words(remainder)}` : ""}`;
+  }
+  return "";
+}
+
+function amountParts(value: string | number) {
+  const minor = Math.round(Number(value) * 100);
+  if (!Number.isSafeInteger(minor) || minor < 0) return null;
+  return { whole: Math.floor(minor / 100), cents: minor % 100 };
+}
+
+function AmountCells({ amount }: { amount: string | number }) {
+  const parts = amountParts(amount);
+  if (!parts)
+    return (
+      <>
+        <td>—</td>
+        <td>—</td>
+      </>
+    );
+  const { whole, cents } = parts;
+  return (
+    <>
+      <td>{shillings.format(whole)}</td>
+      <td>{String(cents).padStart(2, "0")}</td>
+    </>
+  );
+}
+
+function ReceiptLine({
+  label,
+  children,
+}: {
+  label: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="fee-receipt-line">
+      <span>{label}</span>
+      <span className="fee-receipt-value">{children}</span>
+    </div>
+  );
+}
+
+export function FeeReceiptModal({
+  receipt,
+  school,
+  onClose,
+}: {
+  receipt: FeeReceipt | null;
+  school?: ReceiptSchool | null;
+  onClose: () => void;
+}) {
   const printId = `fee-receipt-${useId().replace(/:/g, "")}`;
-  const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
   if (!receipt) return null;
+
+  const learner =
+    receipt.studentName ||
+    [receipt.studentFirstName, receipt.studentLastName]
+      .filter(Boolean)
+      .join(" ");
+  const date = new Date(receipt.paymentDate || receipt.createdAt || "");
+  const parts = amountParts(receipt.amountPaid);
+  const isCash = receipt.paymentMethod === "CASH";
+  const isMpesa = ["MANUAL_MPESA", "MPESA_STK_PUSH"].includes(
+    receipt.paymentMethod,
+  );
+  const allocations = receipt.allocations ?? [];
+
   return (
     <Modal
-      isOpen={!!receipt}
-      onClose={() => onClose()}
+      isOpen
+      onClose={onClose}
       title="Official Fee Payment Receipt"
+      maxWidth="max-w-xl"
     >
-      <div className="space-y-4 min-w-0">
-        {/* Printable Receipt Card */}
-        <div
-          id={printId}
-          className="[overflow-wrap:anywhere] p-6 bg-white border border-slate-200 rounded-lg shadow-xs space-y-4"
-        >
-          {/* Receipt Header */}
-          <div className="text-center border-b border-slate-200 pb-4">
-            <h2 className="text-lg font-black text-slate-900 uppercase tracking-tight">
-              {school?.schoolName || "School"}
-            </h2>
-            <p className="text-[11px] text-slate-500 font-medium">
-              {school?.address || ""}
-            </p>
-            <div className="inline-block px-3 py-0.5 bg-sky-50 text-sky-700 text-[10px] font-bold rounded-full mt-2 border border-sky-200">
-              OFFICIAL STUDENT FEE RECEIPT
-            </div>
+      <div id={printId} className="fee-receipt">
+        <header className="fee-receipt-header">
+          <img src={school?.logoUrl || "/logo.svg"} alt="" />
+          <div>
+            <h2>{school?.schoolName || "School"}</h2>
+            {receipt.levelCategory === "JUNIOR" && (
+              <p className="fee-receipt-division">Junior Secondary</p>
+            )}
+            {(school?.poBox || school?.address) && (
+              <p>{school.poBox || school.address}</p>
+            )}
+            {school?.contactPhone && <p>Tel: {school.contactPhone}</p>}
           </div>
+        </header>
 
-          {/* Receipt Details Grid */}
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div>
-              <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                Receipt Number
-              </span>
-              <span className="font-mono font-bold text-sky-600 text-sm">
-                {receipt.receiptNumber}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                Date Issued
-              </span>
-              <span className="font-semibold text-slate-700">
-                {new Date(
-                  receipt.paymentDate || receipt.createdAt,
-                ).toLocaleDateString("en-KE", { timeZone: "Africa/Nairobi" })}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                Learner Name
-              </span>
-              <span className="font-bold text-slate-800">
-                {receipt.studentName ||
-                  `${receipt.studentFirstName || ""} ${receipt.studentLastName || ""}`}
-              </span>
-            </div>
-            <div className="text-right">
-              <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                KNEC Assessment No
-              </span>
-              <span className="font-mono text-slate-700 font-semibold">
-                {receipt.assessmentNumber || "Not assigned"}
-              </span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                Payment Channel
-              </span>
-              <span className="font-semibold text-slate-800">
-                {receipt.paymentMethod === "MANUAL_MPESA"
-                  ? "M-Pesa"
-                  : receipt.paymentMethod === "CASH"
-                    ? "Cash"
-                    : receipt.paymentMethod}
-              </span>
-              {(receipt.mpesaRefCode || receipt.bankRefNumber) && (
-                <span className="text-[10px] font-mono text-slate-500 block">
-                  Ref: {receipt.mpesaRefCode || receipt.bankRefNumber}
-                </span>
-              )}
-            </div>
-            <div className="text-right">
-              <span className="text-[10px] text-slate-400 font-bold block uppercase">
-                Received From
-              </span>
-              <span className="font-semibold text-slate-800">
-                {receipt.paidBy}
-              </span>
-            </div>
-          </div>
-
-          <p className="text-sm">
-            Received by:{" "}
-            {receipt.recordedByName ||
-              `${authUser.firstName || ""} ${authUser.lastName || ""}`}{" "}
-            · {receipt.academicYear} / Term {receipt.termNumber}
+        <div className="fee-receipt-meta">
+          <p className="fee-receipt-number">
+            <span>Official receipt no.</span>
+            <strong>{receipt.receiptNumber}</strong>
           </p>
-          {receipt.isReversed && (
-            <p className="font-bold text-red-700">
-              REVERSED — retained for audit history
-            </p>
-          )}
-          {/* Amount Box */}
-          {receipt.parentPaymentId && (
-            <p className="text-xs text-slate-500">
-              This receipt records this learner’s share of the parent’s payment.
-            </p>
-          )}
-          {!!receipt.allocations?.length && (
-            <div className="space-y-2 border-t border-slate-200 pt-3">
-              <h3 className="text-xs font-semibold">
-                Payment allocation — older fees first
-              </h3>
-              {receipt.allocations.map((a: any, i: number) => (
-                <p
-                  key={i}
-                  className="flex flex-wrap justify-between gap-2 text-xs"
-                >
-                  <span>
-                    Term {a.termNumber} / {a.year}
-                  </span>
-                  <strong>
-                    {Number(a.amount).toLocaleString("en-KE", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </strong>
-                </p>
-              ))}
-            </div>
-          )}
-          <div className="p-4 bg-sky-50/70 border border-sky-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-sky-800">
-              Amount Received
-            </span>
-            <span className="text-xl font-black text-sky-700">
-              KES{" "}
-              {Number(receipt.amountPaid).toLocaleString("en-KE", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </span>
-          </div>
+          <ReceiptLine label="Date">
+            {Number.isNaN(date.getTime()) ? "—" : receiptDate.format(date)}
+          </ReceiptLine>
+        </div>
+        {receipt.isReversed && (
+          <p className="fee-receipt-reversed">
+            REVERSED · Retained for audit history
+          </p>
+        )}
 
-          <div className="pt-2 text-center text-[10px] text-slate-400 border-t border-slate-200">
-            This is a computer-generated official receipt. Thank you for your
-            payment.
+        <div className="fee-receipt-details">
+          <div className="fee-receipt-pair">
+            <ReceiptLine label="Class / Grade">
+              {receipt.className || "—"}
+            </ReceiptLine>
+            <ReceiptLine label="Year">
+              {receipt.academicYear}
+              {receipt.termNumber ? ` · Term ${receipt.termNumber}` : ""}
+            </ReceiptLine>
           </div>
+          <ReceiptLine label="Received from">
+            {receipt.paidBy || "—"}
+          </ReceiptLine>
+          <ReceiptLine label="Learner">{learner || "—"}</ReceiptLine>
+          <ReceiptLine label="KNEC assessment no.">
+            {receipt.assessmentNumber || "Not assigned"}
+          </ReceiptLine>
+          <ReceiptLine label="The sum of Kenya shillings">
+            <span className="fee-receipt-words">
+              {parts
+                ? `${words(parts.whole)}${parts.cents ? ` and ${words(parts.cents)} cents` : ""} only`
+                : "—"}
+            </span>
+          </ReceiptLine>
         </div>
 
-        {/* Modal Actions */}
-        <div className="flex justify-end gap-3 pt-2">
-          <button
-            type="button"
-            onClick={() => onClose()}
-            className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-          >
-            Close
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              printElement(
-                printId,
-                `Receipt - ${receipt?.receiptNumber || "Official Receipt"}`,
-              )
-            }
-            className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Printer className="w-4 h-4" /> Print Receipt
-          </button>
+        <table className="fee-receipt-table">
+          <colgroup>
+            <col />
+            <col className="fee-receipt-shillings" />
+            <col className="fee-receipt-cents" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col">Being payment of</th>
+              <th scope="col">Kshs.</th>
+              <th scope="col">Cts</th>
+            </tr>
+          </thead>
+          <tbody>
+            {allocations.length ? (
+              allocations.map((row) => (
+                <tr key={row.billId || `${row.year}:${row.termNumber}`}>
+                  <th scope="row">
+                    Tuition / school fees{" "}
+                    <span className="fee-receipt-term">
+                      Term {row.termNumber} / {row.year}
+                    </span>
+                  </th>
+                  <AmountCells amount={row.amount} />
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <th scope="row">Tuition / school fees</th>
+                <AmountCells amount={receipt.amountPaid} />
+              </tr>
+            )}
+            {["Examination", "Admission", "Food", "Graduation"].map((label) => (
+              <tr key={label}>
+                <th scope="row">{label}</th>
+                <td />
+                <td />
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row">Total</th>
+              <AmountCells amount={receipt.amountPaid} />
+            </tr>
+          </tfoot>
+        </table>
+
+        <p className="fee-receipt-notice">Money once paid is unrefundable</p>
+        <div className="fee-receipt-details fee-receipt-footer">
+          <ReceiptLine label="Cash">
+            {isCash
+              ? `KES ${currency.format(Number(receipt.amountPaid))}`
+              : "—"}
+          </ReceiptLine>
+          <ReceiptLine label="M-Pesa reference">
+            {isMpesa ? receipt.mpesaRefCode || "Not recorded" : "—"}
+          </ReceiptLine>
+          {!isCash && !isMpesa && (
+            <ReceiptLine label="Recorded method">
+              {historicalMethods[receipt.paymentMethod] ||
+                receipt.paymentMethod}
+              {receipt.bankRefNumber ? ` · ${receipt.bankRefNumber}` : ""}
+            </ReceiptLine>
+          )}
+          <ReceiptLine label="Balance (Kshs.)">
+            {receipt.balanceAfterPayment == null
+              ? "Not recorded"
+              : currency.format(Number(receipt.balanceAfterPayment))}
+          </ReceiptLine>
+          <ReceiptLine label="Received by">
+            {receipt.recordedByName || "—"}
+          </ReceiptLine>
+          <ReceiptLine label="Signature" />
         </div>
+      </div>
+
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="workspace-button-secondary"
+        >
+          Close
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            printElement(printId, `Receipt - ${receipt.receiptNumber}`, {
+              pageSize: "A5",
+            })
+          }
+          className="workspace-button-primary gap-2"
+        >
+          <Printer className="h-4 w-4" /> Print Receipt
+        </button>
       </div>
     </Modal>
   );

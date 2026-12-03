@@ -27,6 +27,10 @@ html, body {
   padding: 20mm 15mm;
 }
 
+.print-paper:has(.fee-receipt) {
+  padding: 8mm;
+}
+
 .print-content {
   width: 100% !important;
   max-width: none !important;

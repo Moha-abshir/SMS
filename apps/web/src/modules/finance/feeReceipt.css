@@ -1,0 +1,180 @@
+.fee-receipt {
+  width: 100%;
+  max-width: 148mm;
+  margin-inline: auto;
+  padding: clamp(0.75rem, 3vw, 1.4rem);
+  border: 1px solid #cbd5e1;
+  color: #111827;
+  background: #fff;
+  font:
+    0.8rem/1.35 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.fee-receipt-header {
+  display: grid;
+  grid-template-columns: clamp(38px, 12%, 60px) minmax(0, 1fr);
+  gap: 0.55rem;
+  align-items: start;
+  color: #111;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.fee-receipt-header img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.fee-receipt-header h2,
+.fee-receipt-division {
+  font-weight: 700;
+  font-size: clamp(1rem, 3vw, 1.35rem);
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.fee-receipt-header h2 {
+  margin-bottom: 0.2rem;
+}
+
+.fee-receipt-meta,
+.fee-receipt-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 0.65rem;
+}
+
+.fee-receipt-meta {
+  margin: 0.75rem 0 0.45rem;
+}
+
+.fee-receipt-number {
+  display: grid;
+  font:
+    bold 0.72rem/1.3 Georgia,
+    "Times New Roman",
+    serif;
+  text-transform: uppercase;
+}
+
+.fee-receipt-number strong {
+  color: #8e202c;
+  font:
+    bold 0.9rem/1.3 ui-monospace,
+    monospace;
+}
+
+.fee-receipt-details {
+  display: grid;
+  gap: 0.28rem;
+}
+
+.fee-receipt-line {
+  display: flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.fee-receipt-value {
+  min-width: 0;
+  min-height: 1.05rem;
+  flex: 1;
+  border-bottom: 1px dotted #737373;
+  font-weight: 600;
+}
+
+.fee-receipt-words {
+  display: block;
+}
+
+.fee-receipt-words::first-letter {
+  text-transform: uppercase;
+}
+
+.fee-receipt-reversed {
+  color: #a11924;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.fee-receipt-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 0.7rem 0 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.fee-receipt-shillings {
+  width: 25%;
+}
+.fee-receipt-cents {
+  width: 12%;
+}
+
+.fee-receipt-table :is(th, td) {
+  border: 1px solid #555;
+  padding: 0.23rem 0.35rem;
+  vertical-align: top;
+}
+
+.fee-receipt-table th:first-child {
+  text-align: left;
+}
+.fee-receipt-table :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.fee-receipt-table thead th {
+  font-weight: 700;
+}
+.fee-receipt-table thead th:first-child,
+.fee-receipt-table tfoot th {
+  text-transform: uppercase;
+}
+.fee-receipt-table tfoot th:first-child {
+  text-align: right;
+}
+.fee-receipt-table tfoot {
+  font-weight: 700;
+}
+.fee-receipt-term {
+  display: inline-block;
+  margin-left: 0.25rem;
+  font-weight: 400;
+}
+.fee-receipt-notice {
+  margin-bottom: 0.25rem;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.fee-receipt-footer {
+  max-width: 26rem;
+}
+
+@media (max-width: 380px) {
+  .fee-receipt-pair {
+    grid-template-columns: 1fr;
+    gap: 0.28rem;
+  }
+}
+
+@media print {
+  .fee-receipt {
+    font-size: 9.5pt;
+    line-height: 1.25;
+  }
+  .fee-receipt-header h2,
+  .fee-receipt-division {
+    font-size: 14pt;
+  }
+  .fee-receipt-header,
+  .fee-receipt-meta,
+  .fee-receipt-footer {
+    break-inside: avoid;
+  }
+}
