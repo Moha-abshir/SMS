@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -9,6 +9,7 @@ interface ModalProps {
   children: React.ReactNode;
   maxWidth?: string;
   compact?: boolean;
+  drawer?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -18,8 +19,10 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   maxWidth = 'max-w-md',
   compact = false,
+  drawer = false,
 }) => {
   const titleId = React.useId();
+  const reducedMotion = useReducedMotion();
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -60,7 +63,7 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div className={`fixed inset-0 z-50 flex ${drawer ? 'justify-end overflow-hidden' : 'items-center justify-center p-2 sm:p-4 overflow-y-auto'}`}>
           {/* Backdrop overlay */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -79,11 +82,11 @@ export const Modal: React.FC<ModalProps> = ({
             aria-labelledby={title ? titleId : undefined}
             aria-label={title ? undefined : 'Dialog'}
             tabIndex={-1}
-            initial={{ opacity: 0, y: 24, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.98 }}
-            transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-            className={`workspace-dialog relative w-full min-w-0 ${maxWidth} max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col bg-white dark:bg-[#0c1830] rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 dark:text-slate-100 p-3 sm:p-4 z-10 my-auto outline-none`}
+            initial={drawer ? { opacity: 0, x: reducedMotion ? 0 : '100%' } : { opacity: 0, y: 24, scale: 0.98 }}
+            animate={drawer ? { opacity: 1, x: 0 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={drawer ? { opacity: 0, x: reducedMotion ? 0 : '100%' } : { opacity: 0, y: 24, scale: 0.98 }}
+            transition={{ duration: drawer && reducedMotion ? 0 : 0.25, ease: [0.16, 1, 0.3, 1] }}
+            className={`workspace-dialog relative z-10 flex w-full min-w-0 ${maxWidth} flex-col bg-white p-3 shadow-xl outline-none sm:p-4 dark:bg-[#0c1830] dark:text-slate-100 ${drawer ? 'h-full border-l border-slate-200 dark:border-slate-800' : 'my-auto max-h-[calc(100dvh-1rem)] rounded-xl border border-slate-200 sm:max-h-[calc(100dvh-2rem)] dark:border-slate-800'}`}
           >
             {title && (
               <div className={`flex items-center justify-between border-b border-sky-100 dark:border-[#162b4d] shrink-0 ${compact ? "pb-1.5 mb-1.5" : "pb-3.5 mb-3.5"}`}>

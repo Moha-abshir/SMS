@@ -9,7 +9,7 @@ import {
   FinanceValidationError,
   termForFinance,
 } from "../finance/financeRules.js";
-import type { Entry, Period, validateAttachment } from "./bursar.rules.js";
+import type { ClassPaymentStatus, Entry, Period, validateAttachment } from "./bursar.rules.js";
 
 // All report periods use Nairobi calendar days, including UTC-stored fee payments.
 const day = sql`(p.payment_date AT TIME ZONE 'Africa/Nairobi')::date`;
@@ -19,6 +19,14 @@ function range(date: any, f: Period) {
 function scope(year: any, term: any, f: Period) {
   return sql`${year} = ${f.academicYear} ${f.termNumber ? sql`AND ${term} = ${f.termNumber}` : sql``}`;
 }
+
+// Debt status includes arrears. A zero balance can also come from credit or a waiver.
+const paymentStatus = sql`CASE
+  WHEN NOT "balanceComplete" OR NOT "recordsConsistent" THEN 'review'
+  WHEN outstanding::numeric = 0 THEN 'full'
+  WHEN paid > 0 THEN 'partial'
+  ELSE 'unpaid' END`;
+
 export class BursarService {
   static async options() {
     const [classes, categories, terms, settings] = await Promise.all([
@@ -37,6 +45,35 @@ export class BursarService {
     ]);
     return { classes, categories, terms, school: settings[0] || null };
   }
+  static async outstandingClasses(f: Period) {
+    const { base } = await feeAccountProjection(f);
+    const classes = await db.execute(sql`${base}, classified AS (
+      SELECT "classId", paid, ${paymentStatus} AS status
+      FROM accounts WHERE "activeLearner"
+    ), class_totals AS (
+      SELECT "classId", count(*)::int AS learners,
+        count(*) FILTER (WHERE status = 'full')::int AS full,
+        count(*) FILTER (WHERE status = 'partial')::int AS partial,
+        count(*) FILTER (WHERE status = 'unpaid')::int AS unpaid,
+        count(*) FILTER (WHERE status = 'review')::int AS review,
+        count(*) FILTER (WHERE paid > 0)::int AS "withPayment",
+        sum(paid) AS collected
+      FROM classified GROUP BY "classId"
+    )
+    SELECT c.id, c.name, coalesce(t.learners,0) AS learners,
+      coalesce(t.full,0) AS full, coalesce(t.partial,0) AS partial,
+      coalesce(t.unpaid,0) AS unpaid, coalesce(t.review,0) AS review,
+      coalesce(t."withPayment",0) AS "withPayment",
+      coalesce(t.collected,0)::text AS collected,
+      (coalesce(sum(t.collected) OVER (),0))::text AS "schoolCollected"
+    FROM classes c LEFT JOIN class_totals t ON t."classId" = c.id
+    WHERE c.deleted_at IS NULL ORDER BY c.numeric_order,c.name,c.id`);
+    return {
+      collected: classes[0]?.schoolCollected ?? "0",
+      classes: classes.map(({ schoolCollected, ...row }) => row),
+    };
+  }
+
   static async balances(
     f: Period & {
       search: string;
@@ -47,12 +84,15 @@ export class BursarService {
       minBalance?: string;
       maxBalance?: string;
       outstanding?: string;
+      paymentStatus?: ClassPaymentStatus;
     },
   ) {
     const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
     const {base} = await feeAccountProjection(f);
     const where = sql`WHERE true
       ${f.classId ? sql`AND "classId"=${f.classId}::uuid` : sql``}
+      ${f.paymentStatus ? sql`AND "activeLearner"` : sql``}
+      ${f.paymentStatus && f.paymentStatus !== "all" ? sql`AND (${paymentStatus})=${f.paymentStatus}` : sql``}
       ${f.level ? sql`AND "levelCategory"::text=${f.level}` : sql``}
       ${f.search ? sql`AND ("learnerName" ILIKE ${pattern} OR "assessmentNumber" ILIKE ${pattern} OR "guardianName" ILIKE ${pattern} OR "guardianPhone" ILIKE ${pattern})` : sql``}
       ${f.outstanding==='true' ? sql`AND outstanding::numeric>0` : sql``}
@@ -60,7 +100,7 @@ export class BursarService {
       ${f.maxBalance !== undefined ? sql`AND outstanding::numeric<=${money(cents(f.maxBalance,true))}::numeric` : sql``}`;
     const [items, total] = await Promise.all([
       db.execute(
-        sql`${base} SELECT *,NOT EXISTS(SELECT 1 FROM(SELECT cb.term_id,greatest(cb.balance,0) balance,coalesce(sum(greatest(cb.balance,0)) OVER(ORDER BY ct.year,ct.term_number,cb.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) earlier,sum(greatest(-cb.balance,0)) OVER() credit FROM student_bills cb JOIN academic_terms ct ON ct.id=cb.term_id WHERE cb.student_id=accounts.id AND cb.deleted_at IS NULL AND ct.year*3+ct.term_number<=${f.academicYear*3+(f.termNumber||3)}) due WHERE greatest(due.balance-greatest(due.credit-due.earlier,0),0)>coalesce((SELECT max(d.approved_amount) FROM fee_deferrals d WHERE d.student_id=accounts.id AND d.term_id=due.term_id AND d.status='APPROVED' AND d.until_year*3+d.until_term>=${f.academicYear*3+(f.termNumber||3)}),0)) AS "carryApproved","expectedAmount" AS expected,"paidAmount" AS paid,"advanceForNextTerm" AS credit FROM accounts ${where} ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
+        sql`${base} SELECT *,NOT EXISTS(SELECT 1 FROM(SELECT cb.term_id,greatest(cb.balance,0) balance,coalesce(sum(greatest(cb.balance,0)) OVER(ORDER BY ct.year,ct.term_number,cb.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) earlier,sum(greatest(-cb.balance,0)) OVER() credit FROM student_bills cb JOIN academic_terms ct ON ct.id=cb.term_id WHERE cb.student_id=accounts.id AND cb.deleted_at IS NULL AND ct.year*3+ct.term_number<=${f.academicYear*3+(f.termNumber||3)}) due WHERE greatest(due.balance-greatest(due.credit-due.earlier,0),0)>coalesce((SELECT max(d.approved_amount) FROM fee_deferrals d WHERE d.student_id=accounts.id AND d.term_id=due.term_id AND d.status='APPROVED' AND d.until_year*3+d.until_term>=${f.academicYear*3+(f.termNumber||3)}),0)) AS "carryApproved","expectedAmount" AS expected,"paidAmount" AS paid,"advanceForNextTerm" AS credit ${f.paymentStatus ? sql`,${paymentStatus} AS "paymentStatus"` : sql``} FROM accounts ${where} ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
       ),
       db.execute(sql`${base} SELECT count(*)::int total FROM accounts ${where}`),
     ]);

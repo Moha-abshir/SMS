@@ -26,6 +26,8 @@ export const pageFilters = z.object({
   offset: z.coerce.number().int().min(0).max(1000000).default(0),
   search: z.string().trim().max(100).default(""),
 });
+export const classPaymentStatus = z.enum(["all", "full", "partial", "unpaid", "review"]);
+export type ClassPaymentStatus = z.infer<typeof classPaymentStatus>;
 export const balanceFilters = periodFilters.and(pageFilters).and(
   z.object({
     classId: z.uuid().optional(),

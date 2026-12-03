@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   ChevronDown,
@@ -25,11 +26,9 @@ import {
   FeeCarryForwardPanel,
 } from "./FeeCarryForwardPanel";
 export function Balances({
-  outstanding,
   options,
   isHeadTeacher,
 }: {
-  outstanding: boolean;
   options: Options;
   isHeadTeacher: boolean;
 }) {
@@ -38,8 +37,10 @@ export function Balances({
     (v) =>
       typeof (v as any)?.id === "string" && Number.isInteger((v as any)?.year),
   );
+  const [paramsFromLink] = useSearchParams();
   const [classId, setClassId] = useState(
     () =>
+      options.classes.find((c) => c.id === paramsFromLink.get("classId"))?.id ||
       options.classes.find((c) => /^PP\s*1$/i.test(c.name))?.id ||
       options.classes[0]?.id ||
       "",
@@ -71,7 +72,6 @@ export function Balances({
     limit: "25",
     offset: String(page * 25),
     ...(current.data ? { currentTermId: current.data.id } : {}),
-    ...(outstanding ? { outstanding: "true" } : {}),
     ...(min ? { minBalance: min } : {}),
     ...(max ? { maxBalance: max } : {}),
   });

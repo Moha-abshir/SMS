@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BursarService } from "./bursar.service.js";
 import {
   balanceFilters,
+  classPaymentStatus,
   entryInput,
   pageFilters,
   periodFilters,
@@ -12,6 +13,12 @@ import { currentFinanceTerm, FinanceValidationError } from "../finance/financeRu
 import { logServerError } from "../../utils/publicError.js";
 
 type Action = (req: Request) => Promise<unknown>;
+async function outstandingPeriod(req: Request) {
+  const term = await currentFinanceTerm();
+  if (req.query.currentTermId && req.query.currentTermId !== term.id)
+    throw new FinanceValidationError("The school term changed. Refresh the current period.");
+  return term;
+}
 export function bursarRead(action: Action) {
   return async (req: Request, res: Response) => {
     try {
@@ -38,6 +45,28 @@ function failure(res: Response, error: unknown, write: boolean) {
 }
 export class BursarController {
   static options = bursarRead(() => BursarService.options());
+  static outstandingClasses = bursarRead(async (req) => {
+    const period = await outstandingPeriod(req);
+    const result = await BursarService.outstandingClasses({
+      academicYear: period.year,
+      termNumber: period.termNumber,
+    });
+    return { ...result, period };
+  });
+  static outstandingLearners = bursarRead(async (req) => {
+    const classId = z.uuid().parse(req.params.classId);
+    const paymentStatus = classPaymentStatus.default("all").parse(req.query.paymentStatus);
+    const pagination = pageFilters.parse(req.query);
+    const period = await outstandingPeriod(req);
+    const result = await BursarService.balances({
+      ...pagination,
+      classId,
+      paymentStatus,
+      academicYear: period.year,
+      termNumber: period.termNumber,
+    });
+    return { ...result, classId, paymentStatus, period };
+  });
   static exportBalances = bursarRead((req) =>
     BursarService.exportBalances(balanceFilters.parse(req.query)),
   );

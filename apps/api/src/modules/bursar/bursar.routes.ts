@@ -44,6 +44,8 @@ const attachmentUpload = (req: Request, res: Response, next: NextFunction) =>
 router.get("/options", C.options);
 router.get("/balances/export", C.exportBalances);
 router.get("/balances", C.balances);
+router.get("/outstanding-fees/classes", C.outstandingClasses);
+router.get("/outstanding-fees/classes/:classId", C.outstandingLearners);
 router.get("/dashboard", C.dashboard);
 router.get("/reports", C.report);
 router.get("/audit", C.audit);

@@ -13,6 +13,7 @@ import {
   FinanceDashboardSkeleton,
 } from "./FinanceDashboardPanel";
 import { Balances } from "./LearnerBalancesPanel";
+import { OutstandingFeesPanel } from "./OutstandingFeesPanel";
 import { Entries } from "./FinanceEntriesPanel";
 import { Reports } from "./FinancialReportsPanel";
 import { Audit } from "./FinanceAuditPanel";
@@ -36,7 +37,7 @@ const loadingLayouts: Record<Page, SkeletonLayout> = {
 };
 export function BursarWorkspace({ page }: { page: Page }) {
   const options = useApiResource<Options>(
-    "/api/bursar/options",
+    page === "outstanding" ? null : "/api/bursar/options",
     (v) =>
       Array.isArray((v as Options)?.terms) &&
       Array.isArray((v as Options)?.categories) &&
@@ -121,9 +122,11 @@ export function BursarWorkspace({ page }: { page: Page }) {
           icon={isBalancePage ? Users : BarChart3}
           title={names[page]}
           description={
-            isBalancePage
-              ? "Find learner accounts, open fee statements, and manage carry-forward."
-              : "School finance · collections, balances and spending"
+            page === "outstanding"
+              ? "Track fee collections and review outstanding balances by class."
+              : page === "balances"
+                ? "Find learner accounts, open fee statements, and manage carry-forward."
+                : "School finance · collections, balances and spending"
           }
         >
           {isBalancePage ? (
@@ -138,6 +141,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
           )}
         </WorkspaceHeader>
       )}
+      {page === "outstanding" && <OutstandingFeesPanel />}
       <State
         resource={options}
         skeleton={
@@ -204,10 +208,9 @@ export function BursarWorkspace({ page }: { page: Page }) {
         {ready && options.data && (
           <React.Fragment key={page}>
             {page === "dashboard" && <Dashboard period={period} />}
-            {(page === "balances" || page === "outstanding") && (
+            {page === "balances" && (
               <Balances
                 isHeadTeacher={role === "HEAD_TEACHER"}
-                outstanding={page === "outstanding"}
                 options={options.data}
               />
             )}

@@ -441,6 +441,74 @@ test(
         },
       );
       await t.test(
+        "outstanding fees count active learners and filter by settlement and current payments",
+        async () => {
+          const [grade, emptyGrade] = await db.insert(schema.classes).values([
+            { name: `Outstanding ${suffix}`, numericOrder: 21, levelCategory: "UPPER_PRIMARY" },
+            { name: `Empty ${suffix}`, numericOrder: 22, levelCategory: "UPPER_PRIMARY" },
+          ]).returning();
+          const [guardian] = await db.insert(schema.guardians).values({
+            fullName: "Payments parent", idNumber: `${suffix}fees`, phoneNumber: `${suffix}fees`,
+          }).returning();
+          const [currentTerm] = await db.select().from(schema.academicTerms)
+            .where(schema.eq(schema.academicTerms.year, year));
+          const [priorTerm] = await db.insert(schema.academicTerms).values({
+            year: year - 1, termNumber: 3, startDate: "2025-09-01", endDate: "2025-12-01",
+          }).returning();
+          const learners = await db.insert(schema.students).values(
+            ["Full", "Partial", "Unpaid", "Review", "Former", "Waived"].map((firstName) => ({
+              firstName, lastName: "Learner", gender: "FEMALE" as const,
+              classId: grade.id, primaryGuardianId: guardian.id, admissionDate: "2025-01-01",
+              status: firstName === "Former" ? "TRANSFERRED" as const : "ACTIVE" as const,
+            })),
+          ).returning();
+          const amounts = ["100.00", "100.00", "0.00", "0.00", "100.00", "0.00"];
+          const bills = await db.insert(schema.studentBills).values(learners.map((learner, i) => ({
+            studentId: learner.id, termId: currentTerm.id, title: "Term fees",
+            billedAmount: "100.00", netAmount: i === 5 ? "0.00" : "100.00",
+            waiverAmount: i === 5 ? "100.00" : "0.00", paidAmount: amounts[i],
+            balance: i === 3 ? "90.00" : String(Math.max((i === 5 ? 0 : 100) - Number(amounts[i]), 0)),
+          }))).returning();
+          await db.insert(schema.studentBills).values({
+            studentId: learners[1].id, termId: priorTerm.id, title: "Earlier fees",
+            billedAmount: "45.00", netAmount: "45.00", balance: "45.00",
+          });
+          await db.insert(schema.feePayments).values([0, 1, 2, 4].map((i) => ({
+            studentId: learners[i].id, billId: bills[i].id, receiptNumber: `OUT-${suffix}-${i}`,
+            amountPaid: i === 2 ? "100.00" : amounts[i], paymentMethod: "CASH" as const,
+            paidBy: guardian.fullName, academicYear: year, termNumber: 1, recordedById: user.id,
+            isReversed: i === 2,
+          })));
+
+          const queryStart = queries;
+          const overview = await S.outstandingClasses(f);
+          assert.equal(queries - queryStart, 2);
+          assert.deepEqual(overview.classes.find(({ id }) => id === grade.id), {
+            id: grade.id, name: grade.name, learners: 5, withPayment: 2,
+            full: 2, partial: 1, unpaid: 1, review: 1, collected: "200.00",
+          });
+          assert.equal(overview.classes.find(({ id }) => id === emptyGrade.id)?.learners, 0);
+          assert.equal(overview.collected, "200.00");
+
+          const request = { ...f, classId: grade.id, search: "", offset: 0, limit: 25 };
+          for (const [paymentStatus, expected] of [
+            ["full", ["Full Learner", "Waived Learner"]],
+            ["partial", ["Partial Learner"]],
+            ["unpaid", ["Unpaid Learner"]],
+            ["review", ["Review Learner"]],
+          ] as const) {
+            const result = await S.balances({ ...request, paymentStatus });
+            assert.equal(result.total, expected.length);
+            assert.deepEqual(result.items.map((row) => row.learnerName), expected);
+            assert.ok(result.items.every((row) => row.paymentStatus === paymentStatus));
+            if (paymentStatus === "partial") assert.equal(result.items[0].outstanding, "45.00");
+          }
+          const paged = await S.balances({ ...request, paymentStatus: "all", limit: 2, offset: 2 });
+          assert.equal(paged.total, 5);
+          assert.equal(paged.items.length, 2);
+        },
+      );
+      await t.test(
         "Head Teacher reads expenses but cannot write; other roles cannot use finance endpoints",
         async () => {
           server = app.listen(0);
@@ -487,6 +555,15 @@ test(
             `http://127.0.0.1:${port}/api/bursar/dashboard?academicYear=abc`,
             { headers: { Authorization: `Bearer ${token("BURSAR")}` } },
           );
+          assert.equal(res.status, 400);
+          const classesUrl = `http://127.0.0.1:${port}/api/bursar/outstanding-fees/classes`;
+          for (const [roleName, expected] of [["BURSAR", 200], ["HEAD_TEACHER", 200], ["TEACHER", 403]] as const) {
+            res = await fetch(classesUrl, { headers: { Authorization: `Bearer ${token(roleName)}` } });
+            assert.equal(res.status, expected);
+          }
+          res = await fetch(`${classesUrl}/${randomUUID()}?paymentStatus=invalid`, {
+            headers: { Authorization: `Bearer ${token("BURSAR")}` },
+          });
           assert.equal(res.status, 400);
         },
       );

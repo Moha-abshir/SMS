@@ -1,0 +1,260 @@
+import React, { useState } from "react";
+import { ArrowRight, CalendarDays } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ContentSkeleton } from "../../components/ContentSkeleton";
+import { Modal } from "../../components/Modal";
+import { RequestError } from "../../components/RequestError";
+import { useApiResource } from "../../hooks/useApiResource";
+import { Field, fmt, Pager, State } from "./FinanceWorkspaceParts";
+
+const endpoint = "/api/bursar/outstanding-fees/classes";
+const labels = {
+  full: "Paid in full",
+  partial: "Partially paid",
+  unpaid: "No payment",
+  review: "Needs review",
+} as const;
+type PaymentStatus = keyof typeof labels;
+const statuses = Object.keys(labels) as PaymentStatus[];
+const statusColors: Record<PaymentStatus, string> = {
+  full: "text-emerald-700 dark:text-emerald-300",
+  partial: "text-sky-700 dark:text-sky-300",
+  unpaid: "text-rose-700 dark:text-rose-300",
+  review: "text-amber-700 dark:text-amber-300",
+};
+const muted = "text-slate-600 dark:text-slate-400";
+const percent = new Intl.NumberFormat("en-KE", {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+
+type Period = { id: string; year: number; termNumber: number };
+type ClassFees = Record<PaymentStatus, number> & {
+  id: string;
+  name: string;
+  learners: number;
+  withPayment: number;
+  collected: string;
+};
+type Summary = { period: Period; classes: ClassFees[]; collected: string };
+type LearnerFees = {
+  id: string;
+  classId: string;
+  learnerName: string;
+  assessmentNumber: string | null;
+  paid: string;
+  outstanding: string;
+  postedClosingBalance: string;
+  paymentStatus: PaymentStatus;
+  recordsConsistent: boolean;
+  balanceComplete: boolean;
+  carryApproved: boolean;
+};
+type LearnerPage = {
+  items: LearnerFees[];
+  total: number;
+  classId: string;
+  paymentStatus: PaymentStatus | "all";
+  period: Period;
+};
+
+export function OutstandingFeesPanel() {
+  const resource = useApiResource<Summary>(endpoint, (value) => {
+    const summary = value as Summary;
+    return Array.isArray(summary?.classes) && typeof summary.period?.id === "string";
+  });
+  const [selected, setSelected] = useState<ClassFees | null>(null);
+  const summary = resource.data;
+  const totals = summary?.classes.reduce(
+    (sum, row) => ({
+      learners: sum.learners + row.learners,
+      withPayment: sum.withPayment + row.withPayment,
+      unpaid: sum.unpaid + row.unpaid,
+    }),
+    { learners: 0, withPayment: 0, unpaid: 0 },
+  );
+
+  return (
+    <State resource={resource} skeleton={<ContentSkeleton stats={3} />}>
+      {summary && totals && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Class collections</h2>
+            <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${muted}`}>
+              <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              Term {summary.period.termNumber} · {summary.period.year}
+            </span>
+          </div>
+          <dl className="workspace-panel grid grid-cols-2 gap-3 !p-3 sm:grid-cols-3 sm:!px-4">
+            <div className="col-span-2 border-b border-slate-200 pb-2 sm:col-span-1 sm:border-b-0 sm:pb-0 dark:border-slate-800">
+              <dt className={`text-xs ${muted}`}>Total collected</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums">{fmt(summary.collected)}</dd>
+            </div>
+            <div>
+              <dt className={`text-xs ${muted}`}>Learners who paid</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums">
+                {totals.withPayment}<span className={`text-xs ${muted}`}> / {totals.learners}</span>
+              </dd>
+            </div>
+            <div>
+              <dt className={`text-xs ${muted}`}>Learners with no payment</dt>
+              <dd className="mt-1 text-lg font-semibold tabular-nums">{totals.unpaid}</dd>
+            </div>
+          </dl>
+
+          <ul aria-label="Class fee summaries" className="workspace-panel divide-y divide-slate-200 overflow-hidden !p-0 dark:divide-slate-800">
+            {summary.classes.map((row) => (
+              <li key={row.id} className="grid grid-cols-2 items-start gap-x-3 gap-y-2 px-3 py-3 sm:px-4 lg:grid-cols-[minmax(5rem,1fr)_minmax(10rem,2fr)_minmax(7rem,1fr)_minmax(5rem,1fr)_auto] lg:items-center">
+                <div>
+                  <h3 className="text-sm font-semibold">{row.name}</h3>
+                  <p className={`text-xs ${muted}`}>{row.learners} {row.learners === 1 ? "learner" : "learners"}</p>
+                </div>
+                <dl className="col-span-2 row-start-2 flex flex-wrap gap-x-3 gap-y-1 text-xs lg:col-span-1 lg:row-auto">
+                  {statuses.filter((status) => status !== "review" || row.review > 0).map((status) => (
+                    <div key={status} className="inline-flex flex-row-reverse gap-1">
+                      <dt className={muted}>{labels[status]}</dt>
+                      <dd className={`font-semibold tabular-nums ${statusColors[status]}`}>{row[status]}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="text-right lg:text-left">
+                  <p className="break-words text-sm font-semibold tabular-nums">{fmt(row.collected)}</p>
+                  <p className={`text-xs ${muted}`}>Collected</p>
+                </div>
+                <div>
+                  <p className="text-sm font-semibold tabular-nums">
+                    {row.learners ? percent.format(row.withPayment / row.learners) : "—"}
+                  </p>
+                  <p className={`text-xs ${muted}`}>{row.withPayment} {row.withPayment === 1 ? "learner" : "learners"} paid</p>
+                </div>
+                <button
+                  type="button"
+                  className="workspace-button-secondary !min-h-9 justify-self-end gap-1.5"
+                  aria-label={`View learners in ${row.name}`}
+                  aria-haspopup="dialog"
+                  onClick={() => setSelected(row)}
+                >
+                  View learners <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            ))}
+            {!summary.classes.length && <li className={`p-4 text-sm ${muted}`}>No classes are available.</li>}
+          </ul>
+          <p className={`text-xs ${muted}`}>
+            Collections and payment percentages use payments recorded this term for active learners. Paid in full means the account is cleared, including any earlier fees.
+          </p>
+
+          <Modal
+            isOpen={Boolean(selected)}
+            onClose={() => setSelected(null)}
+            title={selected ? `${selected.name} fee payments` : undefined}
+            maxWidth="max-w-2xl"
+            drawer
+          >
+            {selected && (
+              <ClassLearners
+                key={selected.id}
+                grade={selected}
+                period={summary.period}
+                refreshSummary={() => {
+                  setSelected(null);
+                  resource.refresh();
+                }}
+              />
+            )}
+          </Modal>
+        </div>
+      )}
+    </State>
+  );
+}
+
+function ClassLearners({ grade, period, refreshSummary }: {
+  grade: ClassFees;
+  period: Period;
+  refreshSummary: () => void;
+}) {
+  const [filter, setFilter] = useState<PaymentStatus | "all">("all");
+  const [page, setPage] = useState(0);
+  const params = new URLSearchParams({
+    currentTermId: period.id,
+    paymentStatus: filter,
+    offset: String(page * 25),
+  });
+  const resource = useApiResource<LearnerPage>(`${endpoint}/${grade.id}?${params}`, (value) => {
+    const data = value as LearnerPage;
+    return Array.isArray(data?.items) && data.period?.id === period.id &&
+      data.classId === grade.id && data.paymentStatus === filter &&
+      data.items.every((item) => item.classId === grade.id && statuses.includes(item.paymentStatus));
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <Field title="Payment status">
+          <select
+            className="workspace-input w-full"
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value as typeof filter);
+              setPage(0);
+            }}
+          >
+            <option value="all">All learners ({grade.learners})</option>
+            {statuses.map((status) => (
+              <option key={status} value={status}>{labels[status]} ({grade[status]})</option>
+            ))}
+          </select>
+        </Field>
+        <Link className="workspace-button-secondary !min-h-9" to={`/learner-balances?${new URLSearchParams({ classId: grade.id })}`}>
+          Open learner balances
+        </Link>
+      </div>
+      <p className={`text-xs ${muted}`}>
+        Term {period.termNumber} · {period.year}. Outstanding balances include unpaid fees from earlier terms.
+      </p>
+
+      {resource.error && (
+        <div className="space-y-2">
+          <RequestError message={resource.error} onRetry={resource.refresh} />
+          <button type="button" className="workspace-button-secondary" onClick={refreshSummary}>Refresh class summary</button>
+        </div>
+      )}
+      {!resource.error && (
+        <State resource={resource} skeleton={<ContentSkeleton rows={4} />}>
+          <ul aria-label={`${grade.name} learners`} className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+            {resource.data?.items.map((row) => (
+              <li key={row.id} className="grid gap-2 px-3 py-2.5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                <div className="min-w-0">
+                  <h3 className="break-words text-sm font-semibold">{row.learnerName}</h3>
+                  <p className={`text-xs ${muted}`}>{row.assessmentNumber ? `KNEC ${row.assessmentNumber}` : "KNEC not assigned"}</p>
+                  <p className={`mt-1 text-xs font-medium ${statusColors[row.paymentStatus]}`}>
+                    {labels[row.paymentStatus]}
+                    {row.paymentStatus === "review" && (row.recordsConsistent === false ? " · Reconciliation needed" : " · Fee rate missing")}
+                  </p>
+                  {row.carryApproved && Number(row.outstanding) > 0 && Number(row.postedClosingBalance) >= Number(row.outstanding) && (
+                    <p className="mt-1 text-xs font-medium text-sky-700 dark:text-sky-300">Carry-forward approved</p>
+                  )}
+                </div>
+                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-1 sm:text-right">
+                  <div>
+                    <dt className={`text-[11px] ${muted}`}>Paid this term</dt>
+                    <dd className="break-words text-xs font-medium tabular-nums">{fmt(row.paid)}</dd>
+                  </div>
+                  <div>
+                    <dt className={`text-[11px] ${muted}`}>{row.paymentStatus === "review" ? "Recorded outstanding" : "Total outstanding"}</dt>
+                    <dd className="break-words text-xs font-semibold tabular-nums">{fmt(row.outstanding)}</dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+            {!resource.data?.items.length && <li className={`p-4 text-sm ${muted}`}>No learners match this payment status.</li>}
+          </ul>
+          {(page > 0 || (resource.data?.total ?? 0) > 25) && (
+            <Pager resource={resource} page={page} setPage={setPage} />
+          )}
+        </State>
+      )}
+    </div>
+  );
+}

@@ -47,7 +47,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
     AND p.academic_year*3+p.term_number <= ${last} GROUP BY p.student_id
   ), source_accounts AS (
     SELECT s.id,concat_ws(' ',s.first_name,nullif(trim(s.middle_name),''),s.last_name) AS "learnerName",
-      s.assessment_number AS "assessmentNumber",s.status,c.id AS "classId",c.name AS "className",c.level_category AS "levelCategory",
+      s.assessment_number AS "assessmentNumber",s.status,(${activeFeeLearner()}) AS "activeLearner",c.id AS "classId",c.name AS "className",c.level_category AS "levelCategory",
       g.full_name AS "guardianName",g.phone_number AS "guardianPhone",
       coalesce(ch.prior_charges,0)-coalesce(r.prior_paid,0) opening,
       coalesce(ch.stored_balance,0) stored_balance,coalesce(ch.stored_consistent,true) stored_consistent,

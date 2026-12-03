@@ -1632,6 +1632,12 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
     const url = new URL(route.request().url());
     let data = { items: [], total: 0 };
     if (url.pathname.endsWith('/options')) data = opts;
+    if (url.pathname.endsWith('/outstanding-fees/classes'))
+      data = {
+        period: { id: 'term-one', year: 2026, termNumber: 1 },
+        classes: [{ ...opts.classes[0], learners: 3, withPayment: 2, full: 1, partial: 1, unpaid: 1, review: 0, collected: '500.00' }],
+        collected: '500.00',
+      };
     if (url.pathname.endsWith('/reports')) data = report;
     if (url.pathname.endsWith('/dashboard'))
       data = {
@@ -1675,7 +1681,7 @@ for (const width of [390, 768, 1366]) {
       for (const [path, title, content] of [
         ['/overview', 'Finance Dashboard', 'Selected period collections'],
         ['/learner-balances', 'Learner Balances', 'KNEC-123'],
-        ['/outstanding-fees', 'Outstanding Fees', 'KNEC-123'],
+        ['/outstanding-fees', 'Outstanding Fees', 'Class collections'],
         ['/expenses', 'Expenses', 'No records in this period.'],
         ['/other-income', 'Other Income', 'No records in this period.'],
         [
@@ -1829,6 +1835,66 @@ for (const width of [390, 768, 1366]) {
   });
 }
 
+for (const [width, theme] of [[390, 'dark'], [768, 'light'], [1366, 'dark']]) {
+  test(`outstanding fees loads learners only in the filtered class drawer (${width}px)`, async () => {
+    const { context, page } = await bursarWorkspace('BURSAR', width);
+    const requests = [];
+    const period = { id: 'term-one', year: 2026, termNumber: 1 };
+    const rows = [
+      { id: 'unpaid', classId: 'class-1', learnerName: 'Aisha Unpaid', paymentStatus: 'unpaid', paid: '0.00', outstanding: '300.00' },
+      { id: 'partial', classId: 'class-1', learnerName: 'Ali Partial', paymentStatus: 'partial', paid: '200.00', outstanding: '100.00', postedClosingBalance: '100.00', carryApproved: true },
+      { id: 'full', classId: 'class-1', learnerName: 'Neema Full', paymentStatus: 'full', paid: '300.00', outstanding: '0.00' },
+    ];
+    try {
+      await context.addInitScript((theme) => localStorage.setItem('sms_theme', theme), theme);
+      await page.route('**/api/bursar/outstanding-fees/classes/*?*', (route) => {
+        const url = new URL(route.request().url());
+        const classId = url.pathname.split('/').at(-1);
+        const paymentStatus = url.searchParams.get('paymentStatus');
+        requests.push([classId, paymentStatus, url.searchParams.get('currentTermId')]);
+        const items = rows.filter((row) => row.classId === classId && (paymentStatus === 'all' || row.paymentStatus === paymentStatus));
+        return route.fulfill({ json: { success: true, data: { items, total: items.length, classId, paymentStatus, period } } });
+      });
+      await page.goto(origin + '/outstanding-fees');
+      const open = page.getByRole('button', { name: 'View learners in Grade 6' });
+      await open.waitFor();
+      assert.deepEqual(requests, []);
+      assert.equal(await page.getByText('Aisha Unpaid', { exact: true }).count(), 0);
+      await page.getByText('66.7%', { exact: true }).waitFor();
+      const summary = page.getByRole('list', { name: 'Class fee summaries' });
+      await summary.getByText('KES 500.00', { exact: true }).waitFor();
+      if (process.env.UI_REVIEW_DIR) await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/outstanding-summary-${width}.png` });
+      await open.click();
+      const dialog = page.getByRole('dialog', { name: 'Grade 6 fee payments' });
+      const list = dialog.getByRole('list', { name: 'Grade 6 learners' });
+      const filter = dialog.getByRole('combobox', { name: 'Payment status' });
+      await list.getByText('Aisha Unpaid', { exact: true }).waitFor();
+      assert.equal(await list.getByRole('listitem').count(), 3);
+      if (process.env.UI_REVIEW_DIR) await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/outstanding-drawer-${width}.png` });
+      for (const [status, name] of [['partial', 'Ali Partial'], ['full', 'Neema Full'], ['unpaid', 'Aisha Unpaid']]) {
+        await filter.selectOption(status);
+        await list.getByText(name, { exact: true }).waitFor();
+        assert.equal(await list.getByRole('listitem').count(), 1);
+        if (status === 'partial') await list.getByText('Carry-forward approved', { exact: true }).waitFor();
+      }
+      assert.deepEqual(requests, ['all', 'partial', 'full', 'unpaid'].map((status) => ['class-1', status, 'term-one']));
+      await filter.selectOption('review');
+      await dialog.getByText('No learners match this payment status.', { exact: true }).waitFor();
+      assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.ok(await open.evaluate((el) => el === document.activeElement));
+      await open.click();
+      await dialog.getByRole('link', { name: 'Open learner balances' }).click();
+      await page.getByRole('heading', { name: 'Learner Balances', exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('classId'), 'class-1');
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test('finance metadata placeholders match each destination layout', async () => {
   for (const [path, title, layout] of [
     ['/learner-balances', 'Learner Balances', 'table'],
@@ -1842,14 +1908,16 @@ test('finance metadata placeholders match each destination layout', async () => 
     let release;
     const gate = new Promise(resolve => {release = resolve;});
     try {
-      await page.route('**/api/bursar/options', async route => {await gate; await route.fallback().catch(() => {});});
+      const endpoint = path === '/outstanding-fees' ? 'outstanding-fees/classes' : 'options';
+      await page.route(`**/api/bursar/${endpoint}`, async route => {await gate; await route.fallback().catch(() => {});});
       await page.goto(origin + path);
       await page.getByRole('heading', {name:title, exact:true, level:1}).waitFor();
       await page.locator(`[data-skeleton-layout="${layout}"]`).waitFor();
       assert.equal(await page.getByRole('status', {name:'Loading content'}).count(), 1);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       release();
-      await page.getByRole('combobox', {name:path==='/learner-balances'||path==='/outstanding-fees'?'Grade':'Academic year', exact:true}).waitFor();
+      if (path === '/outstanding-fees') await page.getByRole('heading', {name:'Class collections', exact:true}).waitFor();
+      else await page.getByRole('combobox', {name:path==='/learner-balances'?'Grade':'Academic year', exact:true}).waitFor();
     } finally {release(); await context.close();}
   }
 });
