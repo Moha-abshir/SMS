@@ -464,6 +464,7 @@ function Statement({ student, period, school, close }: any) {
       isOpen
       onClose={close}
       title="Learner fee statement"
+      compact
       maxWidth="max-w-5xl"
     >
       <State resource={r} skeleton={<ContentSkeleton layout="statement" />}>

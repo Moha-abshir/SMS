@@ -7,6 +7,10 @@ import { LearnerStatementLedger } from "./LearnerStatementLedger";
 export function LearnerStatementContent({ data, school }: any) {
   const printId = `fee-statement-${useId().replace(/:/g, "")}`;
   const account = data.account;
+  const guardian = [account?.guardianName, account?.guardianPhone]
+    .filter(Boolean)
+    .join(" · ");
+  const openingSources = data.openingSources ?? [];
   const decisionNotes = (data.deferrals ?? []).filter(
     (decision: any) =>
       !decision.inStatementPeriod ||
@@ -14,190 +18,173 @@ export function LearnerStatementContent({ data, school }: any) {
       decision.reason ||
       decision.approvedAmount == null,
   );
-  const amount = (v: any) => (v === undefined || v === null ? "—" : fmt(v));
   const period = data.period?.termNumber
     ? `Term ${data.period.termNumber} · ${data.period.academicYear}`
     : `Academic year ${data.period?.academicYear || ""}`;
-  const isTerm = Boolean(data.period?.termNumber);
-  const metrics = [
-    [
-      isTerm ? "Current term fees" : "Fees for the year",
-      account ? account.expectedAmount : data.summary.totalBilled,
-    ],
-    [
-      "Previous unpaid fees at opening",
-      account?.arrearsBroughtForward || "0.00",
-    ],
-    [
-      isTerm ? "Payments this term" : "Payments this year",
-      account?.paidAmount ?? data.summary.totalPaid,
-    ],
-    [
-      "Previous fees remaining",
-      account?.previousBalance ??
-        Math.max(
-          Number(account?.openingBalance || 0) -
-            Number(account?.paidToArrears || 0),
-          0,
-        ),
-    ],
-    [
-      "Current fees remaining",
-      account?.balanceComplete === false
-        ? null
-        : (account?.currentBalance ??
-          Math.max(
-            Number(account?.outstanding || 0) -
+  const previousRemaining =
+    account?.previousBalance ??
+    Math.max(
+      Number(account?.openingBalance || 0) -
+        Number(account?.paidToArrears || 0),
+      0,
+    );
+  const details = account
+    ? [
+        ["Fees for the period", account.expectedAmount],
+        ["Previous unpaid fees at opening", account.arrearsBroughtForward],
+        ["Previous fees remaining", previousRemaining],
+        [
+          "Current fees remaining",
+          account.balanceComplete === false
+            ? null
+            : (account.currentBalance ??
               Math.max(
-                Number(account?.openingBalance || 0) -
-                  Number(account?.paidToArrears || 0),
+                Number(account.outstanding || 0) - Number(previousRemaining),
                 0,
-              ),
-            0,
-          )),
-    ],
-    [
-      "Total outstanding",
-      account?.outstanding ?? Math.max(data.summary.totalBalance, 0),
-    ],
-  ];
+              )),
+        ],
+        ["Paid towards earlier fees", account.paidToArrears],
+        ["Applied to this period’s fees", account.appliedToTerm],
+        ...(Number(account.advanceBroughtForward) > 0
+          ? [["Historical credit", account.advanceBroughtForward]]
+          : []),
+      ]
+    : [];
+
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">{period}</p>
+    <article
+      id={printId}
+      className="space-y-2 text-slate-900 dark:text-slate-100"
+    >
+      <div className="hidden print:block">
+        <SchoolHeader school={school} title="Learner Fee Statement" />
+      </div>
+      <header className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+        <div className="min-w-0">
+          <h3 className="break-words text-base font-semibold">
+            {data.student.fullName}
+          </h3>
+          <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-400">
+            {data.student.className} · {period}
+          </p>
+          <p className="mt-0.5 break-words text-[11px] text-slate-600 dark:text-slate-400">
+            KNEC {data.student.assessmentNumber || "not assigned"}
+          </p>
+          {guardian && (
+            <p className="hidden text-[11px] print:block">
+              Guardian {guardian}
+            </p>
+          )}
+        </div>
         <button
-          className={button}
+          type="button"
+          className={`${button} no-print min-h-9 shrink-0 gap-1.5 px-2 text-xs print:hidden`}
+          aria-label="Print statement / Save PDF"
           onClick={() =>
             printElement(printId, "Learner Fee Statement", { table: true })
           }
         >
-          <Printer className="mr-1.5 h-3.5 w-3.5" />
-          Print statement / Save PDF
+          <Printer className="h-4 w-4" aria-hidden="true" />
+          <span>Print / PDF</span>
         </button>
-      </div>
-      <div id={printId} className="space-y-4">
-        <div className="hidden print:block">
-          <SchoolHeader school={school} title="Learner Fee Statement" />
-        </div>
-        <header className="border-b border-slate-200 pb-3 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {data.student.fullName}
-            </h3>
-            <span className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
-              {data.student.className}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            KNEC: {data.student.assessmentNumber || "Not assigned"} · {period}
-          </p>
-          {account?.guardianName && (
-            <p className="mt-1 text-xs text-slate-500">
-              Guardian: {account.guardianName} · {account.guardianPhone}
-            </p>
-          )}
-        </header>
-        {account?.balanceComplete === false && (
-          <p
-            role="alert"
-            className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
-          >
-            The selected term has no configured fee rate or saved bill. The term
-            fee and final advance cannot yet be confirmed; any outstanding
-            amount below covers recorded charges only.
-          </p>
-        )}
-        {data.summary.ledgerReconciles === false && (
-          <p
-            role="alert"
-            className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
-          >
-            Recorded bills and receipts need reconciliation. Ask the Head
-            Teacher to review the account before relying on this statement.
-          </p>
-        )}
-        <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3 dark:border-slate-800">
-          {metrics.map(([label, value]) => (
-            <div key={label} className="min-w-0">
-              <dt className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
-                {label}
-              </dt>
-              <dd className="mt-1 break-words font-mono text-xs font-semibold">
-                {amount(value)}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {account && (
-          <p className="text-[10px] leading-relaxed text-slate-500">
-            Cash received in this period: {amount(account.paidAmount)}. Applied
-            to previous unpaid fees: {amount(account.paidToArrears)}. Applied to
-            this period’s fees, after previous fees:{" "}
-            {amount(account.appliedToTerm)}. Previous debt is not counted as a
-            new charge or new cash receipt. New overpayments are not accepted.
-          </p>
-        )}
-        {Number(account?.advanceBroughtForward) > 0 && (
-          <p className="text-xs text-slate-500">
-            Historical credit of {fmt(account.advanceBroughtForward)} is
-            included in this account. Existing payments are retained; no new
-            excess payment is accepted.
-          </p>
-        )}
-        {!!decisionNotes.length && (
-          <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-            <summary className="text-xs font-semibold">
-              Carry-forward decisions
-            </summary>
-            {decisionNotes.map((d: any, i: number) => (
-              <p key={d.id || i} className="mt-2 text-xs text-slate-500">
-                Term {d.termNumber} / {d.year} · {d.status}
-                {d.approvedAmount
-                  ? ` · Permission for ${fmt(d.approvedAmount)}`
-                  : ""}
-                {d.untilYear
-                  ? ` · Until Term ${d.untilTerm} / ${d.untilYear}`
-                  : ""}
-                {d.reason ? ` · ${d.reason}` : ""}
-              </p>
-            ))}
-          </details>
-        )}
-        <LearnerStatementLedger
-          rows={data.ledger}
-          openingBalance={account?.openingBalance}
-          closingBalance={
-            data.summary.ledgerBalance ?? data.summary.totalBalance
-          }
-        />
-        {!!data.openingSources?.length && (
-          <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
-            <summary className="cursor-pointer text-xs font-semibold text-sky-600 dark:text-sky-400">
-              How the brought-forward balance was calculated
-            </summary>
-            <div className="mt-3 space-y-3">
-              {data.openingSources.map((source: any) => (
-                <div
-                  key={`${source.year}-${source.termNumber}`}
-                  className="text-xs"
-                >
-                  <p className="font-semibold">
-                    {source.year} · Term {source.termNumber}
-                  </p>
-                  <p className="mt-1 break-words text-[10px] text-slate-500">
-                    Charges {fmt(source.charges)} · Cash receipts{" "}
+      </header>
+
+      {account?.balanceComplete === false && (
+        <p
+          role="alert"
+          className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+        >
+          Fees for the selected term are pending setup. The balance reflects
+          recorded charges.
+        </p>
+      )}
+      {data.summary.ledgerReconciles === false && (
+        <p
+          role="alert"
+          className="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+        >
+          Recorded bills and receipts need reconciliation. Ask the Head Teacher
+          to review the account before relying on this statement.
+        </p>
+      )}
+
+      <LearnerStatementLedger
+        rows={data.ledger}
+        openingBalance={account?.openingBalance}
+        closingBalance={data.summary.ledgerBalance ?? data.summary.totalBalance}
+      />
+
+      {!!(
+        guardian ||
+        details.length ||
+        openingSources.length ||
+        decisionNotes.length
+      ) && (
+        <details className="no-print border-b border-slate-200 pb-2 text-xs print:hidden dark:border-slate-800">
+          <summary className="cursor-pointer rounded-sm py-1 font-semibold text-sky-700 dark:text-sky-300">
+            Statement details
+          </summary>
+          <div className="space-y-3 pt-2">
+            {guardian && <p className="break-words">Guardian {guardian}</p>}
+            {!!details.length && (
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+                {details.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-[11px] text-slate-600 dark:text-slate-400">
+                      {label}
+                    </dt>
+                    <dd className="font-medium tabular-nums">
+                      {value == null ? "—" : fmt(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {!!openingSources.length && (
+              <section>
+                <h4 className="font-semibold">Opening balance by term</h4>
+                {openingSources.map((source: any) => (
+                  <p
+                    key={`${source.year}-${source.termNumber}`}
+                    className="mt-1 break-words text-slate-600 dark:text-slate-400"
+                  >
+                    <span className="font-medium">
+                      {source.year} · Term {source.termNumber}
+                    </span>
+                    {" · "}Charges {fmt(source.charges)} · Payments{" "}
                     {fmt(source.paid)} ·{" "}
                     {Number(source.closingBalance) < 0
-                      ? "Advance"
+                      ? "Credit"
                       : "Outstanding"}{" "}
                     {fmt(Math.abs(Number(source.closingBalance)))}
                   </p>
-                </div>
-              ))}
-            </div>
-          </details>
-        )}
-      </div>
-    </div>
+                ))}
+              </section>
+            )}
+            {!!decisionNotes.length && (
+              <section>
+                <h4 className="font-semibold">Carry-forward decisions</h4>
+                {decisionNotes.map((decision: any, index: number) => (
+                  <p
+                    key={decision.id || index}
+                    className="mt-1 break-words text-slate-600 dark:text-slate-400"
+                  >
+                    Term {decision.termNumber} / {decision.year} ·{" "}
+                    {decision.status}
+                    {decision.approvedAmount
+                      ? ` · Approved ${fmt(decision.approvedAmount)}`
+                      : ""}
+                    {decision.untilYear
+                      ? ` · Through Term ${decision.untilTerm} / ${decision.untilYear}`
+                      : ""}
+                    {decision.reason ? ` · ${decision.reason}` : ""}
+                  </p>
+                ))}
+              </section>
+            )}
+          </div>
+        </details>
+      )}
+    </article>
   );
 }

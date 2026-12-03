@@ -2007,7 +2007,15 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false, r
               id: "bill",
               date: "2026-05-01",
               description: "Term 2 fee",
-              debit: 6000,
+              debit: 5500,
+              credit: 0,
+              balance: 3500,
+            },
+            {
+              id: "bill:activity",
+              date: "2026-05-02",
+              description: "Activity fee",
+              debit: 500,
               credit: 0,
               balance: 4000,
             },
@@ -2044,6 +2052,7 @@ for (const width of [390, 768, 1366])
         theme,
       );
       try {
+        await page.setViewportSize({ width, height: 650 });
         await page.goto(origin + "/learner-balances");
         await page
           .getByText("KNEC-PP1", { exact: true })
@@ -2118,13 +2127,29 @@ for (const width of [390, 768, 1366])
         await carrySummary.getByText("Carried forward to Term 2 / 2026", { exact: true }).waitFor();
         await carrySummary.getByText("1,250.00", { exact: true }).waitFor();
         await dialog.getByText("10 May 2026", { exact: true }).filter({ visible: true }).waitFor();
-        await dialog.getByText("M-Pesa", { exact: true }).filter({ visible: true }).waitFor();
+        await dialog.getByText(/^M-Pesa · Applied/).filter({ visible: true }).waitFor();
         await dialog.getByText("Dr = balance due · Cr = credit", { exact: true }).waitFor();
 
-        const opening = dialog.getByText("Opening balance (KES)", { exact: true }).locator("..");
+        const summary = dialog.getByRole("region", { name: "Account summary" });
+        const opening = summary.getByText("Opening balance", { exact: true }).locator("..");
         assert.match(await opening.innerText(), /2,000\.00\s*Cr/);
-        const closing = dialog.getByText("Closing balance (KES)", { exact: true }).locator("..");
+        const closing = summary.getByText("Closing balance", { exact: true }).locator("..");
         assert.match(await closing.innerText(), /3,000\.00\s*Dr/);
+
+        const charges = summary.getByText("Charges", { exact: true }).locator("..");
+        const payments = summary.getByText("Payments", { exact: true }).locator("..");
+        await charges.getByText("6,000.00", { exact: true }).waitFor();
+        await payments.getByText("1,000.00", { exact: true }).waitFor();
+        const transactionTable = dialog.getByRole("table");
+        assert.equal(await transactionTable.getByRole("row").count(), 4);
+        assert.ok(await transactionTable.evaluate((table) => table.scrollWidth <= table.parentElement.clientWidth));
+        assert.ok(await dialog.getByText("Statement details", { exact: true }).evaluate((toggle) => !toggle.parentElement.open));
+        if (process.env.UI_REVIEW_DIR)
+          await dialog.screenshot({ path: `${process.env.UI_REVIEW_DIR}/statement-initial-${width}-${theme}.png` });
+        assert.ok(await carrySummary.evaluate((section) => {
+          const dialog = section.closest('[role="dialog"]');
+          return section.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom;
+        }), "the complete short statement fits in the initial dialog view");
 
         if (width >= 768) {
           const table = dialog.getByRole("table");
@@ -2176,12 +2201,9 @@ for (const width of [390, 768, 1366])
             .isVisible(),
           false,
         );
-        await dialog
-          .getByText("How the brought-forward balance was calculated", {
-            exact: true,
-          })
-          .click();
+        await dialog.getByText("Statement details", { exact: true }).click();
         await dialog.getByText("2026 · Term 1", { exact: true }).waitFor();
+        await dialog.getByText("Statement details", { exact: true }).click();
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,

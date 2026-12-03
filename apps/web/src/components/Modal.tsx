@@ -8,6 +8,7 @@ interface ModalProps {
   title?: string;
   children: React.ReactNode;
   maxWidth?: string;
+  compact?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -16,6 +17,7 @@ export const Modal: React.FC<ModalProps> = ({
   title,
   children,
   maxWidth = 'max-w-md',
+  compact = false,
 }) => {
   const titleId = React.useId();
   const dialogRef = React.useRef<HTMLDivElement>(null);
@@ -84,7 +86,7 @@ export const Modal: React.FC<ModalProps> = ({
             className={`workspace-dialog relative w-full min-w-0 ${maxWidth} max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col bg-white dark:bg-[#0c1830] rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 dark:text-slate-100 p-3 sm:p-4 z-10 my-auto outline-none`}
           >
             {title && (
-              <div className="flex items-center justify-between pb-3.5 mb-3.5 border-b border-sky-100 dark:border-[#162b4d] shrink-0">
+              <div className={`flex items-center justify-between border-b border-sky-100 dark:border-[#162b4d] shrink-0 ${compact ? "pb-1.5 mb-1.5" : "pb-3.5 mb-3.5"}`}>
                 <h3 id={titleId} className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 pr-2 leading-snug">{title}</h3>
                 <button
                   onClick={onClose}
