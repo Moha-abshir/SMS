@@ -760,16 +760,67 @@ export class FinanceService {
       sql`${paymentReversals.approvedById} IS NOT NULL`,
     )) : [];
     const paymentById = new Map(payments.map(p=>[p.id,p]));
+    const statementTerm = filters.termNumber;
+    const sourceInPeriod = statementTerm
+      ? sql`t.year=${effectiveYear} AND t.term_number=${statementTerm}`
+      : sql`t.year=${effectiveYear}`;
+    const destinationInPeriod = statementTerm
+      ? sql`d.until_year=${effectiveYear} AND d.until_term=${statementTerm}`
+      : sql`d.until_year=${effectiveYear}`;
+    const deferrals = await db.execute<{
+      id: string;
+      status: string;
+      reason: string | null;
+      approvedAmount: string | null;
+      untilYear: number | null;
+      untilTerm: number | null;
+      year: number;
+      termNumber: number;
+      date: string;
+      inStatementPeriod: boolean | null;
+    }>(sql`
+      SELECT d.id, d.status, coalesce(nullif(d.decision_reason,''),d.reason) AS reason,
+        d.approved_amount::text AS "approvedAmount", d.until_year AS "untilYear", d.until_term AS "untilTerm",
+        t.year, t.term_number AS "termNumber", coalesce(d.decided_at,d.created_at) AS date,
+        ((${sourceInPeriod}) OR (${destinationInPeriod})) AS "inStatementPeriod"
+      FROM fee_deferrals d
+      JOIN academic_terms t ON t.id=d.term_id
+      WHERE d.student_id=${studentId}::uuid
+        AND (
+          t.year*3+t.term_number<=${effectiveYear * 3 + (statementTerm || 3)}
+          OR (d.status='APPROVED' AND ${destinationInPeriod})
+        )
+      ORDER BY date, d.id
+    `);
+    // A carry-forward approval records permission to defer existing debt.
+    // It never adds another charge or reduces the amount owed.
+    const carryEvents = deferrals
+      .filter((decision) => decision.inStatementPeriod && decision.status === 'APPROVED' && decision.approvedAmount != null)
+      .map((decision) => ({
+        id: `carry-forward:${decision.id}`,
+        date: new Date(decision.date),
+        description: decision.untilTerm && decision.untilYear
+          ? `Carried forward to Term ${decision.untilTerm} / ${decision.untilYear}`
+          : 'Carry-forward approved',
+        carryForward: {
+          amount: decision.approvedAmount!,
+          sourceYear: decision.year,
+          sourceTerm: decision.termNumber,
+        },
+        debit: 0,
+        credit: 0,
+        order: 3,
+      }));
     const events = [
       ...(opening ? [{id:'opening',date:new Date(`${term?.startDate || `${effectiveYear}-01-01`}T00:00:00+03:00`),description:opening>0?'Arrears brought forward':'Advance brought forward',debit:Math.max(opening,0),credit:Math.max(-opening,0),order:-2}] : []),
       ...(account.feeFromStructure ? [{id:'automatic-term-fee',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:`Term ${term!.termNumber} ${term!.year} fees`,debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
       ...bills.map(b=>({id:`bill:${b.id}`,date:b.createdAt,description:b.title,debit:cents(b.netAmount,true),credit:0,order:0})),
       ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:1})),
       ...reversalEvents.map(r=>({id:`reversal:${r.id}`,date:r.decidedAt || r.updatedAt,description:`Reversal · ${paymentById.get(r.originalPaymentId)!.receiptNumber} · ${r.reason}`,debit:cents(paymentById.get(r.originalPaymentId)!.amountPaid),credit:0,order:2})),
+      ...carryEvents,
     ].sort((a,b)=>a.order===-2?-1:b.order===-2?1:a.date.getTime()-b.date.getTime() || a.order-b.order || a.id.localeCompare(b.id));
     let running = 0;
     const ledger = events.map(event=>{running+=event.debit-event.credit;return {...event,allocations:allocationMap.get(event.id.replace(/^payment:/,''))||[],debit:event.debit/100,credit:event.credit/100,balance:running/100};});
-    const deferrals=await db.execute(sql`SELECT d.status,coalesce(nullif(d.decision_reason,''),d.reason) AS reason,d.approved_amount::text AS "approvedAmount",d.until_year AS "untilYear",d.until_term AS "untilTerm",t.year,t.term_number AS "termNumber" FROM fee_deferrals d JOIN academic_terms t ON t.id=d.term_id WHERE d.student_id=${studentId}::uuid AND t.year*3+t.term_number<=${effectiveYear*3+(filters.termNumber||3)} ORDER BY t.year,t.term_number,d.created_at`);
     return {
       ledger,
       deferrals,

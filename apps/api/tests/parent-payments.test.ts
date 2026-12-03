@@ -684,7 +684,7 @@ test(
         },
       );
       await t.test(
-        "earlier-term statements remain reconciled after later cash settles old debt",
+        "statements track the approved amount across terms after later cash settles old debt",
         async () => {
           const statement = await F.getStudentStatement(children[0].id, {
             academicYear: 2026,
@@ -692,6 +692,49 @@ test(
           });
           assert.equal(statement.summary.totalBalance, 4000);
           assert.equal(statement.summary.ledgerReconciles, true);
+          const original = statement.ledger.filter(
+            (row) => "carryForward" in row,
+          );
+          assert.equal(original.length, 1);
+          assert.deepEqual(original[0].carryForward, {
+            amount: "4000.00",
+            sourceYear: 2026,
+            sourceTerm: 1,
+          });
+          assert.match(original[0].description, /Carried forward to Term 3/);
+          assert.equal(original[0].debit, 0);
+          assert.equal(original[0].credit, 0);
+
+          await db.insert(s.academicTerms).values({
+            year: 2026,
+            termNumber: 3,
+            startDate: "2026-09-01",
+            endDate: "2026-12-01",
+          });
+          const destination = await F.getStudentStatement(children[0].id, {
+            academicYear: 2026,
+            termNumber: 3,
+          });
+          const carriedIn = destination.ledger.filter(
+            (row) => "carryForward" in row,
+          );
+          assert.equal(carriedIn.length, 2);
+          assert.ok(carriedIn.some((row) => row.id === original[0].id));
+          for (const row of carriedIn) {
+            assert.equal(row.balance, destination.summary.totalBalance);
+            assert.equal(row.debit + row.credit, 0);
+          }
+          assert.equal(destination.summary.totalPaid, 0);
+          assert.equal(destination.summary.ledgerReconciles, true);
+
+          const fullYear = await F.getStudentStatement(children[0].id, {
+            academicYear: 2026,
+          });
+          assert.equal(
+            fullYear.ledger.filter((row) => row.id === original[0].id).length,
+            1,
+          );
+          assert.equal(fullYear.summary.ledgerReconciles, true);
         },
       );
       await t.test(

@@ -2019,6 +2019,15 @@ async function learnerAccountWorkspace(width, theme = "dark", pending = false, r
               credit: 1000,
               balance: 3000,
             },
+            {
+              id: "carry-forward:one",
+              date: "2026-05-11",
+              description: "Carried forward to Term 2 / 2026",
+              carryForward: { amount: "1250.00", sourceTerm: 1, sourceYear: 2026 },
+              debit: 0,
+              credit: 0,
+              balance: 3000,
+            },
           ],
         },
       },
@@ -2104,6 +2113,38 @@ for (const width of [390, 768, 1366])
           .filter({ visible: true })
           .first()
           .waitFor();
+        await dialog
+          .getByText(/Carried forward to Term 2 \/ 2026/)
+          .filter({ visible: true })
+          .waitFor();
+        await dialog.getByText("KES 1,250.00", { exact: true }).filter({ visible: true }).waitFor();
+        if (width === 390) {
+          const carryEntry = dialog.getByRole("article").filter({ hasText: "Carried forward to Term 2 / 2026" });
+          await carryEntry.getByText("KES 3,000.00", { exact: true }).waitFor();
+          assert.equal(await carryEntry.getByText("Payment / advance", { exact: true }).count(), 0);
+        }
+        if (width === 390 && theme === "dark") {
+          await page.evaluate(() => {
+            const append = document.body.appendChild;
+            document.body.appendChild = function (element) {
+              const result = append.call(this, element);
+              if (element instanceof HTMLIFrameElement) {
+                element.contentWindow.print = () => {
+                  const row = Array.from(element.contentDocument.querySelectorAll("tbody tr"))
+                    .find((entry) => entry.textContent.includes("Carried forward to Term 2 / 2026"));
+                  window.printedCarryRow = row ? Array.from(row.cells, cell => cell.textContent.trim()) : [];
+                  element.contentWindow.dispatchEvent(new Event("afterprint"));
+                };
+              }
+              return result;
+            };
+          });
+          await dialog.getByRole("button", { name: "Print statement / Save PDF" }).click();
+          const printed = await page.waitForFunction(() => window.printedCarryRow);
+          const row = await printed.jsonValue();
+          assert.match(row[1], /Approved amount KES 1,250\.00/);
+          assert.deepEqual(row.slice(2), ["—", "—", "KES 3,000.00"]);
+        }
         assert.equal(
           await dialog.getByRole("img", { name: "School logo" }).count(),
           0,

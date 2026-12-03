@@ -3,9 +3,29 @@ import { Printer } from "lucide-react";
 import { printElement } from "../../lib/printElement";
 import { fmt, date, SchoolHeader, button } from "./FinanceWorkspaceParts";
 
+function CarryForwardAmount({
+  value,
+}: {
+  value: { amount: string; sourceTerm: number; sourceYear: number };
+}) {
+  return (
+    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+      Approved amount <strong>{fmt(value.amount)}</strong> · From Term{" "}
+      {value.sourceTerm} / {value.sourceYear}
+    </p>
+  );
+}
+
 export function LearnerStatementContent({ data, school }: any) {
   const printId = `fee-statement-${useId().replace(/:/g, "")}`;
   const account = data.account;
+  const decisionNotes = (data.deferrals ?? []).filter(
+    (decision: any) =>
+      !decision.inStatementPeriod ||
+      decision.status !== "APPROVED" ||
+      decision.reason ||
+      decision.approvedAmount == null,
+  );
   const amount = (v: any) => (v === undefined || v === null ? "—" : fmt(v));
   const period = data.period?.termNumber
     ? `Term ${data.period.termNumber} · ${data.period.academicYear}`
@@ -59,7 +79,9 @@ export function LearnerStatementContent({ data, school }: any) {
         <p className="text-xs text-slate-500">{period}</p>
         <button
           className={button}
-          onClick={() => printElement(printId, "Learner Fee Statement", { table: true })}
+          onClick={() =>
+            printElement(printId, "Learner Fee Statement", { table: true })
+          }
         >
           <Printer className="mr-1.5 h-3.5 w-3.5" />
           Print statement / Save PDF
@@ -134,18 +156,21 @@ export function LearnerStatementContent({ data, school }: any) {
             excess payment is accepted.
           </p>
         )}
-        {!!data.deferrals?.length && (
+        {!!decisionNotes.length && (
           <details className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
             <summary className="text-xs font-semibold">
               Carry-forward decisions
             </summary>
-            {data.deferrals.map((d: any, i: number) => (
-              <p key={i} className="mt-2 text-xs text-slate-500">
+            {decisionNotes.map((d: any, i: number) => (
+              <p key={d.id || i} className="mt-2 text-xs text-slate-500">
                 Term {d.termNumber} / {d.year} · {d.status}
                 {d.approvedAmount
                   ? ` · Permission for ${fmt(d.approvedAmount)}`
                   : ""}
-                {d.untilYear?` · Until Term ${d.untilTerm} / ${d.untilYear}`:""}{d.reason ? ` · ${d.reason}` : ""}
+                {d.untilYear
+                  ? ` · Until Term ${d.untilTerm} / ${d.untilYear}`
+                  : ""}
+                {d.reason ? ` · ${d.reason}` : ""}
               </p>
             ))}
           </details>
@@ -175,6 +200,9 @@ export function LearnerStatementContent({ data, school }: any) {
                   </td>
                   <td className="px-2 py-3">
                     {row.description}
+                    {row.carryForward && (
+                      <CarryForwardAmount value={row.carryForward} />
+                    )}
                     {row.allocations?.map((a: any, i: number) => (
                       <p key={i} className="mt-1 text-[10px] text-slate-500">
                         Applied to Term {a.termNumber} / {a.year}:{" "}
@@ -206,18 +234,23 @@ export function LearnerStatementContent({ data, school }: any) {
               <p className="mt-1 break-words text-xs font-semibold">
                 {row.description}
               </p>
+              {row.carryForward && (
+                <CarryForwardAmount value={row.carryForward} />
+              )}
               {row.allocations?.map((a: any, i: number) => (
                 <p key={i} className="mt-1 text-[10px] text-slate-500">
                   Applied to Term {a.termNumber} / {a.year}: {fmt(a.amount)}
                 </p>
               ))}
               <div className="mt-2 grid grid-cols-2 gap-2 text-[10px]">
-                <p className="text-slate-500">
-                  {row.debit ? "Charge" : "Payment / advance"}
-                  <strong className="mt-1 block break-words font-mono text-xs text-slate-800 dark:text-slate-100">
-                    {fmt(row.debit || row.credit)}
-                  </strong>
-                </p>
+                {!row.carryForward && (
+                  <p className="text-slate-500">
+                    {row.debit ? "Charge" : "Payment / advance"}
+                    <strong className="mt-1 block break-words font-mono text-xs text-slate-800 dark:text-slate-100">
+                      {fmt(row.debit || row.credit)}
+                    </strong>
+                  </p>
+                )}
                 <p className="text-slate-500">
                   Running balance
                   <strong className="mt-1 block break-words font-mono text-xs text-slate-800 dark:text-slate-100">
