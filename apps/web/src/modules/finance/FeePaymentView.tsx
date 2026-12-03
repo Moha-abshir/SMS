@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Wallet } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarDays,
+  History,
+  Search,
+  User,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { toast } from "react-toastify";
 import { WorkspaceHeader } from "../../components/WorkspaceHeader";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
@@ -29,6 +37,20 @@ export function FeePaymentView() {
     const timer = setTimeout(() => setQuery(search.trim()), 1000);
     return () => clearTimeout(timer);
   }, [search]);
+  const searchLabel =
+    mode === "parent"
+      ? "Parent name or phone"
+      : "Student name or KNEC assessment number";
+  const history = period.data
+    ? `/finance?section=ledger&academicYear=${period.data.year}&termNumber=${period.data.termNumber}`
+    : "/finance?section=ledger";
+  const switchMode = (value: "parent" | "student") => {
+    if (value === mode) return;
+    setMode(value);
+    setSearch("");
+    setQuery("");
+    setSelectedStudentId(undefined);
+  };
   const lookup = useApiResource<any[]>(
     query.length >= 2 && !parent
       ? `/api/finance/${mode === "parent" ? "parents" : "learners"}?search=${encodeURIComponent(query)}`
@@ -49,7 +71,7 @@ export function FeePaymentView() {
       <WorkspaceHeader
         icon={Wallet}
         title="Record Fee Payment"
-        description="Find a parent or student, divide the payment between linked children, and issue separate receipts."
+        description="Record a payment against linked learner accounts and issue a receipt for each learner."
       >
         <Link className="workspace-button-secondary" to="/learner-balances">
           Learner balances
@@ -60,66 +82,75 @@ export function FeePaymentView() {
         <RequestError message={period.error} onRetry={period.refresh} />
       )}
       {period.data && (
-        <>
-          <p className="text-xs text-slate-500">
-            Current school period:{" "}
-            <strong>
-              Term {period.data.termNumber} · {period.data.year}
-            </strong>
-            . Earlier unpaid fees are settled before current fees. Overpayments
-            are not accepted.
-          </p>
-          <section className="workspace-panel space-y-3 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">
+        <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,0.44fr)]">
+          <section
+            className="workspace-panel space-y-4 !p-4"
+            aria-labelledby="payment-account"
+          >
+            <div>
+              <h2 id="payment-account" className="text-sm font-semibold">
                 {mode === "parent" ? "Find parent" : "Find student"}
               </h2>
-              <button
-                type="button"
-                className="text-left text-xs font-semibold text-sky-600 underline dark:text-sky-400"
-                onClick={() => {
-                  setMode(mode === "parent" ? "student" : "parent");
-                  setSearch("");
-                  setQuery("");
-                  setSelectedStudentId(undefined);
-                }}
-              >
-                {mode === "parent"
-                  ? "Search for the student instead"
-                  : "Search for the parent instead"}
-              </button>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Choose an account to see balances and enter payment amounts.
+              </p>
             </div>
-            <Field
-              title={
-                mode === "parent"
-                  ? "Parent name or phone"
-                  : "Student name or KNEC assessment number"
-              }
+            <div
+              role="group"
+              aria-label="Search by"
+              className="inline-flex w-full gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 sm:w-auto dark:border-slate-800 dark:bg-[#091326]"
             >
-              <input
-                aria-label={
-                  mode === "parent"
-                    ? "Parent name or phone"
-                    : "Student name or KNEC assessment number"
-                }
-                maxLength={100}
-                autoComplete="off"
-                className="workspace-input w-full"
-                placeholder={
-                  mode === "parent"
-                    ? "Search the child’s linked parent"
-                    : "Search student name or KNEC assessment number"
-                }
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+              {(
+                [
+                  ["parent", "Parent", Users],
+                  ["student", "Student", User],
+                ] as const
+              ).map(([value, label, Icon]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-label={
+                    value === mode ? label : `Search for the ${value} instead`
+                  }
+                  aria-pressed={mode === value}
+                  onClick={() => switchMode(value)}
+                  className={`flex min-h-9 flex-1 items-center justify-center gap-2 rounded-md px-3 text-xs font-semibold ${
+                    mode === value
+                      ? "bg-white text-sky-700 shadow-sm dark:bg-[#162946] dark:text-sky-200"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-[#10213b]"
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Field title={searchLabel}>
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  aria-label={searchLabel}
+                  maxLength={100}
+                  autoComplete="off"
+                  className="workspace-input w-full !pl-9"
+                  placeholder={
+                    mode === "parent"
+                      ? "Enter a parent name or phone number"
+                      : "Enter a student name or KNEC number"
+                  }
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
             </Field>
-            {query.length < 2 && (
-              <p className="text-xs text-slate-500">
-                Enter at least two characters.{" "}
-                {mode === "student"
-                  ? "Selecting a student automatically fills their linked parent."
-                  : "Only children linked to the selected parent can receive this payment."}
+            {search.trim().length < 2 && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Enter at least two characters.
+                {mode === "student" &&
+                  " Choosing a student opens their linked parent’s account."}
               </p>
             )}
             {lookup.loading && <ContentSkeleton rows={1} />}
@@ -140,7 +171,7 @@ export function FeePaymentView() {
                     <button
                       type="button"
                       key={student?.id || p.id}
-                      className="block w-full px-3 py-3 text-left hover:bg-sky-50 focus-visible:bg-sky-50 dark:hover:bg-sky-950/30 dark:focus-visible:bg-sky-950/30"
+                      className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left hover:bg-sky-50 focus-visible:bg-sky-50 dark:hover:bg-sky-950/30 dark:focus-visible:bg-sky-950/30"
                       onClick={() => {
                         setSelectedStudentId(student?.id);
                         if (student) {
@@ -151,14 +182,20 @@ export function FeePaymentView() {
                         setParent(p);
                       }}
                     >
-                      <span className="block text-sm font-semibold">
-                        {name}
+                      <span className="min-w-0">
+                        <span className="block break-words text-sm font-semibold">
+                          {name}
+                        </span>
+                        <span className="mt-1 block break-words text-xs text-slate-500 dark:text-slate-400">
+                          {student
+                            ? `${row.class?.name || ""} · KNEC: ${student.assessmentNumber || "Not assigned"} · Parent: ${p.fullName}`
+                            : `${p.phone} · ${p.childCount} linked ${p.childCount === 1 ? "learner" : "learners"}`}
+                        </span>
                       </span>
-                      <span className="mt-1 block text-xs text-slate-500">
-                        {student
-                          ? `${row.class?.name || ""} · KNEC: ${student.assessmentNumber || "Not assigned"} · Parent: ${p.fullName}`
-                          : `${p.phone} · ${p.childCount} linked ${p.childCount === 1 ? "learner" : "learners"}`}
-                      </span>
+                      <ArrowRight
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400"
+                      />
                     </button>
                   );
                 })}
@@ -171,7 +208,39 @@ export function FeePaymentView() {
               </div>
             )}
           </section>
-        </>
+          <section
+            className="workspace-panel space-y-3 !p-4"
+            aria-labelledby="payment-period"
+          >
+            <div className="flex items-start gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-700 dark:bg-[#102c4c] dark:text-sky-300">
+                <CalendarDays aria-hidden="true" className="h-4 w-4" />
+              </span>
+              <div>
+                <h2
+                  id="payment-period"
+                  className="text-xs font-medium text-slate-500 dark:text-slate-400"
+                >
+                  Current school period
+                </h2>
+                <p className="mt-0.5 text-sm font-semibold">
+                  Term {period.data.termNumber} · {period.data.year}
+                </p>
+              </div>
+            </div>
+            <p className="border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300">
+              Payments clear the oldest unpaid fees first. The outstanding
+              balance is the maximum payable.
+            </p>
+            <Link
+              className="inline-flex min-h-9 items-center gap-2 text-xs font-semibold text-sky-700 hover:underline dark:text-sky-300"
+              to={history}
+            >
+              <History aria-hidden="true" className="h-4 w-4" />
+              Payment history
+            </Link>
+          </section>
+        </div>
       )}
       {result && (
         <section className="workspace-panel space-y-3 p-4">
@@ -411,7 +480,7 @@ function ParentPaymentModal({
       setUnresolved(
         Boolean(
           sessionStorage.getItem(journal) ||
-          sessionStorage.getItem(legacyJournal),
+            sessionStorage.getItem(legacyJournal),
         ),
       );
       toast.error(
@@ -433,10 +502,22 @@ function ParentPaymentModal({
       title="Parent fee payment"
       maxWidth="max-w-4xl"
     >
-      <p className="text-sm font-semibold">{parent.fullName}</p>
-      <p className="text-xs text-slate-500">
-        {parent.phone} · Payer is the linked parent.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-sky-100 bg-sky-50/60 p-3 dark:border-[#1a3556] dark:bg-[#10213b]">
+        <div className="min-w-0">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Linked payer
+          </p>
+          <p className="break-words text-sm font-semibold">{parent.fullName}</p>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            {parent.phone}
+          </p>
+        </div>
+        {context.data && (
+          <p className="rounded-md bg-white px-2.5 py-1.5 text-xs font-semibold dark:bg-[#091326]">
+            Term {context.data.term.termNumber} · {context.data.term.year}
+          </p>
+        )}
+      </div>
       {context.loading && <ContentSkeleton layout="form" rows={2} />}
       {context.error && (
         <RequestError message={context.error} onRetry={context.refresh} />
@@ -481,12 +562,17 @@ function ParentPaymentModal({
         />
       )}
       {context.data && children.length > 0 && (
-        <form onSubmit={submit} className="space-y-4">
-          <p className="text-xs text-slate-500">
-            Term {context.data.term.termNumber} · {context.data.term.year} ·
-            Enter an amount only for the children being paid for.
-          </p>
-          <fieldset disabled={busy} className="space-y-3">
+        <form
+          onSubmit={submit}
+          className="grid items-start gap-4 md:grid-cols-[minmax(0,1.22fr)_minmax(0,1fr)]"
+        >
+          <fieldset disabled={busy} className="min-w-0 space-y-3">
+            <legend className="mb-1 text-sm font-semibold">
+              Learner allocations
+            </legend>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Enter an amount for each learner included in this payment.
+            </p>
             {children.map((child: any) => {
               const entered = minor(amounts[child.id] || "0"),
                 previous = minor(child.previousBalance),
@@ -518,7 +604,7 @@ function ParentPaymentModal({
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt className="text-[10px] text-slate-500">{label}</dt>
-                        <dd className="mt-1 break-words font-mono text-xs font-semibold">
+                        <dd className="mt-1 break-words text-xs font-semibold tabular-nums">
                           {fmt(value)}
                         </dd>
                       </div>
@@ -568,7 +654,15 @@ function ParentPaymentModal({
                 </article>
               );
             })}
-            <div className="grid gap-3 sm:grid-cols-2">
+          </fieldset>
+          <div className="min-w-0 space-y-3 md:sticky md:top-0">
+            <fieldset
+              disabled={busy}
+              className="min-w-0 space-y-3 rounded-lg border border-slate-200 px-3 pb-3 dark:border-slate-800"
+            >
+              <legend className="px-1 text-sm font-semibold">
+                Payment details
+              </legend>
               <Field title="Payment method">
                 <select
                   aria-label="Payment method"
@@ -614,30 +708,42 @@ function ParentPaymentModal({
                   onChange={(e) => setNotes(e.target.value)}
                 />
               </Field>
+            </fieldset>
+            <div className="space-y-3 rounded-lg border border-sky-100 bg-sky-50/70 p-3 dark:border-[#1a3556] dark:bg-[#10213b]">
+              <div aria-live="polite">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Total payment:
+                </p>
+                <p className="text-lg font-bold tracking-tight tabular-nums">
+                  {fmt(total / 100)}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {entries.length}{" "}
+                  {entries.length === 1
+                    ? "separate receipt"
+                    : "separate receipts"}
+                </p>
+              </div>
+              <button
+                type="submit"
+                className="workspace-button-primary min-h-[44px] w-full"
+                disabled={
+                  busy ||
+                  invalid ||
+                  !entries.length ||
+                  !date ||
+                  entries.some(
+                    (e: any) =>
+                      children.find((c: any) => c.id === e.studentId)
+                        ?.recordsConsistent === false,
+                  )
+                }
+              >
+                {busy
+                  ? "Recording payment…"
+                  : "Confirm payment & issue receipts"}
+              </button>
             </div>
-          </fieldset>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 dark:border-slate-800">
-            <p className="text-sm font-semibold">
-              Total payment: {fmt(total / 100)} · {entries.length} separate
-              receipts
-            </p>
-            <button
-              type="submit"
-              className="workspace-button-primary min-h-[44px]"
-              disabled={
-                busy ||
-                invalid ||
-                !entries.length ||
-                !date ||
-                entries.some(
-                  (e: any) =>
-                    children.find((c: any) => c.id === e.studentId)
-                      ?.recordsConsistent === false,
-                )
-              }
-            >
-              {busy ? "Recording payment…" : "Confirm payment & issue receipts"}
-            </button>
           </div>
         </form>
       )}

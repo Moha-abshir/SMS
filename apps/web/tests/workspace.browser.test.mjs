@@ -2343,6 +2343,14 @@ for (const width of [390, 768, 1366])
             json: { success: true, data: result(payload) },
           });
         });
+        if (process.env.UI_REVIEW_DIR && method === 'CASH') {
+          await page.goto(origin + '/fee-payments');
+          await page.getByRole('textbox', { name: 'Parent name or phone' }).waitFor();
+          await page.screenshot({
+            path: `${process.env.UI_REVIEW_DIR}/record-fee-payment-${width}.png`,
+            fullPage: true,
+          });
+        }
         await open();
         const dialog = page.getByRole('dialog', {
           name: 'Parent fee payment',
