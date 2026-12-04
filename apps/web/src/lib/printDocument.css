@@ -112,6 +112,25 @@ html, body {
   background: #f1f5f9;
 }
 
+.print-table .fee-class-roster-table :is(th, td) {
+  padding: 1.1mm 2mm !important;
+}
+
+.print-table .fee-class-roster-table th {
+  text-align: left;
+}
+
+.print-table .fee-class-roster-table :is(th, td):first-child {
+  width: 12mm !important;
+  text-align: right;
+}
+
+.print-table .fee-class-roster-table :is(th, td):last-child {
+  width: 30mm !important;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .print-table thead svg {
   display: none;
 }

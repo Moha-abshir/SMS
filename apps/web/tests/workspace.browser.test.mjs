@@ -1916,6 +1916,113 @@ for (const [termNumber, width] of [[2, 390], [3, 1366]]) {
   });
 }
 
+for (const [width, total, status, label] of [[390, 30, 'unpaid', 'No payment'], [1366, 65, 'partial', 'Partially paid']]) {
+  test(`outstanding fees prints the complete selected category (${width}px)`, async () => {
+    const { context, page } = await bursarWorkspace('BURSAR', width);
+    const period = { id: 'term-two', termNumber: 2, year: 2026, schoolName: 'Review School' };
+    const names = Array.from({ length: total }, (_, i) => ({
+      id: `learner-${i}`,
+      learnerName: `Amina Sample ${String(i + 1).padStart(2, '0')}`,
+      outstanding: i === total - 1 ? '6250.50' : '6000.00',
+      needsReview: false,
+    }));
+    const selectedRows = names.map((row) => ({
+      ...row, classId: 'class-1', paymentStatus: status, paid: '200.00',
+      assessmentNumber: 'PRIVATE-KNEC',
+    }));
+    const other = { ...selectedRows[0], id: 'other', learnerName: 'Learner Outside Category', paymentStatus: 'full' };
+    const printRequests = [];
+    try {
+      await context.addInitScript(() => {
+        localStorage.setItem('sms_theme', 'dark');
+        const append = document.body?.appendChild ?? Node.prototype.appendChild;
+        Node.prototype.appendChild = function (node) {
+          const result = append.call(this, node);
+          if (node instanceof HTMLIFrameElement && node.id === 'sms-print-iframe') {
+            node.contentWindow.print = () => {
+              window.printedRoster = node.contentDocument.documentElement.outerHTML;
+              node.contentWindow.dispatchEvent(new Event('afterprint'));
+            };
+          }
+          return result;
+        };
+      });
+      await page.route('**/api/bursar/outstanding-fees/classes', (route) => route.fulfill({
+        json: { success: true, data: { period, expected: '6750.00', collected: '500.00', missingRates: 0, classes: [{
+          id: 'class-1', name: 'Grade 6', learners: total + 1, withPayment: status === 'partial' ? total + 1 : 1,
+          full: 1, partial: 0, unpaid: 0, review: 0, [status]: total, collected: '500.00',
+        }] } },
+      }));
+      await page.route('**/api/bursar/outstanding-fees/classes/class-1?*', (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        const paymentStatus = params.get('paymentStatus');
+        const offset = Number(params.get('offset'));
+        const items = paymentStatus === status ? selectedRows : [other, ...selectedRows];
+        return route.fulfill({ json: { success: true, data: {
+          items: items.slice(offset, offset + 25), total: items.length, classId: 'class-1', paymentStatus, period,
+        } } });
+      });
+      await page.route('**/api/bursar/outstanding-fees/classes/class-1/print-list?*', (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        printRequests.push(Object.fromEntries(params));
+        return route.fulfill({ json: { success: true, data: {
+          items: params.get('paymentStatus') === status ? names : [other], paymentStatus: params.get('paymentStatus'), classId: 'class-1', period,
+        } } });
+      });
+      await page.goto(origin + '/outstanding-fees');
+      await page.getByRole('button', { name: 'View learners in Grade 6' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Grade 6 fee payments' });
+      const filter = dialog.getByRole('combobox', { name: 'Payment status' });
+      await filter.selectOption(status);
+      await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+      await dialog.getByText(names[25].learnerName, { exact: true }).waitFor();
+      assert.deepEqual(printRequests, []);
+      const printTrigger = dialog.getByRole('button', { name: 'Print learner list' });
+      await printTrigger.click();
+      const preview = dialog.getByRole('region', { name: 'Learner list print preview' });
+      const table = preview.getByRole('table', { name: 'Names in the selected payment category' });
+      await table.getByText(names.at(-1).learnerName, { exact: true }).waitFor();
+      assert.equal(await table.getByRole('row').count(), total + 1);
+      await table.getByRole('columnheader', { name: 'Balance (KES)', exact: true }).waitFor();
+      const lastBalance = table.getByRole('row').last().getByRole('cell').last();
+      assert.equal(await lastBalance.innerText(), '6,250.50');
+      assert.equal(await lastBalance.evaluate((el) => getComputedStyle(el).textAlign), 'right');
+      await preview.getByText('Grade 6 · Term 2 · 2026', { exact: true }).waitFor();
+      await preview.getByText(`${label} · ${total} learners`, { exact: true }).waitFor();
+      assert.deepEqual(printRequests, [{ currentTermId: period.id, paymentStatus: status }]);
+      assert.ok(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      assert.equal(await preview.locator('article').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
+      assert.equal(await table.locator('thead').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(248, 250, 252)');
+      if (process.env.UI_REVIEW_DIR)
+        await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/learner-print-preview-${width}.png` });
+      await preview.getByRole('button', { name: 'Print / Save PDF' }).click();
+      const print = await page.waitForFunction(() => window.printedRoster);
+      const html = await print.jsonValue();
+      assert.match(html, /size: A4 portrait/);
+      assert.ok(html.includes(`${label} · ${total} learners`));
+      assert.ok(names.every(({ learnerName }) => html.includes(learnerName)));
+      assert.match(html, /Balance \(KES\)/);
+      assert.match(html, /6,250\.50/);
+      assert.doesNotMatch(html, /PRIVATE-KNEC|Learner Outside Category|Back to learners|Open learner balances/);
+      if (process.env.UI_REVIEW_DIR) {
+        const proof = await context.newPage();
+        try {
+          await proof.setContent(html, { waitUntil: 'load' });
+          await proof.pdf({ path: `${process.env.UI_REVIEW_DIR}/learner-roster-${total}.pdf`, preferCSSPageSize: true, printBackground: true });
+        } finally {
+          await proof.close();
+        }
+      }
+      await preview.getByRole('button', { name: 'Back to learners' }).click();
+      assert.equal(await filter.inputValue(), status);
+      await dialog.getByText(names[25].learnerName, { exact: true }).waitFor();
+      await page.waitForFunction(() => document.activeElement?.textContent.includes('Print learner list'));
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test('finance metadata placeholders match each destination layout', async () => {
   for (const [path, title, layout] of [
     ['/learner-balances', 'Learner Balances', 'table'],

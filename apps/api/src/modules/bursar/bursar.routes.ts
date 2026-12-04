@@ -46,6 +46,7 @@ router.get("/balances/export", C.exportBalances);
 router.get("/balances", C.balances);
 router.get("/outstanding-fees/classes", C.outstandingClasses);
 router.get("/outstanding-fees/classes/:classId", C.outstandingLearners);
+router.get("/outstanding-fees/classes/:classId/print-list", C.outstandingLearnerPrintList);
 router.get("/outstanding-fees/carry-forward", C.outstandingCarryForward);
 router.get("/dashboard", C.dashboard);
 router.get("/reports", C.report);

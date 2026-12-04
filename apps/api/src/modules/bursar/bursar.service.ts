@@ -21,11 +21,18 @@ function scope(year: any, term: any, f: Period) {
 }
 
 // Debt status includes arrears. A zero balance can also come from credit or a waiver.
+const needsBalanceReview = sql`NOT "balanceComplete" OR NOT "recordsConsistent"`;
 const paymentStatus = sql`CASE
-  WHEN NOT "balanceComplete" OR NOT "recordsConsistent" THEN 'review'
+  WHEN ${needsBalanceReview} THEN 'review'
   WHEN outstanding::numeric = 0 THEN 'full'
   WHEN paid > 0 THEN 'partial'
   ELSE 'unpaid' END`;
+
+function activeLearnerStatus(status: ClassPaymentStatus) {
+  return status === "all"
+    ? sql`"activeLearner"`
+    : sql`"activeLearner" AND (${paymentStatus}) = ${status}`;
+}
 
 export class BursarService {
   static async options() {
@@ -80,6 +87,19 @@ export class BursarService {
     };
   }
 
+  static async outstandingLearnerPrintList(
+    period: Period,
+    classId: string,
+    status: ClassPaymentStatus,
+    reader: Pick<typeof db, "select" | "execute">,
+  ) {
+    const { base } = await feeAccountProjection(period, reader);
+    return reader.execute<{ id: string; learnerName: string; outstanding: string; needsReview: boolean }>(sql`${base}
+      SELECT id, "learnerName", outstanding, (${needsBalanceReview}) AS "needsReview" FROM accounts
+      WHERE "classId" = ${classId}::uuid AND ${activeLearnerStatus(status)}
+      ORDER BY "learnerName", id`);
+  }
+
   static async balances(
     f: Period & {
       search: string;
@@ -98,8 +118,7 @@ export class BursarService {
     const {base} = await feeAccountProjection(f, reader);
     const where = sql`WHERE true
       ${f.classId ? sql`AND "classId"=${f.classId}::uuid` : sql``}
-      ${f.paymentStatus ? sql`AND "activeLearner"` : sql``}
-      ${f.paymentStatus && f.paymentStatus !== "all" ? sql`AND (${paymentStatus})=${f.paymentStatus}` : sql``}
+      ${f.paymentStatus ? sql`AND ${activeLearnerStatus(f.paymentStatus)}` : sql``}
       ${f.level ? sql`AND "levelCategory"::text=${f.level}` : sql``}
       ${f.search ? sql`AND ("learnerName" ILIKE ${pattern} OR "assessmentNumber" ILIKE ${pattern} OR "guardianName" ILIKE ${pattern} OR "guardianPhone" ILIKE ${pattern})` : sql``}
       ${f.outstanding==='true' ? sql`AND outstanding::numeric>0` : sql``}

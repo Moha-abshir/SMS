@@ -500,11 +500,19 @@ test(
             assert.equal(result.total, expected.length);
             assert.deepEqual(result.items.map((row) => row.learnerName), expected);
             assert.ok(result.items.every((row) => row.paymentStatus === paymentStatus));
+            const printList = await S.outstandingLearnerPrintList(f, grade.id, paymentStatus, db);
+            assert.deepEqual([...printList], result.items.map(({ id, learnerName, outstanding }) => ({
+              id, learnerName, outstanding, needsReview: paymentStatus === "review",
+            })));
             if (paymentStatus === "partial") assert.equal(result.items[0].outstanding, "45.00");
           }
           const paged = await S.balances({ ...request, paymentStatus: "all", limit: 2, offset: 2 });
           assert.equal(paged.total, 5);
           assert.equal(paged.items.length, 2);
+          const allNames = await S.outstandingLearnerPrintList(f, grade.id, "all", db);
+          assert.deepEqual(allNames.map(({ learnerName }) => learnerName), [
+            "Full Learner", "Partial Learner", "Review Learner", "Unpaid Learner", "Waived Learner",
+          ]);
 
           const [second, third] = await db.insert(schema.academicTerms).values([
             { year, termNumber: 2, startDate: "2026-05-01", endDate: "2026-08-01" },
@@ -621,6 +629,8 @@ test(
           );
           assert.equal(res.status, 400);
           const classesUrl = `http://127.0.0.1:${port}/api/bursar/outstanding-fees/classes`;
+          let gradeId: string | undefined;
+          let currentTermId: string | undefined;
           for (const [roleName, expected] of [["BURSAR", 200], ["HEAD_TEACHER", 200], ["TEACHER", 403]] as const) {
             res = await fetch(`${classesUrl}?termNumber=1`, { headers: { Authorization: `Bearer ${token(roleName)}` } });
             assert.equal(res.status, expected);
@@ -628,10 +638,30 @@ test(
               const { data } = await res.json() as any;
               assert.equal(data.period.termNumber, 3);
               assert.equal(data.expected, "1800.00");
+              gradeId = data.classes.find((grade: any) => grade.name === `Outstanding ${suffix}`)?.id;
+              currentTermId = data.period.id;
             }
           }
           const carryUrl = `http://127.0.0.1:${port}/api/bursar/outstanding-fees/carry-forward`;
           const bursarHeaders = { Authorization: `Bearer ${token("BURSAR")}` };
+          assert.ok(gradeId && currentTermId);
+          const printUrl = `${classesUrl}/${gradeId}/print-list`;
+          res = await fetch(`${printUrl}?paymentStatus=unpaid&currentTermId=${currentTermId}&limit=1&offset=2`, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: printList } = await res.json() as any;
+          assert.equal(printList.period.id, currentTermId);
+          assert.equal(printList.paymentStatus, "unpaid");
+          assert.equal(printList.items.length, 4);
+          assert.ok(printList.items.every((item: any) =>
+            Object.keys(item).sort().join(",") === "id,learnerName,needsReview,outstanding" &&
+            !item.needsReview && Number(item.outstanding) > 0
+          ));
+          res = await fetch(`${printUrl}?paymentStatus=invalid`, { headers: bursarHeaders });
+          assert.equal(res.status, 400);
+          res = await fetch(`${printUrl}?currentTermId=${randomUUID()}`, { headers: bursarHeaders });
+          assert.equal(res.status, 400);
+          res = await fetch(printUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
+          assert.equal(res.status, 403);
           res = await fetch(carryUrl, { headers: bursarHeaders });
           assert.equal(res.status, 200);
           assert.equal((await res.json() as any).data.total, 1);

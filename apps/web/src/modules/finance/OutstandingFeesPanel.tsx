@@ -1,10 +1,11 @@
-import React, { useState } from "react";
-import { ArrowRight, CalendarDays } from "lucide-react";
+import React, { useEffect, useId, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, CalendarDays, Printer } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
 import { RequestError } from "../../components/RequestError";
 import { useApiResource } from "../../hooks/useApiResource";
+import { printElement } from "../../lib/printElement";
 import { Field, fmt, Pager, State } from "./FinanceWorkspaceParts";
 
 const outstandingFeesApi = "/api/bursar/outstanding-fees";
@@ -28,8 +29,13 @@ const percent = new Intl.NumberFormat("en-KE", {
   style: "percent",
   maximumFractionDigits: 1,
 });
+const rosterBalance = new Intl.NumberFormat("en-KE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
-type Period = { id: string; year: number; termNumber: number };
+type Period = { id: string; year: number; termNumber: number; schoolName?: string };
+type LearnerFilter = PaymentStatus | "all";
 type ClassFees = Record<PaymentStatus, number> & {
   id: string;
   name: string;
@@ -61,8 +67,11 @@ type LearnerPage = {
   items: LearnerFees[];
   total: number;
   classId: string;
-  paymentStatus: PaymentStatus | "all";
+  paymentStatus: LearnerFilter;
   period: Period;
+};
+type LearnerPrintList = Pick<LearnerPage, "classId" | "paymentStatus" | "period"> & {
+  items: { id: string; learnerName: string; outstanding: string; needsReview: boolean }[];
 };
 type CarriedLearnerPage = {
   items: {
@@ -275,8 +284,10 @@ function ClassLearners({ grade, period, refreshSummary }: {
   period: Period;
   refreshSummary: () => void;
 }) {
-  const [filter, setFilter] = useState<PaymentStatus | "all">("all");
+  const [filter, setFilter] = useState<LearnerFilter>("all");
   const [page, setPage] = useState(0);
+  const [preview, setPreview] = useState(false);
+  const previewButton = useRef<HTMLButtonElement>(null);
   const params = new URLSearchParams({
     currentTermId: period.id,
     paymentStatus: filter,
@@ -288,6 +299,21 @@ function ClassLearners({ grade, period, refreshSummary }: {
       data.classId === grade.id && data.paymentStatus === filter &&
       data.items.every((item) => item.classId === grade.id && statuses.includes(item.paymentStatus));
   });
+
+  if (preview) {
+    return (
+      <ClassLearnerPrintPreview
+        grade={grade}
+        period={period}
+        filter={filter}
+        refreshSummary={refreshSummary}
+        onBack={() => {
+          setPreview(false);
+          requestAnimationFrame(() => previewButton.current?.focus());
+        }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-3">
@@ -307,9 +333,20 @@ function ClassLearners({ grade, period, refreshSummary }: {
             ))}
           </select>
         </Field>
-        <Link className="workspace-button-secondary !min-h-9" to={`/learner-balances?${new URLSearchParams({ classId: grade.id })}`}>
-          Open learner balances
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link className="workspace-button-secondary !min-h-9" to={`/learner-balances?${new URLSearchParams({ classId: grade.id })}`}>
+            Open learner balances
+          </Link>
+          <button
+            ref={previewButton}
+            type="button"
+            className="workspace-button-secondary !min-h-9 gap-1.5"
+            disabled={!resource.data?.total}
+            onClick={() => setPreview(true)}
+          >
+            <Printer aria-hidden="true" className="h-3.5 w-3.5" /> Print learner list
+          </button>
+        </div>
       </div>
       <p className={`text-xs ${muted}`}>
         Term {period.termNumber} · {period.year}. Outstanding balances include unpaid fees from earlier terms.
@@ -357,5 +394,99 @@ function ClassLearners({ grade, period, refreshSummary }: {
         </State>
       )}
     </div>
+  );
+}
+
+function ClassLearnerPrintPreview({ grade, period, filter, onBack, refreshSummary }: {
+  grade: ClassFees;
+  period: Period;
+  filter: LearnerFilter;
+  onBack: () => void;
+  refreshSummary: () => void;
+}) {
+  const previewRef = useRef<HTMLElement>(null);
+  const printId = useId();
+  const category = filter === "all" ? "All learners" : labels[filter];
+  const params = new URLSearchParams({ currentTermId: period.id, paymentStatus: filter });
+  const resource = useApiResource<LearnerPrintList>(`${endpoint}/${grade.id}/print-list?${params}`, (value) => {
+    const data = value as LearnerPrintList;
+    return Array.isArray(data?.items) && data.period?.id === period.id &&
+      data.classId === grade.id && data.paymentStatus === filter &&
+      data.items.every((item) => typeof item?.id === "string" && typeof item.learnerName === "string" &&
+        typeof item.outstanding === "string" && /^\d+(?:\.\d{1,2})?$/.test(item.outstanding) &&
+        typeof item.needsReview === "boolean");
+  });
+  useEffect(() => previewRef.current?.focus(), []);
+
+  return (
+    <section
+      ref={previewRef}
+      tabIndex={-1}
+      aria-label="Learner list print preview"
+      className="space-y-3 outline-none"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button type="button" className="workspace-button-secondary" onClick={onBack}>
+          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to learners
+        </button>
+        <button
+          type="button"
+          className="workspace-button-primary"
+          disabled={!resource.data?.items.length}
+          onClick={() => printElement(printId, `${grade.name} · ${category} · Term ${period.termNumber} ${period.year}`, { table: true })}
+        >
+          <Printer aria-hidden="true" className="h-4 w-4" /> Print / Save PDF
+        </button>
+      </div>
+      <State resource={resource} skeleton={<ContentSkeleton layout="table" rows={5} />}>
+        {resource.data && (
+          <article id={printId} className="physical-paper-document rounded-lg border border-slate-200 p-4 sm:p-6">
+            <header className="print-heading border-b border-slate-200 pb-3">
+              {(resource.data.period.schoolName || period.schoolName) && (
+                <p className="text-sm font-medium">{resource.data.period.schoolName || period.schoolName}</p>
+              )}
+              <h2 className="mt-0.5 text-xl font-bold">Fee payment list</h2>
+              <p className="mt-1 text-sm">
+                {grade.name} · Term {period.termNumber} · {period.year}
+              </p>
+              <p className="mt-1 text-sm font-semibold">
+                {category} · {resource.data.items.length} {resource.data.items.length === 1 ? "learner" : "learners"}
+              </p>
+              {resource.data.items.some((item) => item.needsReview) && (
+                <p className="mt-1 text-xs">* Balance needs review.</p>
+              )}
+            </header>
+            {resource.data.items.length ? (
+              <table aria-label="Names in the selected payment category" className="fee-class-roster-table mt-3 w-full table-fixed border-collapse text-left text-sm">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th scope="col" className="w-12 px-2 py-1.5 text-right">No.</th>
+                    <th scope="col" className="px-3 py-1.5">Learner name</th>
+                    <th scope="col" className="w-28 px-2 py-1.5 text-right">Balance (KES)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {resource.data.items.map((item, index) => (
+                    <tr key={item.id} className="border-b border-slate-200">
+                      <td className="px-2 py-1.5 text-right tabular-nums">{index + 1}</td>
+                      <td className="break-words px-3 py-1.5">{item.learnerName}</td>
+                      <td className="break-words px-2 py-1.5 text-right tabular-nums">
+                        {rosterBalance.format(Number(item.outstanding))}
+                        <sup className="inline-block w-1.5 text-left" aria-label={item.needsReview ? "Needs review" : undefined}>
+                          {item.needsReview ? "*" : ""}
+                        </sup>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p className="mt-3 text-sm">No learners match this payment status.</p>}
+          </article>
+        )}
+      </State>
+      {resource.error && (
+        <button type="button" className="workspace-button-secondary" onClick={refreshSummary}>Refresh class summary</button>
+      )}
+    </section>
   );
 }

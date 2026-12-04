@@ -15,14 +15,14 @@ import { currentFinanceTerm, FinanceValidationError, type FinanceTransaction } f
 import { logServerError } from "../../utils/publicError.js";
 
 type Action = (req: Request) => Promise<unknown>;
-type OutstandingPeriod = { id: string; year: number; termNumber: number };
+type OutstandingPeriod = { id: string; year: number; termNumber: number; schoolName: string };
 function readOutstanding(
   req: Request,
   query: (period: OutstandingPeriod, reader: FinanceTransaction) => Promise<Record<string, unknown>>,
 ) {
   return db.transaction(async (reader) => {
-    const { id, year, termNumber } = await currentFinanceTerm(reader);
-    const period = { id, year, termNumber };
+    const { id, year, termNumber, schoolName } = await currentFinanceTerm(reader);
+    const period = { id, year, termNumber, schoolName };
     if (req.query.currentTermId && req.query.currentTermId !== id)
       throw new FinanceValidationError("The school term changed. Refresh the current period.");
     return { ...await query(period, reader), period };
@@ -73,6 +73,17 @@ export class BursarController {
         termNumber: period.termNumber,
       }, reader);
       return { ...result, classId, paymentStatus };
+    });
+  });
+  static outstandingLearnerPrintList = bursarRead((req) => {
+    const classId = z.uuid().parse(req.params.classId);
+    const paymentStatus = classPaymentStatus.default("all").parse(req.query.paymentStatus);
+    return readOutstanding(req, async (period, reader) => {
+      const items = await BursarService.outstandingLearnerPrintList(
+        { academicYear: period.year, termNumber: period.termNumber },
+        classId, paymentStatus, reader,
+      );
+      return { items, classId, paymentStatus };
     });
   });
   static outstandingCarryForward = bursarRead((req) => {
