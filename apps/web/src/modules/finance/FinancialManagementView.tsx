@@ -1,1102 +1,144 @@
-import {Link} from 'react-router-dom';
-import {FeeReceiptModal} from './FeeReceiptModal';
-import {LearnerStatementContent} from './LearnerStatementContent';
-import { ContentSkeleton } from '../../components/ContentSkeleton';
-import { getPublicSettings } from '../../lib/publicSettings';
-import {
-  ReconciliationPanel,
-  ReversalHistoryPanel,
-} from './FinanceReviewPanels';
-import { useApiResource } from '../../hooks/useApiResource';
-import { WorkspaceStats } from '../../components/WorkspaceStats';
-import { WorkspaceHeader } from '../../components/WorkspaceHeader';
-import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  Search,
-  CheckCircle2,
-  ArrowRight,
-  Printer,
-  RotateCcw,
-  GraduationCap,
-  ShieldAlert,
-  Check,
-  X,
-} from 'lucide-react';
-import { toast } from 'react-toastify';
-import { apiClient } from '../../lib/apiClient';
-import { RequestError } from '../../components/RequestError';
-import { Modal } from '../../components/Modal';
-import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Receipt, RotateCcw, ShieldCheck } from "lucide-react";
+import { ContentSkeleton } from "../../components/ContentSkeleton";
+import { RequestError } from "../../components/RequestError";
+import { WorkspaceHeader } from "../../components/WorkspaceHeader";
+import { useApiResource } from "../../hooks/useApiResource";
+import { getPublicSettings } from "../../lib/publicSettings";
+import { LedgerPanel } from "./PaymentLedgerPanel";
+import { ReconciliationPanel, ReversalsPanel } from "./FinanceReviewPanels";
+import { Field } from "./FinanceWorkspaceParts";
 
-interface FinancialSummary {
-  academicYear: number;
-  termNumber: number | string;
-  totalCollected: number;
-  totalBilled: number;
-  totalPaidFromBills: number;
-  totalOutstanding: number;
-  totalWaivers: number;
-  totalCredits?: number;
-  totalTransactions: number;
-  methodBreakdown: Record<string, { count: number; total: number }>;
-  pendingReversalsCount: number;
-  recentPayments: any[];
+const sections = [
+  ["ledger", "Payments Ledger", Receipt],
+  ["reversals", "Reversals Queue", RotateCcw],
+  ["checks", "Balance checks", ShieldCheck],
+] as const;
+type Section = (typeof sections)[number][0];
+type AccountingPeriod = { year: number; term: string };
+type ConfiguredPeriod = { year: number; termNumber: number };
+type School = { schoolName?: string; logoUrl?: string | null; address?: string | null };
+
+function isValidYear(year: number) {
+  return Number.isInteger(year) && year >= 2000 && year <= 2200;
 }
 
-export const FinancialManagementView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'ledger' | 'reversals' | 'statements' | 'history'
-  >(()=>new URLSearchParams(window.location.search).get('section')==='ledger'?'ledger':'overview');
-  const requestedPeriod=new URLSearchParams(window.location.search);
-  const requestedYear=Number(requestedPeriod.get('academicYear'));
-  const hasRequestedYear=Number.isInteger(requestedYear)&&requestedYear>=2000&&requestedYear<=2200;
-  const requestedTerm=Number(requestedPeriod.get('termNumber'));
-  const [year, setYear] = useState(hasRequestedYear?requestedYear:new Date().getFullYear());
-  const [statementSchool,setStatementSchool]=useState<any>(null);
+export function FinancialManagementView() {
+  const [params] = useSearchParams();
+  const initialSection = params.get("section");
+  const [section, setSection] = useState<Section>(
+    () => sections.find(([id]) => id === initialSection)?.[0] ??
+      (initialSection === "history" ? "reversals" : "ledger"),
+  );
+  const [selected, setSelected] = useState<AccountingPeriod | null>(() => {
+    const year = Number(params.get("academicYear"));
+    const term = params.get("termNumber");
+    return isValidYear(year) ? { year, term: term && /^[1-3]$/.test(term) ? term : "1" } : null;
+  });
+  const current = useApiResource<ConfiguredPeriod>(
+    selected ? null : "/api/finance/current-period",
+    (value) => {
+      const period = value as ConfiguredPeriod;
+      return isValidYear(period?.year) && [1, 2, 3].includes(period.termNumber);
+    },
+  );
+  const [school, setSchool] = useState<School | null>(null);
   useEffect(() => {
     let active = true;
     getPublicSettings()
-      .then((res) => {
-        if(active)setStatementSchool(res.data?.data || null);
-        if (active && !hasRequestedYear && Number.isInteger(res.data?.data?.currentAcademicYear))
-          setYear(res.data.data.currentAcademicYear);
+      .then((response) => {
+        if (active) setSchool(response.data?.data ?? null);
       })
       .catch(() => {});
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, []);
-  const [term, setTerm] = useState([1,2,3].includes(requestedTerm)?String(requestedTerm):'1');
-  const [reversalPage, setReversalPage] = useState(0);
-  const [ledgerFrom,setLedgerFrom]=useState(''),[ledgerTo,setLedgerTo]=useState('');
-  const [ledgerPage, setLedgerPage] = useState(0),
-    [debouncedSearch, setDebouncedSearch] = useState('');
-  const authUser = JSON.parse(localStorage.getItem('auth_user') || '{}');
-  const isHead = (authUser.roleName || authUser.role) === 'HEAD_TEACHER';
-  const period = `academicYear=${year}${term ? `&termNumber=${term}` : ''}`;
-  const summaryResource = useApiResource<FinancialSummary>(
-    `/api/finance/summary?${period}`,
-    (v: any) =>
-      typeof v?.totalBilled === 'number' && Array.isArray(v?.recentPayments),
+
+  const period = selected ?? (current.data && { year: current.data.year, term: String(current.data.termNumber) });
+  const query = period ? new URLSearchParams({
+    academicYear: String(period.year),
+    ...(period.term ? { termNumber: period.term } : {}),
+  }).toString() : "";
+  const actor = JSON.parse(localStorage.getItem("auth_user") || "{}");
+  const isHead = (actor.roleName || actor.role) === "HEAD_TEACHER";
+  const periodFields = period && (
+    <>
+      <Field title="Academic year">
+        <input
+          key={period.year}
+          aria-label="Finance academic year"
+          className="workspace-input w-full"
+          type="number"
+          min="2000"
+          max="2200"
+          defaultValue={period.year}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+          onBlur={(event) => {
+            const year = event.currentTarget.valueAsNumber;
+            if (isValidYear(year) && year !== period.year) setSelected({ ...period, year });
+            else event.currentTarget.value = String(period.year);
+          }}
+        />
+      </Field>
+      <Field title="Term">
+        <select
+          aria-label="Finance term"
+          className="workspace-input w-full"
+          value={period.term}
+          onChange={(event) => setSelected({ ...period, term: event.currentTarget.value })}
+        >
+          <option value="">All terms</option>
+          {[1, 2, 3].map((term) => <option key={term} value={term}>Term {term}</option>)}
+        </select>
+      </Field>
+    </>
   );
-  const summary = summaryResource.data,
-    loading = summaryResource.loading;
-  const ledgerResource = useApiResource<{
-    items: any[];
-    total: number;
-    limit: number;
-    offset: number;
-  }>(
-    activeTab === 'ledger'
-      ? `/api/finance/payments?${period}&limit=25&offset=${ledgerPage * 25}&search=${encodeURIComponent(debouncedSearch)}${ledgerFrom?`&from=${ledgerFrom}`:''}${ledgerTo?`&to=${ledgerTo}`:''}`
-      : null,
-    (v: any) => Array.isArray(v?.items) && typeof v?.total === 'number',
-  );
-  const payments = ledgerResource.data?.items || [],
-    loadingLedger = ledgerResource.loading;
-  const reversalsResource = useApiResource<{ items: any[]; hasMore: boolean }>(
-    activeTab === 'reversals'
-      ? `/api/finance/reversals/pending?${period}&offset=${reversalPage * 25}`
-      : null,
-    (value: any) =>
-      Array.isArray(value?.items) && typeof value?.hasMore === 'boolean',
-  );
-  const pendingReversals = reversalsResource.data?.items || [],
-    loadingReversals = reversalsResource.loading;
-  const [rejectId, setRejectId] = useState<string | null>(null),
-    [rejectReason, setRejectReason] = useState('');
-
-  // Payments Ledger State
-  const [ledgerSearch, setLedgerSearch] = useState('');
-
-  // Pending Reversals State
-  const [processingReversalId, setProcessingReversalId] = useState<
-    string | null
-  >(null);
-  const [processingReversalAction, setProcessingReversalAction] = useState<
-    'APPROVE' | 'REJECT' | null
-  >(null);
-
-  // Request Reversal Modal State
-  const [reversalModalPayment, setReversalModalPayment] = useState<any | null>(
-    null,
-  );
-  const [reversalReason, setReversalReason] = useState('');
-  const [requestingReversal, setRequestingReversal] = useState(false);
-
-  // Statement learner lookup
-  const [studentsList, setStudentsList] = useState<any[]>([]);
-  // Receipt Modal State
-  const [receiptModalData, setReceiptModalData] = useState<any | null>(null);
-  const openReceipt = async (id: string) => {
-    try {
-      const response = await apiClient.get(`/api/finance/receipts/${id}`);
-      if (!response.data?.data?.receiptNumber) throw new Error('Missing receipt');
-      setReceiptModalData(response.data.data);
-    } catch {
-      toast.error('Could not load receipt. Please retry.');
-    }
-  };
-
-
-  // Student Fee Statement State
-  const [statementStudentQuery, setStatementStudentQuery] = useState('');
-  const [statementData, setStatementData] = useState<any | null>(null);
-  const [loadingStatement, setLoadingStatement] = useState(false);
-
-  const fetchOverview = async () => summaryResource.refresh();
-  const fetchPayments = async () => ledgerResource.refresh();
-  const fetchReversals = async () => reversalsResource.refresh();
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(ledgerSearch);
-      setLedgerPage(0);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [ledgerSearch]);
-  useEffect(() => {
-    setLedgerPage(0);
-    setReversalPage(0);
-  }, [year, term,ledgerFrom,ledgerTo]);
-
-  useEffect(() => {
-    const query=activeTab==='statements'?statementStudentQuery:'';
-    setStudentsList([]);
-    if(query.trim().length<2)return;
-    const controller=new AbortController();
-    const timer=setTimeout(()=>{
-      apiClient.get(`/api/finance/learners?search=${encodeURIComponent(query.trim())}`,{signal:controller.signal})
-        .then(res=>{if(!controller.signal.aborted && Array.isArray(res.data?.data))setStudentsList(res.data.data);})
-        .catch(()=>{if(!controller.signal.aborted)toast.error('Could not search finance learners. Please retry.');});
-    },300);
-    return()=>{clearTimeout(timer);controller.abort();};
-  },[activeTab,statementStudentQuery]);
-
-  // Handle Request Reversal
-  const handleRequestReversal = async () => {
-    if (!reversalModalPayment || requestingReversal) return;
-    if (!reversalReason.trim()) {
-      toast.error('Please provide a reason for payment reversal');
-      return;
-    }
-
-    try {
-      setRequestingReversal(true);
-      const res = await apiClient.post('/api/finance/reversals', {
-        paymentId: reversalModalPayment.id,
-        reason: reversalReason,
-      });
-      toast.success(res.data.message || 'Reversal requested');
-      setReversalModalPayment(null);
-      setReversalReason('');
-      fetchPayments();
-      fetchOverview();
-    } catch (error: any) {
-      toast.error(
-        error.response?.data?.message || 'Failed to submit reversal request',
-      );
-    } finally {
-      setRequestingReversal(false);
-    }
-  };
-
-  // Handle Approve Reversal
-  const handleApproveReversal = async (reversalId: string) => {
-    if (processingReversalId) return;
-    try {
-      setProcessingReversalId(reversalId);
-      setProcessingReversalAction('APPROVE');
-      const res = await apiClient.put(
-        `/api/finance/reversals/${reversalId}/approve`,
-      );
-      toast.success(res.data.message || 'Reversal approved successfully');
-      await Promise.all([fetchReversals(), fetchOverview()]);
-    } catch (error: any) {
-      toast.error(
-        error.response?.data?.message || 'Failed to approve reversal',
-      );
-    } finally {
-      setProcessingReversalId(null);
-      setProcessingReversalAction(null);
-    }
-  };
-
-  // Handle Reject / Dismiss Reversal
-  const handleRejectReversal = async (reversalId: string) => {
-    if (processingReversalId) return;
-    try {
-      setProcessingReversalId(reversalId);
-      setProcessingReversalAction('REJECT');
-      await apiClient.put(`/api/finance/reversals/${reversalId}/reject`, {
-        reason: rejectReason,
-      });
-      setRejectId(null);
-      setRejectReason('');
-      toast.success('Reversal request rejected and retained in history.');
-      await Promise.all([fetchReversals(), fetchOverview()]);
-    } catch (error: any) {
-      toast.error(
-        error.response?.data?.message || 'Failed to dismiss reversal',
-      );
-    } finally {
-      setProcessingReversalId(null);
-      setProcessingReversalAction(null);
-    }
-  };
-
-  const statementRequest = useRef<AbortController | null>(null);
-  const [statementError, setStatementError] = useState<string | null>(null);
-  const [statementStudentId, setStatementStudentId] = useState('');
-  useEffect(() => () => statementRequest.current?.abort(), []);
-
-  // Handle Search Student Statement
-  const handleSearchStatement = async (studentId: string) => {
-    statementRequest.current?.abort();
-    const controller = new AbortController();
-    statementRequest.current = controller;
-    setStatementStudentId(studentId);
-    setStatementData(null);
-    setStatementError(null);
-    try {
-      setLoadingStatement(true);
-      const res = await apiClient.get(
-        `/api/finance/students/${studentId}/statement?${period}`,
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return;
-      if (
-        res.data?.success !== true ||
-        res.data.data?.student?.id !== studentId ||
-        !Array.isArray(res.data.data?.bills) ||
-        !Array.isArray(res.data.data?.payments) ||
-        typeof res.data.data?.summary?.totalBalance !== 'number'
-      )
-        throw new Error(
-          'The server returned an unexpected fee statement. Please retry.',
-        );
-      setStatementData(res.data.data);
-    } catch (error: any) {
-      if (controller.signal.aborted) return;
-      setStatementError(
-        error.response?.data?.message ||
-          error.message ||
-          'Failed to load student fee statement',
-      );
-    } finally {
-      if (!controller.signal.aborted) setLoadingStatement(false);
-    }
-  };
-
-  useEffect(() => {
-    if (statementStudentId) handleSearchStatement(statementStudentId);
-  }, [year, term]);
-
-  const filteredPayments = payments;
-
-  const collectionRate =
-    summary?.totalBilled && summary.totalBilled > 0
-      ? Math.min(100,Math.round((summary.totalPaidFromBills / summary.totalBilled) * 100))
-      : 0;
 
   return (
-    <PageLoadingWrapper
-      isLoading={loading}
-      variant="dashboard"
-      title="Financial Management & Fee Accounting"
-      subtitle="Auditing fee collections, billed balances, and payment transaction logs..."
-      icon={GraduationCap}
-    >
-      <div className="workspace-page">
-        {/* Header Banner */}
-        <WorkspaceHeader
-          icon={GraduationCap}
-          title="Financial Management"
-          description="Track collections, record payments, and review fee statements."
-        >
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link to={`/fee-payments?${period}`} className="workspace-button-primary">Record Fee Payment</Link>
-          </div>
-        </WorkspaceHeader>
+    <div className="workspace-page">
+      <WorkspaceHeader
+        icon={Receipt}
+        title="Financial Management"
+        description="Find payments, reprint receipts, and review payment corrections."
+      />
 
-        <div className="workspace-panel flex flex-wrap items-end gap-3 p-4">
-          <label className="min-w-0 space-y-1 text-xs font-semibold">
-            Academic year
-            <input
-              aria-label="Finance academic year"
-              className="workspace-input w-32"
-              type="number"
-              min="2000"
-              max="2200"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-            />
-          </label>
-          <label className="min-w-0 space-y-1 text-xs font-semibold">
-            Term
-            <select
-              aria-label="Finance term"
-              className="workspace-input w-40"
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-            >
-              <option value="">All terms</option>
-              {[1, 2, 3].map((n) => (
-                <option key={n} value={n}>
-                  Term {n}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {summaryResource.error && (
-          <RequestError
-            message={summaryResource.error}
-            onRetry={summaryResource.refresh}
-          />
-        )}
-        {activeTab === 'overview' && <ReconciliationPanel period={period} />}
-        {activeTab === 'history' && <ReversalHistoryPanel period={period} />}
-
-        <Modal
-          isOpen={Boolean(rejectId)}
-          onClose={() => !processingReversalId && setRejectId(null)}
-          title="Reject reversal request"
-        >
-          <label className="block space-y-2 text-sm">
-            Decision reason
-            <textarea
-              aria-label="Reversal rejection reason"
-              className="workspace-input w-full"
-              value={rejectReason}
-              maxLength={2000}
-              onChange={(e) => setRejectReason(e.target.value)}
-            />
-          </label>
+      <div role="group" aria-label="Finance sections" className="workspace-tabs grid grid-cols-3 !overflow-visible sm:flex sm:flex-wrap">
+        {sections.map(([id, label, Icon]) => (
           <button
-            className="workspace-button-primary mt-4"
-            disabled={Boolean(processingReversalId) || !rejectReason.trim()}
-            onClick={() => rejectId && handleRejectReversal(rejectId)}
-          >
-            Confirm reversal rejection
-          </button>
-        </Modal>
-        {/* Tabs Navigation */}
-        <button
-          className="workspace-button-secondary"
-          onClick={() => setActiveTab('history')}
-        >
-          Reversal decision history
-        </button>
-        <div
-          className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded-lg shadow-xs overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll"
-          role="region"
-          aria-label="Page sections"
-          tabIndex={0}
-        >
-          <button
+            key={id}
             type="button"
-            onClick={() => setActiveTab('overview')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer ${
-              activeTab === 'overview'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'
-            } `}
+            aria-pressed={section === id}
+            onClick={() => setSection(id)}
+            className={`flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+              section === id
+                ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            }`}
           >
-            Financial Summary
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {label}
           </button>
-
-
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('ledger')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer ${
-              activeTab === 'ledger'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'
-            } `}
-          >
-            Payments Ledger
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('reversals')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer ${
-              activeTab === 'reversals'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'
-            } `}
-          >
-            Reversals Queue
-            {pendingReversals.length > 0 && (
-              <span
-                className={`ml-1.5 px-2 py-0.5 text-[10px] font-black rounded-full ${
-                  activeTab === 'reversals'
-                    ? 'bg-white text-sky-600'
-                    : 'bg-rose-100 text-rose-700'
-                } `}
-              >
-                {pendingReversals.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('statements')}
-            className={`px-4 py-2 text-xs font-bold rounded-xl transition-all shrink-0 cursor-pointer ${
-              activeTab === 'statements'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'
-            } `}
-          >
-            Fee Statements
-          </button>
-        </div>
-
-        {/* TAB 1: FINANCIAL OVERVIEW */}
-        {activeTab === 'overview' && summary && (
-          <div className="space-y-4 min-w-0">
-            <p className="text-xs text-slate-500">
-              Advance available at the end of this period: KES{' '}
-              {(summary?.totalCredits || 0).toLocaleString()}. Arrears and advances carry forward automatically in each learner’s account; they are not new cash receipts.
-            </p>
-            <WorkspaceStats
-              items={[
-                {
-                  label: 'Collected',
-                  value: `KES ${(summary?.totalCollected || 0).toLocaleString()}`,
-                  detail: `${summary?.totalTransactions || 0} receipts`,
-                },
-                {
-                  label: 'Billed',
-                  value: `KES ${(summary?.totalBilled || 0).toLocaleString()}`,
-                  detail: 'Tuition and term fees',
-                },
-                {
-                  label: 'Outstanding',
-                  value: `KES ${(summary?.totalOutstanding || 0).toLocaleString()}`,
-                  detail: 'Uncollected balance',
-                },
-                {
-                  label: 'Collection rate',
-                  value: `${collectionRate}%`,
-                  detail: 'Of total billed fees',
-                },
-              ]}
-            />
-
-            {/* Collections by Payment Method */}
-            <div className="workspace-panel space-y-4 min-w-0">
-              <h3 className="text-sm font-bold text-slate-800">
-                Collections by payment method
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-4 bg-sky-50/60 border border-slate-200 rounded-lg">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold tracking-wider text-slate-700 uppercase">
-                      Cash Deposit
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold rounded-full">
-                      Active Channel
-                    </span>
-                  </div>
-                  <span className="text-lg font-bold text-sky-700 block mt-2 font-mono">
-                    KES{' '}
-                    {(
-                      summary?.methodBreakdown?.CASH?.total || 0
-                    ).toLocaleString()}
-                  </span>
-                  <span className="text-[11px] text-slate-400 mt-0.5 block font-semibold">
-                    {summary?.methodBreakdown?.CASH?.count || 0} transactions
-                  </span>
-                </div>
-
-                <div className="p-4 bg-sky-50/60 border border-slate-200 rounded-lg">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold tracking-wider text-slate-700 uppercase">
-                      Manual M-Pesa
-                    </span>
-                    <span className="text-[10px] px-2 py-0.5 bg-sky-100 text-sky-800 border border-sky-200 font-bold rounded-full">
-                      Active Channel
-                    </span>
-                  </div>
-                  <span className="text-lg font-bold text-sky-700 block mt-2 font-mono">
-                    KES{' '}
-                    {(
-                      summary?.methodBreakdown?.MANUAL_MPESA?.total || 0
-                    ).toLocaleString()}
-                  </span>
-                  <span className="text-[11px] text-slate-400 mt-0.5 block font-semibold">
-                    {summary?.methodBreakdown?.MANUAL_MPESA?.count || 0}{' '}
-                    transactions (Manual Ref Entry)
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Recent Payments Section */}
-            <div className="workspace-panel space-y-4 min-w-0">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                <h3 className="text-sm font-bold text-slate-800">
-                  Recent Fee Receipts
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('ledger')}
-                  className="text-xs font-bold text-sky-600 hover:text-sky-700 flex items-center gap-1 cursor-pointer"
-                >
-                  View All Ledger <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {summary?.recentPayments?.length === 0 ? (
-                <p className="text-xs text-slate-400 italic py-6 text-center">
-                  No fee payments recorded yet.
-                </p>
-              ) : (
-                <div
-                  className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll"
-                  role="region"
-                  aria-label="Scrollable table"
-                  tabIndex={0}
-                >
-                  <table className="w-full text-left text-xs min-w-[700px]">
-                    <thead className="bg-sky-50/80 text-sky-900 font-bold uppercase tracking-wider border-b border-slate-200">
-                      <tr>
-                        <th className="py-2.5 px-3">Receipt #</th>
-                        <th className="py-2.5 px-3">Learner</th>
-                        <th className="py-2.5 px-3">Class</th>
-                        <th className="py-2.5 px-3">Method</th>
-                        <th className="py-2.5 px-3">Amount</th>
-                        <th className="py-2.5 px-3">Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {summary?.recentPayments?.map((p: any) => (
-                        <tr key={p.id} className="hover:bg-sky-50/40">
-                          <td className="py-2.5 px-3 font-mono font-bold text-sky-600">
-                            {p.receiptNumber}
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-800">
-                            {p.studentFirstName} {p.studentLastName}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">
-                            {p.className}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="px-2 py-0.5 bg-sky-50 text-sky-700 text-[10px] font-bold rounded-md border border-slate-200">
-                              {p.paymentMethod}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 font-black text-slate-900">
-                            KES {Number(p.amountPaid).toLocaleString()}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-400 text-[11px]">
-                            {new Date(p.paymentDate).toLocaleDateString()}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: RECORD FEE PAYMENT */}
-        {/* TAB 3: PAYMENTS LEDGER */}
-        {activeTab === 'ledger' && (
-          <div className="workspace-panel space-y-4 min-w-0">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-800">
-                  Fee Payments Ledger ({payments.length} Records)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Audit trail of fee payments, printed receipts, and reversal
-                  status.
-                </p>
-              </div>
-
-              <div className="relative w-full sm:w-72">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Search receipt #, student, ref code..."
-                  value={ledgerSearch}
-                  onChange={(e) => setLedgerSearch(e.target.value)}
-                  className="w-full pl-8 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs">From date<input aria-label="Ledger from date" type="date" className="block w-full rounded-lg border border-slate-200 bg-white p-2 dark:bg-slate-950 dark:border-slate-700" value={ledgerFrom} onChange={e=>setLedgerFrom(e.target.value)}/></label><label className="text-xs">To date<input aria-label="Ledger to date" type="date" className="block w-full rounded-lg border border-slate-200 bg-white p-2 dark:bg-slate-950 dark:border-slate-700" value={ledgerTo} onChange={e=>setLedgerTo(e.target.value)}/></label></div>
-            {ledgerResource.error && (
-              <RequestError
-                message={ledgerResource.error}
-                onRetry={ledgerResource.refresh}
-              />
-            )}
-            {ledgerResource.error ? null : loadingLedger ? (
-              <ContentSkeleton layout="table" rows={4}/>
-            ) : filteredPayments.length === 0 ? (
-              <p className="text-xs text-slate-400 italic py-8 text-center">
-                No payment records found.
-              </p>
-            ) : (
-              <div
-                className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll"
-                role="region"
-                aria-label="Scrollable table"
-                tabIndex={0}
-              >
-                <table className="w-full text-left text-xs min-w-[800px]">
-                  <thead className="bg-sky-50/80 text-sky-900 font-bold uppercase tracking-wider border-b border-slate-200">
-                    <tr>
-                      <th className="py-3 px-3 sm:px-4">Receipt #</th>
-                      <th className="py-3 px-3 sm:px-4">Student Name</th>
-                      <th className="py-3 px-3 sm:px-4">Class</th>
-                      <th className="py-3 px-3 sm:px-4">Amount</th>
-                      <th className="py-3 px-3 sm:px-4">Method & Ref</th>
-                      <th className="py-3 px-3 sm:px-4">Date</th>
-                      <th className="py-3 px-3 sm:px-4 text-center">Status</th>
-                      <th className="py-3 px-3 sm:px-4 text-center">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredPayments.map((p) => (
-                      <tr key={p.id} className="hover:bg-sky-50/40">
-                        <td className="py-3 px-4 font-mono font-bold text-sky-600">
-                          <span>{p.receiptNumber}</span>
-                          <button className="block mt-1 text-xs text-sky-600" onClick={() => openReceipt(p.id)}>View receipt</button>
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-800">
-                          {p.studentFirstName} {p.studentLastName}
-                          <span className="text-[10px] text-slate-400 block font-normal">
-                            Paid by: {p.paidBy}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-slate-700">
-                          {p.className}
-                        </td>
-                        <td className="py-3 px-4 font-black text-slate-900">
-                          KES {Number(p.amountPaid).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 bg-sky-50 text-sky-700 text-[10px] font-bold rounded-md border border-slate-200">
-                            {p.paymentMethod}
-                          </span>
-                          {(p.mpesaRefCode || p.bankRefNumber) && (
-                            <span className="text-[10px] font-mono text-slate-500 block mt-0.5">
-                              {p.mpesaRefCode || p.bankRefNumber}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-slate-500 text-[11px]">
-                          {new Date(p.paymentDate).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span
-                            className={`px-2.5 py-0.5 text-[10px] font-extrabold rounded-full ${
-                              p.isReversed
-                                ? 'bg-rose-50 border border-rose-200 text-rose-700'
-                                : 'bg-sky-50 border border-sky-200 text-sky-700'
-                            } `}
-                          >
-                            {p.isReversed ? 'REVERSED' : 'VALID'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openReceipt(p.id)}
-                              className="px-2 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors"
-                              title="View / Print Receipt"
-                            >
-                              <Printer className="w-3 h-3 text-sky-600" />{' '}
-                              Receipt
-                            </button>
-                            {!p.isReversed && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReversalModalPayment(p);
-                                  setReversalReason('');
-                                }}
-                                className="px-2 py-1 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-[11px] font-bold rounded-lg flex items-center gap-1 transition-colors"
-                                title="Request Reversal"
-                              >
-                                <RotateCcw className="w-3 h-3" /> Reverse
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-              <span>
-                {ledgerResource.data ? ledgerResource.data.total : '—'} matching
-                payments · Page {ledgerPage + 1}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  className="workspace-button-secondary"
-                  disabled={loadingLedger || ledgerPage === 0}
-                  onClick={() => setLedgerPage((page) => page - 1)}
-                >
-                  Previous payments
-                </button>
-                <button
-                  className="workspace-button-secondary"
-                  disabled={
-                    loadingLedger ||
-                    !ledgerResource.data ||
-                    (ledgerPage + 1) * 25 >= ledgerResource.data.total
-                  }
-                  onClick={() => setLedgerPage((page) => page + 1)}
-                >
-                  Next payments
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 4: REVERSALS APPROVAL QUEUE */}
-        {activeTab === 'reversals' && (
-          <div className="workspace-panel space-y-4 min-w-0">
-            <div className="border-b border-slate-200 pb-3">
-              <h3 className="text-sm font-bold text-slate-800">
-                Pending Payment Reversals Queue ({pendingReversals.length})
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Head Teacher review queue for payment cancellations. Approving a
-                reversal marks the payment invalid and re-adjusts the student
-                billing balance.
-              </p>
-            </div>
-
-            {reversalsResource.error && (
-              <RequestError
-                message={reversalsResource.error}
-                onRetry={reversalsResource.refresh}
-              />
-            )}
-            {reversalsResource.error ? null : loadingReversals ? (
-              <ContentSkeleton layout="cards" rows={4}/>
-            ) : pendingReversals.length === 0 ? (
-              <div className="py-12 text-center text-slate-400">
-                <CheckCircle2 className="w-8 h-8 text-sky-500 mx-auto mb-2 opacity-60" />
-                <p className="font-semibold text-xs text-slate-600">
-                  No pending reversal requests.
-                </p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  All transactions are settled and verified.
-                </p>
-              </div>
-            ) : (
-              <div
-                className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll"
-                role="region"
-                aria-label="Scrollable table"
-                tabIndex={0}
-              >
-                <table className="w-full text-left text-xs min-w-[760px]">
-                  <thead className="bg-sky-50/80 text-sky-900 font-bold uppercase tracking-wider border-b border-slate-200">
-                    <tr>
-                      <th className="py-3 px-3 sm:px-4">Receipt #</th>
-                      <th className="py-3 px-3 sm:px-4">Student</th>
-                      <th className="py-3 px-3 sm:px-4">Amount</th>
-                      <th className="py-3 px-3 sm:px-4">Reversal Reason</th>
-                      <th className="py-3 px-3 sm:px-4">Requested By</th>
-                      <th className="py-3 px-3 sm:px-4 text-center">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {pendingReversals.map((rev) => (
-                      <tr key={rev.reversalId} className="hover:bg-sky-50/40">
-                        <td className="py-3 px-4 font-mono font-bold text-sky-600">
-                          {rev.receiptNumber}
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-800">
-                          {rev.studentFirstName} {rev.studentLastName}
-                          <span className="text-[10px] text-slate-400 block font-normal">
-                            {rev.className}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-black text-rose-600">
-                          KES {Number(rev.amountPaid).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-4 text-slate-700 max-w-xs">
-                          <p className="font-medium text-xs">{rev.reason}</p>
-                        </td>
-                        <td className="py-3 px-4 text-slate-600 text-xs">
-                          <p className="font-semibold">
-                            {rev.requestedByFirstName} {rev.requestedByLastName}
-                          </p>
-                          <p className="text-[10px] text-slate-400">
-                            {new Date(rev.requestedAt).toLocaleDateString()}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          {isHead && rev.requestedById !== authUser.id ? (
-                            <div className="flex items-center justify-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleApproveReversal(rev.reversalId)
-                                }
-                                disabled={
-                                  !!processingReversalId ||
-                                  !isHead ||
-                                  rev.requestedById === authUser.id
-                                }
-                                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                              >
-                                {processingReversalId === rev.reversalId &&
-                                processingReversalAction === 'APPROVE' ? (
-                                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                                ) : (
-                                  <Check className="w-3.5 h-3.5" />
-                                )}
-                                <span>
-                                  {processingReversalId === rev.reversalId &&
-                                  processingReversalAction === 'APPROVE'
-                                    ? 'Approving...'
-                                    : 'Approve Reversal'}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRejectId(rev.reversalId);
-                                  setRejectReason('');
-                                }}
-                                disabled={
-                                  !!processingReversalId ||
-                                  !isHead ||
-                                  rev.requestedById === authUser.id
-                                }
-                                className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
-                              >
-                                {processingReversalId === rev.reversalId &&
-                                processingReversalAction === 'REJECT' ? (
-                                  <div className="w-3.5 h-3.5 border-2 border-slate-600 border-t-transparent rounded-full animate-spin shrink-0" />
-                                ) : (
-                                  <X className="w-3.5 h-3.5" />
-                                )}
-                                <span>
-                                  {processingReversalId === rev.reversalId &&
-                                  processingReversalAction === 'REJECT'
-                                    ? 'Dismissing...'
-                                    : 'Reject with reason'}
-                                </span>
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-slate-500">
-                              Awaiting independent head teacher review
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span>Page {reversalPage + 1}</span>
-              <div className="flex gap-2">
-                <button
-                  className="workspace-button-secondary"
-                  disabled={loadingReversals || !reversalPage}
-                  onClick={() => setReversalPage((p) => p - 1)}
-                >
-                  Previous requests
-                </button>
-                <button
-                  className="workspace-button-secondary"
-                  disabled={
-                    loadingReversals || !reversalsResource.data?.hasMore
-                  }
-                  onClick={() => setReversalPage((p) => p + 1)}
-                >
-                  Next requests
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 5: STUDENT FEE STATEMENTS */}
-        {activeTab === 'statements' && (
-          <div className="space-y-4 min-w-0">
-            <div className="workspace-panel space-y-4 min-w-0">
-              <h3 className="text-sm font-bold text-slate-800">
-                Learner Fee Statement Audit
-              </h3>
-
-              <div className="relative max-w-md">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type="text"
-                  placeholder="Search student by name or KNEC number..."
-                  value={statementStudentQuery}
-                  onChange={(e) => setStatementStudentQuery(e.target.value)}
-                  className="w-full pl-10 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                />
-
-                {statementStudentQuery.trim().length >= 2 && (
-                  <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-sky-200 rounded-lg shadow-xl z-20 overflow-hidden divide-y divide-sky-50 max-h-48 overflow-y-auto">
-                    {studentsList
-                      .filter((s) => {
-                        const q = statementStudentQuery.toLowerCase();
-                        const name =
-                          `${s.student.firstName} ${s.student.lastName}`.toLowerCase();
-                        const knec = (
-                          s.student.assessmentNumber || ''
-                        ).toLowerCase();
-                        return name.includes(q) || knec.includes(q);
-                      })
-                      .slice(0, 6)
-                      .map((item) => (
-                        <div
-                          key={item.student.id}
-                          onClick={() => {
-                            handleSearchStatement(item.student.id);
-                            setStatementStudentQuery('');
-                          }}
-                          className="p-3 hover:bg-sky-50 cursor-pointer flex items-center justify-between transition-colors"
-                        >
-                          <div>
-                            <p className="text-xs font-bold text-slate-800">
-                              {item.student.firstName} {item.student.lastName}
-                            </p>
-                            <p className="text-[10px] text-slate-400 font-mono text-sky-600">
-                              {item.student.assessmentNumber}
-                            </p>
-                          </div>
-                          <span className="text-[10px] font-bold text-sky-700 px-2 py-0.5 bg-sky-50 rounded-md border border-slate-200">
-                            {item.class.name}
-                          </span>
-                        </div>
-                      ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {statementError ? (
-              <RequestError
-                message={statementError}
-                onRetry={() => handleSearchStatement(statementStudentId)}
-              />
-            ) : loadingStatement ? (
-              <ContentSkeleton layout="statement" rows={4}/>
-            ) : statementData ? (
-              <div className="workspace-panel p-3 sm:p-4"><LearnerStatementContent data={statementData} school={statementSchool}/></div>
-            ) : (
-              <div className="p-8 text-center text-slate-400 bg-white rounded-lg border border-slate-200">
-                <p className="text-xs">
-                  Search and select a student above to inspect their statement.
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Reversal Request Modal */}
-        {reversalModalPayment && (
-          <Modal
-            isOpen={!!reversalModalPayment}
-            onClose={() => setReversalModalPayment(null)}
-            title="Request Fee Payment Reversal"
-          >
-            <div className="space-y-4 min-w-0">
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5">
-                <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                <div className="text-xs text-rose-800">
-                  <p className="font-bold">Administrative Approval Required</p>
-                  <p className="mt-0.5">
-                    Submitting this request forwards it to the Head Teacher's
-                    queue. Once approved, the receipt is marked void and the
-                    student's bill balance is restored.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-3 bg-sky-50/50 border border-slate-200 rounded-xl space-y-1 text-xs">
-                <p>
-                  <strong className="text-slate-700">Receipt #:</strong>{' '}
-                  <span className="font-mono text-sky-700 font-bold">
-                    {reversalModalPayment.receiptNumber}
-                  </span>
-                </p>
-                <p>
-                  <strong className="text-slate-700">Learner:</strong>{' '}
-                  {reversalModalPayment.studentFirstName}{' '}
-                  {reversalModalPayment.studentLastName}
-                </p>
-                <p>
-                  <strong className="text-slate-700">Amount Paid:</strong> KES{' '}
-                  {Number(reversalModalPayment.amountPaid).toLocaleString()}
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Reason for Payment Reversal *
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  placeholder="Specify reason (e.g. wrong student credited, bank error, bounced cheque)..."
-                  value={reversalReason}
-                  onChange={(e) => setReversalReason(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-800 outline-none focus:border-rose-500 transition-colors"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setReversalModalPayment(null)}
-                  className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRequestReversal}
-                  disabled={requestingReversal || !reversalReason.trim()}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                >
-                  {requestingReversal && (
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                  )}
-                  {requestingReversal
-                    ? 'Submitting Reversal...'
-                    : 'Submit Reversal Request'}
-                </button>
-              </div>
-            </div>
-          </Modal>
-        )}
-
-        <FeeReceiptModal receipt={receiptModalData} school={statementSchool} onClose={()=>setReceiptModalData(null)}/>
-
+        ))}
       </div>
-    </PageLoadingWrapper>
+
+      {current.loading && <ContentSkeleton layout="table" filters />}
+      {current.error && <RequestError message={current.error} onRetry={current.refresh} />}
+      {period && (
+        <>
+          {section === "ledger" ? (
+            <LedgerPanel period={query} periodFields={periodFields} school={school} />
+          ) : (
+            <div className="workspace-panel grid grid-cols-2 gap-3 sm:grid-cols-[9rem_11rem]">
+              {periodFields}
+            </div>
+          )}
+          {section === "reversals" && (
+            <ReversalsPanel key={query} period={query} canReview={isHead} actorId={actor.id} historyLink={`/finance-audit?view=reversals&${query}`} />
+          )}
+          {section === "checks" && <ReconciliationPanel period={query} />}
+        </>
+      )}
+    </div>
   );
-};
+}

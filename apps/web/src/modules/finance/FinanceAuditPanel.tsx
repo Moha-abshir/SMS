@@ -1,7 +1,9 @@
 import { ContentSkeleton, layoutForPath } from '../../components/ContentSkeleton';
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useApiResource } from "../../hooks/useApiResource";
 import { Modal } from "../../components/Modal";
+import { ReversalHistoryPanel } from "./FinanceReviewPanels";
 import {
   input,
   button,
@@ -17,6 +19,37 @@ import {
   SchoolHeader,
 } from "./FinanceWorkspaceParts";
 export function Audit({ period }: any) {
+  const [params] = useSearchParams();
+  const [decisions, setDecisions] = useState(params.get("view") === "reversals");
+  const [term, setTerm] = useState(() => {
+    const requested = params.get("termNumber");
+    return requested && /^[1-3]$/.test(requested) ? requested : "";
+  });
+  const historyPeriod = term ? `${period}&termNumber=${term}` : period;
+  return (
+    <div className="space-y-3">
+      <div className="workspace-tabs inline-flex" role="group" aria-label="Audit views">
+        <button type="button" className={decisions ? "workspace-button-secondary" : "workspace-button-primary"} aria-pressed={!decisions} onClick={() => setDecisions(false)}>Audit events</button>
+        <button type="button" className={decisions ? "workspace-button-primary" : "workspace-button-secondary"} aria-pressed={decisions} onClick={() => setDecisions(true)}>Reversal decisions</button>
+      </div>
+      {decisions ? (
+        <>
+          <div className="workspace-panel">
+            <Field title="Payment term">
+              <select className="workspace-input w-full sm:max-w-48" value={term} onChange={(event) => setTerm(event.currentTarget.value)}>
+                <option value="">All terms</option>
+                {[1, 2, 3].map((termNumber) => <option key={termNumber} value={termNumber}>Term {termNumber}</option>)}
+              </select>
+            </Field>
+          </div>
+          <ReversalHistoryPanel key={historyPeriod} period={historyPeriod} />
+        </>
+      ) : <AuditEvents period={period} />}
+    </div>
+  );
+}
+
+function AuditEvents({ period }: { period: string }) {
   const [page, setPage] = useState(0),
     [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),

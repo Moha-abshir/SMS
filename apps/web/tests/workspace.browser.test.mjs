@@ -1285,8 +1285,9 @@ async function financeWorkspace(role = 'BURSAR', width = 390) {
     requests.push(url);
     let data = {};
     if (url.pathname.endsWith('/summary')) data = summary;
+    if (url.pathname.endsWith('/current-period')) data = { id: 'term-two', year: 2026, termNumber: 2 };
     if (url.pathname.endsWith('/learners')) data = [learner];
-    if (url.pathname.endsWith('/statement')) data={student:{id:learner.student.id,fullName:'Aisha Finance',className:'Grade 6'},period:{academicYear:Number(url.searchParams.get('academicYear')),termNumber:Number(url.searchParams.get('termNumber'))},account:{billCount:1,expectedAmount:'200.00',paidAmount:'100.00',arrearsBroughtForward:'0.00',advanceBroughtForward:'0.00',outstanding:'100.00',advanceForNextTerm:'0.00'},summary:{totalBalance:100,ledgerReconciles:true},ledger:[],bills:[],payments:[]};
+    if (url.pathname.endsWith('/statement')) data={student:{id:learner.student.id,fullName:'Aisha Finance',className:'Grade 6'},period:{academicYear:Number(url.searchParams.get('academicYear')),termNumber:Number(url.searchParams.get('termNumber')) || null},account:{billCount:1,expectedAmount:'200.00',paidAmount:'100.00',arrearsBroughtForward:'0.00',advanceBroughtForward:'0.00',outstanding:'100.00',advanceForNextTerm:'0.00'},summary:{totalBalance:100,ledgerReconciles:true},ledger:[],bills:[],payments:[]};
     if (url.pathname.endsWith('/billing-preview'))
       data = {
         eligible: 2,
@@ -1298,6 +1299,8 @@ async function financeWorkspace(role = 'BURSAR', width = 390) {
       };
     if (url.pathname.endsWith('/reconciliation'))
       data = { mismatchCount: 0, unlinkedPayments: 0, items: [], limit: 50 };
+    if (url.pathname.endsWith('/reversals/history'))
+      data = { total: 1, items: [{ id: 'decision-fixture', receiptNumber: 'REC-PAST', status: 'REJECTED', reason: 'Wrong learner', decisionReason: 'Receipt verified', requestedBy: 'Bursar Review', decidedBy: 'Head Teacher', decidedAt: '2026-11-22T08:00:00Z' }] };
     if (url.pathname.endsWith('/payments')) {
       const offset = Number(url.searchParams.get('offset') || 0),
         search = url.searchParams.get('search');
@@ -1362,27 +1365,26 @@ for (const width of [390, 768, 1366])
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     try {
+      if (width === 1366) await context.addInitScript(() => localStorage.setItem('sms_theme', 'dark'));
       await page.goto(origin + '/finance');
-      await page
-        .getByRole('heading', { name: 'Internal balance checks', exact: true })
-        .waitFor();
+      await page.getByText('REC-PAGE-0', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('Finance term', { exact: true }).inputValue(), '2');
+      assert.equal(await page.getByRole('button', { name: 'Financial Summary', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Fee Statements', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('main').getByRole('link', { name: 'Record Fee Payment', exact: true }).count(), 0);
+      assert.ok(!requests.some((url) => /\/(summary|reconciliation)$/.test(url.pathname)));
       if (process.env.UI_REVIEW_DIR) {
-        await page.getByText('0 bill mismatch(es)', { exact: false }).waitFor();
         await page.screenshot({
           path: `${process.env.UI_REVIEW_DIR}/finance-${width}.png`,
           fullPage: true,
         });
       }
       await page
-        .getByRole('button', { name: 'Payments Ledger', exact: true })
-        .click();
-      await page.getByText('REC-PAGE-0', { exact: true }).waitFor();
-      await page
         .getByRole('button', { name: 'Next payments', exact: true })
         .click();
       await page.getByText('REC-PAGE-25', { exact: true }).waitFor();
       await page
-        .getByPlaceholder('Search receipt #, student, ref code...')
+        .getByRole('searchbox', { name: 'Find payment' })
         .fill('match');
       await page.getByText('REC-MATCH', { exact: true }).waitFor();
       assert(requests.some((url) => url.searchParams.get('offset') === '25'));
@@ -1393,13 +1395,13 @@ for (const width of [390, 768, 1366])
             url.searchParams.get('offset') === '0',
         ),
       );
-      await page.getByLabel('Finance term', { exact: true }).selectOption('2');
+      await page.getByLabel('Finance term', { exact: true }).selectOption('3');
       await page.getByText('REC-MATCH', { exact: true }).waitFor();
       assert(
         requests.some(
           (url) =>
             url.pathname.endsWith('/payments') &&
-            url.searchParams.get('termNumber') === '2',
+            url.searchParams.get('termNumber') === '3',
         ),
       );
       await page.getByRole('button', { name: /Reversals Queue/ }).click();
@@ -1534,7 +1536,7 @@ test('finance has no manual bill generation step', async () => {
       writes.push(route.request().method());
       return route.fulfill({ json: { success: true, data: {} } });
     });
-    await page.goto(origin + '/finance');
+    await page.goto(origin + '/finance?section=checks');
     await page
       .getByRole('heading', { name: 'Internal balance checks', exact: true })
       .waitFor();
@@ -1559,25 +1561,25 @@ test('finance has no manual bill generation step', async () => {
 test('finance failures show retry states without inventing zero balances or missing rates', async () => {
   const { context, page } = await financeWorkspace();
   try {
-    const pattern = '**/api/finance/summary?*';
+    const pattern = '**/api/finance/reconciliation?*';
     await page.route(pattern, (route) =>
       route.fulfill({
         status: 503,
         contentType: 'application/json',
         body: JSON.stringify({
           success: false,
-          message: 'Finance summary temporarily unavailable',
+          message: 'Internal balance checks temporarily unavailable',
         }),
       }),
     );
-    await page.goto(origin + '/finance');
+    await page.goto(origin + '/finance?section=checks');
     await page
-      .getByText('Finance summary temporarily unavailable', { exact: true })
+      .getByText('Internal balance checks temporarily unavailable', { exact: true })
       .waitFor();
     assert.equal(await page.getByText('Collected', { exact: true }).count(), 0);
     await page.unroute(pattern);
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
-    await page.getByText('Collected', { exact: true }).waitFor();
+    await page.getByText('0 bill mismatch(es)', { exact: false }).waitFor();
     await page.route(/\/api\/fee-structures(?:\?.*)?$/, (route) =>
       route.fulfill({
         status: 503,
@@ -2228,7 +2230,7 @@ for (const width of [390, 768, 1366])
             fullPage: true,
           });
         await page
-          .getByRole("button", { name: /^Statement/ })
+          .getByRole("button", { name: /^Statement(?: for .+)?$/ })
           .filter({ visible: true })
           .first()
           .click();
@@ -2357,7 +2359,7 @@ for (const width of [390, 768, 1366])
 test("finance history preserves the selected accounting period", async () => {
   const { context, page, requests } = await financeWorkspace("BURSAR", 390);
   try {
-    await page.goto(origin + "/finance?academicYear=2025&termNumber=2");
+    await page.goto(origin + "/finance?section=checks&academicYear=2025&termNumber=2");
     await page
       .getByRole("heading", { name: "Internal balance checks", exact: true })
       .waitFor();
@@ -2381,6 +2383,79 @@ test("finance history preserves the selected accounting period", async () => {
           url.searchParams.get("termNumber") === "2",
       ),
     );
+    await page.getByRole("button", { name: "Reversals Queue", exact: true }).click();
+    await page.getByRole("link", { name: "Reversal decision history" }).click();
+    await page.getByText("REC-PAST", { exact: true }).waitFor();
+    assert.match(page.url(), /\/finance-audit\?view=reversals/);
+    assert.equal(await page.getByRole("combobox", { name: "Payment term" }).inputValue(), "2");
+    assert.ok(requests.some((url) =>
+      url.pathname.endsWith("/reversals/history") &&
+      url.searchParams.get("academicYear") === "2025" &&
+      url.searchParams.get("termNumber") === "2"
+    ));
+  } finally {
+    await context.close();
+  }
+});
+
+test("learner balances opens historical statements in the selected term", async () => {
+  const { context, page, requests } = await financeWorkspace("BURSAR", 390);
+  try {
+    await page.goto(origin + "/learner-balances");
+    await page.getByRole("button", { name: "Statement history", exact: true }).click();
+    await page.getByRole("combobox", { name: "Statement term", exact: true }).selectOption("1");
+    await page.getByRole("searchbox", { name: "Find learner", exact: true }).fill("Aisha");
+    await page.getByRole("list", { name: "Matching learners" }).getByRole("button", { name: /Aisha Finance/ }).click();
+    const statement = page.getByRole("dialog", { name: "Learner fee statement" });
+    await statement.getByRole("heading", { name: "Aisha Finance" }).waitFor();
+    assert.ok(requests.some((url) =>
+      url.pathname.endsWith("/statement") && url.searchParams.get("termNumber") === "1"
+    ));
+  } finally {
+    await context.close();
+  }
+});
+
+test("finance ledger opens a receipt and submits a reversal for independent review", async () => {
+  const { context, page } = await financeWorkspace("BURSAR", 390);
+  const writes = [];
+  try {
+    await page.route("**/api/finance/receipts/payment-0", (route) => route.fulfill({
+      json: { success: true, data: { receiptNumber: "REC-PAGE-0", studentName: "Aisha Finance", paymentDate: "2026-11-22T08:00:00Z", amountPaid: "100.00", paymentMethod: "CASH" } },
+    }));
+    await page.route("**/api/finance/reversals", (route) => {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { success: true, data: {} } });
+    });
+    await page.goto(origin + "/finance");
+    await page.getByRole("button", { name: "View receipt", exact: true }).click();
+    const receipt = page.getByRole("dialog", { name: "Official Fee Payment Receipt" });
+    await receipt.getByText("REC-PAGE-0", { exact: true }).waitFor();
+    await receipt.getByRole("button", { name: "Close dialog", exact: true }).click();
+    await page.getByRole("button", { name: "Request reversal", exact: true }).click();
+    await page.getByRole("textbox", { name: "Reason for reversal", exact: true }).fill("Wrong learner");
+    await page.getByRole("button", { name: "Submit reversal request", exact: true }).click();
+    await page.getByText("Reversal requested for Head Teacher review.", { exact: true }).waitFor();
+    assert.deepEqual(writes, [{ paymentId: "payment-0", reason: "Wrong learner" }]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("finance reversal approval requires a separate Head Teacher decision", async () => {
+  const { context, page } = await financeWorkspace("HEAD_TEACHER", 768);
+  const writes = [];
+  try {
+    await page.route("**/api/finance/reversals/reversal-fixture/approve", (route) => {
+      writes.push(route.request().method());
+      return route.fulfill({ json: { success: true, data: {} } });
+    });
+    await page.goto(origin + "/finance?section=reversals");
+    await page.getByRole("button", { name: "Approve Reversal", exact: true }).click();
+    assert.deepEqual(writes, []);
+    await page.getByRole("button", { name: "Confirm reversal approval", exact: true }).click();
+    await page.getByText("Reversal approved.", { exact: true }).waitFor();
+    assert.deepEqual(writes, ["PUT"]);
   } finally {
     await context.close();
   }
@@ -2402,7 +2477,7 @@ test('current fee balances and statements need no billing controls', async () =>
     );
     assert.equal(await page.getByText(/Bill pending/).count(), 0);
     await page
-      .getByRole('button', { name: /^Statement/ })
+      .getByRole('button', { name: /^Statement(?: for .+)?$/ })
       .filter({ visible: true })
       .first()
       .click();

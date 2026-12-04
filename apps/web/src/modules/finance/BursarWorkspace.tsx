@@ -5,7 +5,7 @@ import {
 import React, { useEffect, useState } from "react";
 import { useApiResource } from "../../hooks/useApiResource";
 import { WorkspaceHeader } from "../../components/WorkspaceHeader";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { BarChart3, CalendarCheck, Users, Wallet } from "lucide-react";
 import {
   Dashboard,
@@ -36,6 +36,8 @@ const loadingLayouts: Record<Page, SkeletonLayout> = {
   audit: "audit",
 };
 export function BursarWorkspace({ page }: { page: Page }) {
+  const [params] = useSearchParams();
+  const auditYear = page === "audit" ? Number(params.get("academicYear")) : 0;
   const options = useApiResource<Options>(
     page === "outstanding" ? null : "/api/bursar/options",
     (v) =>
@@ -50,14 +52,15 @@ export function BursarWorkspace({ page }: { page: Page }) {
     if (options.data && !ready) {
       const current = options.data.terms.find((t) => t.isCurrent);
       setYear(
-        options.data.school?.currentAcademicYear ||
+        (Number.isInteger(auditYear) && auditYear >= 2000 && auditYear <= 2200 ? auditYear : 0) ||
+          options.data.school?.currentAcademicYear ||
           current?.year ||
           new Date().getFullYear(),
       );
       setTerm(current ? String(current.termNumber) : "");
       setReady(true);
     }
-  }, [options.data, ready]);
+  }, [options.data, ready, auditYear]);
   const period = `academicYear=${year}${term ? `&termNumber=${term}` : ""}`;
   const names: Record<Page, string> = {
     dashboard: "Finance Dashboard",

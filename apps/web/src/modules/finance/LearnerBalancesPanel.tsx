@@ -10,7 +10,6 @@ import {
   Users,
 } from "lucide-react";
 import { useApiResource } from "../../hooks/useApiResource";
-import { Modal } from "../../components/Modal";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { RequestError } from "../../components/RequestError";
 import {
@@ -20,7 +19,7 @@ import {
   fmt,
   type Options,
 } from "./FinanceWorkspaceParts";
-import { LearnerStatementContent } from "./LearnerStatementContent";
+import { Statement, StatementHistoryPanel } from "./StatementHistoryPanel";
 import {
   CarryForwardDialog,
   FeeCarryForwardPanel,
@@ -51,7 +50,7 @@ export function Balances({
     [min, setMin] = useState(""),
     [max, setMax] = useState(""),
     [expanded, setExpanded] = useState(false),
-    [section, setSection] = useState<"accounts" | "carry">("accounts"),
+    [section, setSection] = useState<"accounts" | "carry" | "history">("accounts"),
     [student, setStudent] = useState<string | null>(null),
     [carry, setCarry] = useState<any>(null),
     [revision, setRevision] = useState(0);
@@ -135,6 +134,7 @@ export function Balances({
                     : "Carry-forward requests",
                   Forward,
                 ],
+                ["history", "Statement history", FileText],
               ] as const
             ).map(([value, label, Icon]) => (
               <button
@@ -437,6 +437,9 @@ export function Balances({
           changed={refresh}
         />
       )}
+      {current.data && section === "history" && (
+        <StatementHistoryPanel options={options} currentYear={current.data.year} />
+      )}
       {current.data && section === "carry" && (
         <FeeCarryForwardPanel
           revision={revision}
@@ -445,31 +448,5 @@ export function Balances({
         />
       )}
     </div>
-  );
-}
-function Statement({ student, period, school, close }: any) {
-  const r = useApiResource<any>(
-    `/api/finance/students/${student}/statement?${period}`,
-    (v) =>
-      Array.isArray((v as any)?.ledger) &&
-      Boolean((v as any)?.account) &&
-      (v as any)?.student?.id === student &&
-      (v as any)?.period?.academicYear ===
-        Number(new URLSearchParams(period).get("academicYear")) &&
-      (v as any)?.period?.termNumber ===
-        Number(new URLSearchParams(period).get("termNumber")),
-  );
-  return (
-    <Modal
-      isOpen
-      onClose={close}
-      title="Learner fee statement"
-      compact
-      maxWidth="max-w-5xl"
-    >
-      <State resource={r} skeleton={<ContentSkeleton layout="statement" />}>
-        {r.data && <LearnerStatementContent data={r.data} school={school} />}
-      </State>
-    </Modal>
   );
 }
