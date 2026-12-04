@@ -1,3 +1,4 @@
+import { seedReversedReceipt } from "./helpers/legacyFeeHistory.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -377,16 +378,11 @@ test(
             .select()
             .from(schema.feePayments)
             .where(schema.eq(schema.feePayments.studentId, learner.id));
-          const reversal = await FinanceService.requestReversal(
-            payment.id,
-            "Incorrect learner payment",
-            user.id,
-          );
-          await FinanceService.approveReversal(
-            reversal.id,
-            head.id,
-            "HEAD_TEACHER",
-          );
+          await seedReversedReceipt(payment.id, user.id, head.id);
+          await db.update(schema.studentBills).set({ paidAmount: "0.00", balance: "100.00" })
+            .where(schema.eq(schema.studentBills.id, payment.billId!));
+          assert.equal((await FinanceService.getReceipt(payment.id)).isReversed, true);
+          assert.equal((await S.report(f)).collections, "0.00");
           const corrected = await FinanceService.getStudentStatement(
             learner.id,
             f,

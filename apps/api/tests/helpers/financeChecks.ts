@@ -116,63 +116,6 @@ export async function financeChecks(f: {
       ),
     /request key/,
   );
-  // Request, decision and balance updates are atomic; rejected requests are retained.
-  const request = await FinanceService.requestReversal(
-    first.id,
-    'Wrong allocation',
-    teacherId,
-  );
-  await assert.rejects(
-    () => FinanceService.approveReversal(request.id, headId, 'BURSAR'),
-    /Only the Head/,
-  );
-  await assert.rejects(
-    () => FinanceService.approveReversal(request.id, teacherId, 'HEAD_TEACHER'),
-    /own reversal/,
-  );
-  await FinanceService.rejectReversal(
-    request.id,
-    headId,
-    'Verified against payment record',
-    'HEAD_TEACHER',
-  );
-  const [rejected] = await db
-    .select()
-    .from(s.paymentReversals)
-    .where(s.eq(s.paymentReversals.id, request.id));
-  assert.equal(rejected.rejectedById, headId);
-  assert.equal(rejected.decisionReason, 'Verified against payment record');
-  assert(rejected.decidedAt);
-  assert(
-    !(
-      await FinanceService.getPendingReversals(term.year, term.termNumber)
-    ).some((r) => r.reversalId === request.id),
-  );
-  assert(
-    (
-      await FinanceService.reversalHistory(term.year, term.termNumber)
-    ).items.some((r) => r.id === request.id),
-  );
-  const second = await FinanceService.requestReversal(
-    first.id,
-    'Second reviewed request',
-    teacherId,
-  );
-  const race = await Promise.allSettled([
-    FinanceService.approveReversal(second.id, headId, 'HEAD_TEACHER'),
-    FinanceService.rejectReversal(
-      second.id,
-      headId,
-      'Not approved',
-      'HEAD_TEACHER',
-    ),
-  ]);
-  assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
-  const [decided] = await db
-    .select()
-    .from(s.paymentReversals)
-    .where(s.eq(s.paymentReversals.id, second.id));
-  assert(Boolean(decided.approvedById) !== Boolean(decided.rejectedById));
   const [consistent] = await db
     .select()
     .from(s.studentBills)

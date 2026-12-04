@@ -1,3 +1,4 @@
+import { seedReversedReceipt } from "./helpers/legacyFeeHistory.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -386,17 +387,15 @@ test(
         },
       );
       await t.test(
-        "reversing one child receipt restores its allocations without changing siblings",
+        "historical reversed receipts preserve allocations and sibling balances",
         async () => {
           const receipt = family.receipts.find(
             (r: any) => r.studentId === children[0].id,
           )!;
-          const request = await F.requestReversal(
-            receipt.id,
-            "Wrong amount",
-            bursar.id,
-          );
-          await F.approveReversal(request.id, head.id, "HEAD_TEACHER");
+          await seedReversedReceipt(receipt.id, bursar.id, head.id);
+          await db.update(s.studentBills).set({ paidAmount: "4000.00", balance: "3000.00" })
+            .where(s.eq(s.studentBills.id, aCurrent.id));
+          assert.equal((await F.getReceipt(receipt.id)).isReversed, true);
           const rows = await balances();
           assert.equal(
             rows.find((b) => b.id === aCurrent.id)!.balance,

@@ -51,7 +51,7 @@ export class CurrentFeesService {
           sql`,`,
         )})`
       : sql``;
-    // Use the same bill lock order as payments/reversals. Re-read amounts after locks.
+    // Use the same bill lock order as payment recording. Re-read amounts after locks.
     await tx.execute(
       sql`SELECT id FROM student_bills WHERE term_id=${term.id}::uuid AND deleted_at IS NULL ${scope} ORDER BY id FOR UPDATE`,
     );

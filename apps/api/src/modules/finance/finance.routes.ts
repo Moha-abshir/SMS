@@ -224,13 +224,6 @@ router.get('/payments', authorizePermission('finance:view'), FinanceController.g
 router.post('/payments', authorizePermission('finance:record_payment'), FinanceController.recordPayment);
 
 router.get('/reconciliation', authorizePermission('finance:view'), FinanceController.reconciliation);
-router.get('/reversals/history', authorizePermission('finance:view'), FinanceController.reversalHistory);
-
-// Payment reversals queue
-router.get('/reversals/pending', authorizePermission('finance:view'), FinanceController.getPendingReversals);
-router.post('/reversals', authorizePermission('finance:record_payment'), FinanceController.requestReversal);
-router.put('/reversals/:id/approve', authorizePermission('finance:reversal_approve'), FinanceController.approveReversal);
-router.put('/reversals/:id/reject', authorizePermission('finance:reversal_approve'), FinanceController.rejectReversal);
 
 // Student statement
 router.get('/students/:studentId/statement', authorizePermission('finance:view'), FinanceController.getStudentStatement);

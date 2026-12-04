@@ -1,18 +1,17 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Receipt, RotateCcw, ShieldCheck } from "lucide-react";
+import { Receipt, ShieldCheck } from "lucide-react";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { RequestError } from "../../components/RequestError";
 import { WorkspaceHeader } from "../../components/WorkspaceHeader";
 import { useApiResource } from "../../hooks/useApiResource";
 import { getPublicSettings } from "../../lib/publicSettings";
 import { LedgerPanel } from "./PaymentLedgerPanel";
-import { ReconciliationPanel, ReversalsPanel } from "./FinanceReviewPanels";
+import { ReconciliationPanel } from "./FinanceReviewPanels";
 import { Field } from "./FinanceWorkspaceParts";
 
 const sections = [
   ["ledger", "Payments Ledger", Receipt],
-  ["reversals", "Reversals Queue", RotateCcw],
   ["checks", "Balance checks", ShieldCheck],
 ] as const;
 type Section = (typeof sections)[number][0];
@@ -28,8 +27,7 @@ export function FinancialManagementView() {
   const [params] = useSearchParams();
   const initialSection = params.get("section");
   const [section, setSection] = useState<Section>(
-    () => sections.find(([id]) => id === initialSection)?.[0] ??
-      (initialSection === "history" ? "reversals" : "ledger"),
+    () => sections.find(([id]) => id === initialSection)?.[0] ?? "ledger",
   );
   const [selected, setSelected] = useState<AccountingPeriod | null>(() => {
     const year = Number(params.get("academicYear"));
@@ -59,8 +57,6 @@ export function FinancialManagementView() {
     academicYear: String(period.year),
     ...(period.term ? { termNumber: period.term } : {}),
   }).toString() : "";
-  const actor = JSON.parse(localStorage.getItem("auth_user") || "{}");
-  const isHead = (actor.roleName || actor.role) === "HEAD_TEACHER";
   const periodFields = period && (
     <>
       <Field title="Academic year">
@@ -101,10 +97,10 @@ export function FinancialManagementView() {
       <WorkspaceHeader
         icon={Receipt}
         title="Financial Management"
-        description="Find payments, reprint receipts, and review payment corrections."
+        description="Find payments, reprint receipts, and check fee balances."
       />
 
-      <div role="group" aria-label="Finance sections" className="workspace-tabs grid grid-cols-3 !overflow-visible sm:flex sm:flex-wrap">
+      <div role="group" aria-label="Finance sections" className="workspace-tabs grid grid-cols-2 !overflow-visible sm:flex sm:flex-wrap">
         {sections.map(([id, label, Icon]) => (
           <button
             key={id}
@@ -132,9 +128,6 @@ export function FinancialManagementView() {
             <div className="workspace-panel grid grid-cols-2 gap-3 sm:grid-cols-[9rem_11rem]">
               {periodFields}
             </div>
-          )}
-          {section === "reversals" && (
-            <ReversalsPanel key={query} period={query} canReview={isHead} actorId={actor.id} historyLink={`/finance-audit?view=reversals&${query}`} />
           )}
           {section === "checks" && <ReconciliationPanel period={query} />}
         </>

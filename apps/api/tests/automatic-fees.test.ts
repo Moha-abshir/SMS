@@ -217,34 +217,16 @@ test(
         },
       );
       await t.test(
-        "automatic fee synchronization and a split receipt reversal use consistent locks",
+        "automatic fee synchronization and payment recording use consistent locks",
         async () => {
-          const [requester] = await db
-            .insert(s.users)
-            .values({
-              roleId: role.id,
-              email: "requester" + suffix + "@example.test",
-              firstName: "Bursar",
-              lastName: "Auto",
-              passwordHash: "fixture",
-              nationalId: "b" + suffix,
-              phoneNumber: "b" + suffix,
-            })
-            .returning();
-          const payment = await pay("100", terms[1].id);
-          const request = await F.requestReversal(
-            String(payment.receipts[0].id),
-            "Correction",
-            requester.id,
-          );
           await Promise.all([
             C.synchronize(head.id),
-            F.approveReversal(request.id, head.id, "HEAD_TEACHER"),
+            pay("100", terms[1].id),
           ]);
           const ctx = await P.context(parent.id);
           assert.equal(
             ctx.children.find((c: any) => c.id === children[0].id)?.maxPayable,
-            "8000.00",
+            "7900.00",
           );
         },
       );
@@ -287,7 +269,7 @@ test(
           );
           const ctx = await P.context(parent.id);
           const a = ctx.children.find((c: any) => c.id === children[0].id)!;
-          assert.equal(a.previousBalance, "8000.00");
+          assert.equal(a.previousBalance, "7900.00");
           assert.equal(a.currentBalance, "9500.00");
         },
       );

@@ -143,7 +143,7 @@ export class FeeDeferralsService {
       throw new FinanceValidationError("Select each balance once.");
 
     return db.transaction(async (tx) => {
-      // Shared with payments, reversals, term changes and individual carry-forward decisions.
+      // Shared with payments, term changes and individual carry-forward decisions.
       await CurrentFeesService.lock(tx);
       const term = await currentFinanceTerm(tx, true);
       const learners = new Set(

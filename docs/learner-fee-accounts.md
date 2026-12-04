@@ -36,7 +36,7 @@ Permission does not waive debt, create another charge, move a receipt or count a
 - Bill locks, amount caps and guardian checks protect against simultaneous payments, overpayments and cross-parent assignments. Database round trips stay constant as siblings are added to a batch; inserts are batched.
 - Retrying an uncertain result uses the original key. Changing parent, term, amounts, method or reference requires reviewing history first. The browser journal stores only a fingerprint/key, not private form data. An unresolved payment from the former entry form also requires review.
 - Mismatched/missing receipt data cannot silently confirm a payment. The original server result remains recoverable without creating new receipts.
-- A Head Teacher-approved reversal restores all bill portions allocated by that child's receipt. Sibling receipts remain unchanged. Reversed receipts retain their allocation history.
+- New fee payment reversals are unavailable. Historically reversed receipts retain their allocation history and their effect on learner balances and statements.
 - Internal reconciliation and the read-only audit script include allocation rows, while older receipts without allocation rows retain their original bill link. Actual bank/M-Pesa/cash settlement reconciliation remains separate.
 - Existing historical overpayments remain visible as historical credits in statements and reduce the account balance. Historical credits cover the oldest positive bill portions before allocating new cash or requesting carry permission. No new excess payment is accepted, and no fictitious refund/transfer is inserted.
 

@@ -1,3 +1,4 @@
+import { seedReversedReceipt } from "./helpers/legacyFeeHistory.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -309,18 +310,11 @@ test(
         },
       );
       await t.test(
-        "reversing a prior receipt recalculates subsequent carry-forward without duplicate transfers",
+        "historically reversed receipts are excluded from carry-forward",
         async () => {
-          const reversal = await FinanceService.requestReversal(
-            overpayment.id,
-            "Payment assigned to the wrong learner",
-            bursar.id,
-          );
-          await FinanceService.approveReversal(
-            reversal.id,
-            head.id,
-            "HEAD_TEACHER",
-          );
+          await seedReversedReceipt(overpayment.id, bursar.id, head.id);
+          await db.update(s.studentBills).set({ paidAmount: "0.00", balance: "6000.00" })
+            .where(s.eq(s.studentBills.id, overpayment.billId!));
           const before = (await db.select().from(s.feePayments)).length;
           for (let i = 0; i < 2; i++) {
             const statement = await FinanceService.getStudentStatement(

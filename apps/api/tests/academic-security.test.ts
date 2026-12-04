@@ -86,17 +86,12 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     assert.notEqual(payments[0].receiptNumber, payments[1].receiptNumber);
     const [bill] = await db.select().from(schema.studentBills).where(schema.eq(schema.studentBills.id, payments[0].billId!));
     assert.equal(Number(bill.paidAmount), 30);
-    const reversal = await FinanceService.requestReversal(payments[0].id, 'Test', teacher.id);
-    const reversed = await Promise.allSettled([1,2].map(() => FinanceService.approveReversal(reversal.id, outsider.id, 'HEAD_TEACHER')));
-    assert.equal(reversed.filter(r => r.status === 'fulfilled').length, 1);
-    const [afterReversal] = await db.select().from(schema.studentBills).where(schema.eq(schema.studentBills.id, bill.id));
-    assert.equal(Number(afterReversal.paidAmount), 20);
     const referenced = { ...paymentInput, requestKey:randomUUID(), amountPaid: 50, paymentMethod: 'MANUAL_MPESA' as const, mpesaRefCode: `REF${suffix}` };
     const retried = await Promise.all([1,2].map(() => FinanceService.recordPayment(referenced, teacher.id)));
     assert.equal(retried[0].id, retried[1].id);
     await assert.rejects(() => FinanceService.recordPayment({ ...referenced, requestKey:randomUUID(), amountPaid: 51 }, teacher.id), /reference/);
     const [afterRetry] = await db.select().from(schema.studentBills).where(schema.eq(schema.studentBills.id, bill.id));
-    assert.equal(Number(afterRetry.paidAmount), 70);
+    assert.equal(Number(afterRetry.paidAmount), 80);
 
     const outsiderOverview = await MarkSubmissionsService.getClassesReviewOverview(exam.id, other);
     assert.equal(outsiderOverview.length, 0);
@@ -142,11 +137,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
       const denied = await fetch(`http://127.0.0.1:${port}/api/mark-submissions/${sub.id}/scores`, { headers: { authorization: `Bearer ${token}` } });
       assert.equal(denied.status, 403);
-      const bursarToken=jwt.sign({...other,roleName:'BURSAR',email:outsider.email,tokenVersion:1,permissions:['*','finance:reversal_approve']},env.JWT_SECRET,{expiresIn:'5m'});
-      for(const path of [`/api/finance/reversals/${reversal.id}/approve`]){
-        const reply=await fetch(`http://127.0.0.1:${port}${path}`,{method:'PUT',headers:{authorization:`Bearer ${bursarToken}`,'content-type':'application/json'},body:JSON.stringify({})});
-        assert.equal(reply.status,403,path);await reply.json();
-      }
+      const bursarToken=jwt.sign({...other,roleName:'BURSAR',email:outsider.email,tokenVersion:1,permissions:['*']},env.JWT_SECRET,{expiresIn:'5m'});
       // Old wildcard/edit claims must not let a bursar change school charges.
       for(const path of ['/api/fee-structures/batch', `/api/fee-structures/${sub.id}`]) {
         const reply=await fetch(`http://127.0.0.1:${port}${path}`,{method:'PUT',headers:{authorization:`Bearer ${bursarToken}`,'content-type':'application/json'},body:JSON.stringify(path.endsWith('/batch')?{updates:[{id:sub.id,totalAmount:'1.00'}]}:{totalAmount:'1.00'})});
@@ -159,6 +150,22 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       assert.equal(currentMatrix.status,200);assert.equal((await currentMatrix.json() as any).data.year,term.year);
       const feeId=configuredFees.find(fee=>fee.levelCategory==='JUNIOR')!.id;
       const headToken=jwt.sign({...other,roleName:'HEAD_TEACHER',email:outsider.email,tokenVersion:1,permissions:[]},env.JWT_SECRET,{expiresIn:'5m'});
+      const oldFinanceToken = jwt.sign({...other,roleName:'HEAD_TEACHER',email:outsider.email,tokenVersion:1,permissions:['*','finance:reversal_approve']},env.JWT_SECRET,{expiresIn:'5m'});
+      const oldReversalPaths = [
+        ['POST', '/api/finance/reversals'],
+        ['GET', '/api/finance/reversals/pending'],
+        ['GET', '/api/finance/reversals/history'],
+        ['PUT', `/api/finance/reversals/${payments[0].id}/approve`],
+        ['PUT', `/api/finance/reversals/${payments[0].id}/reject`],
+      ];
+      for (const [method, path] of oldReversalPaths) {
+        const reply = await fetch(`http://127.0.0.1:${port}${path}`, {
+          method,
+          headers: { authorization: `Bearer ${oldFinanceToken}` },
+        });
+        assert.equal(reply.status, 404, `${method} ${path}`);
+        await reply.text();
+      }
       const headEdit=await fetch(`http://127.0.0.1:${port}/api/fee-structures/${feeId}`,{method:'PUT',headers:{authorization:`Bearer ${headToken}`,'content-type':'application/json'},body:JSON.stringify({totalAmount:'7600.00'})});
       assert.equal(headEdit.status,200);assert.equal((await headEdit.json() as any).data.totalAmount,'7600.00');
       const [preservedBill]=await db.select().from(schema.studentBills).where(schema.eq(schema.studentBills.id,bill.id));

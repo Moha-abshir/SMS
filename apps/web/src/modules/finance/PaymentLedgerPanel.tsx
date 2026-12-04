@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { FileText, RotateCcw } from "lucide-react";
+import { FileText } from "lucide-react";
 import { toast } from "react-toastify";
-import { Modal } from "../../components/Modal";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { useApiResource } from "../../hooks/useApiResource";
 import { apiClient } from "../../lib/apiClient";
@@ -46,10 +45,6 @@ export function LedgerPanel({ period, periodFields, school }: {
   const [pagination, setPagination] = useState({ scope: "", index: 0 });
   const [receipt, setReceipt] = useState<ReceiptProps["receipt"]>(null);
   const [openingReceipt, setOpeningReceipt] = useState<string | null>(null);
-  const [reversal, setReversal] = useState<Payment | null>(null);
-  const [reason, setReason] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search.trim()), 300);
     return () => clearTimeout(timer);
@@ -82,21 +77,6 @@ export function LedgerPanel({ period, periodFields, school }: {
       toast.error("Could not load receipt. Please retry.");
     } finally {
       setOpeningReceipt(null);
-    }
-  }
-
-  async function requestReversal() {
-    if (!reversal || submitting || !reason.trim()) return;
-    setSubmitting(true);
-    try {
-      await apiClient.post("/api/finance/reversals", { paymentId: reversal.id, reason: reason.trim() });
-      toast.success("Reversal requested for Head Teacher review.");
-      setReversal(null);
-      resource.refresh();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Could not submit the reversal request.");
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -158,11 +138,6 @@ export function LedgerPanel({ period, periodFields, school }: {
                     <button type="button" className="workspace-button-secondary !min-h-9" disabled={openingReceipt !== null} onClick={() => openReceipt(payment)}>
                       <FileText className="h-3.5 w-3.5" aria-hidden="true" /> {openingReceipt === payment.id ? "Opening…" : "View receipt"}
                     </button>
-                    {!payment.isReversed && (
-                      <button type="button" className="workspace-button-secondary !min-h-9" onClick={() => { setReason(""); setReversal(payment); }}>
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Request reversal
-                      </button>
-                    )}
                   </div>
                 </li>
               ))}
@@ -180,23 +155,6 @@ export function LedgerPanel({ period, periodFields, school }: {
         </State>
       </div>
 
-      <Modal isOpen={Boolean(reversal)} onClose={() => !submitting && setReversal(null)} title="Request payment reversal">
-        {reversal && (
-          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void requestReversal(); }}>
-            <div className="workspace-panel space-y-1 text-xs">
-              <p className="font-semibold">{reversal.receiptNumber} · {fmt(reversal.amountPaid)}</p>
-              <p>{reversal.studentFirstName} {reversal.studentLastName}</p>
-              <p className="text-slate-600 dark:text-slate-400">The Head Teacher reviews this request before the payment is reversed.</p>
-            </div>
-            <Field title="Reason for reversal">
-              <textarea className="workspace-input w-full" required rows={3} maxLength={2000} value={reason} onChange={(event) => setReason(event.currentTarget.value)} />
-            </Field>
-            <button type="submit" className="workspace-button-primary" disabled={submitting || !reason.trim()}>
-              {submitting ? "Submitting…" : "Submit reversal request"}
-            </button>
-          </form>
-        )}
-      </Modal>
       <FeeReceiptModal receipt={receipt} school={school} onClose={() => setReceipt(null)} />
     </section>
   );
