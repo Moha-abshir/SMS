@@ -8,7 +8,10 @@ export type AccountPeriod = { academicYear: number; termNumber?: number };
  * Previous-term amounts are retained. Configured current fees are payable
  * immediately, including active learners admitted after its stored end date.
  */
-export async function feeAccountProjection(f: AccountPeriod) {
+export async function feeAccountProjection(
+  f: AccountPeriod,
+  reader: Pick<typeof db, "select"> = db,
+) {
   if (
     !Number.isInteger(f.academicYear) ||
     f.academicYear < 2000 ||
@@ -18,7 +21,7 @@ export async function feeAccountProjection(f: AccountPeriod) {
   if (f.termNumber !== undefined && ![1, 2, 3].includes(f.termNumber))
     throw new FinanceValidationError("Choose term 1, 2 or 3.");
   const term = f.termNumber
-    ? await termForFinance(f.academicYear, f.termNumber)
+    ? await termForFinance(f.academicYear, f.termNumber, reader)
     : null;
   const first = f.academicYear * 3 + (f.termNumber || 1),
     last = f.academicYear * 3 + (f.termNumber || 3);

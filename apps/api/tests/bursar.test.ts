@@ -15,6 +15,7 @@ import {
   validateAttachment,
 } from "../src/modules/bursar/bursar.rules.js";
 import { FinanceService } from "../src/modules/finance/finance.service.js";
+import { FeeDeferralsService } from "../src/modules/finance/feeDeferrals.service.js";
 import { setUserSessionCache } from "../src/middleware/auth.js";
 
 test("bursar validation rejects invalid dates, money, missing references and disguised files", () => {
@@ -489,6 +490,8 @@ test(
           });
           assert.equal(overview.classes.find(({ id }) => id === emptyGrade.id)?.learners, 0);
           assert.equal(overview.collected, "200.00");
+          assert.equal(overview.expected, "400.00");
+          assert.equal(overview.missingRates, 0);
 
           const request = { ...f, classId: grade.id, search: "", offset: 0, limit: 25 };
           for (const [paymentStatus, expected] of [
@@ -506,6 +509,71 @@ test(
           const paged = await S.balances({ ...request, paymentStatus: "all", limit: 2, offset: 2 });
           assert.equal(paged.total, 5);
           assert.equal(paged.items.length, 2);
+
+          const [second, third] = await db.insert(schema.academicTerms).values([
+            { year, termNumber: 2, startDate: "2026-05-01", endDate: "2026-08-01" },
+            { year, termNumber: 3, startDate: "2026-09-01", endDate: "2026-12-01" },
+          ]).returning();
+          await db.insert(schema.feeStructures).values([
+            { termId: second.id, classId: grade.id, levelCategory: grade.levelCategory, totalAmount: "200.00" },
+            { termId: third.id, levelCategory: grade.levelCategory, totalAmount: "300.00" },
+          ]);
+          await db.insert(schema.students).values({
+            firstName: "Missing rate", lastName: "Learner", gender: "FEMALE", status: "ACTIVE",
+            classId: emptyGrade.id, primaryGuardianId: guardian.id, admissionDate: "2025-01-01",
+          });
+          await db.insert(schema.studentBills).values({
+            studentId: learners[0].id, termId: second.id, title: "Term 2 fees",
+            billedAmount: "200.00", waiverAmount: "60.00", netAmount: "140.00", balance: "140.00",
+          });
+          const approval = {
+            amount: "100.00", approvedAmount: "100.00", requestedById: user.id,
+            untilYear: year, untilTerm: 2, status: "APPROVED",
+          };
+          await db.insert(schema.feeDeferrals).values([
+            { ...approval, studentId: learners[2].id, termId: currentTerm.id },
+            { ...approval, studentId: learners[2].id, termId: currentTerm.id, approvedAmount: "75.00" },
+            { ...approval, studentId: learners[3].id, termId: currentTerm.id, status: "PENDING" },
+            { ...approval, studentId: learners[0].id, termId: currentTerm.id },
+            { ...approval, studentId: learners[1].id, termId: priorTerm.id },
+            { ...approval, studentId: learners[0].id, termId: second.id, untilTerm: 3 },
+          ]);
+          const term1Incoming = await FeeDeferralsService.incoming(currentTerm, 25, 0);
+          assert.deepEqual(term1Incoming, { items: [], total: 0 });
+
+          await db.update(schema.academicTerms).set({ isCurrent: false }).where(schema.eq(schema.academicTerms.id, currentTerm.id));
+          await db.update(schema.academicTerms).set({ isCurrent: true }).where(schema.eq(schema.academicTerms.id, second.id));
+          await db.insert(schema.feePayments).values({
+            studentId: learners[2].id, billId: bills[2].id, receiptNumber: `OUT-T2-${suffix}`,
+            amountPaid: "40.00", paymentMethod: "CASH", paidBy: guardian.fullName,
+            academicYear: year, termNumber: 2, recordedById: user.id,
+          });
+          await db.update(schema.studentBills).set({ paidAmount: "40.00", balance: "60.00" })
+            .where(schema.eq(schema.studentBills.id, bills[2].id));
+          const term2Overview = await S.outstandingClasses({ academicYear: year, termNumber: 2 });
+          assert.equal(term2Overview.expected, "940.00");
+          assert.equal(term2Overview.collected, "40.00");
+          assert.equal(term2Overview.missingRates, 1);
+          assert.deepEqual(await FeeDeferralsService.incoming(second, 25, 0), {
+            total: 1,
+            items: [{
+              id: learners[2].id, learnerName: "Unpaid Learner", className: grade.name,
+              approvedAmount: "100.00", remainingAmount: "60.00",
+            }],
+          });
+          assert.deepEqual(await FeeDeferralsService.incoming(second, 25, 25), { total: 1, items: [] });
+
+          await db.update(schema.academicTerms).set({ isCurrent: false }).where(schema.eq(schema.academicTerms.id, second.id));
+          await db.update(schema.academicTerms).set({ isCurrent: true }).where(schema.eq(schema.academicTerms.id, third.id));
+          const term3Overview = await S.outstandingClasses({ academicYear: year, termNumber: 3 });
+          assert.equal(term3Overview.expected, "1800.00");
+          assert.equal(term3Overview.missingRates, 0);
+          const term3Incoming = await FeeDeferralsService.incoming(third, 25, 0);
+          assert.equal(term3Incoming.total, 1);
+          assert.deepEqual(term3Incoming.items, [{
+            id: learners[0].id, learnerName: "Full Learner", className: grade.name,
+            approvedAmount: "100.00", remainingAmount: "100.00",
+          }]);
         },
       );
       await t.test(
@@ -558,9 +626,21 @@ test(
           assert.equal(res.status, 400);
           const classesUrl = `http://127.0.0.1:${port}/api/bursar/outstanding-fees/classes`;
           for (const [roleName, expected] of [["BURSAR", 200], ["HEAD_TEACHER", 200], ["TEACHER", 403]] as const) {
-            res = await fetch(classesUrl, { headers: { Authorization: `Bearer ${token(roleName)}` } });
+            res = await fetch(`${classesUrl}?termNumber=1`, { headers: { Authorization: `Bearer ${token(roleName)}` } });
             assert.equal(res.status, expected);
+            if (res.ok) {
+              const { data } = await res.json() as any;
+              assert.equal(data.period.termNumber, 3);
+              assert.equal(data.expected, "1800.00");
+            }
           }
+          const carryUrl = `http://127.0.0.1:${port}/api/bursar/outstanding-fees/carry-forward`;
+          const bursarHeaders = { Authorization: `Bearer ${token("BURSAR")}` };
+          res = await fetch(carryUrl, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          assert.equal((await res.json() as any).data.total, 1);
+          res = await fetch(`${carryUrl}?currentTermId=${randomUUID()}`, { headers: bursarHeaders });
+          assert.equal(res.status, 400);
           res = await fetch(`${classesUrl}/${randomUUID()}?paymentStatus=invalid`, {
             headers: { Authorization: `Bearer ${token("BURSAR")}` },
           });

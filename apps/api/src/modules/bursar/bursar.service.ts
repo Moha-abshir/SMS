@@ -45,10 +45,10 @@ export class BursarService {
     ]);
     return { classes, categories, terms, school: settings[0] || null };
   }
-  static async outstandingClasses(f: Period) {
-    const { base } = await feeAccountProjection(f);
-    const classes = await db.execute(sql`${base}, classified AS (
-      SELECT "classId", paid, ${paymentStatus} AS status
+  static async outstandingClasses(f: Period, reader: Pick<typeof db, "select" | "execute"> = db) {
+    const { base } = await feeAccountProjection(f, reader);
+    const classes = await reader.execute(sql`${base}, classified AS (
+      SELECT "classId", paid, expected, ${paymentStatus} AS status
       FROM accounts WHERE "activeLearner"
     ), class_totals AS (
       SELECT "classId", count(*)::int AS learners,
@@ -57,7 +57,9 @@ export class BursarService {
         count(*) FILTER (WHERE status = 'unpaid')::int AS unpaid,
         count(*) FILTER (WHERE status = 'review')::int AS review,
         count(*) FILTER (WHERE paid > 0)::int AS "withPayment",
-        sum(paid) AS collected
+        sum(paid) AS collected,
+        sum(expected) AS expected,
+        count(*) FILTER (WHERE expected IS NULL)::int AS "missingRates"
       FROM classified GROUP BY "classId"
     )
     SELECT c.id, c.name, coalesce(t.learners,0) AS learners,
@@ -65,12 +67,16 @@ export class BursarService {
       coalesce(t.unpaid,0) AS unpaid, coalesce(t.review,0) AS review,
       coalesce(t."withPayment",0) AS "withPayment",
       coalesce(t.collected,0)::text AS collected,
-      (coalesce(sum(t.collected) OVER (),0))::text AS "schoolCollected"
+      coalesce(sum(t.collected) OVER (),0)::text AS "schoolCollected",
+      coalesce(sum(t.expected) OVER (),0)::text AS "schoolExpected",
+      coalesce(sum(t."missingRates") OVER (),0)::int AS "schoolMissingRates"
     FROM classes c LEFT JOIN class_totals t ON t."classId" = c.id
     WHERE c.deleted_at IS NULL ORDER BY c.numeric_order,c.name,c.id`);
     return {
       collected: classes[0]?.schoolCollected ?? "0",
-      classes: classes.map(({ schoolCollected, ...row }) => row),
+      expected: classes[0]?.schoolExpected ?? "0",
+      missingRates: classes[0]?.schoolMissingRates ?? 0,
+      classes: classes.map(({ schoolCollected, schoolExpected, schoolMissingRates, ...row }) => row),
     };
   }
 
@@ -86,9 +92,10 @@ export class BursarService {
       outstanding?: string;
       paymentStatus?: ClassPaymentStatus;
     },
+    reader: Pick<typeof db, "select" | "execute"> = db,
   ) {
     const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
-    const {base} = await feeAccountProjection(f);
+    const {base} = await feeAccountProjection(f, reader);
     const where = sql`WHERE true
       ${f.classId ? sql`AND "classId"=${f.classId}::uuid` : sql``}
       ${f.paymentStatus ? sql`AND "activeLearner"` : sql``}
@@ -99,10 +106,10 @@ export class BursarService {
       ${f.minBalance !== undefined ? sql`AND outstanding::numeric>=${money(cents(f.minBalance,true))}::numeric` : sql``}
       ${f.maxBalance !== undefined ? sql`AND outstanding::numeric<=${money(cents(f.maxBalance,true))}::numeric` : sql``}`;
     const [items, total] = await Promise.all([
-      db.execute(
+      reader.execute(
         sql`${base} SELECT *,NOT EXISTS(SELECT 1 FROM(SELECT cb.term_id,greatest(cb.balance,0) balance,coalesce(sum(greatest(cb.balance,0)) OVER(ORDER BY ct.year,ct.term_number,cb.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) earlier,sum(greatest(-cb.balance,0)) OVER() credit FROM student_bills cb JOIN academic_terms ct ON ct.id=cb.term_id WHERE cb.student_id=accounts.id AND cb.deleted_at IS NULL AND ct.year*3+ct.term_number<=${f.academicYear*3+(f.termNumber||3)}) due WHERE greatest(due.balance-greatest(due.credit-due.earlier,0),0)>coalesce((SELECT max(d.approved_amount) FROM fee_deferrals d WHERE d.student_id=accounts.id AND d.term_id=due.term_id AND d.status='APPROVED' AND d.until_year*3+d.until_term>=${f.academicYear*3+(f.termNumber||3)}),0)) AS "carryApproved","expectedAmount" AS expected,"paidAmount" AS paid,"advanceForNextTerm" AS credit ${f.paymentStatus ? sql`,${paymentStatus} AS "paymentStatus"` : sql``} FROM accounts ${where} ORDER BY outstanding::numeric DESC,"learnerName",id LIMIT ${f.limit} OFFSET ${f.offset}`,
       ),
-      db.execute(sql`${base} SELECT count(*)::int total FROM accounts ${where}`),
+      reader.execute(sql`${base} SELECT count(*)::int total FROM accounts ${where}`),
     ]);
     return { items, total: total[0].total, limit: f.limit, offset: f.offset };
   }

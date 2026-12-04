@@ -1637,6 +1637,8 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
         period: { id: 'term-one', year: 2026, termNumber: 1 },
         classes: [{ ...opts.classes[0], learners: 3, withPayment: 2, full: 1, partial: 1, unpaid: 1, review: 0, collected: '500.00' }],
         collected: '500.00',
+        expected: '900.00',
+        missingRates: 0,
       };
     if (url.pathname.endsWith('/reports')) data = report;
     if (url.pathname.endsWith('/dashboard'))
@@ -1859,6 +1861,8 @@ for (const [width, theme] of [[390, 'dark'], [768, 'light'], [1366, 'dark']]) {
       const open = page.getByRole('button', { name: 'View learners in Grade 6' });
       await open.waitFor();
       assert.deepEqual(requests, []);
+      await page.getByText('KES 900.00', { exact: true }).waitFor();
+      assert.equal(await page.getByRole('heading', { name: 'Previous-term carry-forwards' }).count(), 0);
       assert.equal(await page.getByText('Aisha Unpaid', { exact: true }).count(), 0);
       await page.getByText('66.7%', { exact: true }).waitFor();
       const summary = page.getByRole('list', { name: 'Class fee summaries' });
@@ -1889,6 +1893,52 @@ for (const [width, theme] of [[390, 'dark'], [768, 'light'], [1366, 'dark']]) {
       await dialog.getByRole('link', { name: 'Open learner balances' }).click();
       await page.getByRole('heading', { name: 'Learner Balances', exact: true }).waitFor();
       assert.equal(new URL(page.url()).searchParams.get('classId'), 'class-1');
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const [termNumber, width] of [[2, 390], [3, 1366]]) {
+  test(`outstanding fees shows incoming carried balances for Term ${termNumber}`, async () => {
+    const { context, page } = await bursarWorkspace('BURSAR', width);
+    const period = { id: `current-term-${termNumber}`, year: 2026, termNumber };
+    const requests = [];
+    try {
+      await page.route('**/api/bursar/outstanding-fees/classes', (route) => route.fulfill({
+        json: { success: true, data: { period, classes: [], expected: termNumber === 2 ? '1200000.00' : '1800000.00', collected: '300.00', missingRates: 0 } },
+      }));
+      await page.route('**/api/bursar/outstanding-fees/carry-forward?*', (route) => {
+        requests.push(new URL(route.request().url()).searchParams.get('currentTermId'));
+        const items = termNumber === 2 ? [{
+          id: 'carried-learner', learnerName: 'Aisha Carry', className: 'Grade 6',
+          approvedAmount: '3500.00', remainingAmount: '750.00',
+        }] : [];
+        return route.fulfill({ json: { success: true, data: { period, items, total: items.length } } });
+      });
+      await page.goto(origin + '/outstanding-fees');
+      const open = page.getByRole('button', { name: 'View carried-forward learners' });
+      await open.waitFor();
+      assert.deepEqual(requests, []);
+      await page.getByText(`Term ${termNumber} · 2026`, { exact: true }).waitFor();
+      await page.getByText(termNumber === 2 ? 'KES 1,200,000.00' : 'KES 1,800,000.00', { exact: true }).waitFor();
+      await open.click();
+      const drawer = page.getByRole('dialog', { name: 'Previous-term carry-forwards' });
+      await drawer.getByText(`Term ${termNumber - 1} to Term ${termNumber} · 2026`, { exact: true }).waitFor();
+      if (termNumber === 2) {
+        await drawer.getByRole('heading', { name: 'Aisha Carry' }).waitFor();
+        await drawer.getByText('KES 3,500.00', { exact: true }).waitFor();
+        await drawer.getByText('KES 750.00', { exact: true }).waitFor();
+      } else {
+        await drawer.getByText('No unpaid balances were carried forward from Term 2.').waitFor();
+      }
+      assert.deepEqual(requests, [period.id]);
+      assert.ok(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      if (process.env.UI_REVIEW_DIR) await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/incoming-carry-forward-${termNumber}.png` });
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+      assert.ok(await open.evaluate((el) => el === document.activeElement));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     } finally {
       await context.close();
     }

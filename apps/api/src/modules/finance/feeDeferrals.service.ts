@@ -1,6 +1,7 @@
 import { CurrentFeesService } from "./currentFees.service.js";
 import { db } from "../../config/db.js";
 import { auditLogs, feeDeferrals, sql } from "@school/shared";
+import { activeFeeLearner } from "./learnerEligibility.js";
 import {
   currentFinanceTerm,
   billDebts,
@@ -19,6 +20,22 @@ function nextFinancePeriod(current: { year: number; termNumber: number }) {
 }
 
 type FinancePeriod = { id: string; year: number; termNumber: number };
+function billDebtCtes(period: FinancePeriod, scope = sql``) {
+  return sql`raw AS (
+    SELECT b.student_id, b.term_id, greatest(b.balance,0) AS positive,
+      coalesce(sum(greatest(b.balance,0)) OVER (
+        PARTITION BY b.student_id ORDER BY t.year,t.term_number,b.id
+        ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+      ),0) AS earlier,
+      sum(greatest(-b.balance,0)) OVER (PARTITION BY b.student_id) AS credit
+    FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
+    WHERE b.deleted_at IS NULL AND t.year*3+t.term_number<=${period.year * 3 + period.termNumber}
+      ${scope}
+  ), debt AS (
+    SELECT *, greatest(positive-greatest(credit-earlier,0),0) AS due FROM raw
+  )`;
+}
+
 type CarrySelection = {
   studentId: string;
   termId: string;
@@ -190,9 +207,46 @@ export class FeeDeferralsService {
   static async list(offset = 0) {
     const term = await currentFinanceTerm();
     const items = await db.execute(
-      sql`WITH raw AS(SELECT b.student_id,b.term_id,greatest(b.balance,0) positive,coalesce(sum(greatest(b.balance,0)) OVER(PARTITION BY b.student_id ORDER BY t.year,t.term_number,b.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) earlier,sum(greatest(-b.balance,0)) OVER(PARTITION BY b.student_id) credit FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber}),debt AS(SELECT *,greatest(positive-greatest(credit-earlier,0),0) due FROM raw) SELECT d.id,d.student_id AS "studentId",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "learnerName",g.full_name AS "parentName",t.year,t.term_number AS "termNumber",d.amount::text AS "requestedAmount",d.approved_amount::text AS "approvedAmount",debt.due::text AS amount,d.status,d.reason,d.until_year AS "untilYear",d.until_term AS "untilTerm",d.decision_reason AS "decisionReason",count(*) OVER()::int total FROM fee_deferrals d JOIN students s ON s.id=d.student_id JOIN guardians g ON g.id=s.primary_guardian_id JOIN academic_terms t ON t.id=d.term_id JOIN debt ON debt.student_id=d.student_id AND debt.term_id=d.term_id ORDER BY (d.status='PENDING') DESC,d.created_at DESC,d.id LIMIT 25 OFFSET ${offset}`,
+      sql`WITH ${billDebtCtes(term)} SELECT d.id,d.student_id AS "studentId",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "learnerName",g.full_name AS "parentName",t.year,t.term_number AS "termNumber",d.amount::text AS "requestedAmount",d.approved_amount::text AS "approvedAmount",debt.due::text AS amount,d.status,d.reason,d.until_year AS "untilYear",d.until_term AS "untilTerm",d.decision_reason AS "decisionReason",count(*) OVER()::int total FROM fee_deferrals d JOIN students s ON s.id=d.student_id JOIN guardians g ON g.id=s.primary_guardian_id JOIN academic_terms t ON t.id=d.term_id JOIN debt ON debt.student_id=d.student_id AND debt.term_id=d.term_id ORDER BY (d.status='PENDING') DESC,d.created_at DESC,d.id LIMIT 25 OFFSET ${offset}`,
     );
     return { items, total: items[0]?.total || 0, currentTerm: term };
+  }
+
+  static async incoming(
+    term: FinancePeriod,
+    limit: number,
+    offset: number,
+    reader: Pick<typeof db, "execute"> = db,
+  ) {
+    if (term.termNumber !== 2 && term.termNumber !== 3)
+      return { items: [], total: 0 };
+
+    const [result] = await reader.execute(sql`WITH approvals AS (
+      SELECT d.student_id, d.term_id, max(d.approved_amount) AS approved
+      FROM fee_deferrals d JOIN academic_terms source ON source.id=d.term_id
+      JOIN students s ON s.id=d.student_id JOIN classes c ON c.id=s.class_id
+      WHERE d.status='APPROVED' AND d.approved_amount>0 AND ${activeFeeLearner()}
+        AND d.until_year=${term.year} AND d.until_term=${term.termNumber}
+        AND source.year=${term.year} AND source.term_number=${term.termNumber - 1}
+        AND source.deleted_at IS NULL
+      GROUP BY d.student_id, d.term_id
+    ), ${billDebtCtes(term, sql`AND b.student_id IN (SELECT student_id FROM approvals)`)},
+    remaining AS (
+      SELECT s.id, c.name AS "className", c.numeric_order AS "classOrder",
+        concat_ws(' ',s.first_name,nullif(trim(s.middle_name),''),s.last_name) AS "learnerName",
+        a.approved AS "approvedAmount", least(a.approved,debt.due) AS "remainingAmount"
+      FROM approvals a JOIN debt USING (student_id, term_id)
+      JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=s.class_id
+      WHERE debt.due>0
+    )
+    SELECT (SELECT count(*)::int FROM remaining) AS total,
+      coalesce(jsonb_agg(to_jsonb(page) - 'classOrder' ORDER BY page."classOrder",page."learnerName",page.id),'[]'::jsonb) AS items
+    FROM (
+      SELECT id, "className", "classOrder", "learnerName",
+        "approvedAmount"::text, "remainingAmount"::text
+      FROM remaining ORDER BY "classOrder","learnerName",id LIMIT ${limit} OFFSET ${offset}
+    ) page`);
+    return result;
   }
   static async request(
     studentId: string,

@@ -7,7 +7,8 @@ import { RequestError } from "../../components/RequestError";
 import { useApiResource } from "../../hooks/useApiResource";
 import { Field, fmt, Pager, State } from "./FinanceWorkspaceParts";
 
-const endpoint = "/api/bursar/outstanding-fees/classes";
+const outstandingFeesApi = "/api/bursar/outstanding-fees";
+const endpoint = `${outstandingFeesApi}/classes`;
 const labels = {
   full: "Paid in full",
   partial: "Partially paid",
@@ -36,7 +37,13 @@ type ClassFees = Record<PaymentStatus, number> & {
   withPayment: number;
   collected: string;
 };
-type Summary = { period: Period; classes: ClassFees[]; collected: string };
+type Summary = {
+  period: Period;
+  classes: ClassFees[];
+  collected: string;
+  expected: string;
+  missingRates: number;
+};
 type LearnerFees = {
   id: string;
   classId: string;
@@ -57,13 +64,29 @@ type LearnerPage = {
   paymentStatus: PaymentStatus | "all";
   period: Period;
 };
+type CarriedLearnerPage = {
+  items: {
+    id: string;
+    className: string;
+    learnerName: string;
+    approvedAmount: string;
+    remainingAmount: string;
+  }[];
+  total: number;
+  period: Period;
+};
 
 export function OutstandingFeesPanel() {
   const resource = useApiResource<Summary>(endpoint, (value) => {
     const summary = value as Summary;
-    return Array.isArray(summary?.classes) && typeof summary.period?.id === "string";
+    return Array.isArray(summary?.classes) && typeof summary.period?.id === "string" &&
+      typeof summary.expected === "string" && Number.isInteger(summary.missingRates);
   });
-  const [selected, setSelected] = useState<ClassFees | null>(null);
+  const [selected, setSelected] = useState<ClassFees | "carry-forward" | null>(null);
+  const refreshSummary = () => {
+    setSelected(null);
+    resource.refresh();
+  };
   const summary = resource.data;
   const totals = summary?.classes.reduce(
     (sum, row) => ({
@@ -75,7 +98,7 @@ export function OutstandingFeesPanel() {
   );
 
   return (
-    <State resource={resource} skeleton={<ContentSkeleton stats={3} />}>
+    <State resource={resource} skeleton={<ContentSkeleton stats={4} />}>
       {summary && totals && (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -85,10 +108,23 @@ export function OutstandingFeesPanel() {
               Term {summary.period.termNumber} · {summary.period.year}
             </span>
           </div>
-          <dl className="workspace-panel grid grid-cols-2 gap-3 !p-3 sm:grid-cols-3 sm:!px-4">
-            <div className="col-span-2 border-b border-slate-200 pb-2 sm:col-span-1 sm:border-b-0 sm:pb-0 dark:border-slate-800">
+          <dl className="workspace-panel grid grid-cols-2 gap-3 !p-3 sm:grid-cols-4 sm:!px-4">
+            <div className="min-w-0">
+              <dt className={`text-xs ${muted}`}>Expected this term</dt>
+              <dd className="mt-1 break-words text-base font-semibold tabular-nums lg:text-lg">
+                {summary.missingRates > 0 && summary.missingRates === totals.learners
+                  ? "—"
+                  : fmt(summary.expected)}
+              </dd>
+              {summary.missingRates > 0 && (
+                <dd className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                  {summary.missingRates} {summary.missingRates === 1 ? "learner" : "learners"} missing a fee rate
+                </dd>
+              )}
+            </div>
+            <div className="min-w-0">
               <dt className={`text-xs ${muted}`}>Total collected</dt>
-              <dd className="mt-1 text-lg font-semibold tabular-nums">{fmt(summary.collected)}</dd>
+              <dd className="mt-1 break-words text-base font-semibold tabular-nums lg:text-lg">{fmt(summary.collected)}</dd>
             </div>
             <div>
               <dt className={`text-xs ${muted}`}>Learners who paid</dt>
@@ -101,6 +137,20 @@ export function OutstandingFeesPanel() {
               <dd className="mt-1 text-lg font-semibold tabular-nums">{totals.unpaid}</dd>
             </div>
           </dl>
+
+          {(summary.period.termNumber === 2 || summary.period.termNumber === 3) && (
+            <section aria-labelledby="incoming-fee-heading" className="workspace-panel flex flex-wrap items-center justify-between gap-3 !p-3 sm:!px-4">
+              <div>
+                <h2 id="incoming-fee-heading" className="text-sm font-semibold">Previous-term carry-forwards</h2>
+                <p className={`mt-1 text-xs ${muted}`}>
+                  Unpaid balances approved to carry from Term {summary.period.termNumber - 1} into this term.
+                </p>
+              </div>
+              <button type="button" className="workspace-button-secondary !min-h-9 gap-1.5" aria-haspopup="dialog" onClick={() => setSelected("carry-forward")}>
+                View carried-forward learners <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </section>
+          )}
 
           <ul aria-label="Class fee summaries" className="workspace-panel divide-y divide-slate-200 overflow-hidden !p-0 dark:divide-slate-800">
             {summary.classes.map((row) => (
@@ -141,31 +191,82 @@ export function OutstandingFeesPanel() {
             {!summary.classes.length && <li className={`p-4 text-sm ${muted}`}>No classes are available.</li>}
           </ul>
           <p className={`text-xs ${muted}`}>
-            Collections and payment percentages use payments recorded this term for active learners. Paid in full means the account is cleared, including any earlier fees.
+            Expected fees cover this term only. Collections include all payments recorded this term for active learners. Paid in full includes clearing earlier fees.
           </p>
 
           <Modal
             isOpen={Boolean(selected)}
             onClose={() => setSelected(null)}
-            title={selected ? `${selected.name} fee payments` : undefined}
+            title={selected === "carry-forward" ? "Previous-term carry-forwards" : selected ? `${selected.name} fee payments` : undefined}
             maxWidth="max-w-2xl"
             drawer
           >
-            {selected && (
+            {selected === "carry-forward" ? (
+              <CarriedLearners period={summary.period} refreshSummary={refreshSummary} />
+            ) : selected && (
               <ClassLearners
                 key={selected.id}
                 grade={selected}
                 period={summary.period}
-                refreshSummary={() => {
-                  setSelected(null);
-                  resource.refresh();
-                }}
+                refreshSummary={refreshSummary}
               />
             )}
           </Modal>
         </div>
       )}
     </State>
+  );
+}
+
+function CarriedLearners({ period, refreshSummary }: { period: Period; refreshSummary: () => void }) {
+  const [page, setPage] = useState(0);
+  const params = new URLSearchParams({ currentTermId: period.id, offset: String(page * 25) });
+  const resource = useApiResource<CarriedLearnerPage>(`${outstandingFeesApi}/carry-forward?${params}`, (value) => {
+    const data = value as CarriedLearnerPage;
+    return Array.isArray(data?.items) && data.period?.id === period.id;
+  });
+
+  return (
+    <div className="space-y-3">
+      <p className={`text-xs ${muted}`}>
+        Term {period.termNumber - 1} to Term {period.termNumber} · {period.year}
+      </p>
+      {resource.error ? (
+        <div className="space-y-2">
+          <RequestError message={resource.error} onRetry={resource.refresh} />
+          <button type="button" className="workspace-button-secondary" onClick={refreshSummary}>Refresh class summary</button>
+        </div>
+      ) : (
+        <State resource={resource} skeleton={<ContentSkeleton rows={4} />}>
+          <ul aria-label="Learners with carried-forward balances" className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+            {resource.data?.items.map((row) => (
+              <li key={row.id} className="grid gap-2 px-3 py-2.5 sm:grid-cols-2 sm:items-center">
+                <div className="min-w-0">
+                  <h3 className="break-words text-sm font-semibold">{row.learnerName}</h3>
+                  <p className={`text-xs ${muted}`}>{row.className}</p>
+                </div>
+                <dl className="grid grid-cols-2 gap-2 sm:text-right">
+                  <div>
+                    <dt className={`text-[11px] ${muted}`}>Approved to carry</dt>
+                    <dd className="break-words text-xs font-medium tabular-nums">{fmt(row.approvedAmount)}</dd>
+                  </div>
+                  <div>
+                    <dt className={`text-[11px] ${muted}`}>Carried balance left</dt>
+                    <dd className="break-words text-xs font-semibold tabular-nums">{fmt(row.remainingAmount)}</dd>
+                  </div>
+                </dl>
+              </li>
+            ))}
+            {!resource.data?.items.length && (
+              <li className={`p-4 text-sm ${muted}`}>No unpaid balances were carried forward from Term {period.termNumber - 1}.</li>
+            )}
+          </ul>
+          {(page > 0 || (resource.data?.total ?? 0) > 25) && (
+            <Pager resource={resource} page={page} setPage={setPage} />
+          )}
+        </State>
+      )}
+    </div>
   );
 }
 
