@@ -72,6 +72,7 @@ const entryFields = z
           return false;
         }
       }, "Enter a positive amount with at most two decimal places."),
+    // Accept the historical input shape so recorded requests can still be retried.
     paymentMethod: z.enum([
       "CASH",
       "MANUAL_MPESA",
@@ -87,13 +88,13 @@ const entryFields = z
     notes: z.string().trim().max(2000).default(""),
     categoryId: z.uuid().optional(),
   });
-const hasPaymentReference = (v: { paymentMethod: string; reference: string }) =>
-  v.paymentMethod === "CASH" || v.paymentMethod === "OTHER" || Boolean(v.reference);
-const paymentReferenceMessage = "A reference is required for M-Pesa, bank and cheque entries.";
 export const entryInput = entryFields
   .partial({ academicYear: true, termNumber: true })
   .extend({ currentTermId: z.uuid().optional() })
-  .refine(hasPaymentReference, paymentReferenceMessage);
+  .refine(
+    (v) => v.paymentMethod !== "MANUAL_MPESA" || Boolean(v.reference),
+    { path: ["reference"], message: "Enter the M-Pesa reference." },
+  );
 export const miscellaneousCategoryName = "Miscellaneous";
 export type Period = z.infer<typeof periodFilters>;
 export type Entry = z.infer<typeof entryInput>;

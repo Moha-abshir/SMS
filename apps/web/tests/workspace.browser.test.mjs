@@ -1758,6 +1758,7 @@ test('expense outcome failure retains request key and excludes private details f
       const body = route.request().postDataBuffer().toString();
       assert.match(body, /name="currentTermId"\r\n\r\nterm-two\r\n/);
       assert.doesNotMatch(body, /name="(?:academicYear|termNumber)"/);
+      assert.doesNotMatch(body, /DRAFT-MPESA-REFERENCE/);
       keys.push(body.match(/name="requestKey"\r\n\r\n([^\r]+)/)?.[1]);
       await route.fulfill({
         status: keys.length === 1 ? 503 : 201,
@@ -1780,6 +1781,15 @@ test('expense outcome failure retains request key and excludes private details f
     await page
       .getByRole('button', { name: 'Record expense', exact: true })
       .click();
+    const method = page.getByRole('combobox', { name: 'Payment method', exact: true });
+    const reference = page.getByLabel('M-Pesa reference', { exact: true });
+    assert.deepEqual(await method.locator('option').allTextContents(), ['Cash', 'M-Pesa']);
+    assert.equal(await reference.count(), 0);
+    await method.selectOption('MANUAL_MPESA');
+    await reference.fill('DRAFT-MPESA-REFERENCE');
+    assert.equal(await reference.getAttribute('required'), '');
+    await method.selectOption('CASH');
+    assert.equal(await reference.count(), 0);
     await page
       .getByLabel('Description', { exact: true })
       .fill('Office supplies');
@@ -2155,6 +2165,10 @@ test('other income submits a selected supporting document', async () => {
     await page.goto(origin + '/other-income');
     await page.getByRole('button', { name: 'Record other income', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Record other income' });
+    const method = dialog.getByRole('combobox', { name: 'Payment method', exact: true });
+    assert.deepEqual(await method.locator('option').allTextContents(), ['Cash', 'M-Pesa']);
+    await method.selectOption('MANUAL_MPESA');
+    await dialog.getByLabel('M-Pesa reference', { exact: true }).fill('QK12TEST89');
     await dialog.getByLabel('Description', { exact: true }).fill('Hall hire');
     await dialog.getByLabel('Received from', { exact: true }).fill('Community group');
     await dialog.getByLabel('Amount (KES)', { exact: true }).fill('500.00');
@@ -2172,6 +2186,7 @@ test('other income submits a selected supporting document', async () => {
     assert.match(request.headers()['content-type'], /^multipart\/form-data/);
     const multipart = request.postDataBuffer().toString();
     assert.match(multipart, /name="attachment"; filename="income-receipt.pdf"/);
+    assert.match(multipart, /name="reference"\r\n\r\nQK12TEST89\r\n/);
     assert.match(multipart, /%PDF-1.7\r?\nreceipt/);
     await page.getByText('Recorded INC-TEST-2', { exact: true }).waitFor();
     const download = page.waitForEvent('download');

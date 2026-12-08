@@ -28,6 +28,8 @@ import {
   type Options,
 } from "./FinanceWorkspaceParts";
 
+const entryMethods = methods.filter(([key]) => key === "CASH" || key === "MANUAL_MPESA");
+
 type EntryPeriod = {
   id: string;
   year: number;
@@ -539,24 +541,29 @@ function EntryForm({
             <select
               className={formInput}
               value={form.paymentMethod}
-              onChange={(e) => set("paymentMethod", e.target.value)}
+              onChange={(e) => {
+                const paymentMethod = e.target.value;
+                setForm((old: any) => ({ ...old, paymentMethod, reference: "" }));
+              }}
             >
-              {methods.map(([key, label]) => (
+              {entryMethods.map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
                 </option>
               ))}
             </select>
           </Field>
-          <Field title="Reference">
-            <input
-              className={formInput}
-              required={!["CASH", "OTHER"].includes(form.paymentMethod)}
-              maxLength={100}
-              value={form.reference}
-              onChange={(e) => set("reference", e.target.value)}
-            />
-          </Field>
+          {form.paymentMethod === "MANUAL_MPESA" && (
+            <Field title="M-Pesa reference">
+              <input
+                className={formInput}
+                required
+                maxLength={100}
+                value={form.reference}
+                onChange={(e) => set("reference", e.target.value)}
+              />
+            </Field>
+          )}
           {kind === "expense" && (
             <Field title="Category">
               <select

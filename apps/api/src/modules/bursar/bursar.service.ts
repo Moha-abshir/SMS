@@ -201,6 +201,10 @@ export class BursarService {
           alreadyRecorded: true,
         };
       }
+      if (input.paymentMethod !== "CASH" && input.paymentMethod !== "MANUAL_MPESA")
+        throw new FinanceValidationError("Choose Cash or M-Pesa.");
+      if (input.paymentMethod === "CASH" && input.reference)
+        throw new FinanceValidationError("A payment reference applies only to M-Pesa.");
       if (
         input.entryDate >
         new Intl.DateTimeFormat("en-CA", {

@@ -812,11 +812,22 @@ test(
             entryDate: "2026-01-15",
             currentTermId,
           };
-          const postIncome = (body: typeof income) => fetch(incomeUrl, {
+          const postIncome = (body: typeof income & { reference?: string }) => fetch(incomeUrl, {
             method: "POST",
             headers: { ...bursarHeaders, "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
+          for (const paymentMethod of ["BANK_DEPOSIT", "CHEQUE", "OTHER"]) {
+            res = await postIncome({ ...income, paymentMethod, reference: "LEGACY-REFERENCE" });
+            assert.equal(res.status, 400);
+            assert.match((await res.json() as any).message, /Choose Cash or M-Pesa/);
+          }
+          res = await postIncome({ ...income, reference: "REF-FOR-CASH" });
+          assert.equal(res.status, 400);
+          assert.match((await res.json() as any).message, /only to M-Pesa/);
+          res = await postIncome({ ...income, paymentMethod: "MANUAL_MPESA", reference: " " });
+          assert.equal(res.status, 400);
+          assert.match((await res.json() as any).message, /Enter the M-Pesa reference/);
           const putsBeforeIncome = puts;
           res = await postIncome(income);
           assert.equal(res.status, 201);
@@ -833,7 +844,10 @@ test(
           assert.equal(incomeHistory.items[0].date, income.entryDate);
           assert.equal(incomeHistory.items[0].hasAttachment, false);
 
-          const attachedIncome = { ...income, requestKey: randomUUID(), title: "Hall hire with receipt" };
+          const attachedIncome = {
+            ...income, requestKey: randomUUID(), title: "Hall hire with receipt",
+            paymentMethod: "MANUAL_MPESA", reference: "QK12TEST89",
+          };
           res = await fetch(incomeUrl, { method: "POST", headers: bursarHeaders, body: attachmentForm(attachedIncome) });
           assert.equal(res.status, 201);
           const { data: attachedReceipt } = await res.json() as any;
@@ -841,6 +855,7 @@ test(
           assert.equal(res.status, 200);
           const { data: attachedHistory } = await res.json() as any;
           assert.equal(attachedHistory.items[0].hasAttachment, true);
+          assert.equal(attachedHistory.items[0].reference, attachedIncome.reference);
           res = await fetch(`${incomeUrl}/${attachedReceipt.id}/attachment`, { headers: bursarHeaders });
           assert.equal(res.status, 200);
           assert.equal(res.headers.get("content-disposition"), 'attachment; filename="invoice.pdf"');
