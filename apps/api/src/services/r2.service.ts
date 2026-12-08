@@ -1,4 +1,5 @@
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
 export class R2Service {
@@ -18,6 +19,52 @@ export class R2Service {
         accessKeyId,
         secretAccessKey,
       },
+    });
+  }
+
+  private static documentStorage() {
+    const client = this.getS3Client();
+    const bucket = process.env.CLOUDFLARE_R2_BUCKET_NAME;
+    if (!client || !bucket) throw new Error('R2 document storage is unavailable.');
+    return { client, bucket };
+  }
+
+  // Cloudflare requires the per-object key on reads, including when the bucket serves public assets.
+  private static documentEncryption(encryptionKey: string) {
+    return {
+      SSECustomerAlgorithm: 'AES256',
+      SSECustomerKey: encryptionKey,
+      SSECustomerKeyMD5: createHash('md5').update(Buffer.from(encryptionKey, 'base64')).digest('base64'),
+    };
+  }
+
+  static async putEncryptedDocument(key: string, encryptionKey: string, file: Buffer) {
+    const { client, bucket } = this.documentStorage();
+    await client.send(new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: file,
+      ContentType: 'application/octet-stream',
+      CacheControl: 'private, no-store',
+      ...this.documentEncryption(encryptionKey),
+    }), { abortSignal: AbortSignal.timeout(8_000) });
+  }
+
+  static async getEncryptedDocument(key: string, encryptionKey: string) {
+    const { client, bucket } = this.documentStorage();
+    const result = await client.send(new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ...this.documentEncryption(encryptionKey),
+    }), { abortSignal: AbortSignal.timeout(8_000) });
+    if (!result.Body) throw new Error('R2 returned an empty document.');
+    return Buffer.from(await result.Body.transformToByteArray());
+  }
+
+  static async deleteDocument(key: string) {
+    const { client, bucket } = this.documentStorage();
+    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), {
+      abortSignal: AbortSignal.timeout(8_000),
     });
   }
 

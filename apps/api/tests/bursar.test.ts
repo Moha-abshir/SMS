@@ -1,7 +1,8 @@
 import { seedReversedReceipt } from "./helpers/legacyFeeHistory.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import postgres from "postgres";
 import jwt from "jsonwebtoken";
 import * as schema from "@school/shared";
@@ -70,6 +71,49 @@ test(
   "bursar finance integrity, reports, history and role boundaries",
   { skip: !process.env.BURSAR_TEST_DATABASE_URL, timeout: 60000 },
   async (t) => {
+    const r2Config = {
+      CLOUDFLARE_R2_ACCOUNT_ID: "test",
+      CLOUDFLARE_R2_ACCESS_KEY_ID: "test",
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: "test",
+      CLOUDFLARE_R2_BUCKET_NAME: "test-expense-attachments",
+    };
+    const priorR2Config = Object.keys(r2Config).map((name) => [name, process.env[name]] as const);
+    Object.assign(process.env, r2Config);
+    t.after(() => {
+      for (const [name, value] of priorR2Config) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+    const documents = new Map<string, { data: Buffer; encryptionKey: string }>();
+    let puts = 0;
+    let failUpload = false;
+    t.mock.method(S3Client.prototype, "send", async (command: PutObjectCommand | GetObjectCommand | DeleteObjectCommand) => {
+      const input = command.input;
+      assert.equal(input.Bucket, r2Config.CLOUDFLARE_R2_BUCKET_NAME);
+      assert.match(input.Key ?? "", /^expense-attachments\/[a-f\d-]{36}$/);
+      const key = input.Key!;
+      if (command instanceof DeleteObjectCommand) {
+        documents.delete(key);
+        return {};
+      }
+      const { SSECustomerKey, SSECustomerAlgorithm, SSECustomerKeyMD5 } = command.input;
+      assert.ok(SSECustomerKey);
+      const keyBytes = Buffer.from(SSECustomerKey, "base64");
+      assert.equal(keyBytes.length, 32);
+      assert.equal(SSECustomerAlgorithm, "AES256");
+      assert.equal(SSECustomerKeyMD5, createHash("md5").update(keyBytes).digest("base64"));
+      if (command instanceof PutObjectCommand) {
+        puts++;
+        documents.set(key, { data: Buffer.from(command.input.Body as Buffer), encryptionKey: SSECustomerKey });
+        if (failUpload) throw new Error("Simulated R2 upload timeout");
+        return {};
+      }
+      const object = documents.get(key);
+      assert.ok(object);
+      assert.equal(SSECustomerKey, object.encryptionKey);
+      return { Body: { transformToByteArray: async () => object.data } };
+    });
     const client = postgres(process.env.BURSAR_TEST_DATABASE_URL!, {
       max: 6,
       connection: { statement_timeout: 10000, lock_timeout: 10000 },
@@ -138,20 +182,26 @@ test(
         paymentMethod: "CASH",
         categoryId: category.id,
       });
+      const invoice = Buffer.from("%PDF-1.7\ninvoice");
+      const attachment = validateAttachment({
+        buffer: invoice,
+        mimetype: "application/pdf",
+        originalname: "invoice.pdf",
+      });
       await t.test(
         "concurrent expense retries create one voucher and one audited debit",
         async () => {
-          const attachment = validateAttachment({
-            buffer: Buffer.from("%PDF-1.7\ninvoice"),
-            mimetype: "application/pdf",
-            originalname: "invoice.pdf",
-          });
           const [a, b] = await Promise.all([
             S.record("expense", entry, user.id, attachment),
             S.record("expense", entry, user.id, attachment),
           ]);
           assert.equal(a.id, b.id);
           assert.notEqual(a.alreadyRecorded, b.alreadyRecorded);
+          assert.equal(puts, 1);
+          const [stored] = await client`SELECT attachment_data,attachment_object_key,attachment_encryption_key
+            FROM expenses WHERE id=${a.id}`;
+          assert.equal(stored.attachment_data, null);
+          assert.ok(documents.has(stored.attachment_object_key));
           await assert.rejects(
             () =>
               S.record(
@@ -162,10 +212,15 @@ test(
               ),
             /already used/,
           );
-          assert.equal(
-            (await S.attachment(String(a.id))).type,
-            "application/pdf",
-          );
+          assert.deepEqual(await S.attachment(String(a.id)), { data: invoice, type: "application/pdf", name: "invoice.pdf" });
+          await client`UPDATE expenses SET attachment_data=${invoice.toString("base64")}, attachment_object_key=NULL,
+            attachment_encryption_key=NULL WHERE id=${a.id}`;
+          try {
+            assert.deepEqual(await S.attachment(String(a.id)), { data: invoice, type: "application/pdf", name: "invoice.pdf" });
+          } finally {
+            await client`UPDATE expenses SET attachment_data=NULL, attachment_object_key=${stored.attachment_object_key},
+              attachment_encryption_key=${stored.attachment_encryption_key} WHERE id=${a.id}`;
+          }
           const listing = await S.entries("expense", {
             ...f,
             limit: 25,
@@ -182,6 +237,7 @@ test(
             .where(schema.eq(schema.auditLogs.entityId, String(a.id)));
           assert.equal(audits.length, 1);
           assert.equal(JSON.stringify(audits).includes("JVBER"), false);
+          assert.equal(JSON.stringify(audits).includes(stored.attachment_encryption_key), false);
         },
       );
       await t.test("audit failure rolls back the financial entry", async () => {
@@ -198,7 +254,7 @@ test(
         };
         try {
           await assert.rejects(() =>
-            S.record("expense", failed, user.id, null),
+            S.record("expense", failed, user.id, attachment),
           );
           assert.equal(
             (
@@ -206,12 +262,28 @@ test(
             )[0].count,
             0,
           );
+          assert.equal(documents.size, 1);
         } finally {
           await client.unsafe(
             "DROP TRIGGER bursar_test_audit_failure ON audit_logs",
           );
           await client.unsafe("DROP FUNCTION bursar_test_audit_failure()");
         }
+      });
+      await t.test("an interrupted R2 upload leaves no expense or attachment", async () => {
+        const requestKey = randomUUID();
+        failUpload = true;
+        try {
+          await assert.rejects(
+            () => S.record("expense", { ...entry, requestKey }, user.id, attachment),
+            /Simulated R2 upload timeout/,
+          );
+        } finally {
+          failUpload = false;
+        }
+        const [row] = await client`SELECT count(*)::int AS count FROM expenses WHERE request_key=${requestKey}`;
+        assert.equal(row.count, 0);
+        assert.equal(documents.size, 1);
       });
       await t.test(
         "other income and voids reconcile without deleting original transactions",
@@ -609,6 +681,17 @@ test(
             { headers: { Authorization: `Bearer ${token("HEAD_TEACHER")}` } },
           );
           assert.equal(res.status, 200);
+          const [savedReceipt] = await client`SELECT id FROM expenses WHERE request_key=${entry.requestKey}`;
+          const attachmentUrl = `http://127.0.0.1:${port}/api/bursar/expenses/${savedReceipt.id}/attachment`;
+          res = await fetch(attachmentUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
+          assert.equal(res.status, 403);
+          res = await fetch(attachmentUrl, { headers: { Authorization: `Bearer ${token("HEAD_TEACHER")}` } });
+          assert.equal(res.status, 200);
+          assert.equal(res.headers.get("content-type"), "application/pdf");
+          assert.equal(res.headers.get("content-disposition"), 'attachment; filename="invoice.pdf"');
+          assert.equal(res.headers.get("cache-control"), "private, no-store");
+          assert.deepEqual(Buffer.from(await res.arrayBuffer()), invoice);
+
           res = await fetch(`http://127.0.0.1:${port}/api/bursar/income`, {
             method: "POST",
             headers: {
@@ -689,11 +772,12 @@ test(
             currentTermId,
             categoryId: miscellaneous.id,
           };
-          const postExpense = (body: unknown) => fetch(expenseUrl, {
-            method: "POST",
-            headers: { ...bursarHeaders, "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
+          const postExpense = (body: Record<string, unknown>) => {
+            const form = new FormData();
+            for (const [name, value] of Object.entries(body)) form.set(name, String(value));
+            form.set("attachment", new Blob([invoice], { type: "application/pdf" }), "invoice.pdf");
+            return fetch(expenseUrl, { method: "POST", headers: bursarHeaders, body: form });
+          };
           res = await postExpense({ ...expense, currentTermId: randomUUID() });
           assert.equal(res.status, 400);
           res = await postExpense({ ...expense, academicYear: year, termNumber: 1 });
@@ -710,6 +794,10 @@ test(
           assert.equal(expenses.items[0].academicYear, year);
           assert.equal(expenses.items[0].termNumber, 3);
           assert.equal(expenses.items[0].date, expense.entryDate);
+          assert.equal(expenses.items[0].hasAttachment, true);
+          res = await fetch(`${expenseUrl}/${voucher.id}/attachment`, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          assert.deepEqual(Buffer.from(await res.arrayBuffer()), invoice);
 
           const incomeUrl = `http://127.0.0.1:${port}/api/bursar/income`;
           const income = {

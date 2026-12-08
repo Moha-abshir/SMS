@@ -1,7 +1,9 @@
 import {feeAccountProjection,postedAccountTotals} from '../finance/feeAccounts.js';
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql, expenses, otherIncome } from "@school/shared";
 import { db } from "../../config/db.js";
+import { R2Service } from "../../services/r2.service.js";
+import { logServerError } from "../../utils/publicError.js";
 import { CurrentFeesService } from "../finance/currentFees.service.js";
 import {
   cents,
@@ -161,7 +163,7 @@ export class BursarService {
       reader.execute(sql`SELECT e.id,${code} AS number,e.title,e.amount::text,${party} AS party,${date}::text AS date,
         e.payment_method AS "paymentMethod",e.reference,e.academic_year AS "academicYear",e.term_number AS "termNumber",
         e.voided_at AS "voidedAt",e.void_reason AS "voidReason",concat_ws(' ',u.first_name,u.last_name) AS "recordedBy",
-        ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId",(e.attachment_data IS NOT NULL) AS "hasAttachment"` : sql`e.notes,NULL::text AS category,false AS "hasAttachment"`}
+        ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId",(e.attachment_object_key IS NOT NULL OR e.attachment_data IS NOT NULL) AS "hasAttachment"` : sql`e.notes,NULL::text AS category,false AS "hasAttachment"`}
         FROM ${table} JOIN users u ON u.id=e.recorded_by_id ${kind === "expense" ? sql`JOIN expense_categories c ON c.id=e.category_id` : sql``}
         ${where} ORDER BY ${date} DESC,e.created_at DESC,e.id LIMIT ${f.limit} OFFSET ${f.offset}`),
       reader.execute(sql`SELECT count(*)::int total FROM ${table} ${where}`),
@@ -177,11 +179,10 @@ export class BursarService {
     const fingerprint = createHash("sha256")
       .update(JSON.stringify({ kind, input, attachment, actor }))
       .digest("hex");
-    return db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${`bursar:${kind}:${input.requestKey}`}))`,
-      );
-      const table = kind === "expense" ? expenses : otherIncome;
+    const requestLock = sql`SELECT pg_advisory_xact_lock(hashtext(${`bursar:${kind}:${input.requestKey}`}))`;
+    let attemptedObjectKey: string | undefined;
+    const recording = db.transaction(async (tx) => {
+      await tx.execute(requestLock);
       const existing = await tx.execute(
         kind === "expense"
           ? sql`SELECT id,voucher_number AS number,request_fingerprint AS fingerprint,voided_at FROM expenses WHERE request_key=${input.requestKey}`
@@ -198,17 +199,6 @@ export class BursarService {
           alreadyRecorded: true,
         };
       }
-      // Coordinate with the Head Teacher's term update before resolving the period.
-      await CurrentFeesService.lock(tx);
-      const period = await currentFinanceTerm(tx, true);
-      if (
-        (input.currentTermId !== undefined && input.currentTermId !== period.id) ||
-        (input.academicYear !== undefined && input.academicYear !== period.year) ||
-        (input.termNumber !== undefined && input.termNumber !== period.termNumber)
-      ) {
-        const page = kind === "expense" ? "Expenses" : "Other Income";
-        throw new FinanceValidationError(`The school term changed. Close this form and refresh ${page} before recording.`);
-      }
       if (
         input.entryDate >
         new Intl.DateTimeFormat("en-CA", {
@@ -222,19 +212,47 @@ export class BursarService {
           "A completed transaction cannot be dated in the future.",
         );
       const id = randomUUID();
-      const number = `${kind === "expense" ? "VCH" : "INC"}-${input.entryDate.slice(0, 4)}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+      const categoryId = input.categoryId;
+      if (kind === "expense" && !categoryId)
+        throw new FinanceValidationError("Choose an expense category.");
       if (kind === "expense") {
-        if (!input.categoryId)
-          throw new FinanceValidationError("Choose an expense category.");
         const categories = await tx.execute(
-          sql`SELECT id FROM expense_categories WHERE id=${input.categoryId} AND deleted_at IS NULL FOR SHARE`,
+          sql`SELECT id FROM expense_categories WHERE id=${categoryId} AND deleted_at IS NULL FOR SHARE`,
         );
         if (!categories.length)
           throw new FinanceValidationError("Expense category is unavailable.");
+      }
+
+      const encryptedAttachment = kind === "expense" && attachment
+        ? { key: `expense-attachments/${id}`, encryptionKey: randomBytes(32).toString("base64") }
+        : null;
+      if (encryptedAttachment && attachment) {
+        attemptedObjectKey = encryptedAttachment.key;
+        // Keep the storage request outside the fee-configuration lock.
+        await R2Service.putEncryptedDocument(
+          encryptedAttachment.key,
+          encryptedAttachment.encryptionKey,
+          Buffer.from(attachment.data, "base64"),
+        );
+      }
+
+      // Coordinate with the Head Teacher's term update before resolving the period.
+      await CurrentFeesService.lock(tx);
+      const period = await currentFinanceTerm(tx, true);
+      if (
+        (input.currentTermId !== undefined && input.currentTermId !== period.id) ||
+        (input.academicYear !== undefined && input.academicYear !== period.year) ||
+        (input.termNumber !== undefined && input.termNumber !== period.termNumber)
+      ) {
+        const page = kind === "expense" ? "Expenses" : "Other Income";
+        throw new FinanceValidationError(`The school term changed. Close this form and refresh ${page} before recording.`);
+      }
+      const number = `${kind === "expense" ? "VCH" : "INC"}-${input.entryDate.slice(0, 4)}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+      if (kind === "expense") {
         await tx.insert(expenses).values({
           id,
           voucherNumber: number,
-          categoryId: input.categoryId,
+          categoryId: categoryId!,
           title: input.title,
           amount: money(cents(input.amount)),
           paymentMethod: input.paymentMethod,
@@ -247,7 +265,8 @@ export class BursarService {
           recordedById: actor,
           requestKey: input.requestKey,
           requestFingerprint: fingerprint,
-          attachmentData: attachment?.data,
+          attachmentObjectKey: encryptedAttachment?.key,
+          attachmentEncryptionKey: encryptedAttachment?.encryptionKey,
           attachmentType: attachment?.type,
           attachmentName: attachment?.name,
         });
@@ -285,6 +304,25 @@ export class BursarService {
         },
       );
       return { id, number, alreadyRecorded: false };
+    });
+    return recording.catch(async (error) => {
+      const key = attemptedObjectKey;
+      if (key) {
+        try {
+          const committed = await db.transaction(async (tx) => {
+            await tx.execute(requestLock);
+            const [row] = await tx.execute(
+              sql`SELECT 1 FROM expenses WHERE request_key=${input.requestKey} AND attachment_object_key=${key}`,
+            );
+            return Boolean(row);
+          });
+          // A failed response can follow a successful commit. Preserve any referenced object.
+          if (!committed) await R2Service.deleteDocument(key);
+        } catch (cleanupError) {
+          logServerError("Expense attachment cleanup could not be confirmed", cleanupError);
+        }
+      }
+      throw error;
     });
   }
   static async voidEntry(
@@ -387,12 +425,24 @@ export class BursarService {
     });
   }
   static async attachment(id: string) {
-    const rows = await db.execute(
-      sql`SELECT attachment_data AS data,attachment_type AS type,attachment_name AS name FROM expenses WHERE id=${id} AND deleted_at IS NULL`,
-    );
-    if (!rows[0]?.data)
+    const [file] = await db.execute<{
+      key: string | null;
+      encryptionKey: string | null;
+      legacyData: string | null;
+      type: string;
+      name: string;
+    }>(sql`SELECT attachment_object_key AS key, attachment_encryption_key AS "encryptionKey",
+      attachment_data AS "legacyData", attachment_type AS type, attachment_name AS name
+      FROM expenses WHERE id=${id} AND deleted_at IS NULL`);
+    if (!file?.key && !file?.legacyData) {
       throw new FinanceValidationError("Attachment not found.");
-    return rows[0];
+    }
+    const { key, encryptionKey, legacyData, type, name } = file;
+    if (key) {
+      if (!encryptionKey) throw new Error("Expense attachment encryption key is missing.");
+      return { data: await R2Service.getEncryptedDocument(key, encryptionKey), type, name };
+    }
+    return { data: Buffer.from(legacyData ?? "", "base64"), type, name };
   }
   static async report(f: Period) {
     const [daily, expenseTotals, incomeTotals, methods, outstanding] =

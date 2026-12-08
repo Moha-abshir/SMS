@@ -12,6 +12,8 @@ export async function initializeBursarSchema() {
       ADD COLUMN IF NOT EXISTS request_key uuid,
       ADD COLUMN IF NOT EXISTS request_fingerprint varchar(64),
       ADD COLUMN IF NOT EXISTS attachment_data text,
+      ADD COLUMN IF NOT EXISTS attachment_object_key text,
+      ADD COLUMN IF NOT EXISTS attachment_encryption_key varchar(44),
       ADD COLUMN IF NOT EXISTS attachment_type varchar(50),
       ADD COLUMN IF NOT EXISTS attachment_name varchar(150),
       ADD COLUMN IF NOT EXISTS voided_at timestamptz,

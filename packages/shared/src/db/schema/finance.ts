@@ -237,6 +237,8 @@ export const expenses = pgTable('expenses', {
   requestKey: uuid('request_key'),
   requestFingerprint: varchar('request_fingerprint', { length: 64 }),
   attachmentData: text('attachment_data'),
+  attachmentObjectKey: text('attachment_object_key'),
+  attachmentEncryptionKey: varchar('attachment_encryption_key', { length: 44 }),
   attachmentType: varchar('attachment_type', { length: 50 }),
   attachmentName: varchar('attachment_name', { length: 150 }),
   voidedAt: timestamp('voided_at', { withTimezone: true, mode: 'date' }),

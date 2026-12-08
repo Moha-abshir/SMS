@@ -185,7 +185,8 @@ export class BursarController {
         `attachment; filename="${String(file.name).replace(/[^a-zA-Z0-9._ -]/g, "_")}"`,
       );
       res.setHeader("X-Content-Type-Options", "nosniff");
-      res.send(Buffer.from(String(file.data), "base64"));
+      res.setHeader("Cache-Control", "private, no-store");
+      res.send(file.data);
     } catch (error) {
       failure(res, error, false);
     }
