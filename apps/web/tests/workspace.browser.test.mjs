@@ -2241,7 +2241,7 @@ for (const width of [390, 768, 1366]) {
       try {
         await context.addInitScript(theme => localStorage.setItem('sms_theme', theme), theme);
         await page.route('**/api/bursar/dashboard?*', route => route.fulfill({json:{success:true,data:{
-          collections:'12345678.90',today:'100.00',week:'200.00',month:'300.00',netPosition:'-12345678.90',paymentsToday:2,
+          collections:'12345678.90',today:'100.00',week:'200.00',month:'300.00',totalExpenses:'6000.00',netPosition:'-12345678.90',paymentsToday:2,
           outstanding:{outstanding:'23456789.10',learners:103,credits:'500.00'},
           recentPayments:[{id:'recent-payment',title:'Aisha Finance',number:'REC-TEST',date:'2026-11-26',amount:'100.00'}],
           recentExpenses:[{id:'recent-expense',title:'Teaching supplies',number:'VCH-TEST',date:'2026-11-26',amount:'50.00'}],
@@ -2251,6 +2251,9 @@ for (const width of [390, 768, 1366]) {
         assert.equal(await page.getByRole('definition').count(), 8);
         const actions=page.getByRole('region',{name:'Finance shortcuts',exact:true});
         const stats=page.getByRole('region',{name:'Financial position',exact:true});
+        const expenses = stats.getByText('Total expenses', { exact: true }).locator('..');
+        assert.equal(await expenses.getByRole('definition').innerText(), 'KES 6,000.00');
+        assert.equal(await stats.getByText('Learner credits', { exact: true }).count(), 0);
         const actionBox=await actions.boundingBox(), statBox=await stats.boundingBox();
         assert.ok(actionBox.y+actionBox.height<=statBox.y, 'Shortcuts must appear before the financial stats');
         for (const [label,href] of [

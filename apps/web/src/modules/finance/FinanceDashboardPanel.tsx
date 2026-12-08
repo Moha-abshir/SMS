@@ -7,7 +7,6 @@ import {
   Users,
   BarChart3,
   AlertCircle,
-  Coins,
   Calculator,
   CalendarDays,
   TrendingUp,
@@ -235,9 +234,9 @@ export function Dashboard({ period }: { period: string }) {
           tone: "text-sky-500",
         },
         {
-          label: "Learner credits",
-          value: fmt(d.outstanding.credits),
-          icon: Coins,
+          label: "Total expenses",
+          value: fmt(d.totalExpenses),
+          icon: Receipt,
           tone: "text-indigo-500",
         },
         {
