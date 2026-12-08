@@ -57,7 +57,7 @@ export const balanceFilters = periodFilters.and(pageFilters).and(
     outstanding: z.enum(["true", "false"]).optional(),
   }),
 );
-export const entryInput = z
+const entryFields = z
   .object({
     requestKey: z.uuid(),
     title: z.string().trim().min(3).max(200),
@@ -86,16 +86,18 @@ export const entryInput = z
     reference: z.string().trim().max(100).default(""),
     notes: z.string().trim().max(2000).default(""),
     categoryId: z.uuid().optional(),
-  })
-  .refine(
-    (v) =>
-      v.paymentMethod === "CASH" ||
-      v.paymentMethod === "OTHER" ||
-      Boolean(v.reference),
-    "A reference is required for M-Pesa, bank and cheque entries.",
-  );
+  });
+const hasPaymentReference = (v: { paymentMethod: string; reference: string }) =>
+  v.paymentMethod === "CASH" || v.paymentMethod === "OTHER" || Boolean(v.reference);
+const paymentReferenceMessage = "A reference is required for M-Pesa, bank and cheque entries.";
+export const entryInput = entryFields.refine(hasPaymentReference, paymentReferenceMessage);
+export const expenseInput = entryFields
+  .partial({ academicYear: true, termNumber: true })
+  .extend({ currentTermId: z.uuid().optional() })
+  .refine(hasPaymentReference, paymentReferenceMessage);
+export const miscellaneousCategoryName = "Miscellaneous";
 export type Period = z.infer<typeof periodFilters>;
-export type Entry = z.infer<typeof entryInput>;
+export type ExpenseEntry = z.infer<typeof expenseInput>;
 export function validateAttachment(file?: {
   buffer: Buffer;
   mimetype: string;

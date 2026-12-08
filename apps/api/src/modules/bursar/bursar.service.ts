@@ -2,14 +2,17 @@ import {feeAccountProjection,postedAccountTotals} from '../finance/feeAccounts.j
 import { createHash, randomUUID } from "node:crypto";
 import { sql, expenses, otherIncome } from "@school/shared";
 import { db } from "../../config/db.js";
+import { CurrentFeesService } from "../finance/currentFees.service.js";
 import {
   cents,
+  currentFinanceTerm,
   money,
   financeAudit,
   FinanceValidationError,
   termForFinance,
 } from "../finance/financeRules.js";
-import type { ClassPaymentStatus, Entry, Period, validateAttachment } from "./bursar.rules.js";
+import { miscellaneousCategoryName } from "./bursar.rules.js";
+import type { ClassPaymentStatus, ExpenseEntry, Period, validateAttachment } from "./bursar.rules.js";
 
 // All report periods use Nairobi calendar days, including UTC-stored fee payments.
 const day = sql`(p.payment_date AT TIME ZONE 'Africa/Nairobi')::date`;
@@ -143,6 +146,7 @@ export class BursarService {
   static async entries(
     kind: "expense" | "income",
     f: Period & { search: string; limit: number; offset: number },
+    reader: Pick<typeof db, "execute"> = db,
   ) {
     const table = kind === "expense" ? sql`expenses e` : sql`other_income e`;
     const date = kind === "expense" ? sql`e.expense_date` : sql`e.entry_date`;
@@ -155,19 +159,19 @@ export class BursarService {
     const where = sql`WHERE ${kind === "expense" ? sql`e.deleted_at IS NULL AND (e.academic_year=${f.academicYear} OR (e.academic_year IS NULL AND extract(year FROM e.expense_date)=${f.academicYear})) ${f.termNumber ? sql`AND e.term_number=${f.termNumber}` : sql``}` : scope(sql`e.academic_year`, sql`e.term_number`, f)} ${range(date, f)}
       ${f.search ? sql`AND (e.title ILIKE ${pattern} OR ${party} ILIKE ${pattern} OR ${code} ILIKE ${pattern} OR e.reference ILIKE ${pattern})` : sql``}`;
     const [items, total] = await Promise.all([
-      db.execute(sql`SELECT e.id,${code} AS number,e.title,e.amount::text,${party} AS party,${date}::text AS date,
+      reader.execute(sql`SELECT e.id,${code} AS number,e.title,e.amount::text,${party} AS party,${date}::text AS date,
         e.payment_method AS "paymentMethod",e.reference,e.academic_year AS "academicYear",e.term_number AS "termNumber",
         e.voided_at AS "voidedAt",e.void_reason AS "voidReason",concat_ws(' ',u.first_name,u.last_name) AS "recordedBy",
         ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId",(e.attachment_data IS NOT NULL) AS "hasAttachment"` : sql`e.notes,NULL::text AS category,false AS "hasAttachment"`}
         FROM ${table} JOIN users u ON u.id=e.recorded_by_id ${kind === "expense" ? sql`JOIN expense_categories c ON c.id=e.category_id` : sql``}
         ${where} ORDER BY ${date} DESC,e.created_at DESC,e.id LIMIT ${f.limit} OFFSET ${f.offset}`),
-      db.execute(sql`SELECT count(*)::int total FROM ${table} ${where}`),
+      reader.execute(sql`SELECT count(*)::int total FROM ${table} ${where}`),
     ]);
     return { items, total: total[0].total, limit: f.limit, offset: f.offset };
   }
   static async record(
     kind: "expense" | "income",
-    input: Entry,
+    input: ExpenseEntry,
     actor: string,
     attachment: ReturnType<typeof validateAttachment>,
   ) {
@@ -195,7 +199,17 @@ export class BursarService {
           alreadyRecorded: true,
         };
       }
-      await termForFinance(input.academicYear, input.termNumber, tx);
+      // Coordinate with the Head Teacher's term update before resolving the period.
+      if (kind === "expense") await CurrentFeesService.lock(tx);
+      const period = kind === "expense"
+        ? await currentFinanceTerm(tx, true)
+        : await termForFinance(input.academicYear, input.termNumber, tx);
+      if (kind === "expense" && (
+        (input.currentTermId !== undefined && input.currentTermId !== period.id) ||
+        (input.academicYear !== undefined && input.academicYear !== period.year) ||
+        (input.termNumber !== undefined && input.termNumber !== period.termNumber)
+      ))
+        throw new FinanceValidationError("The school term changed. Close this form and refresh Expenses before recording.");
       if (
         input.entryDate >
         new Intl.DateTimeFormat("en-CA", {
@@ -229,8 +243,8 @@ export class BursarService {
           vendorName: input.party,
           description: input.notes,
           expenseDate: input.entryDate,
-          academicYear: input.academicYear,
-          termNumber: input.termNumber,
+          academicYear: period.year,
+          termNumber: period.termNumber,
           recordedById: actor,
           requestKey: input.requestKey,
           requestFingerprint: fingerprint,
@@ -250,8 +264,8 @@ export class BursarService {
           reference: input.reference,
           party: input.party,
           entryDate: input.entryDate,
-          academicYear: input.academicYear,
-          termNumber: input.termNumber,
+          academicYear: period.year,
+          termNumber: period.termNumber,
           notes: input.notes,
           recordedById: actor,
         });
@@ -264,6 +278,8 @@ export class BursarService {
         null,
         {
           ...input,
+          academicYear: period.year,
+          termNumber: period.termNumber,
           amount: money(cents(input.amount)),
           number,
           attachment: attachment?.name,
@@ -343,6 +359,8 @@ export class BursarService {
       );
       if (!rows[0] || rows[0].deleted_at)
         throw new FinanceValidationError("Category is unavailable.");
+      if (String(rows[0].name).toLowerCase() === miscellaneousCategoryName.toLowerCase())
+        throw new FinanceValidationError("Miscellaneous is always available for recording expenses.");
       if (input.name) {
         const conflict = await tx.execute(
           sql`SELECT id FROM expense_categories WHERE lower(name)=lower(${input.name}) AND id<>${id}`,

@@ -1,5 +1,6 @@
 import { db } from "./db.js";
 import { sql } from "@school/shared";
+import { miscellaneousCategoryName } from "../modules/bursar/bursar.rules.js";
 /** Additive bursar workspace migration. No existing transaction is rewritten. */
 export async function initializeBursarSchema() {
   await db.transaction(async (tx) => {
@@ -33,6 +34,7 @@ export async function initializeBursarSchema() {
     await tx.execute(
       sql`CREATE INDEX IF NOT EXISTS expenses_period_idx ON expenses(academic_year,term_number,expense_date)`,
     );
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('expense-category'))`);
     for (const name of [
       "Stationery",
       "Food",
@@ -48,5 +50,19 @@ export async function initializeBursarSchema() {
         sql`INSERT INTO expense_categories(name) VALUES (${name}) ON CONFLICT(name) DO NOTHING`,
       );
     }
+    // Keep any existing category and its expense links when enabling the fallback.
+    await tx.execute(sql`
+      UPDATE expense_categories SET deleted_at=NULL,updated_at=now()
+      WHERE deleted_at IS NOT NULL AND id=(
+        SELECT id FROM expense_categories WHERE lower(name)=lower(${miscellaneousCategoryName})
+        ORDER BY deleted_at NULLS FIRST,id LIMIT 1
+      )
+    `);
+    await tx.execute(sql`
+      INSERT INTO expense_categories(name)
+      SELECT ${miscellaneousCategoryName} WHERE NOT EXISTS (
+        SELECT 1 FROM expense_categories WHERE lower(name)=lower(${miscellaneousCategoryName})
+      ) ON CONFLICT(name) DO NOTHING
+    `);
   });
 }

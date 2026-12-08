@@ -1,10 +1,19 @@
-import { ContentSkeleton, layoutForPath } from '../../components/ContentSkeleton';
+import { ContentSkeleton } from "../../components/ContentSkeleton";
+import {
+  CalendarDays,
+  ReceiptText,
+  RefreshCw,
+  Search,
+  Tags,
+} from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import { apiClient } from "../../lib/apiClient";
 import { useApiResource } from "../../hooks/useApiResource";
 import { Modal } from "../../components/Modal";
+import { WorkspaceHeader } from "../../components/WorkspaceHeader";
 import { printElement } from "../../lib/printElement";
+import { ExpenseCategoriesDialog } from "./ExpenseCategoriesDialog";
 import {
   input,
   button,
@@ -18,16 +27,32 @@ import {
   Pager,
   csv,
   SchoolHeader,
+  type Options,
 } from "./FinanceWorkspaceParts";
+
+type ExpensePeriod = {
+  id: string;
+  year: number;
+  termNumber: number;
+  schoolName?: string;
+};
+type EntriesProps = {
+  kind: "expense" | "income";
+  period?: string;
+  year?: number;
+  term?: string;
+  options: ReturnType<typeof useApiResource<Options>>;
+  canWrite: boolean;
+};
+
 export function Entries({
   kind,
   period,
   year,
   term,
   options,
-  refreshOptions,
   canWrite,
-}: any) {
+}: EntriesProps) {
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
@@ -36,10 +61,9 @@ export function Entries({
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false),
     [category, setCategory] = useState(false),
-    [categoryName, setCategoryName] = useState(""),
-    [categoryEdit, setCategoryEdit] = useState<string | null>(null),
     [voucher, setVoucher] = useState<any>(null);
-  const endpoint = kind === "expense" ? "expenses" : "income";
+  const isExpense = kind === "expense";
+  const endpoint = isExpense ? "expenses" : "income";
   useEffect(() => {
     const t = setTimeout(() => {
       setQuery(search);
@@ -49,9 +73,14 @@ export function Entries({
   }, [search]);
   useEffect(() => setPage(0), [period]);
   const r = useApiResource<any>(
-    `/api/bursar/${endpoint}?${period}&limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}`,
-    (v) => Array.isArray((v as any)?.items),
+    `/api/bursar/${endpoint}?${period ? `${period}&` : ""}limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}`,
+    (v) =>
+      Array.isArray((v as any)?.items) &&
+      (!isExpense || Boolean((v as any).period?.id)),
   );
+  const currentPeriod: ExpensePeriod | undefined = r.data?.period;
+  const [formPeriod, setFormPeriod] = useState<ExpensePeriod>();
+  const rowButton = isExpense ? "workspace-button-secondary !min-h-8" : button;
   async function download(row: any) {
     try {
       const res = await apiClient.get(
@@ -91,116 +120,217 @@ export function Entries({
     }
   }
   return (
-    <>
-      <section className={panel}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <Field title="Search history">
-            <input
-              className={input}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Voucher, description or supplier"
-            />
-          </Field>
-          <div className="flex flex-wrap gap-2">
-            {canWrite && (
-              <button className={button} onClick={() => setShow(true)}>
-                Record {kind === "expense" ? "expense" : "other income"}
-              </button>
-            )}
-            {kind === "expense" && canWrite && (
-              <button className={button} onClick={() => setCategory(true)}>
+    <div className={isExpense ? "workspace-page" : "space-y-5"}>
+      {isExpense && (
+        <WorkspaceHeader
+          icon={ReceiptText}
+          title="Expenses"
+          description="Record school spending and review expense vouchers."
+        >
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                className="workspace-button-secondary gap-2"
+                disabled={!options.data}
+                onClick={() => setCategory(true)}
+              >
+                <Tags aria-hidden="true" className="h-4 w-4" />
                 Manage categories
               </button>
-            )}
-            <button className={button} onClick={r.refresh}>
-              Refresh
-            </button>
-          </div>
-        </div>
-        <p className="mt-3 text-xs text-slate-500">
-          Recorded transactions retain their history. Correct an error by
-          voiding with a reason, then recording the correct entry. Historical
-          expenses with no assigned term appear under All terms.
-        </p>
-      </section>
-      <section className={panel}>
-        <State resource={r} skeleton={<ContentSkeleton layout="cards"/>}>
-          <button
-            className={`${button} mb-3`}
-            onClick={() => csv(r.data.items, `${endpoint}-page.csv`)}
-          >
-            Export this page
-          </button>
-          <div className="space-y-3">
-            {r.data?.items.map((row: any) => (
-              <article
-                className="rounded-lg border border-slate-200 p-4 dark:border-slate-800"
-                key={row.id}
+              <button
+                type="button"
+                className="workspace-button-primary gap-2"
+                disabled={!currentPeriod || !options.data}
+                onClick={() => {
+                  setFormPeriod(currentPeriod);
+                  setShow(true);
+                }}
               >
-                <div className="flex flex-wrap justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="break-words font-semibold">{row.title}</h2>
-                    <p className="mt-1 break-words text-sm text-slate-500">
-                      {row.number} · {date(row.date)} · {row.party}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {row.category ? `${row.category} · ` : ""}
-                      {row.paymentMethod || "Method not recorded"} ·{" "}
-                      {row.reference || "No reference"} · Recorded by{" "}
-                      {row.recordedBy}
-                    </p>
-                  </div>
-                  <strong>{fmt(row.amount)}</strong>
-                </div>
-                {row.notes && (
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm">
-                    {row.notes}
-                  </p>
-                )}
-                {row.voidedAt && (
-                  <p className="mt-3 rounded bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                    Voided: {row.voidReason}
-                  </p>
-                )}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button className={button} onClick={() => setVoucher(row)}>
-                    View {kind === "expense" ? "voucher" : "receipt"}
-                  </button>
-                  {row.hasAttachment && (
-                    <button className={button} onClick={() => download(row)}>
-                      Download attachment
-                    </button>
-                  )}
-                  {canWrite && !row.voidedAt && (
-                    <button
-                      className={button}
-                      onClick={() => {
-                        setVoidRow(row);
-                        setReason("");
-                      }}
-                    >
-                      Correct / void
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-          {!r.data?.items.length && (
-            <p className="p-4 text-sm text-slate-500">
-              No records in this period.
-            </p>
+                <ReceiptText aria-hidden="true" className="h-4 w-4" />
+                Record expense
+              </button>
+            </>
           )}
-          <Pager resource={r} page={page} setPage={setPage} />
-        </State>
+        </WorkspaceHeader>
+      )}
+      {!isExpense && (
+        <section className={panel}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <Field title="Search history">
+              <input
+                className={input}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Voucher, description or supplier"
+              />
+            </Field>
+            <div className="flex flex-wrap gap-2">
+              {canWrite && (
+                <button className={button} onClick={() => setShow(true)}>
+                  Record other income
+                </button>
+              )}
+              <button className={button} onClick={r.refresh}>
+                Refresh
+              </button>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-slate-500">
+            Recorded transactions retain their history. Correct an error by
+            voiding with a reason, then recording the correct entry. Historical
+            expenses with no assigned term appear under All terms.
+          </p>
+        </section>
+      )}
+      {isExpense && canWrite && options.error && (
+        <State resource={options}>{null}</State>
+      )}
+      <section className={isExpense ? "workspace-panel !p-0" : panel}>
+        {isExpense && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-3 sm:px-4 dark:border-slate-800">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Expense history
+              </h2>
+              {currentPeriod && <ExpenseTerm period={currentPeriod} />}
+            </div>
+            <div className="flex w-full min-w-0 gap-2 sm:w-auto">
+              <div className="relative min-w-0 flex-1 sm:w-72">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="search"
+                  aria-label="Search expenses"
+                  className="workspace-input w-full !pl-9"
+                  value={search}
+                  maxLength={100}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Voucher, item or supplier"
+                />
+              </div>
+              <button
+                type="button"
+                className="workspace-button-secondary shrink-0"
+                aria-label="Refresh expenses"
+                title="Refresh expenses"
+                onClick={r.refresh}
+                disabled={r.loading}
+              >
+                <RefreshCw aria-hidden="true" className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+        <div className={isExpense ? "p-3 sm:px-4" : "contents"}>
+          <State resource={r} skeleton={<ContentSkeleton layout="cards" />}>
+            {!isExpense && (
+              <button
+                className={`${button} mb-3`}
+                onClick={() => csv(r.data.items, `${endpoint}-page.csv`)}
+              >
+                Export this page
+              </button>
+            )}
+            <div
+              className={
+                isExpense
+                  ? "divide-y divide-slate-200 dark:divide-slate-800"
+                  : "space-y-3"
+              }
+            >
+              {r.data?.items.map((row: any) => (
+                <article
+                  className={
+                    isExpense
+                      ? "py-3 first:pt-0 last:pb-0"
+                      : "rounded-lg border border-slate-200 p-4 dark:border-slate-800"
+                  }
+                  key={row.id}
+                >
+                  <div className="flex flex-wrap justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="break-words font-semibold">{row.title}</h2>
+                      <p className="mt-1 break-words text-sm text-slate-500">
+                        {row.number} · {date(row.date)} · {row.party}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {row.category ? `${row.category} · ` : ""}
+                        {methods.find(
+                          ([key]) => key === row.paymentMethod,
+                        )?.[1] ||
+                          row.paymentMethod ||
+                          "Method unavailable"}{" "}
+                        · {row.reference && `${row.reference} · `}Recorded by{" "}
+                        {row.recordedBy}
+                      </p>
+                    </div>
+                    <strong className="shrink-0 tabular-nums">
+                      {fmt(row.amount)}
+                    </strong>
+                  </div>
+                  {row.notes && (
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">
+                      {row.notes}
+                    </p>
+                  )}
+                  {row.voidedAt && (
+                    <p className="mt-3 rounded bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                      Voided: {row.voidReason}
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      className={rowButton}
+                      onClick={() => setVoucher(row)}
+                    >
+                      View {kind === "expense" ? "voucher" : "receipt"}
+                    </button>
+                    {row.hasAttachment && (
+                      <button
+                        className={rowButton}
+                        onClick={() => download(row)}
+                      >
+                        Download attachment
+                      </button>
+                    )}
+                    {canWrite && !row.voidedAt && (
+                      <button
+                        className={rowButton}
+                        onClick={() => {
+                          setVoidRow(row);
+                          setReason("");
+                        }}
+                      >
+                        Correct / void
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+            {!r.data?.items.length && (
+              <p className="p-4 text-sm text-slate-500">
+                {isExpense && query
+                  ? "No expenses match your search."
+                  : "No records in this period."}
+              </p>
+            )}
+            {(!isExpense || page > 0 || (r.data?.total ?? 0) > 25) && (
+              <Pager resource={r} page={page} setPage={setPage} />
+            )}
+          </State>
+        </div>
       </section>
-      {show && (
+      {show && options.data && (
         <EntryForm
           kind={kind}
           year={year}
           term={term}
-          options={options}
+          currentPeriod={formPeriod}
+          options={options.data}
           close={() => setShow(false)}
           saved={() => {
             setShow(false);
@@ -236,107 +366,10 @@ export function Entries({
         </Modal>
       )}
       {category && (
-        <Modal
-          isOpen
+        <ExpenseCategoriesDialog
+          options={options}
           onClose={() => setCategory(false)}
-          title="Expense categories"
-        >
-          <form
-            className="space-y-4"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setBusy(true);
-              try {
-                if (categoryEdit)
-                  await apiClient.put(
-                    `/api/bursar/categories/${categoryEdit}`,
-                    { name: categoryName },
-                  );
-                else
-                  await apiClient.post("/api/bursar/categories", {
-                    name: categoryName,
-                  });
-                setCategoryEdit(null);
-                setCategory(false);
-                setCategoryName("");
-                refreshOptions();
-              } catch (e: any) {
-                toast.error(
-                  e.response?.data?.message || "Could not save category.",
-                );
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <div className="max-h-52 overflow-auto space-y-2">
-              {options.categories.map((c: any) => (
-                <div
-                  key={c.id}
-                  className="flex flex-wrap justify-between gap-2 border-b border-slate-200 py-2 dark:border-slate-700"
-                >
-                  <span>{c.name}</span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className={button}
-                      onClick={() => {
-                        setCategoryEdit(c.id);
-                        setCategoryName(c.name);
-                      }}
-                    >
-                      Rename
-                    </button>
-                    <button
-                      type="button"
-                      className={button}
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          await apiClient.put(
-                            `/api/bursar/categories/${c.id}`,
-                            { archived: true },
-                          );
-                          setCategory(false);
-                          refreshOptions();
-                        } catch (e: any) {
-                          toast.error(
-                            e.response?.data?.message ||
-                              "Could not archive category.",
-                          );
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      Archive
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="text-sm text-slate-500">
-              Archiving removes a category from new entries and preserves its
-              expense history.
-            </p>
-            <Field
-              title={categoryEdit ? "Rename category" : "New category name"}
-            >
-              <input
-                required
-                minLength={2}
-                maxLength={100}
-                className={input}
-                value={categoryName}
-                onChange={(e) => setCategoryName(e.target.value)}
-              />
-            </Field>
-            <button className={button} disabled={busy}>
-              Save category
-            </button>
-          </form>
-        </Modal>
+        />
       )}
       {voucher && (
         <Modal
@@ -354,7 +387,7 @@ export function Entries({
           </button>
           <div id="entry-voucher" className="mt-4 space-y-3">
             <SchoolHeader
-              school={options.school}
+              school={options.data?.school || currentPeriod}
               title={
                 kind === "expense" ? "Expense Voucher" : "Other Income Receipt"
               }
@@ -382,19 +415,48 @@ export function Entries({
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
-function EntryForm({ kind, year, term, options, close, saved }: any) {
+function ExpenseTerm({ period }: { period: ExpensePeriod }) {
+  return (
+    <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
+      <CalendarDays
+        aria-hidden="true"
+        className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400"
+      />
+      Term {period.termNumber} · {period.year}
+    </span>
+  );
+}
+function EntryForm({
+  kind,
+  year,
+  term,
+  currentPeriod,
+  options,
+  close,
+  saved,
+}: {
+  kind: EntriesProps["kind"];
+  year?: number;
+  term?: string;
+  currentPeriod?: ExpensePeriod;
+  options: Options;
+  close: () => void;
+  saved: () => void;
+}) {
   const storageKey = `bursar-pending-${kind}`;
+  const formInput = kind === "expense" ? "workspace-input w-full" : input;
   const [form, setForm] = useState<any>({
     requestKey: crypto.randomUUID(),
     title: "",
     amount: "",
     paymentMethod: "CASH",
     entryDate: today(),
-    academicYear: year,
-    termNumber: term || "1",
+    ...(currentPeriod
+      ? { currentTermId: currentPeriod.id }
+      : { academicYear: year, termNumber: term || "1" }),
     party: "",
     reference: "",
     notes: "",
@@ -479,9 +541,13 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
       maxWidth="max-w-3xl"
     >
       <form onSubmit={submit} className="space-y-4">
-        <p className="text-sm text-slate-500">
-          Record a completed transaction. This does not send money.
-        </p>
+        {currentPeriod ? (
+          <ExpenseTerm period={currentPeriod} />
+        ) : (
+          <p className="text-sm text-slate-500">
+            Record a completed transaction. This does not send money.
+          </p>
+        )}
         {error && (
           <div
             role="alert"
@@ -496,7 +562,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
         >
           <Field title="Description">
             <input
-              className={input}
+              className={formInput}
               required
               minLength={3}
               maxLength={200}
@@ -506,7 +572,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
           </Field>
           <Field title="Amount (KES)">
             <input
-              className={input}
+              className={formInput}
               type="number"
               min="0.01"
               max="99999999.99"
@@ -522,7 +588,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
             }
           >
             <input
-              className={input}
+              className={formInput}
               required
               minLength={2}
               maxLength={100}
@@ -530,9 +596,9 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
               onChange={(e) => set("party", e.target.value)}
             />
           </Field>
-          <Field title="Date">
+          <Field title={kind === "expense" ? "Expense date" : "Date"}>
             <input
-              className={input}
+              className={formInput}
               type="date"
               required
               max={today()}
@@ -540,26 +606,28 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
               onChange={(e) => set("entryDate", e.target.value)}
             />
           </Field>
-          <Field title="Academic term">
-            <select
-              className={input}
-              value={`${form.academicYear}:${form.termNumber}`}
-              onChange={(e) => {
-                const [y, t] = e.target.value.split(":");
-                set("academicYear", y);
-                set("termNumber", t);
-              }}
-            >
-              {options.terms.map((t: any) => (
-                <option key={t.id} value={`${t.year}:${t.termNumber}`}>
-                  {t.year} · Term {t.termNumber}
-                </option>
-              ))}
-            </select>
-          </Field>
+          {kind === "income" && (
+            <Field title="Academic term">
+              <select
+                className={formInput}
+                value={`${form.academicYear}:${form.termNumber}`}
+                onChange={(e) => {
+                  const [y, t] = e.target.value.split(":");
+                  set("academicYear", y);
+                  set("termNumber", t);
+                }}
+              >
+                {options.terms.map((t: any) => (
+                  <option key={t.id} value={`${t.year}:${t.termNumber}`}>
+                    {t.year} · Term {t.termNumber}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field title="Payment method">
             <select
-              className={input}
+              className={formInput}
               value={form.paymentMethod}
               onChange={(e) => set("paymentMethod", e.target.value)}
             >
@@ -572,7 +640,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
           </Field>
           <Field title="Reference">
             <input
-              className={input}
+              className={formInput}
               required={!["CASH", "OTHER"].includes(form.paymentMethod)}
               maxLength={100}
               value={form.reference}
@@ -583,7 +651,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
             <>
               <Field title="Category">
                 <select
-                  className={input}
+                  className={formInput}
                   value={form.categoryId}
                   onChange={(e) => set("categoryId", e.target.value)}
                   required
@@ -598,7 +666,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
               </Field>
               <Field title="Receipt / invoice (PDF, PNG, JPEG · up to 2 MB)">
                 <input
-                  className={input}
+                  className={formInput}
                   type="file"
                   accept="application/pdf,image/png,image/jpeg"
                   onChange={(e) => {
@@ -616,7 +684,7 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
           )}
           <Field title="Notes">
             <textarea
-              className={input}
+              className={formInput}
               maxLength={2000}
               value={form.notes}
               onChange={(e) => set("notes", e.target.value)}
@@ -626,8 +694,8 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
         <div className="flex flex-wrap gap-2">
           <button
             type="submit"
-            className={button}
-            disabled={busy || !options.terms.length}
+            className={kind === "expense" ? "workspace-button-primary" : button}
+            disabled={busy || (kind === "income" && !options.terms.length)}
           >
             {busy
               ? "Recording…"
@@ -637,14 +705,16 @@ function EntryForm({ kind, year, term, options, close, saved }: any) {
           </button>
           <button
             type="button"
-            className={button}
+            className={
+              kind === "expense" ? "workspace-button-secondary" : button
+            }
             disabled={busy}
             onClick={close}
           >
             Close
           </button>
         </div>
-        {!options.terms.length && (
+        {kind === "income" && !options.terms.length && (
           <p role="alert">
             Ask the Head Teacher to configure an academic term first.
           </p>

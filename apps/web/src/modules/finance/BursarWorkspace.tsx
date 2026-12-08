@@ -75,6 +75,9 @@ export function BursarWorkspace({ page }: { page: Page }) {
   const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
   const role = authUser.roleName || authUser.role;
   const bursar = role === "BURSAR";
+  if (page === "expenses") {
+    return <Entries kind="expense" options={options} canWrite={bursar} />;
+  }
   return (
     <div
       className={
@@ -217,14 +220,13 @@ export function BursarWorkspace({ page }: { page: Page }) {
                 options={options.data}
               />
             )}
-            {(page === "expenses" || page === "income") && (
+            {page === "income" && (
               <Entries
-                kind={page === "expenses" ? "expense" : "income"}
+                kind="income"
                 period={period}
                 year={year}
                 term={term}
-                options={options.data}
-                refreshOptions={options.refresh}
+                options={options}
                 canWrite={bursar}
               />
             )}

@@ -671,6 +671,54 @@ test(
             headers: { Authorization: `Bearer ${token("BURSAR")}` },
           });
           assert.equal(res.status, 400);
+
+          const expenseUrl = `http://127.0.0.1:${port}/api/bursar/expenses`;
+          const miscellaneous = (await S.options()).categories.find((c) => c.name === "Miscellaneous");
+          assert.ok(miscellaneous, "The fallback category is seeded.");
+          await assert.rejects(() =>
+            S.updateCategory(String(miscellaneous.id), { archived: true }, user.id),
+            /always available/,
+          );
+          const expense = {
+            requestKey: randomUUID(),
+            title: "Miscellaneous supplies",
+            party: "Test supplier",
+            amount: "10.00",
+            paymentMethod: "CASH",
+            entryDate: "2026-01-15",
+            currentTermId,
+            categoryId: miscellaneous.id,
+          };
+          const postExpense = (body: unknown) => fetch(expenseUrl, {
+            method: "POST",
+            headers: { ...bursarHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          res = await postExpense({ ...expense, currentTermId: randomUUID() });
+          assert.equal(res.status, 400);
+          res = await postExpense({ ...expense, academicYear: year, termNumber: 1 });
+          assert.equal(res.status, 400);
+          res = await postExpense(expense);
+          assert.equal(res.status, 201);
+          const { data: voucher } = await res.json() as any;
+          res = await fetch(`${expenseUrl}?academicYear=${year}&termNumber=1`, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: expenses } = await res.json() as any;
+          assert.equal(expenses.period.termNumber, 3);
+          assert.equal(expenses.total, 1);
+          assert.equal(expenses.items[0].id, voucher.id);
+          assert.equal(expenses.items[0].academicYear, year);
+          assert.equal(expenses.items[0].termNumber, 3);
+          assert.equal(expenses.items[0].date, expense.entryDate);
+          await client`UPDATE academic_terms SET is_current=(term_number=2) WHERE year=${year}`;
+          res = await postExpense(expense);
+          assert.equal(res.status, 200);
+          assert.equal((await res.json() as any).data.number, voucher.number);
+          res = await fetch(expenseUrl, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: nextExpenses } = await res.json() as any;
+          assert.equal(nextExpenses.period.termNumber, 2);
+          assert.equal(nextExpenses.total, 0);
         },
       );
     } finally {

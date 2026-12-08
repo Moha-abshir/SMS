@@ -7,6 +7,7 @@ import {
   balanceFilters,
   classPaymentStatus,
   entryInput,
+  expenseInput,
   pageFilters,
   periodFilters,
   validateAttachment,
@@ -15,10 +16,10 @@ import { currentFinanceTerm, FinanceValidationError, type FinanceTransaction } f
 import { logServerError } from "../../utils/publicError.js";
 
 type Action = (req: Request) => Promise<unknown>;
-type OutstandingPeriod = { id: string; year: number; termNumber: number; schoolName: string };
-function readOutstanding(
+type CurrentPeriod = { id: string; year: number; termNumber: number; schoolName: string };
+function readCurrentPeriod(
   req: Request,
-  query: (period: OutstandingPeriod, reader: FinanceTransaction) => Promise<Record<string, unknown>>,
+  query: (period: CurrentPeriod, reader: FinanceTransaction) => Promise<Record<string, unknown>>,
 ) {
   return db.transaction(async (reader) => {
     const { id, year, termNumber, schoolName } = await currentFinanceTerm(reader);
@@ -55,7 +56,7 @@ function failure(res: Response, error: unknown, write: boolean) {
 export class BursarController {
   static options = bursarRead(() => BursarService.options());
   static outstandingClasses = bursarRead((req) =>
-    readOutstanding(req, (period, reader) => BursarService.outstandingClasses({
+    readCurrentPeriod(req, (period, reader) => BursarService.outstandingClasses({
       academicYear: period.year,
       termNumber: period.termNumber,
     }, reader)),
@@ -64,7 +65,7 @@ export class BursarController {
     const classId = z.uuid().parse(req.params.classId);
     const paymentStatus = classPaymentStatus.default("all").parse(req.query.paymentStatus);
     const pagination = pageFilters.parse(req.query);
-    return readOutstanding(req, async (period, reader) => {
+    return readCurrentPeriod(req, async (period, reader) => {
       const result = await BursarService.balances({
         ...pagination,
         classId,
@@ -78,7 +79,7 @@ export class BursarController {
   static outstandingLearnerPrintList = bursarRead((req) => {
     const classId = z.uuid().parse(req.params.classId);
     const paymentStatus = classPaymentStatus.default("all").parse(req.query.paymentStatus);
-    return readOutstanding(req, async (period, reader) => {
+    return readCurrentPeriod(req, async (period, reader) => {
       const items = await BursarService.outstandingLearnerPrintList(
         { academicYear: period.year, termNumber: period.termNumber },
         classId, paymentStatus, reader,
@@ -88,7 +89,7 @@ export class BursarController {
   });
   static outstandingCarryForward = bursarRead((req) => {
     const { limit, offset } = pageFilters.parse(req.query);
-    return readOutstanding(req, (period, reader) => FeeDeferralsService.incoming(period, limit, offset, reader));
+    return readCurrentPeriod(req, (period, reader) => FeeDeferralsService.incoming(period, limit, offset, reader));
   });
   static exportBalances = bursarRead((req) =>
     BursarService.exportBalances(balanceFilters.parse(req.query)),
@@ -110,6 +111,18 @@ export class BursarController {
     BursarService.audit(periodFilters.and(pageFilters).parse(req.query)),
   );
   static entries(kind: "expense" | "income") {
+    if (kind === "expense") {
+      return bursarRead((req) => {
+        const pagination = pageFilters.parse(req.query);
+        return readCurrentPeriod(req, (period, reader) =>
+          BursarService.entries(kind, {
+            ...pagination,
+            academicYear: period.year,
+            termNumber: period.termNumber,
+          }, reader),
+        );
+      });
+    }
     return bursarRead((req) =>
       BursarService.entries(
         kind,
@@ -122,7 +135,7 @@ export class BursarController {
       try {
         const result = await BursarService.record(
           kind,
-          entryInput.parse(req.body),
+          (kind === "expense" ? expenseInput : entryInput).parse(req.body),
           req.user!.id,
           validateAttachment(req.file),
         );
