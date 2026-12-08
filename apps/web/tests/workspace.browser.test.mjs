@@ -1603,7 +1603,7 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
     const url = new URL(route.request().url());
     let data = { items: [], total: 0 };
     if (url.pathname.endsWith('/options')) data = opts;
-    if (url.pathname.endsWith('/expenses'))
+    if (url.pathname.endsWith('/expenses') || url.pathname.endsWith('/income'))
       data = { ...data, period: { id: 'term-two', year: 2026, termNumber: 2 } };
     if (url.pathname.endsWith('/outstanding-fees/classes'))
       data = {
@@ -2078,6 +2078,58 @@ for (const [width, total, status, label, theme] of [[390, 30, 'unpaid', 'No paym
   });
 }
 
+test('other income records against the active period with no selectors or export', async () => {
+  const { context, page } = await bursarWorkspace();
+  try {
+    const items = [];
+    await page.route('**/api/bursar/income?*', (route) => route.fulfill({
+      json: { success: true, data: {
+        items, total: items.length, period: { id: 'term-two', year: 2026, termNumber: 2 },
+      } },
+    }));
+    await page.route('**/api/bursar/income', async (route) => {
+      assert.equal(route.request().method(), 'POST');
+      const data = route.request().postDataJSON();
+      items.push({
+        ...data, id: 'income-1', number: 'INC-TEST-1', date: data.entryDate,
+        recordedBy: 'Test Bursar',
+      });
+      await route.fulfill({ status: 201, json: {
+        success: true, data: { id: 'income-1', number: 'INC-TEST-1' },
+      } });
+    });
+    await page.goto(origin + '/other-income');
+    await page.getByText('Term 2 · 2026', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('combobox').count(), 0);
+    assert.equal(await page.getByRole('button', { name: /export/i }).count(), 0);
+    await page.getByRole('button', { name: 'Record other income', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Record other income' });
+    await dialog.getByText('Term 2 · 2026', { exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('combobox').count(), 1);
+    await dialog.getByRole('combobox', { name: 'Payment method' }).waitFor();
+    await dialog.getByLabel('Description', { exact: true }).fill('Hall hire');
+    await dialog.getByLabel('Received from', { exact: true }).fill('Community group');
+    await dialog.getByLabel('Amount (KES)', { exact: true }).fill('500.00');
+    await dialog.getByLabel('Date received', { exact: true }).fill('2026-01-15');
+    const submitted = page.waitForRequest((request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/api/bursar/income',
+    );
+    await dialog.getByRole('button', { name: 'Record transaction', exact: true }).click();
+    const payload = (await submitted).postDataJSON();
+    assert.equal(payload.currentTermId, 'term-two');
+    assert.equal(payload.entryDate, '2026-01-15');
+    assert.ok(!('academicYear' in payload) && !('termNumber' in payload));
+    await page.getByText('Recorded INC-TEST-1', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Hall hire', exact: true }).waitFor();
+    if (process.env.UI_REVIEW_DIR)
+      await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/other-income-390.png` });
+    await page.getByRole('button', { name: 'View receipt', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Other income receipt' }).getByText('Community group', { exact: false }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
 test('finance metadata placeholders match each destination layout', async () => {
   for (const [path, title, layout] of [
     ['/learner-balances', 'Learner Balances', 'table'],
@@ -2091,7 +2143,9 @@ test('finance metadata placeholders match each destination layout', async () => 
     let release;
     const gate = new Promise(resolve => {release = resolve;});
     try {
-      const endpoint = path === '/outstanding-fees' ? 'outstanding-fees/classes' : path === '/expenses' ? 'expenses?*' : 'options';
+      const endpoint = path === '/outstanding-fees' ? 'outstanding-fees/classes' :
+        path === '/expenses' ? 'expenses?*' :
+        path === '/other-income' ? 'income?*' : 'options';
       await page.route(`**/api/bursar/${endpoint}`, async route => {await gate; await route.fallback().catch(() => {});});
       await page.goto(origin + path);
       await page.getByRole('heading', {name:title, exact:true, level:1}).waitFor();
@@ -2100,7 +2154,7 @@ test('finance metadata placeholders match each destination layout', async () => 
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       release();
       if (path === '/outstanding-fees') await page.getByRole('heading', {name:'Class collections', exact:true}).waitFor();
-      else if (path === '/expenses') await page.getByText('Term 2 · 2026', { exact: true }).waitFor();
+      else if (path === '/expenses' || path === '/other-income') await page.getByText('Term 2 · 2026', { exact: true }).waitFor();
       else await page.getByRole('combobox', {name:path==='/learner-balances'?'Grade':'Academic year', exact:true}).waitFor();
     } finally {release(); await context.close();}
   }

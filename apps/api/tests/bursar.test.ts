@@ -710,7 +710,47 @@ test(
           assert.equal(expenses.items[0].academicYear, year);
           assert.equal(expenses.items[0].termNumber, 3);
           assert.equal(expenses.items[0].date, expense.entryDate);
+
+          const incomeUrl = `http://127.0.0.1:${port}/api/bursar/income`;
+          const income = {
+            requestKey: randomUUID(),
+            title: "Hall hire",
+            party: "Community group",
+            amount: "85.00",
+            paymentMethod: "CASH",
+            entryDate: "2026-01-15",
+            currentTermId,
+          };
+          const postIncome = (body: typeof income) => fetch(incomeUrl, {
+            method: "POST",
+            headers: { ...bursarHeaders, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          res = await postIncome(income);
+          assert.equal(res.status, 201);
+          const { data: receipt } = await res.json() as any;
+          res = await fetch(`${incomeUrl}?academicYear=${year}&termNumber=1`, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: incomeHistory } = await res.json() as any;
+          assert.equal(incomeHistory.period.termNumber, 3);
+          assert.equal(incomeHistory.total, 1);
+          assert.equal(incomeHistory.items[0].number, receipt.number);
+          assert.equal(incomeHistory.items[0].academicYear, year);
+          assert.equal(incomeHistory.items[0].termNumber, 3);
+          assert.equal(incomeHistory.items[0].date, income.entryDate);
+
           await client`UPDATE academic_terms SET is_current=(term_number=2) WHERE year=${year}`;
+          res = await postIncome({ ...income, requestKey: randomUUID() });
+          assert.equal(res.status, 400);
+          res = await postIncome(income);
+          assert.equal(res.status, 200);
+          assert.equal((await res.json() as any).data.number, receipt.number);
+          res = await fetch(incomeUrl, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: nextIncome } = await res.json() as any;
+          assert.equal(nextIncome.period.termNumber, 2);
+          assert.equal(nextIncome.total, 0);
+
           res = await postExpense(expense);
           assert.equal(res.status, 200);
           assert.equal((await res.json() as any).data.number, voucher.number);

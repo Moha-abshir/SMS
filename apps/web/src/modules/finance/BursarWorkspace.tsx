@@ -62,12 +62,10 @@ export function BursarWorkspace({ page }: { page: Page }) {
     }
   }, [options.data, ready, auditYear]);
   const period = `academicYear=${year}${term ? `&termNumber=${term}` : ""}`;
-  const names: Record<Page, string> = {
+  const names = {
     dashboard: "Finance Dashboard",
     balances: "Learner Balances",
     outstanding: "Outstanding Fees",
-    expenses: "Expenses",
-    income: "Other Income",
     reports: "Financial Reports",
     audit: "Finance Audit",
   };
@@ -75,8 +73,15 @@ export function BursarWorkspace({ page }: { page: Page }) {
   const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
   const role = authUser.roleName || authUser.role;
   const bursar = role === "BURSAR";
-  if (page === "expenses") {
-    return <Entries kind="expense" options={options} canWrite={bursar} />;
+  if (page === "expenses" || page === "income") {
+    return (
+      <Entries
+        key={page}
+        kind={page === "expenses" ? "expense" : "income"}
+        options={options}
+        canWrite={bursar}
+      />
+    );
   }
   return (
     <div
@@ -218,16 +223,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
               <Balances
                 isHeadTeacher={role === "HEAD_TEACHER"}
                 options={options.data}
-              />
-            )}
-            {page === "income" && (
-              <Entries
-                kind="income"
-                period={period}
-                year={year}
-                term={term}
-                options={options}
-                canWrite={bursar}
               />
             )}
             {page === "reports" && (

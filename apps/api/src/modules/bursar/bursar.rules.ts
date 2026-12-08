@@ -90,14 +90,13 @@ const entryFields = z
 const hasPaymentReference = (v: { paymentMethod: string; reference: string }) =>
   v.paymentMethod === "CASH" || v.paymentMethod === "OTHER" || Boolean(v.reference);
 const paymentReferenceMessage = "A reference is required for M-Pesa, bank and cheque entries.";
-export const entryInput = entryFields.refine(hasPaymentReference, paymentReferenceMessage);
-export const expenseInput = entryFields
+export const entryInput = entryFields
   .partial({ academicYear: true, termNumber: true })
   .extend({ currentTermId: z.uuid().optional() })
   .refine(hasPaymentReference, paymentReferenceMessage);
 export const miscellaneousCategoryName = "Miscellaneous";
 export type Period = z.infer<typeof periodFilters>;
-export type ExpenseEntry = z.infer<typeof expenseInput>;
+export type Entry = z.infer<typeof entryInput>;
 export function validateAttachment(file?: {
   buffer: Buffer;
   mimetype: string;

@@ -9,10 +9,9 @@ import {
   money,
   financeAudit,
   FinanceValidationError,
-  termForFinance,
 } from "../finance/financeRules.js";
 import { miscellaneousCategoryName } from "./bursar.rules.js";
-import type { ClassPaymentStatus, ExpenseEntry, Period, validateAttachment } from "./bursar.rules.js";
+import type { ClassPaymentStatus, Entry, Period, validateAttachment } from "./bursar.rules.js";
 
 // All report periods use Nairobi calendar days, including UTC-stored fee payments.
 const day = sql`(p.payment_date AT TIME ZONE 'Africa/Nairobi')::date`;
@@ -171,7 +170,7 @@ export class BursarService {
   }
   static async record(
     kind: "expense" | "income",
-    input: ExpenseEntry,
+    input: Entry,
     actor: string,
     attachment: ReturnType<typeof validateAttachment>,
   ) {
@@ -200,16 +199,16 @@ export class BursarService {
         };
       }
       // Coordinate with the Head Teacher's term update before resolving the period.
-      if (kind === "expense") await CurrentFeesService.lock(tx);
-      const period = kind === "expense"
-        ? await currentFinanceTerm(tx, true)
-        : await termForFinance(input.academicYear, input.termNumber, tx);
-      if (kind === "expense" && (
+      await CurrentFeesService.lock(tx);
+      const period = await currentFinanceTerm(tx, true);
+      if (
         (input.currentTermId !== undefined && input.currentTermId !== period.id) ||
         (input.academicYear !== undefined && input.academicYear !== period.year) ||
         (input.termNumber !== undefined && input.termNumber !== period.termNumber)
-      ))
-        throw new FinanceValidationError("The school term changed. Close this form and refresh Expenses before recording.");
+      ) {
+        const page = kind === "expense" ? "Expenses" : "Other Income";
+        throw new FinanceValidationError(`The school term changed. Close this form and refresh ${page} before recording.`);
+      }
       if (
         input.entryDate >
         new Intl.DateTimeFormat("en-CA", {

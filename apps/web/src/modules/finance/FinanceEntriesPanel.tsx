@@ -17,7 +17,6 @@ import { ExpenseCategoriesDialog } from "./ExpenseCategoriesDialog";
 import {
   input,
   button,
-  panel,
   fmt,
   date,
   today,
@@ -25,12 +24,11 @@ import {
   Field,
   State,
   Pager,
-  csv,
   SchoolHeader,
   type Options,
 } from "./FinanceWorkspaceParts";
 
-type ExpensePeriod = {
+type EntryPeriod = {
   id: string;
   year: number;
   termNumber: number;
@@ -38,25 +36,14 @@ type ExpensePeriod = {
 };
 type EntriesProps = {
   kind: "expense" | "income";
-  period?: string;
-  year?: number;
-  term?: string;
   options: ReturnType<typeof useApiResource<Options>>;
   canWrite: boolean;
 };
 
-export function Entries({
-  kind,
-  period,
-  year,
-  term,
-  options,
-  canWrite,
-}: EntriesProps) {
+export function Entries({ kind, options, canWrite }: EntriesProps) {
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
-    [show, setShow] = useState(false),
     [voidRow, setVoidRow] = useState<any>(null),
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false),
@@ -64,6 +51,9 @@ export function Entries({
     [voucher, setVoucher] = useState<any>(null);
   const isExpense = kind === "expense";
   const endpoint = isExpense ? "expenses" : "income";
+  const recordLabel = isExpense ? "Record expense" : "Record other income";
+  const searchLabel = isExpense ? "Search expenses" : "Search other income";
+  const refreshLabel = isExpense ? "Refresh expenses" : "Refresh other income";
   useEffect(() => {
     const t = setTimeout(() => {
       setQuery(search);
@@ -71,16 +61,13 @@ export function Entries({
     }, 300);
     return () => clearTimeout(t);
   }, [search]);
-  useEffect(() => setPage(0), [period]);
   const r = useApiResource<any>(
-    `/api/bursar/${endpoint}?${period ? `${period}&` : ""}limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}`,
-    (v) =>
-      Array.isArray((v as any)?.items) &&
-      (!isExpense || Boolean((v as any).period?.id)),
+    `/api/bursar/${endpoint}?limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}`,
+    (v) => Array.isArray((v as any)?.items) && Boolean((v as any).period?.id),
   );
-  const currentPeriod: ExpensePeriod | undefined = r.data?.period;
-  const [formPeriod, setFormPeriod] = useState<ExpensePeriod>();
-  const rowButton = isExpense ? "workspace-button-secondary !min-h-8" : button;
+  const currentPeriod: EntryPeriod | undefined = r.data?.period;
+  const [formPeriod, setFormPeriod] = useState<EntryPeriod>();
+  const rowButton = "workspace-button-secondary !min-h-8";
   async function download(row: any) {
     try {
       const res = await apiClient.get(
@@ -120,15 +107,19 @@ export function Entries({
     }
   }
   return (
-    <div className={isExpense ? "workspace-page" : "space-y-5"}>
-      {isExpense && (
-        <WorkspaceHeader
-          icon={ReceiptText}
-          title="Expenses"
-          description="Record school spending and review expense vouchers."
-        >
-          {canWrite && (
-            <>
+    <div className="workspace-page">
+      <WorkspaceHeader
+        icon={ReceiptText}
+        title={isExpense ? "Expenses" : "Other Income"}
+        description={
+          isExpense
+            ? "Record school spending and review expense vouchers."
+            : "Record money the school receives outside school fees."
+        }
+      >
+        {canWrite && (
+          <>
+            {isExpense && (
               <button
                 type="button"
                 className="workspace-button-secondary gap-2"
@@ -138,118 +129,65 @@ export function Entries({
                 <Tags aria-hidden="true" className="h-4 w-4" />
                 Manage categories
               </button>
-              <button
-                type="button"
-                className="workspace-button-primary gap-2"
-                disabled={!currentPeriod || !options.data}
-                onClick={() => {
-                  setFormPeriod(currentPeriod);
-                  setShow(true);
-                }}
-              >
-                <ReceiptText aria-hidden="true" className="h-4 w-4" />
-                Record expense
-              </button>
-            </>
-          )}
-        </WorkspaceHeader>
-      )}
-      {!isExpense && (
-        <section className={panel}>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <Field title="Search history">
-              <input
-                className={input}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Voucher, description or supplier"
-              />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              {canWrite && (
-                <button className={button} onClick={() => setShow(true)}>
-                  Record other income
-                </button>
-              )}
-              <button className={button} onClick={r.refresh}>
-                Refresh
-              </button>
-            </div>
-          </div>
-          <p className="mt-3 text-xs text-slate-500">
-            Recorded transactions retain their history. Correct an error by
-            voiding with a reason, then recording the correct entry. Historical
-            expenses with no assigned term appear under All terms.
-          </p>
-        </section>
-      )}
-      {isExpense && canWrite && options.error && (
-        <State resource={options}>{null}</State>
-      )}
-      <section className={isExpense ? "workspace-panel !p-0" : panel}>
-        {isExpense && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-3 sm:px-4 dark:border-slate-800">
-            <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Expense history
-              </h2>
-              {currentPeriod && <ExpenseTerm period={currentPeriod} />}
-            </div>
-            <div className="flex w-full min-w-0 gap-2 sm:w-auto">
-              <div className="relative min-w-0 flex-1 sm:w-72">
-                <Search
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                />
-                <input
-                  type="search"
-                  aria-label="Search expenses"
-                  className="workspace-input w-full !pl-9"
-                  value={search}
-                  maxLength={100}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Voucher, item or supplier"
-                />
-              </div>
-              <button
-                type="button"
-                className="workspace-button-secondary shrink-0"
-                aria-label="Refresh expenses"
-                title="Refresh expenses"
-                onClick={r.refresh}
-                disabled={r.loading}
-              >
-                <RefreshCw aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
-        <div className={isExpense ? "p-3 sm:px-4" : "contents"}>
-          <State resource={r} skeleton={<ContentSkeleton layout="cards" />}>
-            {!isExpense && (
-              <button
-                className={`${button} mb-3`}
-                onClick={() => csv(r.data.items, `${endpoint}-page.csv`)}
-              >
-                Export this page
-              </button>
             )}
-            <div
-              className={
-                isExpense
-                  ? "divide-y divide-slate-200 dark:divide-slate-800"
-                  : "space-y-3"
-              }
+            <button
+              type="button"
+              className="workspace-button-primary gap-2"
+              disabled={!currentPeriod || !options.data}
+              onClick={() => setFormPeriod(currentPeriod)}
             >
+              <ReceiptText aria-hidden="true" className="h-4 w-4" />
+              {recordLabel}
+            </button>
+          </>
+        )}
+      </WorkspaceHeader>
+      {canWrite && options.error && <State resource={options}>{null}</State>}
+      <section className="workspace-panel !p-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-3 sm:px-4 dark:border-slate-800">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {isExpense ? "Expense history" : "Income history"}
+            </h2>
+            {currentPeriod && <EntryTerm period={currentPeriod} />}
+          </div>
+          <div className="flex w-full min-w-0 gap-2 sm:w-auto">
+            <div className="relative min-w-0 flex-1 sm:w-72">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="search"
+                aria-label={searchLabel}
+                className="workspace-input w-full !pl-9"
+                value={search}
+                maxLength={100}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  isExpense
+                    ? "Voucher, item or supplier"
+                    : "Receipt, source or item"
+                }
+              />
+            </div>
+            <button
+              type="button"
+              className="workspace-button-secondary shrink-0"
+              aria-label={refreshLabel}
+              title={refreshLabel}
+              onClick={r.refresh}
+              disabled={r.loading}
+            >
+              <RefreshCw aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <div className="p-3 sm:px-4">
+          <State resource={r} skeleton={<ContentSkeleton layout="cards" />}>
+            <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {r.data?.items.map((row: any) => (
-                <article
-                  className={
-                    isExpense
-                      ? "py-3 first:pt-0 last:pb-0"
-                      : "rounded-lg border border-slate-200 p-4 dark:border-slate-800"
-                  }
-                  key={row.id}
-                >
+                <article className="py-3 first:pt-0 last:pb-0" key={row.id}>
                   <div className="flex flex-wrap justify-between gap-3">
                     <div className="min-w-0">
                       <h2 className="break-words font-semibold">{row.title}</h2>
@@ -313,27 +251,25 @@ export function Entries({
             </div>
             {!r.data?.items.length && (
               <p className="p-4 text-sm text-slate-500">
-                {isExpense && query
-                  ? "No expenses match your search."
+                {query
+                  ? "No records match your search."
                   : "No records in this period."}
               </p>
             )}
-            {(!isExpense || page > 0 || (r.data?.total ?? 0) > 25) && (
+            {(page > 0 || (r.data?.total ?? 0) > 25) && (
               <Pager resource={r} page={page} setPage={setPage} />
             )}
           </State>
         </div>
       </section>
-      {show && options.data && (
+      {formPeriod && options.data && (
         <EntryForm
           kind={kind}
-          year={year}
-          term={term}
           currentPeriod={formPeriod}
           options={options.data}
-          close={() => setShow(false)}
+          close={() => setFormPeriod(undefined)}
           saved={() => {
-            setShow(false);
+            setFormPeriod(undefined);
             r.refresh();
           }}
         />
@@ -418,7 +354,7 @@ export function Entries({
     </div>
   );
 }
-function ExpenseTerm({ period }: { period: ExpensePeriod }) {
+function EntryTerm({ period }: { period: EntryPeriod }) {
   return (
     <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
       <CalendarDays
@@ -431,32 +367,26 @@ function ExpenseTerm({ period }: { period: ExpensePeriod }) {
 }
 function EntryForm({
   kind,
-  year,
-  term,
   currentPeriod,
   options,
   close,
   saved,
 }: {
   kind: EntriesProps["kind"];
-  year?: number;
-  term?: string;
-  currentPeriod?: ExpensePeriod;
+  currentPeriod: EntryPeriod;
   options: Options;
   close: () => void;
   saved: () => void;
 }) {
   const storageKey = `bursar-pending-${kind}`;
-  const formInput = kind === "expense" ? "workspace-input w-full" : input;
+  const formInput = "workspace-input w-full";
   const [form, setForm] = useState<any>({
     requestKey: crypto.randomUUID(),
     title: "",
     amount: "",
     paymentMethod: "CASH",
     entryDate: today(),
-    ...(currentPeriod
-      ? { currentTermId: currentPeriod.id }
-      : { academicYear: year, termNumber: term || "1" }),
+    currentTermId: currentPeriod.id,
     party: "",
     reference: "",
     notes: "",
@@ -541,13 +471,7 @@ function EntryForm({
       maxWidth="max-w-3xl"
     >
       <form onSubmit={submit} className="space-y-4">
-        {currentPeriod ? (
-          <ExpenseTerm period={currentPeriod} />
-        ) : (
-          <p className="text-sm text-slate-500">
-            Record a completed transaction. This does not send money.
-          </p>
-        )}
+        <EntryTerm period={currentPeriod} />
         {error && (
           <div
             role="alert"
@@ -596,7 +520,7 @@ function EntryForm({
               onChange={(e) => set("party", e.target.value)}
             />
           </Field>
-          <Field title={kind === "expense" ? "Expense date" : "Date"}>
+          <Field title={kind === "expense" ? "Expense date" : "Date received"}>
             <input
               className={formInput}
               type="date"
@@ -606,25 +530,6 @@ function EntryForm({
               onChange={(e) => set("entryDate", e.target.value)}
             />
           </Field>
-          {kind === "income" && (
-            <Field title="Academic term">
-              <select
-                className={formInput}
-                value={`${form.academicYear}:${form.termNumber}`}
-                onChange={(e) => {
-                  const [y, t] = e.target.value.split(":");
-                  set("academicYear", y);
-                  set("termNumber", t);
-                }}
-              >
-                {options.terms.map((t: any) => (
-                  <option key={t.id} value={`${t.year}:${t.termNumber}`}>
-                    {t.year} · Term {t.termNumber}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
           <Field title="Payment method">
             <select
               className={formInput}
@@ -694,8 +599,8 @@ function EntryForm({
         <div className="flex flex-wrap gap-2">
           <button
             type="submit"
-            className={kind === "expense" ? "workspace-button-primary" : button}
-            disabled={busy || (kind === "income" && !options.terms.length)}
+            className="workspace-button-primary"
+            disabled={busy}
           >
             {busy
               ? "Recording…"
@@ -705,20 +610,13 @@ function EntryForm({
           </button>
           <button
             type="button"
-            className={
-              kind === "expense" ? "workspace-button-secondary" : button
-            }
+            className="workspace-button-secondary"
             disabled={busy}
             onClick={close}
           >
             Close
           </button>
         </div>
-        {kind === "income" && !options.terms.length && (
-          <p role="alert">
-            Ask the Head Teacher to configure an academic term first.
-          </p>
-        )}
       </form>
     </Modal>
   );

@@ -7,7 +7,6 @@ import {
   balanceFilters,
   classPaymentStatus,
   entryInput,
-  expenseInput,
   pageFilters,
   periodFilters,
   validateAttachment,
@@ -111,31 +110,27 @@ export class BursarController {
     BursarService.audit(periodFilters.and(pageFilters).parse(req.query)),
   );
   static entries(kind: "expense" | "income") {
-    if (kind === "expense") {
-      return bursarRead((req) => {
-        const pagination = pageFilters.parse(req.query);
-        return readCurrentPeriod(req, (period, reader) =>
-          BursarService.entries(kind, {
+    return bursarRead((req) => {
+      const pagination = pageFilters.parse(req.query);
+      return readCurrentPeriod(req, (period, reader) =>
+        BursarService.entries(
+          kind,
+          {
             ...pagination,
             academicYear: period.year,
             termNumber: period.termNumber,
-          }, reader),
-        );
-      });
-    }
-    return bursarRead((req) =>
-      BursarService.entries(
-        kind,
-        periodFilters.and(pageFilters).parse(req.query),
-      ),
-    );
+          },
+          reader,
+        ),
+      );
+    });
   }
   static record(kind: "expense" | "income") {
     return async (req: Request, res: Response) => {
       try {
         const result = await BursarService.record(
           kind,
-          (kind === "expense" ? expenseInput : entryInput).parse(req.body),
+          entryInput.parse(req.body),
           req.user!.id,
           validateAttachment(req.file),
         );
