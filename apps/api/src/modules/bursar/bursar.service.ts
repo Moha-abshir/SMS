@@ -163,7 +163,8 @@ export class BursarService {
       reader.execute(sql`SELECT e.id,${code} AS number,e.title,e.amount::text,${party} AS party,${date}::text AS date,
         e.payment_method AS "paymentMethod",e.reference,e.academic_year AS "academicYear",e.term_number AS "termNumber",
         e.voided_at AS "voidedAt",e.void_reason AS "voidReason",concat_ws(' ',u.first_name,u.last_name) AS "recordedBy",
-        ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId",(e.attachment_object_key IS NOT NULL OR e.attachment_data IS NOT NULL) AS "hasAttachment"` : sql`e.notes,NULL::text AS category,false AS "hasAttachment"`}
+        ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId"` : sql`e.notes,NULL::text AS category`},
+        (e.attachment_object_key IS NOT NULL ${kind === "expense" ? sql`OR e.attachment_data IS NOT NULL` : sql``}) AS "hasAttachment"
         FROM ${table} JOIN users u ON u.id=e.recorded_by_id ${kind === "expense" ? sql`JOIN expense_categories c ON c.id=e.category_id` : sql``}
         ${where} ORDER BY ${date} DESC,e.created_at DESC,e.id LIMIT ${f.limit} OFFSET ${f.offset}`),
       reader.execute(sql`SELECT count(*)::int total FROM ${table} ${where}`),
@@ -180,6 +181,7 @@ export class BursarService {
       .update(JSON.stringify({ kind, input, attachment, actor }))
       .digest("hex");
     const requestLock = sql`SELECT pg_advisory_xact_lock(hashtext(${`bursar:${kind}:${input.requestKey}`}))`;
+    const table = kind === "expense" ? expenses : otherIncome;
     let attemptedObjectKey: string | undefined;
     const recording = db.transaction(async (tx) => {
       await tx.execute(requestLock);
@@ -223,8 +225,8 @@ export class BursarService {
           throw new FinanceValidationError("Expense category is unavailable.");
       }
 
-      const encryptedAttachment = kind === "expense" && attachment
-        ? { key: `expense-attachments/${id}`, encryptionKey: randomBytes(32).toString("base64") }
+      const encryptedAttachment = attachment
+        ? { key: `${kind}-attachments/${id}`, encryptionKey: randomBytes(32).toString("base64") }
         : null;
       if (encryptedAttachment && attachment) {
         attemptedObjectKey = encryptedAttachment.key;
@@ -248,6 +250,12 @@ export class BursarService {
         throw new FinanceValidationError(`The school term changed. Close this form and refresh ${page} before recording.`);
       }
       const number = `${kind === "expense" ? "VCH" : "INC"}-${input.entryDate.slice(0, 4)}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+      const attachmentFields = {
+        attachmentObjectKey: encryptedAttachment?.key,
+        attachmentEncryptionKey: encryptedAttachment?.encryptionKey,
+        attachmentType: attachment?.type,
+        attachmentName: attachment?.name,
+      };
       if (kind === "expense") {
         await tx.insert(expenses).values({
           id,
@@ -265,10 +273,7 @@ export class BursarService {
           recordedById: actor,
           requestKey: input.requestKey,
           requestFingerprint: fingerprint,
-          attachmentObjectKey: encryptedAttachment?.key,
-          attachmentEncryptionKey: encryptedAttachment?.encryptionKey,
-          attachmentType: attachment?.type,
-          attachmentName: attachment?.name,
+          ...attachmentFields,
         });
       } else
         await tx.insert(otherIncome).values({
@@ -286,6 +291,7 @@ export class BursarService {
           termNumber: period.termNumber,
           notes: input.notes,
           recordedById: actor,
+          ...attachmentFields,
         });
       await financeAudit(
         tx,
@@ -312,14 +318,14 @@ export class BursarService {
           const committed = await db.transaction(async (tx) => {
             await tx.execute(requestLock);
             const [row] = await tx.execute(
-              sql`SELECT 1 FROM expenses WHERE request_key=${input.requestKey} AND attachment_object_key=${key}`,
+              sql`SELECT 1 FROM ${table} WHERE request_key=${input.requestKey} AND attachment_object_key=${key}`,
             );
             return Boolean(row);
           });
           // A failed response can follow a successful commit. Preserve any referenced object.
           if (!committed) await R2Service.deleteDocument(key);
         } catch (cleanupError) {
-          logServerError("Expense attachment cleanup could not be confirmed", cleanupError);
+          logServerError("Finance attachment cleanup could not be confirmed", cleanupError);
         }
       }
       throw error;
@@ -424,7 +430,9 @@ export class BursarService {
       return { id };
     });
   }
-  static async attachment(id: string) {
+  static async attachment(kind: "expense" | "income", id: string) {
+    const table = kind === "expense" ? expenses : otherIncome;
+    const legacyColumn = kind === "expense" ? sql`attachment_data` : sql`NULL::text`;
     const [file] = await db.execute<{
       key: string | null;
       encryptionKey: string | null;
@@ -432,14 +440,14 @@ export class BursarService {
       type: string;
       name: string;
     }>(sql`SELECT attachment_object_key AS key, attachment_encryption_key AS "encryptionKey",
-      attachment_data AS "legacyData", attachment_type AS type, attachment_name AS name
-      FROM expenses WHERE id=${id} AND deleted_at IS NULL`);
+      ${legacyColumn} AS "legacyData", attachment_type AS type, attachment_name AS name
+      FROM ${table} WHERE id=${id} ${kind === "expense" ? sql`AND deleted_at IS NULL` : sql``}`);
     if (!file?.key && !file?.legacyData) {
       throw new FinanceValidationError("Attachment not found.");
     }
     const { key, encryptionKey, legacyData, type, name } = file;
     if (key) {
-      if (!encryptionKey) throw new Error("Expense attachment encryption key is missing.");
+      if (!encryptionKey) throw new Error("Finance attachment encryption key is missing.");
       return { data: await R2Service.getEncryptedDocument(key, encryptionKey), type, name };
     }
     return { data: Buffer.from(legacyData ?? "", "base64"), type, name };

@@ -70,14 +70,19 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
   const rowButton = "workspace-button-secondary !min-h-8";
   async function download(row: any) {
     try {
-      const res = await apiClient.get(
-        `/api/bursar/expenses/${row.id}/attachment`,
+      const res = await apiClient.get<Blob>(
+        `/api/bursar/${endpoint}/${row.id}/attachment`,
         { responseType: "blob" },
       );
       const url = URL.createObjectURL(res.data);
+      const extensions: Record<string, string> = {
+        "application/pdf": ".pdf",
+        "image/png": ".png",
+        "image/jpeg": ".jpg",
+      };
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${row.number}-attachment`;
+      a.download = `${row.number}-attachment${extensions[res.data.type] ?? ""}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -433,7 +438,7 @@ function EntryForm({
         categoryId: kind === "expense" ? form.categoryId : undefined,
       };
       let data: any = payload;
-      if (kind === "expense") {
+      if (kind === "expense" || file) {
         data = new FormData();
         Object.entries(payload).forEach(([k, v]) => {
           if (v !== undefined) data.append(k, String(v));
@@ -553,40 +558,42 @@ function EntryForm({
             />
           </Field>
           {kind === "expense" && (
-            <>
-              <Field title="Category">
-                <select
-                  className={formInput}
-                  value={form.categoryId}
-                  onChange={(e) => set("categoryId", e.target.value)}
-                  required
-                >
-                  <option value="">Choose category</option>
-                  {options.categories.map((c: any) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field title="Receipt / invoice (PDF, PNG, JPEG · up to 2 MB)">
-                <input
-                  className={formInput}
-                  type="file"
-                  accept="application/pdf,image/png,image/jpeg"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f && f.size > 2 * 1024 * 1024) {
-                      toast.error("Attachment must be at most 2 MB.");
-                      e.target.value = "";
-                      return;
-                    }
-                    setFile(f || null);
-                  }}
-                />
-              </Field>
-            </>
+            <Field title="Category">
+              <select
+                className={formInput}
+                value={form.categoryId}
+                onChange={(e) => set("categoryId", e.target.value)}
+                required
+              >
+                <option value="">Choose category</option>
+                {options.categories.map((c: any) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
+          <Field title="Receipt or supporting document (optional)">
+            <input
+              className={formInput}
+              type="file"
+              accept="application/pdf,image/png,image/jpeg"
+              onChange={(e) => {
+                const selected = e.target.files?.[0];
+                if (selected && selected.size > 2 * 1024 * 1024) {
+                  toast.error("Attachment must be at most 2 MB.");
+                  e.target.value = "";
+                  setFile(null);
+                  return;
+                }
+                setFile(selected || null);
+              }}
+            />
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              PDF, PNG or JPEG up to 2 MB
+            </span>
+          </Field>
           <Field title="Notes">
             <textarea
               className={formInput}

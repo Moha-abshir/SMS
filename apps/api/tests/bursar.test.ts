@@ -91,7 +91,7 @@ test(
     t.mock.method(S3Client.prototype, "send", async (command: PutObjectCommand | GetObjectCommand | DeleteObjectCommand) => {
       const input = command.input;
       assert.equal(input.Bucket, r2Config.CLOUDFLARE_R2_BUCKET_NAME);
-      assert.match(input.Key ?? "", /^expense-attachments\/[a-f\d-]{36}$/);
+      assert.match(input.Key ?? "", /^(expense|income)-attachments\/[a-f\d-]{36}$/);
       const key = input.Key!;
       if (command instanceof DeleteObjectCommand) {
         documents.delete(key);
@@ -212,11 +212,11 @@ test(
               ),
             /already used/,
           );
-          assert.deepEqual(await S.attachment(String(a.id)), { data: invoice, type: "application/pdf", name: "invoice.pdf" });
+          assert.deepEqual(await S.attachment("expense", String(a.id)), { data: invoice, type: "application/pdf", name: "invoice.pdf" });
           await client`UPDATE expenses SET attachment_data=${invoice.toString("base64")}, attachment_object_key=NULL,
             attachment_encryption_key=NULL WHERE id=${a.id}`;
           try {
-            assert.deepEqual(await S.attachment(String(a.id)), { data: invoice, type: "application/pdf", name: "invoice.pdf" });
+            assert.deepEqual(await S.attachment("expense", String(a.id)), { data: invoice, type: "application/pdf", name: "invoice.pdf" });
           } finally {
             await client`UPDATE expenses SET attachment_data=NULL, attachment_object_key=${stored.attachment_object_key},
               attachment_encryption_key=${stored.attachment_encryption_key} WHERE id=${a.id}`;
@@ -772,12 +772,15 @@ test(
             currentTermId,
             categoryId: miscellaneous.id,
           };
-          const postExpense = (body: Record<string, unknown>) => {
+          const attachmentForm = (body: Record<string, unknown>) => {
             const form = new FormData();
             for (const [name, value] of Object.entries(body)) form.set(name, String(value));
             form.set("attachment", new Blob([invoice], { type: "application/pdf" }), "invoice.pdf");
-            return fetch(expenseUrl, { method: "POST", headers: bursarHeaders, body: form });
+            return form;
           };
+          const postExpense = (body: Record<string, unknown>) => fetch(expenseUrl, {
+            method: "POST", headers: bursarHeaders, body: attachmentForm(body),
+          });
           res = await postExpense({ ...expense, currentTermId: randomUUID() });
           assert.equal(res.status, 400);
           res = await postExpense({ ...expense, academicYear: year, termNumber: 1 });
@@ -814,8 +817,10 @@ test(
             headers: { ...bursarHeaders, "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
+          const putsBeforeIncome = puts;
           res = await postIncome(income);
           assert.equal(res.status, 201);
+          assert.equal(puts, putsBeforeIncome);
           const { data: receipt } = await res.json() as any;
           res = await fetch(`${incomeUrl}?academicYear=${year}&termNumber=1`, { headers: bursarHeaders });
           assert.equal(res.status, 200);
@@ -826,6 +831,24 @@ test(
           assert.equal(incomeHistory.items[0].academicYear, year);
           assert.equal(incomeHistory.items[0].termNumber, 3);
           assert.equal(incomeHistory.items[0].date, income.entryDate);
+          assert.equal(incomeHistory.items[0].hasAttachment, false);
+
+          const attachedIncome = { ...income, requestKey: randomUUID(), title: "Hall hire with receipt" };
+          res = await fetch(incomeUrl, { method: "POST", headers: bursarHeaders, body: attachmentForm(attachedIncome) });
+          assert.equal(res.status, 201);
+          const { data: attachedReceipt } = await res.json() as any;
+          res = await fetch(`${incomeUrl}?search=Hall%20hire%20with%20receipt`, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: attachedHistory } = await res.json() as any;
+          assert.equal(attachedHistory.items[0].hasAttachment, true);
+          res = await fetch(`${incomeUrl}/${attachedReceipt.id}/attachment`, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          assert.equal(res.headers.get("content-disposition"), 'attachment; filename="invoice.pdf"');
+          assert.deepEqual(Buffer.from(await res.arrayBuffer()), invoice);
+          res = await fetch(`${incomeUrl}/${attachedReceipt.id}/attachment`, {
+            headers: { Authorization: `Bearer ${token("TEACHER")}` },
+          });
+          assert.equal(res.status, 403);
 
           await client`UPDATE academic_terms SET is_current=(term_number=2) WHERE year=${year}`;
           res = await postIncome({ ...income, requestKey: randomUUID() });

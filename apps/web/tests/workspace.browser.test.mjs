@@ -2130,6 +2130,58 @@ test('other income records against the active period with no selectors or export
   }
 });
 
+test('other income submits a selected supporting document', async () => {
+  const { context, page } = await bursarWorkspace();
+  try {
+    const items = [];
+    const file = Buffer.from('%PDF-1.7\nreceipt');
+    await page.route('**/api/bursar/income?*', (route) => route.fulfill({
+      json: { success: true, data: {
+        items, total: items.length, period: { id: 'term-two', year: 2026, termNumber: 2 },
+      } },
+    }));
+    await page.route('**/api/bursar/income/income-2/attachment', (route) =>
+      route.fulfill({ contentType: 'application/pdf', body: file }),
+    );
+    await page.route('**/api/bursar/income', async (route) => {
+      items.push({
+        id: 'income-2', number: 'INC-TEST-2', title: 'Hall hire', date: '2026-01-15',
+        amount: '500.00', party: 'Community group', hasAttachment: true,
+      });
+      await route.fulfill({ status: 201, json: {
+        success: true, data: { id: 'income-2', number: 'INC-TEST-2' },
+      } });
+    });
+    await page.goto(origin + '/other-income');
+    await page.getByRole('button', { name: 'Record other income', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Record other income' });
+    await dialog.getByLabel('Description', { exact: true }).fill('Hall hire');
+    await dialog.getByLabel('Received from', { exact: true }).fill('Community group');
+    await dialog.getByLabel('Amount (KES)', { exact: true }).fill('500.00');
+    await dialog.getByLabel('Date received', { exact: true }).fill('2026-01-15');
+    const attachment = dialog.locator('input[type="file"]');
+    assert.equal(await attachment.getAttribute('required'), null);
+    await attachment.setInputFiles({
+      name: 'income-receipt.pdf', mimeType: 'application/pdf', buffer: file,
+    });
+    const submitted = page.waitForRequest((request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/api/bursar/income',
+    );
+    await dialog.getByRole('button', { name: 'Record transaction', exact: true }).click();
+    const request = await submitted;
+    assert.match(request.headers()['content-type'], /^multipart\/form-data/);
+    const multipart = request.postDataBuffer().toString();
+    assert.match(multipart, /name="attachment"; filename="income-receipt.pdf"/);
+    assert.match(multipart, /%PDF-1.7\r?\nreceipt/);
+    await page.getByText('Recorded INC-TEST-2', { exact: true }).waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download attachment', exact: true }).click();
+    assert.equal((await download).suggestedFilename(), 'INC-TEST-2-attachment.pdf');
+  } finally {
+    await context.close();
+  }
+});
+
 test('finance metadata placeholders match each destination layout', async () => {
   for (const [path, title, layout] of [
     ['/learner-balances', 'Learner Balances', 'table'],

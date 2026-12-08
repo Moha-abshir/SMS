@@ -174,21 +174,21 @@ export class BursarController {
       req.user!.id,
     ),
   );
-  static async attachment(req: Request, res: Response) {
-    try {
-      const file = await BursarService.attachment(
-        z.uuid().parse(req.params.id),
-      );
-      res.setHeader("Content-Type", String(file.type));
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${String(file.name).replace(/[^a-zA-Z0-9._ -]/g, "_")}"`,
-      );
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader("Cache-Control", "private, no-store");
-      res.send(file.data);
-    } catch (error) {
-      failure(res, error, false);
-    }
+  static attachment(kind: "expense" | "income") {
+    return async (req: Request, res: Response) => {
+      try {
+        const file = await BursarService.attachment(kind, z.uuid().parse(req.params.id));
+        res.setHeader("Content-Type", String(file.type));
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${String(file.name).replace(/[^a-zA-Z0-9._ -]/g, "_")}"`,
+        );
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "private, no-store");
+        res.send(file.data);
+      } catch (error) {
+        failure(res, error, false);
+      }
+    };
   }
 }

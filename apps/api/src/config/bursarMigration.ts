@@ -30,6 +30,11 @@ export async function initializeBursarSchema() {
       entry_date date NOT NULL, academic_year integer NOT NULL, term_number integer NOT NULL CHECK(term_number BETWEEN 1 AND 3),
       notes text, recorded_by_id uuid NOT NULL REFERENCES users(id), created_at timestamptz NOT NULL DEFAULT now(),
       voided_at timestamptz, voided_by_id uuid REFERENCES users(id), void_reason text)`);
+    await tx.execute(sql`ALTER TABLE other_income
+      ADD COLUMN IF NOT EXISTS attachment_object_key text,
+      ADD COLUMN IF NOT EXISTS attachment_encryption_key varchar(44),
+      ADD COLUMN IF NOT EXISTS attachment_type varchar(50),
+      ADD COLUMN IF NOT EXISTS attachment_name varchar(150)`);
     await tx.execute(
       sql`CREATE INDEX IF NOT EXISTS other_income_period_idx ON other_income(academic_year,term_number,entry_date)`,
     );
