@@ -440,7 +440,7 @@ function ClassLearnerPrintPreview({ grade, period, filter, onBack, refreshSummar
       </div>
       <State resource={resource} skeleton={<ContentSkeleton layout="table" rows={5} />}>
         {resource.data && (
-          <article id={printId} className="physical-paper-document rounded-lg border border-slate-200 p-4 sm:p-6">
+          <article id={printId} className="workspace-panel p-4 text-slate-900 sm:p-6 dark:text-slate-100">
             <header className="print-heading border-b border-slate-200 pb-3">
               {(resource.data.period.schoolName || period.schoolName) && (
                 <p className="text-sm font-medium">{resource.data.period.schoolName || period.schoolName}</p>
@@ -458,7 +458,7 @@ function ClassLearnerPrintPreview({ grade, period, filter, onBack, refreshSummar
             </header>
             {resource.data.items.length ? (
               <table aria-label="Names in the selected payment category" className="fee-class-roster-table mt-3 w-full table-fixed border-collapse text-left text-sm">
-                <thead className="bg-slate-50">
+                <thead className="border-b border-slate-200 bg-slate-50 dark:border-slate-700">
                   <tr>
                     <th scope="col" className="w-12 px-2 py-1.5 text-right">No.</th>
                     <th scope="col" className="px-3 py-1.5">Learner name</th>

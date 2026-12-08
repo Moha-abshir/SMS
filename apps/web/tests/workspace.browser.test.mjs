@@ -1916,7 +1916,7 @@ for (const [termNumber, width] of [[2, 390], [3, 1366]]) {
   });
 }
 
-for (const [width, total, status, label] of [[390, 30, 'unpaid', 'No payment'], [1366, 65, 'partial', 'Partially paid']]) {
+for (const [width, total, status, label, theme] of [[390, 30, 'unpaid', 'No payment', 'dark'], [1366, 65, 'partial', 'Partially paid', 'light']]) {
   test(`outstanding fees prints the complete selected category (${width}px)`, async () => {
     const { context, page } = await bursarWorkspace('BURSAR', width);
     const period = { id: 'term-two', termNumber: 2, year: 2026, schoolName: 'Review School' };
@@ -1933,20 +1933,27 @@ for (const [width, total, status, label] of [[390, 30, 'unpaid', 'No payment'], 
     const other = { ...selectedRows[0], id: 'other', learnerName: 'Learner Outside Category', paymentStatus: 'full' };
     const printRequests = [];
     try {
-      await context.addInitScript(() => {
-        localStorage.setItem('sms_theme', 'dark');
+      await context.addInitScript((theme) => {
+        localStorage.setItem('sms_theme', theme);
         const append = document.body?.appendChild ?? Node.prototype.appendChild;
         Node.prototype.appendChild = function (node) {
           const result = append.call(this, node);
           if (node instanceof HTMLIFrameElement && node.id === 'sms-print-iframe') {
             node.contentWindow.print = () => {
-              window.printedRoster = node.contentDocument.documentElement.outerHTML;
+              const document = node.contentDocument;
+              const color = (selector) => node.contentWindow.getComputedStyle(document.querySelector(selector));
+              window.printedRoster = {
+                html: document.documentElement.outerHTML,
+                background: color('article').backgroundColor,
+                text: color('article').color,
+                tableHeading: color('th').backgroundColor,
+              };
               node.contentWindow.dispatchEvent(new Event('afterprint'));
             };
           }
           return result;
         };
-      });
+      }, theme);
       await page.route('**/api/bursar/outstanding-fees/classes', (route) => route.fulfill({
         json: { success: true, data: { period, expected: '6750.00', collected: '500.00', missingRates: 0, classes: [{
           id: 'class-1', name: 'Grade 6', learners: total + 1, withPayment: status === 'partial' ? total + 1 : 1,
@@ -1991,13 +1998,24 @@ for (const [width, total, status, label] of [[390, 30, 'unpaid', 'No payment'], 
       await preview.getByText(`${label} · ${total} learners`, { exact: true }).waitFor();
       assert.deepEqual(printRequests, [{ currentTermId: period.id, paymentStatus: status }]);
       assert.ok(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
-      assert.equal(await preview.locator('article').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)');
-      assert.equal(await table.locator('thead').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(248, 250, 252)');
+      const palette = await preview.locator('article').evaluate((el) => ({
+        background: getComputedStyle(el).backgroundColor,
+        text: getComputedStyle(el).color,
+        tableHeading: getComputedStyle(el.querySelector('thead')).backgroundColor,
+      }));
+      assert.deepEqual(palette, theme === 'dark'
+        ? { background: 'rgb(9, 19, 38)', text: 'rgb(248, 250, 252)', tableHeading: 'rgb(12, 24, 48)' }
+        : { background: 'rgb(255, 255, 255)', text: 'rgb(15, 23, 42)', tableHeading: 'rgb(248, 250, 252)' });
       if (process.env.UI_REVIEW_DIR)
         await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/learner-print-preview-${width}.png` });
       await preview.getByRole('button', { name: 'Print / Save PDF' }).click();
       const print = await page.waitForFunction(() => window.printedRoster);
-      const html = await print.jsonValue();
+      const { html, ...printPalette } = await print.jsonValue();
+      assert.deepEqual(printPalette, {
+        background: 'rgb(255, 255, 255)',
+        text: 'rgb(15, 23, 42)',
+        tableHeading: 'rgb(241, 245, 249)',
+      });
       assert.match(html, /size: A4 portrait/);
       assert.ok(html.includes(`${label} · ${total} learners`));
       assert.ok(names.every(({ learnerName }) => html.includes(learnerName)));

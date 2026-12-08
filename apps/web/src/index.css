@@ -218,18 +218,18 @@ html.dark select option {
 }
 
 /* 7. Tables */
-html.dark table thead:not(.fee-class-roster-table *),
-html.dark table th:not(.fee-class-roster-table *) {
+html.dark table thead,
+html.dark table th {
   background-color: #0c1830 !important;
   color: #7dd3fc !important;
   border-color: #162b4d !important;
 }
 
-html.dark table tbody tr:not(.fee-class-roster-table *):hover {
+html.dark table tbody tr:hover {
   background-color: #0f2042 !important;
 }
 
-html.dark table td:not(.fee-class-roster-table *) {
+html.dark table td {
   border-color: #162b4d !important;
 }
 
