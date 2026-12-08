@@ -7,6 +7,7 @@ import {
   balanceFilters,
   classPaymentStatus,
   entryInput,
+  expenseInput,
   pageFilters,
   periodFilters,
   validateAttachment,
@@ -130,7 +131,7 @@ export class BursarController {
       try {
         const result = await BursarService.record(
           kind,
-          entryInput.parse(req.body),
+          (kind === "expense" ? expenseInput : entryInput).parse(req.body),
           req.user!.id,
           validateAttachment(req.file),
         );

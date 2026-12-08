@@ -199,7 +199,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                     <div className="min-w-0">
                       <h2 className="break-words font-semibold">{row.title}</h2>
                       <p className="mt-1 break-words text-sm text-slate-500">
-                        {row.number} · {date(row.date)} · {row.party}
+                        {[row.number, date(row.date), row.party].filter(Boolean).join(" · ")}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         {row.category ? `${row.category} · ` : ""}
@@ -340,8 +340,9 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
               Date: date(voucher.date),
               Description: voucher.title,
               Amount: fmt(voucher.amount),
-              [kind === "expense" ? "Supplier / recipient" : "Received from"]:
-                voucher.party,
+              ...(voucher.party && {
+                [kind === "expense" ? "Supplier / recipient" : "Received from"]: voucher.party,
+              }),
               Method: voucher.paymentMethod || "Not recorded",
               Reference: voucher.reference || "—",
               "Recorded by": voucher.recordedBy,
@@ -515,12 +516,12 @@ function EntryForm({
           </Field>
           <Field
             title={
-              kind === "expense" ? "Supplier / recipient" : "Received from"
+              kind === "expense" ? "Supplier / recipient (optional)" : "Received from"
             }
           >
             <input
               className={formInput}
-              required
+              required={kind === "income"}
               minLength={2}
               maxLength={100}
               value={form.party}

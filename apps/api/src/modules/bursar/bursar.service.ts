@@ -269,7 +269,7 @@ export class BursarService {
           amount: money(cents(input.amount)),
           paymentMethod: input.paymentMethod,
           reference: input.reference,
-          vendorName: input.party,
+          vendorName: input.party || null,
           description: input.notes,
           expenseDate: input.entryDate,
           academicYear: period.year,

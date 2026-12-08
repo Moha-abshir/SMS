@@ -88,13 +88,20 @@ const entryFields = z
     notes: z.string().trim().max(2000).default(""),
     categoryId: z.uuid().optional(),
   });
-export const entryInput = entryFields
+const currentEntryFields = entryFields
   .partial({ academicYear: true, termNumber: true })
-  .extend({ currentTermId: z.uuid().optional() })
-  .refine(
-    (v) => v.paymentMethod !== "MANUAL_MPESA" || Boolean(v.reference),
-    { path: ["reference"], message: "Enter the M-Pesa reference." },
-  );
+  .extend({ currentTermId: z.uuid().optional() });
+const hasPaymentReference = (value: { paymentMethod: string; reference: string }) =>
+  value.paymentMethod !== "MANUAL_MPESA" || Boolean(value.reference);
+const referenceIssue = { path: ["reference"], message: "Enter the M-Pesa reference." };
+export const entryInput = currentEntryFields.refine(hasPaymentReference, referenceIssue);
+export const expenseInput = currentEntryFields
+  .extend({
+    party: z.string().trim().max(100)
+      .refine((value) => value === "" || value.length >= 2, "Enter at least two characters for the supplier or recipient.")
+      .default(""),
+  })
+  .refine(hasPaymentReference, referenceIssue);
 export const miscellaneousCategoryName = "Miscellaneous";
 export type Period = z.infer<typeof periodFilters>;
 export type Entry = z.infer<typeof entryInput>;

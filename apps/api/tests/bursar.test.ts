@@ -13,6 +13,7 @@ import { initializeBursarSchema } from "../src/config/bursarMigration.js";
 import { BursarService as S } from "../src/modules/bursar/bursar.service.js";
 import {
   entryInput,
+  expenseInput,
   periodFilters,
   validateAttachment,
 } from "../src/modules/bursar/bursar.rules.js";
@@ -44,6 +45,10 @@ test("bursar validation rejects invalid dates, money, missing references and dis
     paymentMethod: "CASH",
   };
   assert.equal(entryInput.safeParse(entry).success, true);
+  const { party, ...withoutParty } = entry;
+  assert.equal(expenseInput.parse(withoutParty).party, "");
+  assert.equal(expenseInput.parse({ ...withoutParty, party: "  " }).party, "");
+  assert.equal(entryInput.safeParse(withoutParty).success, false);
   for (const amount of ["0", "-1", "0.001", "Infinity"])
     assert.equal(entryInput.safeParse({ ...entry, amount }).success, false);
   assert.equal(
@@ -765,7 +770,6 @@ test(
           const expense = {
             requestKey: randomUUID(),
             title: "Miscellaneous supplies",
-            party: "Test supplier",
             amount: "10.00",
             paymentMethod: "CASH",
             entryDate: "2026-01-15",
@@ -797,6 +801,7 @@ test(
           assert.equal(expenses.items[0].academicYear, year);
           assert.equal(expenses.items[0].termNumber, 3);
           assert.equal(expenses.items[0].date, expense.entryDate);
+          assert.equal(expenses.items[0].party, null);
           assert.equal(expenses.items[0].hasAttachment, true);
           res = await fetch(`${expenseUrl}/${voucher.id}/attachment`, { headers: bursarHeaders });
           assert.equal(res.status, 200);

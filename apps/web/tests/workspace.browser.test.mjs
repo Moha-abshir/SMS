@@ -1759,6 +1759,7 @@ test('expense outcome failure retains request key and excludes private details f
       assert.match(body, /name="currentTermId"\r\n\r\nterm-two\r\n/);
       assert.doesNotMatch(body, /name="(?:academicYear|termNumber)"/);
       assert.doesNotMatch(body, /DRAFT-MPESA-REFERENCE/);
+      assert.match(body, /name="attachment"; filename="expense-receipt.pdf"/);
       keys.push(body.match(/name="requestKey"\r\n\r\n([^\r]+)/)?.[1]);
       await route.fulfill({
         status: keys.length === 1 ? 503 : 201,
@@ -1794,9 +1795,15 @@ test('expense outcome failure retains request key and excludes private details f
       .getByLabel('Description', { exact: true })
       .fill('Office supplies');
     await page.getByLabel('Amount (KES)', { exact: true }).fill('123.45');
-    await page
-      .getByLabel('Supplier / recipient', { exact: true })
-      .fill('Private supplier');
+    const supplier = page.getByLabel('Supplier / recipient (optional)', { exact: true });
+    assert.equal(await supplier.getAttribute('required'), null);
+    assert.equal(await supplier.inputValue(), '');
+    await page.getByLabel('Notes', { exact: true }).fill('Private expense note');
+    await page.getByRole('dialog').locator('input[type="file"]').setInputFiles({
+      name: 'expense-receipt.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7\nexpense receipt'),
+    });
     await page
       .getByRole('combobox', { name: 'Category', exact: true })
       .selectOption({ label: 'Miscellaneous' });
@@ -1811,7 +1818,7 @@ test('expense outcome failure retains request key and excludes private details f
       sessionStorage.getItem('bursar-pending-expense'),
     );
     assert.ok(journal);
-    assert.equal(journal.includes('Private supplier'), false);
+    assert.equal(journal.includes('Private expense note'), false);
     await page
       .getByRole('button', { name: 'Retry same transaction', exact: true })
       .click();
