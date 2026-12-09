@@ -2224,6 +2224,7 @@ test('finance metadata placeholders match each destination layout', async () => 
     try {
       const endpoint = path === '/outstanding-fees' ? 'outstanding-fees/classes' :
         path === '/expenses' ? 'expenses?*' :
+        path === '/finance-audit' ? 'audit?*' :
         path === '/other-income' ? 'income?*' : 'options';
       await page.route(`**/api/bursar/${endpoint}`, async route => {await gate; await route.fallback().catch(() => {});});
       await page.goto(origin + path);
@@ -2235,8 +2236,42 @@ test('finance metadata placeholders match each destination layout', async () => 
       if (path === '/outstanding-fees') await page.getByRole('heading', {name:'Class collections', exact:true}).waitFor();
       else if (path === '/expenses' || path === '/other-income') await page.getByText('Term 2 · 2026', { exact: true }).waitFor();
       else if (path === '/financial-reports') await page.getByRole('combobox', { name: 'Term', exact: true }).waitFor();
+      else if (path === '/finance-audit') await page.getByText('No audit events.', { exact: true }).waitFor();
       else await page.getByRole('combobox', {name:path==='/learner-balances'?'Grade':'Academic year', exact:true}).waitFor();
     } finally {release(); await context.close();}
+  }
+});
+
+test('finance audit shows the staff action, Nairobi timestamp and readable field changes', async () => {
+  const { context, page } = await bursarWorkspace('BURSAR', 390);
+  try {
+    await page.route('**/api/bursar/audit?*', (route) => route.fulfill({
+      json: { success: true, data: { total: 1, items: [{
+        id: 'audit-1', actor: 'Grace Bursar', actorId: 'staff-1', action: 'Saved a fee rate',
+        subject: 'Fee structure', target: 'Pre-primary', reference: null, entityId: 'fee-1',
+        date: '2026-12-09T07:15:28Z', amount: 'KES 6,000.00',
+        details: [{ label: 'Academic period', value: 'Term 1 · 2026' }],
+        changes: [{ label: 'Fee rate', before: 'KES 5,000.00', after: 'KES 6,000.00' }],
+      }] } },
+    }));
+    await page.goto(origin + '/finance-audit?academicYear=2026');
+    const row = page.getByRole('button', { name: /Grace Bursar.*Saved a fee rate/ });
+    await row.waitFor();
+    assert.match(await row.innerText(), /10:15:28 EAT/);
+    const request = page.waitForRequest((req) => new URL(req.url()).searchParams.get('area') === 'fees');
+    await page.getByRole('combobox', { name: 'Activity type' }).selectOption('fees');
+    assert.equal(new URL((await request).url()).searchParams.get('academicYear'), '2026');
+    if (process.env.UI_REVIEW_DIR) await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/finance-audit-390.png` });
+    await row.click();
+    const dialog = page.getByRole('dialog', { name: 'Saved a fee rate' });
+    await dialog.getByText('Grace Bursar', { exact: true }).waitFor();
+    await dialog.getByText('KES 5,000.00', { exact: true }).waitFor();
+    await dialog.getByText('KES 6,000.00', { exact: true }).waitFor();
+    assert.equal(await dialog.locator('pre').count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.UI_REVIEW_DIR) await dialog.screenshot({ path: `${process.env.UI_REVIEW_DIR}/finance-audit-details-390.png` });
+  } finally {
+    await context.close();
   }
 });
 

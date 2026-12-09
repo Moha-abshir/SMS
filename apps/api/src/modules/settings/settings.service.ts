@@ -1,6 +1,6 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
-import { systemSettings, eq } from '@school/shared';
+import { auditLogs, systemSettings, eq } from '@school/shared';
 
 const DEFAULT_SYSTEM_SETTINGS = {
   id: 'default-settings',
@@ -77,6 +77,11 @@ export class SettingsService {
     const current = await this.getSettings();
     const updated = await db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
+      const [before] = data.currentAcademicYear === undefined ? [] : await tx
+        .select({ currentAcademicYear: systemSettings.currentAcademicYear })
+        .from(systemSettings)
+        .where(eq(systemSettings.id, current.id))
+        .for('update');
       if (data.currentAcademicYear !== undefined)
         await CurrentFeesService.apply(tx, actorId);
       const [saved] = await tx
@@ -89,6 +94,17 @@ export class SettingsService {
         .returning();
       if (data.currentAcademicYear !== undefined)
         await CurrentFeesService.apply(tx, actorId);
+      if (before && saved && before.currentAcademicYear !== saved.currentAcademicYear) {
+        await tx.insert(auditLogs).values({
+          actorId: actorId || null,
+          userIdentifier: actorId || 'SYSTEM_FINANCE_YEAR',
+          action: 'FINANCE_YEAR_CHANGED',
+          entityName: 'system_settings',
+          entityId: saved.id,
+          oldValues: before,
+          newValues: { currentAcademicYear: saved.currentAcademicYear },
+        });
+      }
       return saved;
     });
 

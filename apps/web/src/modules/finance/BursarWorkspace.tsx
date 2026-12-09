@@ -6,7 +6,7 @@ import React, { useEffect, useState } from "react";
 import { useApiResource } from "../../hooks/useApiResource";
 import { WorkspaceHeader } from "../../components/WorkspaceHeader";
 import { Link, useSearchParams } from "react-router-dom";
-import { BarChart3, CalendarCheck, Users, Wallet } from "lucide-react";
+import { BarChart3, CalendarCheck, ClipboardCheck, Users, Wallet } from "lucide-react";
 import {
   Dashboard,
   FinanceQuickActions,
@@ -39,7 +39,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
   const [params] = useSearchParams();
   const auditYear = page === "audit" ? Number(params.get("academicYear")) : 0;
   const options = useApiResource<Options>(
-    page === "outstanding" ? null : "/api/bursar/options",
+    page === "outstanding" || page === "audit" ? null : "/api/bursar/options",
     (v) =>
       Array.isArray((v as Options)?.terms) &&
       Array.isArray((v as Options)?.categories) &&
@@ -52,21 +52,19 @@ export function BursarWorkspace({ page }: { page: Page }) {
     if (options.data && !ready) {
       const current = options.data.terms.find((t) => t.isCurrent);
       setYear(
-        (Number.isInteger(auditYear) && auditYear >= 2000 && auditYear <= 2200 ? auditYear : 0) ||
-          options.data.school?.currentAcademicYear ||
+        options.data.school?.currentAcademicYear ||
           current?.year ||
           new Date().getFullYear(),
       );
       setTerm(current ? String(current.termNumber) : "");
       setReady(true);
     }
-  }, [options.data, ready, auditYear]);
+  }, [options.data, ready]);
   const period = `academicYear=${year}${term ? `&termNumber=${term}` : ""}`;
   const names = {
     dashboard: "Finance Dashboard",
     balances: "Learner Balances",
     outstanding: "Outstanding Fees",
-    audit: "Finance Audit",
   };
   const isBalancePage = page === "balances" || page === "outstanding";
   const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
@@ -93,6 +91,18 @@ export function BursarWorkspace({ page }: { page: Page }) {
         <State resource={options} skeleton={<ContentSkeleton layout="report" filters />}>
           {options.data && <Reports options={options.data} />}
         </State>
+      </div>
+    );
+  }
+  if (page === "audit") {
+    return (
+      <div className="workspace-page">
+        <WorkspaceHeader
+          icon={ClipboardCheck}
+          title="Finance Audit"
+          description="See who recorded or changed financial records and when."
+        />
+        <Audit key={auditYear} initialYear={auditYear} />
       </div>
     );
   }
@@ -204,8 +214,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
                     ))}
                 </select>
               </Field>
-              {page !== "audit" && (
-                <Field title="Term">
+              <Field title="Term">
                   <select
                     aria-label="Term"
                     className={input}
@@ -219,8 +228,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
                       </option>
                     ))}
                   </select>
-                </Field>
-              )}
+              </Field>
               {page === "dashboard" && (
                 <button className={button} onClick={options.refresh}>
                   Refresh settings
@@ -238,7 +246,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
                 options={options.data}
               />
             )}
-            {page === "audit" && <Audit period={`academicYear=${year}`} />}
           </React.Fragment>
         )}
       </State>

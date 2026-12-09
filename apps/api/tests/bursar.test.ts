@@ -20,6 +20,7 @@ import {
 import { FinanceService } from "../src/modules/finance/finance.service.js";
 import { FeeDeferralsService } from "../src/modules/finance/feeDeferrals.service.js";
 import { setUserSessionCache } from "../src/middleware/auth.js";
+import { SettingsService } from "../src/modules/settings/settings.service.js";
 
 test("bursar validation rejects invalid dates, money, missing references and disguised files", () => {
   assert.equal(
@@ -147,6 +148,7 @@ test(
     try {
       await initializeBursarSchema();
       await initializeBursarSchema();
+      const auditYear = Number(new Intl.DateTimeFormat("en-KE", { year: "numeric", timeZone: "Africa/Nairobi" }).format(new Date()));
       const [role] = await db
         .insert(schema.roles)
         .values({ name: `BURSAR_TEST_${suffix}` })
@@ -331,6 +333,20 @@ test(
           assert.equal(report.totalExpenses, "0.00");
           assert.equal(report.netPosition, "200.10");
           assert.equal((await S.reportTransactions("expenses", f)).items.length, 0);
+          const activity = await S.audit({
+            academicYear: auditYear, area: "expenses", limit: 25, offset: 0, search: user.lastName,
+          });
+          const voided = activity.items.find((event) => event.action === "Voided an expense")!;
+          assert.equal(voided.actor, `${user.firstName} ${user.lastName}`);
+          assert.equal(voided.target, entry.title);
+          assert.equal(voided.reference, expense.items[0].number);
+          assert.ok(voided.details.some(({ label, value }) => label === "Reason" && value === "Duplicate supplier invoice"));
+          assert.ok(new Date(voided.date).getTime() > 0);
+          assert.ok(!("newValues" in voided));
+          const byVoucher = await S.audit({
+            academicYear: auditYear, limit: 25, offset: 0, search: String(expense.items[0].number),
+          });
+          assert.ok(byVoucher.items.some((event) => event.id === voided.id));
           assert.equal(
             (
               await S.entries("expense", {
@@ -394,7 +410,7 @@ test(
             paidAmount: "120.00",
             balance: "-20.00",
           });
-          await db.insert(schema.feePayments).values({
+          const [auditPayment] = await db.insert(schema.feePayments).values({
             studentId: learner.id,
             billId: (
               await db
@@ -410,7 +426,25 @@ test(
             academicYear: year,
             termNumber: 1,
             recordedById: user.id,
+          }).returning();
+          await db.insert(schema.auditLogs).values({
+            userIdentifier: user.email,
+            action: "PAYMENT_RECORDED",
+            entityName: "fee_payments",
+            entityId: auditPayment.id,
+            newValues: { amount_paid: "120.00", payment_method: "CASH", requestFingerprint: "internal-test-data" },
           });
+          const paymentAudit = await S.audit({
+            academicYear: auditYear, area: "payments", limit: 25, offset: 0, search: user.email,
+          });
+          const event = paymentAudit.items[0];
+          assert.equal(event.actorId, user.id);
+          assert.equal(event.actor, `${user.firstName} ${user.lastName}`);
+          assert.equal(event.reference, auditPayment.receiptNumber);
+          assert.equal(event.target, `${learner.firstName} ${learner.lastName}`);
+          assert.equal(event.amount, "KES 120.00");
+          assert.ok(event.details.some(({ label, value }) => label === "Paid by" && value === "Test parent"));
+          assert.ok(!JSON.stringify(event).includes("internal-test-data"));
           const collection = await S.reportTransactions("collections", { ...f, from: "2026-01-16", to: "2026-01-16" });
           assert.deepEqual([...collection.items], [{
             date: "2026-01-16", payer: "Test parent",
@@ -907,6 +941,18 @@ test(
           const { data: nextExpenses } = await res.json() as any;
           assert.equal(nextExpenses.period.termNumber, 2);
           assert.equal(nextExpenses.total, 0);
+          await SettingsService.updateSettings({ currentAcademicYear: year + 1 }, user.id);
+          const auditUrl = `http://127.0.0.1:${port}/api/bursar/audit?academicYear=${auditYear}&area=periods`;
+          res = await fetch(auditUrl, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: periods } = await res.json() as any;
+          assert.equal(periods.items[0].action, "Changed the school’s academic year");
+          assert.equal(periods.items[0].actorId, user.id);
+          assert.deepEqual(periods.items[0].changes, [{
+            label: "Current academic year", before: String(year), after: String(year + 1),
+          }]);
+          res = await fetch(auditUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
+          assert.equal(res.status, 403);
         },
       );
     } finally {

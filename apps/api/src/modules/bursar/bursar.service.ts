@@ -4,6 +4,7 @@ import { sql, expenses, otherIncome } from "@school/shared";
 import { db } from "../../config/db.js";
 import { R2Service } from "../../services/r2.service.js";
 import { logServerError } from "../../utils/publicError.js";
+import { financeAuditFeed } from "./financeAuditFeed.js";
 import { CurrentFeesService } from "../finance/currentFees.service.js";
 import {
   cents,
@@ -544,21 +545,5 @@ export class BursarService {
       recentExpenses: expenses.items,
     };
   }
-  static async audit(
-    f: Period & { limit: number; offset: number; search: string },
-  ) {
-    const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
-    const where = sql`WHERE a.entity_name IN ('fee_payments','student_bills','payment_reversals','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals')
-      AND extract(year FROM a.created_at AT TIME ZONE 'Africa/Nairobi')=${f.academicYear} ${range(sql`(a.created_at AT TIME ZONE 'Africa/Nairobi')::date`, f)}
-      ${f.search ? sql`AND (a.action ILIKE ${pattern} OR concat_ws(' ',u.first_name,u.last_name) ILIKE ${pattern} OR a.entity_id::text ILIKE ${pattern})` : sql``}`;
-    const [items, total] = await Promise.all([
-      db.execute(
-        sql`SELECT a.id,a.action,a.entity_name AS entity,a.entity_id AS "entityId",a.created_at AS date,a.old_values AS "oldValues",a.new_values AS "newValues",concat_ws(' ',u.first_name,u.last_name) AS actor FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id ${where} ORDER BY a.created_at DESC,a.id LIMIT ${f.limit} OFFSET ${f.offset}`,
-      ),
-      db.execute(
-        sql`SELECT count(*)::int total FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id ${where}`,
-      ),
-    ]);
-    return { items, total: total[0].total, limit: f.limit, offset: f.offset };
-  }
+  static audit = financeAuditFeed;
 }

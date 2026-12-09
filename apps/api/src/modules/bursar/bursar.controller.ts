@@ -5,6 +5,7 @@ import { BursarService } from "./bursar.service.js";
 import { FeeDeferralsService } from "../finance/feeDeferrals.service.js";
 import {
   balanceFilters,
+  auditFilters,
   classPaymentStatus,
   entryInput,
   expenseInput,
@@ -114,7 +115,7 @@ export class BursarController {
     BursarService.dashboard(periodFilters.parse(req.query)),
   );
   static audit = bursarRead((req) =>
-    BursarService.audit(periodFilters.and(pageFilters).parse(req.query)),
+    BursarService.audit(auditFilters.parse(req.query)),
   );
   static entries(kind: "expense" | "income") {
     return bursarRead((req) => {
