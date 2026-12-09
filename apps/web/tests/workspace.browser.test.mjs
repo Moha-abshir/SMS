@@ -1662,7 +1662,7 @@ for (const width of [390, 768, 1366]) {
         ['/learner-balances', 'Learner Balances', 'KNEC-123'],
         ['/outstanding-fees', 'Outstanding Fees', 'Class collections'],
         ['/expenses', 'Expenses', 'No records in this period.'],
-        ['/other-income', 'Other Income', 'No records in this period.'],
+        ['/other-income', 'Non-Fee Income', 'No records in this period.'],
         [
           '/financial-reports',
           'Financial Reports',
@@ -2100,7 +2100,7 @@ for (const [width, total, status, label, theme] of [[390, 30, 'unpaid', 'No paym
   });
 }
 
-test('other income records against the active period with no selectors or export', async () => {
+test('non-fee income records against the active period with no selectors or export', async () => {
   const { context, page } = await bursarWorkspace();
   try {
     const items = [];
@@ -2124,8 +2124,8 @@ test('other income records against the active period with no selectors or export
     await page.getByText('Term 2 · 2026', { exact: true }).waitFor();
     assert.equal(await page.getByRole('combobox').count(), 0);
     assert.equal(await page.getByRole('button', { name: /export/i }).count(), 0);
-    await page.getByRole('button', { name: 'Record other income', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Record other income' });
+    await page.getByRole('button', { name: 'Record non-fee income', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Record non-fee income' });
     await dialog.getByText('Term 2 · 2026', { exact: true }).waitFor();
     assert.equal(await dialog.getByRole('combobox').count(), 1);
     await dialog.getByRole('combobox', { name: 'Payment method' }).waitFor();
@@ -2146,13 +2146,13 @@ test('other income records against the active period with no selectors or export
     if (process.env.UI_REVIEW_DIR)
       await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/other-income-390.png` });
     await page.getByRole('button', { name: 'View receipt', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Other income receipt' }).getByText('Community group', { exact: false }).waitFor();
+    await page.getByRole('dialog', { name: 'Non-fee income receipt' }).getByText('Community group', { exact: false }).waitFor();
   } finally {
     await context.close();
   }
 });
 
-test('other income submits a selected supporting document', async () => {
+test('non-fee income submits a selected supporting document', async () => {
   const { context, page } = await bursarWorkspace();
   try {
     const items = [];
@@ -2175,8 +2175,8 @@ test('other income submits a selected supporting document', async () => {
       } });
     });
     await page.goto(origin + '/other-income');
-    await page.getByRole('button', { name: 'Record other income', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Record other income' });
+    await page.getByRole('button', { name: 'Record non-fee income', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Record non-fee income' });
     const method = dialog.getByRole('combobox', { name: 'Payment method', exact: true });
     assert.deepEqual(await method.locator('option').allTextContents(), ['Cash', 'M-Pesa']);
     await method.selectOption('MANUAL_MPESA');
@@ -2214,7 +2214,7 @@ test('finance metadata placeholders match each destination layout', async () => 
     ['/learner-balances', 'Learner Balances', 'table'],
     ['/outstanding-fees', 'Outstanding Fees', 'table'],
     ['/expenses', 'Expenses', 'cards'],
-    ['/other-income', 'Other Income', 'cards'],
+    ['/other-income', 'Non-Fee Income', 'cards'],
     ['/financial-reports', 'Financial Reports', 'report'],
     ['/finance-audit', 'Finance Audit', 'audit'],
   ]) {
@@ -2259,7 +2259,9 @@ test('finance audit shows the staff action, Nairobi timestamp and readable field
     await row.waitFor();
     assert.match(await row.innerText(), /10:15:28 EAT/);
     const request = page.waitForRequest((req) => new URL(req.url()).searchParams.get('area') === 'fees');
-    await page.getByRole('combobox', { name: 'Activity type' }).selectOption('fees');
+    const activityType = page.getByRole('combobox', { name: 'Activity type' });
+    assert.equal(await activityType.getByRole('option', { name: 'Non-fee income', exact: true }).count(), 1);
+    await activityType.selectOption('fees');
     assert.equal(new URL((await request).url()).searchParams.get('academicYear'), '2026');
     if (process.env.UI_REVIEW_DIR) await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/finance-audit-390.png` });
     await row.click();
@@ -2302,6 +2304,7 @@ test('financial reports apply custom dates explicitly and export filtered transa
     });
     await page.goto(origin + '/financial-reports');
     await page.getByRole('heading', { name: 'Income and Expense Report' }).waitFor();
+    await page.getByText('Non-fee income', { exact: true }).waitFor();
     const term = page.getByRole('combobox', { name: 'Term', exact: true });
     assert.equal(await term.inputValue(), 'term-1');
     assert.equal(await page.getByLabel('From date').isVisible(), false);
@@ -2371,14 +2374,14 @@ for (const width of [390, 768, 1366]) {
         for (const [label,href] of [
           ['Record fee payment','/fee-payments'],['Record expense','/expenses'],
           ['Find learner balance','/learner-balances'],['View reports','/financial-reports'],
-          ['Outstanding fees','/outstanding-fees'],['Other income','/other-income'],
+          ['Outstanding fees','/outstanding-fees'],['Non-fee income','/other-income'],
           ['Fee structures','/fee-structures'],['Finance audit','/finance-audit'],
         ]) assert.equal(await actions.getByRole('link',{name:new RegExp(`^${label}`)}).getAttribute('href'),href);
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
         assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),theme==='dark');
         if(process.env.UI_REVIEW_DIR)await page.screenshot({path:`${process.env.UI_REVIEW_DIR}/bursar-overview-${width}-${theme}.png`,fullPage:true});
-        await actions.getByRole('link',{name:/^Other income/}).click();
-        await page.getByRole('heading',{name:'Other Income',exact:true,level:1}).waitFor();
+        await actions.getByRole('link',{name:/^Non-fee income/}).click();
+        await page.getByRole('heading',{name:'Non-Fee Income',exact:true,level:1}).waitFor();
         assert.equal(new URL(page.url()).pathname,'/other-income');
       } finally {await context.close();}
     });

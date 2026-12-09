@@ -53,9 +53,9 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
     [voucher, setVoucher] = useState<any>(null);
   const isExpense = kind === "expense";
   const endpoint = isExpense ? "expenses" : "income";
-  const recordLabel = isExpense ? "Record expense" : "Record other income";
-  const searchLabel = isExpense ? "Search expenses" : "Search other income";
-  const refreshLabel = isExpense ? "Refresh expenses" : "Refresh other income";
+  const recordLabel = isExpense ? "Record expense" : "Record non-fee income";
+  const searchLabel = isExpense ? "Search expenses" : "Search non-fee income";
+  const refreshLabel = isExpense ? "Refresh expenses" : "Refresh non-fee income";
   useEffect(() => {
     const t = setTimeout(() => {
       setQuery(search);
@@ -117,7 +117,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
     <div className="workspace-page">
       <WorkspaceHeader
         icon={ReceiptText}
-        title={isExpense ? "Expenses" : "Other Income"}
+        title={isExpense ? "Expenses" : "Non-Fee Income"}
         description={
           isExpense
             ? "Record school spending and review expense vouchers."
@@ -319,7 +319,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
           isOpen
           onClose={() => setVoucher(null)}
           title={
-            kind === "expense" ? "Expense voucher" : "Other income receipt"
+            kind === "expense" ? "Expense voucher" : "Non-fee income receipt"
           }
         >
           <button
@@ -332,7 +332,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             <SchoolHeader
               school={options.data?.school || currentPeriod}
               title={
-                kind === "expense" ? "Expense Voucher" : "Other Income Receipt"
+                kind === "expense" ? "Expense Voucher" : "Non-Fee Income Receipt"
               }
             />
             {Object.entries({
@@ -475,7 +475,7 @@ function EntryForm({
     <Modal
       isOpen
       onClose={() => !busy && close()}
-      title={`Record ${kind === "expense" ? "expense" : "other income"}`}
+      title={`Record ${kind === "expense" ? "expense" : "non-fee income"}`}
       maxWidth="max-w-3xl"
     >
       <form onSubmit={submit} className="space-y-4">

@@ -41,6 +41,7 @@ type AuditRow = {
 type FieldType = "text" | "money" | "method" | "date" | "status" | "boolean";
 type Field = { label: string; aliases: string[]; type?: FieldType };
 
+const voidedIncomeLabel = "Voided non-fee income";
 const actionLabels: Record<string, string> = {
   PAYMENT_RECORDED: "Recorded a fee payment",
   PARENT_PAYMENT_RECORDED: "Recorded a parent payment",
@@ -56,7 +57,7 @@ const actionLabels: Record<string, string> = {
   FEE_CARRY_APPROVED: "Approved a fee carry-forward",
   FEE_CARRY_REJECTED: "Rejected a fee carry-forward",
   EXPENSE_RECORDED: "Recorded an expense",
-  OTHER_INCOME_RECORDED: "Recorded other income",
+  OTHER_INCOME_RECORDED: "Recorded non-fee income",
   EXPENSE_CATEGORY_CREATED: "Added an expense category",
   EXPENSE_CATEGORY_UPDATED: "Updated an expense category",
   EXPENSE_CATEGORY_ARCHIVED: "Archived an expense category",
@@ -71,7 +72,7 @@ const entityLabels: Record<string, string> = {
   fee_structures: "Fee structure",
   fee_deferrals: "Fee carry-forward",
   expenses: "Expense",
-  other_income: "Other income",
+  other_income: "Non-fee income",
   expense_categories: "Expense category",
   academic_terms: "Academic term",
   system_settings: "Academic year",
@@ -237,7 +238,7 @@ function presentEvent(row: AuditRow) {
     row.action === "FINANCIAL_ENTRY_VOIDED"
       ? row.entity === "expenses"
         ? "Voided an expense"
-        : "Voided other income"
+        : voidedIncomeLabel
       : (actionLabels[row.action] ?? words(row.action));
   const reference =
     format(
@@ -375,6 +376,8 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
       f.search
         ? sql`AND (
       a.action ILIKE ${pattern} OR replace(a.action,'_',' ') ILIKE ${pattern}
+      OR (a.entity_name = 'other_income' AND (CASE WHEN a.action = 'FINANCIAL_ENTRY_VOIDED'
+        THEN ${voidedIncomeLabel} ELSE ${actionLabels.OTHER_INCOME_RECORDED} END) ILIKE ${pattern})
       OR ${actorName} ILIKE ${pattern} OR a.user_identifier ILIKE ${pattern} OR a.entity_id::text ILIKE ${pattern}
       OR concat_ws(' ', a.new_values->>'number', a.new_values->>'receiptNumber', a.new_values->>'receipt_number',
         a.new_values->>'title', a.new_values->>'name', a.new_values->>'paidBy', a.new_values->>'paid_by', a.old_values->>'title', a.old_values->>'name') ILIKE ${pattern}

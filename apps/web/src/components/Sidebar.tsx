@@ -352,7 +352,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     },
     {
       path: '/other-income',
-      label: 'Other Income',
+      label: 'Non-Fee Income',
       group: 'Finance & Reporting',
       roles: ['HEAD_TEACHER', 'BURSAR'],
     },

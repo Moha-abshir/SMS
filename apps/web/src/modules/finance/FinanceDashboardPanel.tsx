@@ -54,7 +54,7 @@ export function FinanceQuickActions() {
     },
     {
       path: "/other-income",
-      title: "Other income",
+      title: "Non-fee income",
       description: "Record income outside school fees",
     },
     {

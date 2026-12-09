@@ -24,7 +24,7 @@ const bursarOnly = (req: Request, res: Response, next: NextFunction) => {
     return res.status(403).json({
       success: false,
       message:
-        "Only the bursar can record or correct expenses and other income.",
+        "Only the bursar can record or correct expenses and non-fee income.",
     });
   next();
 };

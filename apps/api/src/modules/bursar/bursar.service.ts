@@ -259,7 +259,7 @@ export class BursarService {
         (input.academicYear !== undefined && input.academicYear !== period.year) ||
         (input.termNumber !== undefined && input.termNumber !== period.termNumber)
       ) {
-        const page = kind === "expense" ? "Expenses" : "Other Income";
+        const page = kind === "expense" ? "Expenses" : "Non-Fee Income";
         throw new FinanceValidationError(`The school term changed. Close this form and refresh ${page} before recording.`);
       }
       const number = `${kind === "expense" ? "VCH" : "INC"}-${input.entryDate.slice(0, 4)}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;

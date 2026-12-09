@@ -315,7 +315,7 @@ function ReportSummary({
         <dl className="workspace-panel grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
           {[
             ["Fee collections", report.collections],
-            ["Other income", report.otherIncome],
+            ["Non-fee income", report.otherIncome],
             ["Total income", report.totalIncome],
             ["Total expenses", report.totalExpenses],
             ["Net position", report.netPosition],

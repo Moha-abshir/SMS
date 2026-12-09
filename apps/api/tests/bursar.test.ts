@@ -293,7 +293,7 @@ test(
         assert.equal(documents.size, 1);
       });
       await t.test(
-        "other income and voids reconcile without deleting original transactions",
+        "non-fee income and voids reconcile without deleting original transactions",
         async () => {
           await S.record(
             "income",
@@ -301,6 +301,11 @@ test(
             user.id,
             null,
           );
+          const incomeActivity = await S.audit({
+            academicYear: auditYear, area: "income", limit: 25, offset: 0, search: "Recorded non-fee income",
+          });
+          assert.equal(incomeActivity.items[0]?.action, "Recorded non-fee income");
+          assert.equal(incomeActivity.items[0]?.subject, "Non-fee income");
           let report = await S.report(f);
           assert.equal(report.netPosition, "76.65");
           assert.deepEqual([...(await S.reportTransactions("expenses", f)).items], [{

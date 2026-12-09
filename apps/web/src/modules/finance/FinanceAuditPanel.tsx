@@ -31,7 +31,7 @@ const areas = [
   ["payments", "Fee payments"],
   ["fees", "Fee rates, bills and carry-forward"],
   ["expenses", "Expenses and categories"],
-  ["income", "Other income"],
+  ["income", "Non-fee income"],
   ["periods", "Academic periods"],
 ];
 const clock = new Intl.DateTimeFormat("en-GB", {
