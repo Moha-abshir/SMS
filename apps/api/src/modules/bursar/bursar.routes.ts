@@ -50,6 +50,7 @@ router.get("/outstanding-fees/classes/:classId/print-list", C.outstandingLearner
 router.get("/outstanding-fees/carry-forward", C.outstandingCarryForward);
 router.get("/dashboard", C.dashboard);
 router.get("/reports", C.report);
+router.get("/reports/:kind", C.reportTransactions);
 router.get("/audit", C.audit);
 router.post("/categories", bursarOnly, C.category);
 router.put("/categories/:id", bursarOnly, C.updateCategory);

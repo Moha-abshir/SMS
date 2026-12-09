@@ -301,6 +301,10 @@ test(
           );
           let report = await S.report(f);
           assert.equal(report.netPosition, "76.65");
+          assert.deepEqual([...(await S.reportTransactions("expenses", f)).items], [{
+            date: entry.entryDate, category: category.name, description: entry.title, amount: entry.amount,
+          }]);
+          assert.equal((await S.reportTransactions("expenses", { ...f, from: "2026-02-01" })).items.length, 0);
           const expense = await S.entries("expense", {
             ...f,
             limit: 25,
@@ -326,6 +330,7 @@ test(
           report = await S.report(f);
           assert.equal(report.totalExpenses, "0.00");
           assert.equal(report.netPosition, "200.10");
+          assert.equal((await S.reportTransactions("expenses", f)).items.length, 0);
           assert.equal(
             (
               await S.entries("expense", {
@@ -401,10 +406,17 @@ test(
             amountPaid: "120.00",
             paymentMethod: "CASH",
             paidBy: "Test parent",
+            paymentDate: new Date("2026-01-15T22:30:00Z"),
             academicYear: year,
             termNumber: 1,
             recordedById: user.id,
           });
+          const collection = await S.reportTransactions("collections", { ...f, from: "2026-01-16", to: "2026-01-16" });
+          assert.deepEqual([...collection.items], [{
+            date: "2026-01-16", payer: "Test parent",
+            learner: `${learner.firstName} ${learner.lastName}`, method: "CASH", amount: "120.00",
+          }]);
+          assert.equal((await S.reportTransactions("collections", { ...f, to: "2026-01-15" })).items.length, 0);
           const before = queries;
           const result = await S.balances({
             ...f,
@@ -705,6 +717,11 @@ test(
             },
             body: JSON.stringify(entry),
           });
+          assert.equal(res.status, 403);
+          res = await fetch(
+            `http://127.0.0.1:${port}/api/bursar/reports/collections?academicYear=${year}&termNumber=1`,
+            { headers: { Authorization: `Bearer ${token("TEACHER")}` } },
+          );
           assert.equal(res.status, 403);
           res = await fetch(
             `http://127.0.0.1:${port}/api/bursar/dashboard?academicYear=${year}`,

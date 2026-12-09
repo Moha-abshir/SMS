@@ -66,7 +66,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
     dashboard: "Finance Dashboard",
     balances: "Learner Balances",
     outstanding: "Outstanding Fees",
-    reports: "Financial Reports",
     audit: "Finance Audit",
   };
   const isBalancePage = page === "balances" || page === "outstanding";
@@ -81,6 +80,20 @@ export function BursarWorkspace({ page }: { page: Page }) {
         options={options}
         canWrite={bursar}
       />
+    );
+  }
+  if (page === "reports") {
+    return (
+      <div className="workspace-page">
+        <WorkspaceHeader
+          icon={BarChart3}
+          title="Financial Reports"
+          description="Review income and spending by term."
+        />
+        <State resource={options} skeleton={<ContentSkeleton layout="report" filters />}>
+          {options.data && <Reports options={options.data} />}
+        </State>
+      </div>
     );
   }
   return (
@@ -224,9 +237,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
                 isHeadTeacher={role === "HEAD_TEACHER"}
                 options={options.data}
               />
-            )}
-            {page === "reports" && (
-              <Reports period={period} school={options.data.school} />
             )}
             {page === "audit" && <Audit period={`academicYear=${year}`} />}
           </React.Fragment>

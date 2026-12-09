@@ -23,6 +23,14 @@ function range(date: any, f: Period) {
 function scope(year: any, term: any, f: Period) {
   return sql`${year} = ${f.academicYear} ${f.termNumber ? sql`AND ${term} = ${f.termNumber}` : sql``}`;
 }
+function reportPayments(f: Period) {
+  return sql`p.deleted_at IS NULL AND NOT p.is_reversed AND ${scope(sql`p.academic_year`, sql`p.term_number`, f)} ${range(day, f)}`;
+}
+function reportExpenses(f: Period) {
+  return sql`e.deleted_at IS NULL AND e.voided_at IS NULL
+    AND (e.academic_year=${f.academicYear} OR (e.academic_year IS NULL AND extract(year FROM e.expense_date)=${f.academicYear}))
+    ${f.termNumber ? sql`AND e.term_number=${f.termNumber}` : sql``} ${range(sql`e.expense_date`, f)}`;
+}
 
 // Debt status includes arrears. A zero balance can also come from credit or a waiver.
 const needsBalanceReview = sql`NOT "balanceComplete" OR NOT "recordsConsistent"`;
@@ -460,15 +468,14 @@ export class BursarService {
     const [daily, expenseTotals, incomeTotals, methods, outstanding] =
       await Promise.all([
         db.execute(sql`SELECT ${day}::text date,sum(p.amount_paid)::text amount,count(*)::int count FROM fee_payments p
-        WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND ${scope(sql`p.academic_year`, sql`p.term_number`, f)} ${range(day, f)} GROUP BY ${day} ORDER BY ${day}`),
+        WHERE ${reportPayments(f)} GROUP BY ${day} ORDER BY ${day}`),
         db.execute(sql`SELECT c.name category,coalesce(sum(e.amount),0)::text amount,count(*)::int count FROM expenses e JOIN expense_categories c ON c.id=e.category_id
-        WHERE e.deleted_at IS NULL AND e.voided_at IS NULL AND (e.academic_year=${f.academicYear} OR (e.academic_year IS NULL AND extract(year FROM e.expense_date)=${f.academicYear}))
-        ${f.termNumber ? sql`AND e.term_number=${f.termNumber}` : sql``} ${range(sql`e.expense_date`, f)} GROUP BY c.name ORDER BY c.name`),
+        WHERE ${reportExpenses(f)} GROUP BY c.name ORDER BY c.name`),
         db.execute(
           sql`SELECT coalesce(sum(e.amount),0)::text amount,count(*)::int count FROM other_income e WHERE e.voided_at IS NULL AND ${scope(sql`e.academic_year`, sql`e.term_number`, f)} ${range(sql`e.entry_date`, f)}`,
         ),
         db.execute(
-          sql`SELECT p.payment_method method,sum(p.amount_paid)::text amount,count(*)::int count FROM fee_payments p WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND ${scope(sql`p.academic_year`, sql`p.term_number`, f)} ${range(day, f)} GROUP BY p.payment_method`,
+          sql`SELECT p.payment_method method,sum(p.amount_paid)::text amount,count(*)::int count FROM fee_payments p WHERE ${reportPayments(f)} GROUP BY p.payment_method`,
         ),
         postedAccountTotals(f),
       ]);
@@ -498,6 +505,24 @@ export class BursarService {
       basis:
         "Recorded receipts less voided/reversed transactions; not a bank reconciliation. Outstanding balances include earlier posted arrears and advances through the selected academic period. Unbilled fee previews are excluded; this is not an as-of-date cash balance.",
     };
+  }
+  static async reportTransactions(kind: "collections" | "expenses", f: Period) {
+    const limit = 10000;
+    const items = await db.execute(
+      kind === "collections"
+        ? sql`SELECT ${day}::text AS date, nullif(btrim(p.paid_by), '') AS payer,
+            concat_ws(' ', s.first_name, s.middle_name, s.last_name) AS learner,
+            p.payment_method AS method, p.amount_paid::text AS amount
+          FROM fee_payments p JOIN students s ON s.id=p.student_id
+          WHERE ${reportPayments(f)} ORDER BY p.payment_date, p.id LIMIT ${limit + 1}`
+        : sql`SELECT e.expense_date::text AS date, c.name AS category,
+            e.title AS description, e.amount::text AS amount
+          FROM expenses e JOIN expense_categories c ON c.id=e.category_id
+          WHERE ${reportExpenses(f)} ORDER BY e.expense_date, e.id LIMIT ${limit + 1}`,
+    );
+    if (items.length > limit)
+      throw new FinanceValidationError("Choose a narrower date range to export up to 10,000 transactions.");
+    return { items };
   }
   static async dashboard(f: Period) {
     const [report, collections, payments, expenses] = await Promise.all([

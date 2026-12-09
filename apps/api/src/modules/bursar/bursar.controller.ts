@@ -104,6 +104,12 @@ export class BursarController {
   static report = bursarRead((req) =>
     BursarService.report(periodFilters.parse(req.query)),
   );
+  static reportTransactions = bursarRead((req) =>
+    BursarService.reportTransactions(
+      z.enum(["collections", "expenses"]).parse(req.params.kind),
+      periodFilters.parse(req.query),
+    ),
+  );
   static dashboard = bursarRead((req) =>
     BursarService.dashboard(periodFilters.parse(req.query)),
   );

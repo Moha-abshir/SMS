@@ -1583,7 +1583,10 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
       { id: 'class-1', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY' },
     ],
     categories: [{ id: 'category-1', name: 'Stationery' }, { id: 'miscellaneous', name: 'Miscellaneous' }],
-    terms: [{ id: 'term-1', year: 2026, termNumber: 1, isCurrent: true }],
+    terms: [
+      { id: 'term-1', year: 2026, termNumber: 1, isCurrent: true },
+      { id: 'term-2', year: 2026, termNumber: 2, isCurrent: false },
+    ],
     school: { schoolName: 'Test Academy', currentAcademicYear: 2026 },
   };
   const report = {
@@ -1672,6 +1675,8 @@ for (const width of [390, 768, 1366]) {
           .getByRole('heading', { name: title, exact: true, level: 1 })
           .waitFor();
         await page.getByText(content, { exact: true }).filter({visible:true}).first().waitFor();
+        if (path === '/financial-reports' && process.env.UI_REVIEW_DIR)
+          await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/financial-reports-${width}.png` });
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -2229,8 +2234,80 @@ test('finance metadata placeholders match each destination layout', async () => 
       release();
       if (path === '/outstanding-fees') await page.getByRole('heading', {name:'Class collections', exact:true}).waitFor();
       else if (path === '/expenses' || path === '/other-income') await page.getByText('Term 2 · 2026', { exact: true }).waitFor();
+      else if (path === '/financial-reports') await page.getByRole('combobox', { name: 'Term', exact: true }).waitFor();
       else await page.getByRole('combobox', {name:path==='/learner-balances'?'Grade':'Academic year', exact:true}).waitFor();
     } finally {release(); await context.close();}
+  }
+});
+
+test('financial reports apply custom dates explicitly and export filtered transaction details', async () => {
+  const { context, page } = await bursarWorkspace();
+  const exports = [];
+  try {
+    await context.addInitScript(() => {
+      const append = Node.prototype.appendChild;
+      Node.prototype.appendChild = function (node) {
+        const result = append.call(this, node);
+        if (node instanceof HTMLIFrameElement && node.id === 'sms-print-iframe') {
+          node.contentWindow.print = () => {
+            window.printedFinancialReport = node.contentDocument.body.innerText;
+            node.contentWindow.dispatchEvent(new Event('afterprint'));
+          };
+        }
+        return result;
+      };
+    });
+    await page.route('**/api/bursar/reports/**', (route) => {
+      const url = new URL(route.request().url());
+      exports.push(url.searchParams);
+      const items = url.pathname.endsWith('/collections')
+        ? [{ date: '2026-05-15', payer: 'Parent Sample', learner: 'Learner Sample', method: 'MANUAL_MPESA', amount: '200.00' }]
+        : [{ date: '2026-05-16', category: 'Stationery', description: 'Classroom paper', amount: '75.00' }];
+      return route.fulfill({ json: { success: true, data: { items } } });
+    });
+    await page.goto(origin + '/financial-reports');
+    await page.getByRole('heading', { name: 'Income and Expense Report' }).waitFor();
+    const term = page.getByRole('combobox', { name: 'Term', exact: true });
+    assert.equal(await term.inputValue(), 'term-1');
+    assert.equal(await page.getByLabel('From date').isVisible(), false);
+    await term.selectOption('term-2');
+    await page.getByRole('button', { name: 'Filters', exact: true }).click();
+    await page.getByLabel('From date').fill('2026-05-01');
+    await page.getByLabel('To date').fill('2026-05-31');
+    await page.getByRole('combobox', { name: 'Collection grouping' }).selectOption('monthly');
+    if (process.env.UI_REVIEW_DIR)
+      await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/financial-report-filters.png` });
+    const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.get('from') === '2026-05-01');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    assert.equal(new URL((await filtered).url()).searchParams.get('termNumber'), '2');
+    assert.equal(await page.getByLabel('From date').isVisible(), false);
+    for (const [section, dialogName, expected] of [
+      ['Fee collections', 'Export fee collections', ['2026-05-15', 'Parent Sample', 'Learner Sample', 'M-Pesa', '200.00']],
+      ['Expenses by category', 'Export expenses', ['2026-05-16', 'Stationery', 'Classroom paper', '75.00']],
+    ]) {
+      await page.getByRole('region', { name: section, exact: true }).getByRole('button', { name: 'Export details' }).click();
+      const dialog = page.getByRole('dialog', { name: dialogName });
+      const downloaded = page.waitForEvent('download');
+      await dialog.getByRole('button', { name: 'Download CSV' }).click();
+      const chunks = [];
+      for await (const chunk of await (await downloaded).createReadStream()) chunks.push(chunk);
+      const csv = Buffer.concat(chunks).toString();
+      assert.ok(csv.includes(expected.map((cell) => `"${cell}"`).join(',')));
+      await page.evaluate(() => { window.printedFinancialReport = undefined; });
+      await dialog.getByRole('button', { name: 'Print / Save PDF' }).click();
+      await page.waitForFunction(() => Boolean(window.printedFinancialReport));
+      const printed = await page.evaluate(() => window.printedFinancialReport);
+      for (const cell of expected) assert.ok(printed.includes(cell));
+      await dialog.getByRole('button', { name: 'Close dialog' }).click();
+    }
+    assert.equal(exports.length, 2);
+    for (const query of exports) {
+      assert.equal(query.get('termNumber'), '2');
+      assert.equal(query.get('from'), '2026-05-01');
+      assert.equal(query.get('to'), '2026-05-31');
+    }
+  } finally {
+    await context.close();
   }
 });
 
