@@ -1,4 +1,5 @@
 import {financeChecks} from './helpers/financeChecks.js';
+import { secretaryAccessChecks } from './helpers/secretaryAccessChecks.js';
 import { AllocationsService } from '../src/modules/allocations/allocations.service.js';
 import { ExamsService } from '../src/modules/exams/exams.service.js';
 import { AdmissionsService } from '../src/modules/admissions/admissions.service.js';
@@ -194,6 +195,10 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
         method: 'POST', headers: { authorization: `Bearer ${secretaryToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ roleId: role.id }),
       });
       assert.equal(privilegedInvitation.status, 403);
+      await secretaryAccessChecks({
+        port, suffix, headId: outsider.id, classId: cls.id, className: cls.name,
+        guardianId: guardian.id, guardianIdentity: guardian.idNumber,
+      });
       const invalidLogin = await fetch(`http://127.0.0.1:${port}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'invalid', password: '' }) });
       assert.equal(invalidLogin.status, 400);
       assert(Array.isArray((await invalidLogin.json() as any).errors));

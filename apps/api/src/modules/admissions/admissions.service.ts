@@ -1,6 +1,7 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
-import { students, guardians, classes, eq, isNull, desc, ilike, or, inArray } from '@school/shared';
+import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray } from '@school/shared';
+import { secretaryActionGrant } from '../secretary/secretaryAccess.js';
 
 export class AdmissionsService {
   static async searchGuardians(query: string) {
@@ -70,9 +71,11 @@ export class AdmissionsService {
       relationship?: string;
     },
     admittedById: string,
-    isDirectActive = true,
+    mode: boolean | 'secretary' = true,
   ) {
     return db.transaction(async (tx) => {
+      const grant = mode === 'secretary' ? await secretaryActionGrant(tx, admittedById, 'admissions.submit') : undefined;
+      const approvedById = grant?.mode === 'automatic' ? grant.grantedById : mode === true ? admittedById : null;
       await CurrentFeesService.lock(tx);
       const [targetClass] = await tx
         .select()
@@ -141,13 +144,18 @@ export class AdmissionsService {
           primaryGuardianId: targetGuardianId!,
           admissionDate:
             studentData.admissionDate || new Date().toISOString().split('T')[0],
-          approvedById: isDirectActive ? admittedById : null,
-          status: isDirectActive ? 'ACTIVE' : 'PENDING',
+          approvedById,
+          status: approvedById ? 'ACTIVE' : 'PENDING',
           createdBy: admittedById,
         })
         .returning();
 
-      await CurrentFeesService.apply(tx, admittedById);
+      if (grant) await tx.insert(auditLogs).values({
+        actorId: admittedById, userIdentifier: admittedById, entityName: 'students', entityId: newStudent.id,
+        action: approvedById ? 'ADMISSION_AUTOMATICALLY_APPROVED' : 'ADMISSION_SUBMITTED',
+        newValues: { status: newStudent.status, approvedById, activity: 'admissions.submit' },
+      });
+      if (approvedById) await CurrentFeesService.apply(tx, admittedById);
       return newStudent;
     });
   }
@@ -207,7 +215,7 @@ export class AdmissionsService {
   static async bulkImportStudents(
     input: any,
     admittedById: string,
-    isDirectActive = true
+    mode: boolean | 'secretary' = true,
   ) {
     let rows: any[] = [];
     if (typeof input === 'string') {
@@ -325,11 +333,15 @@ export class AdmissionsService {
     });
 
     if (validRows.length === 0) {
-      return { totalRows: rows.length, insertedCount: 0, errors };
+      return { totalRows: rows.length, insertedCount: 0, errors, pendingApproval: false };
     }
 
     let insertedCount = 0;
+    let pendingApproval = false;
     await db.transaction(async (tx) => {
+      const grant = mode === 'secretary' ? await secretaryActionGrant(tx, admittedById, 'admissions.import') : undefined;
+      const approvedById = grant?.mode === 'automatic' ? grant.grantedById : mode === true ? admittedById : null;
+      pendingApproval = !approvedById;
       await CurrentFeesService.lock(tx);
       const guardiansByIdentity = new Map<string, any>();
       for (const item of validRows) if (!guardiansByIdentity.has(item.guardian.idNumber)) guardiansByIdentity.set(item.guardian.idNumber, item.guardian);
@@ -340,10 +352,21 @@ export class AdmissionsService {
         .where(inArray(guardians.idNumber, [...guardiansByIdentity.keys()]));
       const guardianIds = new Map(guardianRows.map(guardian => [guardian.idNumber, guardian.id]));
       const studentValues = validRows.map(item => ({ ...item.student, primaryGuardianId: guardianIds.get(item.guardian.idNumber)!,
-        approvedById: isDirectActive ? admittedById : null, status: isDirectActive ? 'ACTIVE' as const : 'PENDING' as const, createdBy: admittedById }));
-      for (let offset = 0; offset < studentValues.length; offset += 500)
-        await tx.insert(students).values(studentValues.slice(offset, offset + 500));
-      await CurrentFeesService.apply(tx,admittedById);
+        approvedById, status: approvedById ? 'ACTIVE' as const : 'PENDING' as const, createdBy: admittedById }));
+      for (let offset = 0; offset < studentValues.length; offset += 500) {
+        const batch = tx.insert(students).values(studentValues.slice(offset, offset + 500));
+        if (!grant) {
+          await batch;
+          continue;
+        }
+        const inserted = await batch.returning({ id: students.id, status: students.status });
+        await tx.insert(auditLogs).values(inserted.map(({ id, status }) => ({
+          actorId: admittedById, userIdentifier: admittedById, entityName: 'students', entityId: id,
+          action: approvedById ? 'ADMISSION_AUTOMATICALLY_APPROVED' : 'ADMISSION_SUBMITTED',
+          newValues: { status, approvedById, activity: 'admissions.import' },
+        })));
+      }
+      if (approvedById) await CurrentFeesService.apply(tx, admittedById);
       insertedCount = studentValues.length;
     });
 
@@ -351,6 +374,7 @@ export class AdmissionsService {
       totalRows: rows.length,
       insertedCount,
       errors,
+      pendingApproval,
     };
   }
 
@@ -365,9 +389,14 @@ export class AdmissionsService {
           approvedById,
           updatedAt: new Date(),
         })
-        .where(eq(students.id, studentId))
+        .where(and(eq(students.id, studentId), eq(students.status, 'PENDING'), isNull(students.deletedAt)))
         .returning();
 
+      if (!updated) throw new Error('Only a pending admission can be approved.');
+      await tx.insert(auditLogs).values({
+        actorId: approvedById, userIdentifier: approvedById, entityName: 'students', entityId: studentId,
+        action: 'ADMISSION_APPROVED', oldValues: { status: 'PENDING' }, newValues: { status: 'ACTIVE' },
+      });
       await CurrentFeesService.apply(tx);
       return updated;
     });
@@ -389,9 +418,14 @@ export class AdmissionsService {
           deletedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(eq(students.id, studentId))
+        .where(and(eq(students.id, studentId), eq(students.status, 'PENDING'), isNull(students.deletedAt)))
         .returning();
 
+      if (!updated) throw new Error('Only a pending admission can be rejected.');
+      await tx.insert(auditLogs).values({
+        actorId: rejectedById, userIdentifier: rejectedById, entityName: 'students', entityId: studentId,
+        action: 'ADMISSION_REJECTED', oldValues: { status: 'PENDING' }, newValues: { decision: 'REJECTED', reason },
+      });
       await CurrentFeesService.apply(tx);
       return updated;
     });
@@ -457,17 +491,17 @@ export class AdmissionsService {
       .orderBy(desc(students.createdAt));
   }
 
-  static async getStudents() {
+  static async getStudents(secretaryRoster = false) {
     return await db
       .select({
         student: students,
-        guardian: guardians,
+        guardian: secretaryRoster ? { fullName: guardians.fullName, phoneNumber: guardians.phoneNumber } : guardians,
         class: classes,
       })
       .from(students)
       .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(isNull(students.deletedAt))
+      .where(and(isNull(students.deletedAt), secretaryRoster ? eq(students.status, 'ACTIVE') : undefined))
       .orderBy(desc(students.createdAt));
   }
 }

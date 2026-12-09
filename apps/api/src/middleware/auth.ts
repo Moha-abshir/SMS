@@ -132,13 +132,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     'finance:record_payment',
     'finance:bill',
   ],
-  SECRETARY: [
-    'students:create',
-    'students:approve',
-    'students:transfer',
-    'attendance:manage',
-    'staff:manage',
-  ],
   TEACHER: [
     'attendance:manage',
     'marks:entry',
@@ -159,7 +152,8 @@ export function authorizePermission(permissionCode: string | string[]) {
     }
 
     const defaultRolePerms = ROLE_DEFAULT_PERMISSIONS[roleName] || [];
-    const userPerms = [...(req.user.permissions || []), ...defaultRolePerms];
+    // Secretary office permissions use the current per-user policy.
+    const userPerms = roleName === 'SECRETARY' ? [] : [...(req.user.permissions || []), ...defaultRolePerms];
 
     if (userPerms.includes('*')) {
       return next();

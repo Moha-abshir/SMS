@@ -1,12 +1,12 @@
 import { db } from '../../config/db.js';
-import { officialLetters, systemSettings, eq, isNull, desc } from '@school/shared';
+import { officialLetters, systemSettings, and, eq, isNull, desc } from '@school/shared';
 
 export class OfficialLettersService {
-  static async getLetters() {
+  static async getLetters(finalizedOnly = false) {
     return await db
       .select()
       .from(officialLetters)
-      .where(isNull(officialLetters.deletedAt))
+      .where(and(isNull(officialLetters.deletedAt), finalizedOnly ? eq(officialLetters.status, 'FINALIZED') : undefined))
       .orderBy(desc(officialLetters.createdAt));
   }
 
@@ -31,8 +31,11 @@ export class OfficialLettersService {
     return created;
   }
 
-  static async getLetterPrintData(id: string) {
-    const [letter] = await db.select().from(officialLetters).where(eq(officialLetters.id, id));
+  static async getLetterPrintData(id: string, finalizedOnly = false) {
+    const [letter] = await db.select().from(officialLetters).where(and(
+      eq(officialLetters.id, id), isNull(officialLetters.deletedAt),
+      finalizedOnly ? eq(officialLetters.status, 'FINALIZED') : undefined,
+    ));
     const [settings] = await db.select().from(systemSettings).limit(1);
 
     if (!letter) throw new Error('Letter not found');

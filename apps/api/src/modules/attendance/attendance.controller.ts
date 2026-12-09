@@ -46,7 +46,7 @@ export class AttendanceController {
       const isPrivileged =
         userRole === 'HEAD_TEACHER' ||
         userRole === 'DEPUTY_HEAD' ||
-        req.user?.permissions?.includes('attendance:manage');
+        (userRole !== 'SECRETARY' && req.user?.permissions?.includes('attendance:manage'));
 
       if (!isPrivileged) {
         // Verify user is assigned as Class Teacher for this class or active standing-in teacher
@@ -75,7 +75,7 @@ export class AttendanceController {
       const [record] = await db.select({ student: students, guardian: guardians }).from(students)
         .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id)).where(eq(students.id, studentId));
       if (!record) return res.status(404).json({ success: false, message: 'Learner not found' });
-      const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS', 'SECRETARY'].includes(req.user!.roleName);
+      const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(req.user!.roleName);
       if (!leadership && (req.user!.roleName !== 'TEACHER' || !await LeaveRequestsService.isEffectiveClassTeacher(req.user!.id, record.student.classId)))
         return res.status(403).json({ success: false, message: 'Attendance access requires your assigned class' });
       const log = await AttendanceService.notifyParentOfAbsence(studentId, record.guardian.id, record.guardian.phoneNumber, `${record.student.firstName} ${record.student.lastName}`);

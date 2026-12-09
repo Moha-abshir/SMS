@@ -1,6 +1,7 @@
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { AdmissionsService } from './admissions.service.js';
+import { SecretaryAccessError } from '../secretary/secretaryAccess.js';
 
 export class AdmissionsController {
   static async searchGuardians(req: Request, res: Response) {
@@ -26,15 +27,16 @@ export class AdmissionsController {
     try {
       const { student, guardian } = req.body;
       const userRole = req.user?.roleName || 'HEAD_TEACHER';
-      const isDirectActive = userRole === 'HEAD_TEACHER';
+      const mode = userRole === 'SECRETARY' ? 'secretary' : userRole === 'HEAD_TEACHER';
 
-      const created = await AdmissionsService.admitStudent(student, guardian, req.user!.id, isDirectActive);
+      const created = await AdmissionsService.admitStudent(student, guardian, req.user!.id, mode);
       return res.status(201).json({
         success: true,
         data: created,
-        message: isDirectActive ? 'Student admitted successfully' : 'Student admission submitted for Head Teacher approval',
+        message: created.status === 'ACTIVE' ? 'Student admitted successfully' : 'Student admission submitted for Head Teacher approval',
       });
     } catch (error: any) {
+      if (error instanceof SecretaryAccessError) return res.status(error.status).json({ success: false, message: error.message });
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to admit student') });
     }
   }
@@ -53,18 +55,19 @@ export class AdmissionsController {
   static async bulkImportStudents(req: Request, res: Response) {
     try {
       const userRole = req.user?.roleName || 'HEAD_TEACHER';
-      const isDirectActive = userRole === 'HEAD_TEACHER';
+      const mode = userRole === 'SECRETARY' ? 'secretary' : userRole === 'HEAD_TEACHER';
       const result = await AdmissionsService.bulkImportStudents(
         req.body,
         req.user!.id,
-        isDirectActive
+        mode
       );
       return res.status(200).json({
         success: true,
         data: result,
-        message: `Successfully imported ${result.insertedCount} student(s)${result.errors.length ? ` with ${result.errors.length} skipped row(s)` : ''}`,
+        message: `${result.pendingApproval ? 'Submitted for Head Teacher approval' : 'Imported'}: ${result.insertedCount} student(s)${result.errors.length ? ` with ${result.errors.length} skipped row(s)` : ''}`,
       });
     } catch (error: any) {
+      if (error instanceof SecretaryAccessError) return res.status(error.status).json({ success: false, message: error.message });
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Bulk import failed') });
     }
   }
@@ -126,7 +129,7 @@ export class AdmissionsController {
 
   static async getStudents(req: Request, res: Response) {
     try {
-      const studentsList = await AdmissionsService.getStudents();
+      const studentsList = await AdmissionsService.getStudents(req.user?.roleName === 'SECRETARY');
       return res.status(200).json({ success: true, data: studentsList });
     } catch (error: any) {
       return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch students') });
