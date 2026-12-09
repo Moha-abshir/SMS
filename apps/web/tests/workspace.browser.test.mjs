@@ -1652,6 +1652,25 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
   });
   return setup;
 }
+test('Head Teacher cannot open Finance and Reporting pages and keeps fee navigation', async () => {
+  const { context, page } = await bursarWorkspace('HEAD_TEACHER', 1366);
+  try {
+    for (const path of ['/expenses', '/other-income', '/financial-reports', '/finance-audit']) {
+      await page.goto(origin + path);
+      await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
+    }
+    const nav = page.getByRole('navigation', { name: 'Workspaces' });
+    const feesGroup = nav.getByRole('button', { name: 'Fees & Payments', exact: true });
+    await feesGroup.waitFor();
+    assert.equal(await nav.getByRole('button', { name: 'Finance & Reporting', exact: true }).count(), 0);
+    await feesGroup.click();
+    await nav.getByRole('link', { name: 'Learner Balances', exact: true }).click();
+    await page.getByRole('heading', { name: 'Learner Balances', exact: true }).waitFor();
+    await page.getByRole('table').getByText('KNEC-123', { exact: true }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
 for (const width of [390, 768, 1366]) {
   test(`bursar dashboard, balances, expenses and reports fit ${width}px`, async () => {
     const { context, page } = await bursarWorkspace('BURSAR', width);

@@ -142,7 +142,24 @@ const AppContent: React.FC = () => {
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="/overview" element={<OverviewDispatcher user={currentUser} />} />
 
-          {([['/learner-balances','balances'],['/outstanding-fees','outstanding'],['/expenses','expenses'],['/other-income','income'],['/financial-reports','reports'],['/finance-audit','audit']] as const).map(([path,page]) => <Route key={path} path={path} element={<RoleGuard allowedRoles={['BURSAR','HEAD_TEACHER']} user={currentUser}><BursarWorkspace page={page}/></RoleGuard>}/>)}
+          {([
+            {
+              roles: ['BURSAR', 'HEAD_TEACHER'],
+              pages: [['/learner-balances', 'balances'], ['/outstanding-fees', 'outstanding']],
+            },
+            {
+              roles: ['BURSAR'],
+              pages: [['/expenses', 'expenses'], ['/other-income', 'income'], ['/financial-reports', 'reports'], ['/finance-audit', 'audit']],
+            },
+          ] as const).flatMap(({ roles, pages }) =>
+            pages.map(([path, page]) => (
+              <Route key={path} path={path} element={
+                <RoleGuard allowedRoles={[...roles]} user={currentUser}>
+                  <BursarWorkspace page={page} />
+                </RoleGuard>
+              } />
+            )),
+          )}
           {/* BATCH 1: Headteacher Routes */}
           <Route
             path="/settings"
