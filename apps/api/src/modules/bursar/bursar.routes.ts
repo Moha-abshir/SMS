@@ -23,8 +23,7 @@ const bursarOnly = (req: Request, res: Response, next: NextFunction) => {
   if (req.user!.roleName !== "BURSAR")
     return res.status(403).json({
       success: false,
-      message:
-        "Only the bursar can record or correct expenses and non-fee income.",
+      message: "Finance and Reporting is restricted to the bursar.",
     });
   next();
 };
@@ -48,18 +47,20 @@ router.get("/outstanding-fees/classes", C.outstandingClasses);
 router.get("/outstanding-fees/classes/:classId", C.outstandingLearners);
 router.get("/outstanding-fees/classes/:classId/print-list", C.outstandingLearnerPrintList);
 router.get("/outstanding-fees/carry-forward", C.outstandingCarryForward);
+
+router.use(bursarOnly);
 router.get("/dashboard", C.dashboard);
 router.get("/reports", C.report);
 router.get("/reports/:kind", C.reportTransactions);
 router.get("/audit", C.audit);
-router.post("/categories", bursarOnly, C.category);
-router.put("/categories/:id", bursarOnly, C.updateCategory);
+router.post("/categories", C.category);
+router.put("/categories/:id", C.updateCategory);
 router.get("/expenses", C.entries("expense"));
-router.post("/expenses", bursarOnly, attachmentUpload, C.record("expense"));
-router.post("/expenses/:id/void", bursarOnly, C.voidEntry("expense"));
+router.post("/expenses", attachmentUpload, C.record("expense"));
+router.post("/expenses/:id/void", C.voidEntry("expense"));
 router.get("/expenses/:id/attachment", C.attachment("expense"));
 router.get("/income", C.entries("income"));
-router.post("/income", bursarOnly, attachmentUpload, C.record("income"));
-router.post("/income/:id/void", bursarOnly, C.voidEntry("income"));
+router.post("/income", attachmentUpload, C.record("income"));
+router.post("/income/:id/void", C.voidEntry("income"));
 router.get("/income/:id/attachment", C.attachment("income"));
 export default router;

@@ -709,7 +709,7 @@ test(
         },
       );
       await t.test(
-        "Head Teacher reads expenses but cannot write; other roles cannot use finance endpoints",
+        "Finance and Reporting is bursar-only while Head Teacher fee access remains",
         async () => {
           server = app.listen(0);
           await new Promise<void>((resolve) =>
@@ -732,16 +732,37 @@ test(
               },
               env.JWT_SECRET,
             );
-          let res = await fetch(
-            `http://127.0.0.1:${port}/api/bursar/expenses?academicYear=${year}`,
-            { headers: { Authorization: `Bearer ${token("HEAD_TEACHER")}` } },
-          );
+          const baseUrl = `http://127.0.0.1:${port}/api/bursar`;
+          const headTeacherHeaders = { Authorization: `Bearer ${token("HEAD_TEACHER")}` };
+          const bursarHeaders = { Authorization: `Bearer ${token("BURSAR")}` };
+          const periodQuery = `academicYear=${year}&termNumber=1`;
+          for (const endpoint of [
+            "/expenses",
+            "/income",
+            `/reports?${periodQuery}`,
+            `/reports/collections?${periodQuery}`,
+            `/reports/expenses?${periodQuery}`,
+            `/audit?academicYear=${auditYear}`,
+            `/dashboard?${periodQuery}`,
+          ]) {
+            const denied = await fetch(baseUrl + endpoint, { headers: headTeacherHeaders });
+            assert.equal(denied.status, 403, endpoint);
+            const allowed = await fetch(baseUrl + endpoint, { headers: bursarHeaders });
+            assert.equal(allowed.status, 200, endpoint);
+          }
+          let res = await fetch(baseUrl + "/options", { headers: headTeacherHeaders });
           assert.equal(res.status, 200);
+          const { data: feeOptions } = await res.json() as any;
+          assert.deepEqual(feeOptions.categories, []);
+          assert.ok(feeOptions.classes.length > 0);
+          assert.ok(feeOptions.terms.length > 0);
           const [savedReceipt] = await client`SELECT id FROM expenses WHERE request_key=${entry.requestKey}`;
-          const attachmentUrl = `http://127.0.0.1:${port}/api/bursar/expenses/${savedReceipt.id}/attachment`;
+          const attachmentUrl = `${baseUrl}/expenses/${savedReceipt.id}/attachment`;
           res = await fetch(attachmentUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
           assert.equal(res.status, 403);
-          res = await fetch(attachmentUrl, { headers: { Authorization: `Bearer ${token("HEAD_TEACHER")}` } });
+          res = await fetch(attachmentUrl, { headers: headTeacherHeaders });
+          assert.equal(res.status, 403);
+          res = await fetch(attachmentUrl, { headers: bursarHeaders });
           assert.equal(res.status, 200);
           assert.equal(res.headers.get("content-type"), "application/pdf");
           assert.equal(res.headers.get("content-disposition"), 'attachment; filename="invoice.pdf"');
@@ -787,7 +808,6 @@ test(
             }
           }
           const carryUrl = `http://127.0.0.1:${port}/api/bursar/outstanding-fees/carry-forward`;
-          const bursarHeaders = { Authorization: `Bearer ${token("BURSAR")}` };
           assert.ok(gradeId && currentTermId);
           const printUrl = `${classesUrl}/${gradeId}/print-list`;
           res = await fetch(`${printUrl}?paymentStatus=unpaid&currentTermId=${currentTermId}&limit=1&offset=2`, { headers: bursarHeaders });
@@ -924,6 +944,8 @@ test(
           res = await fetch(`${incomeUrl}/${attachedReceipt.id}/attachment`, {
             headers: { Authorization: `Bearer ${token("TEACHER")}` },
           });
+          assert.equal(res.status, 403);
+          res = await fetch(`${incomeUrl}/${attachedReceipt.id}/attachment`, { headers: headTeacherHeaders });
           assert.equal(res.status, 403);
 
           await client`UPDATE academic_terms SET is_current=(term_number=2) WHERE year=${year}`;

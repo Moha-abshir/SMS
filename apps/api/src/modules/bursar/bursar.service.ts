@@ -48,14 +48,16 @@ function activeLearnerStatus(status: ClassPaymentStatus) {
 }
 
 export class BursarService {
-  static async options() {
+  static async options(includeExpenseCategories = true) {
     const [classes, categories, terms, settings] = await Promise.all([
       db.execute(
         sql`SELECT id,name,level_category AS "levelCategory" FROM classes WHERE deleted_at IS NULL ORDER BY numeric_order,name`,
       ),
-      db.execute(
-        sql`SELECT id,name,description FROM expense_categories WHERE deleted_at IS NULL ORDER BY name`,
-      ),
+      includeExpenseCategories
+        ? db.execute(
+            sql`SELECT id,name,description FROM expense_categories WHERE deleted_at IS NULL ORDER BY name`,
+          )
+        : [],
       db.execute(
         sql`SELECT id,year,term_number AS "termNumber",start_date AS "startDate",end_date AS "endDate",is_current AS "isCurrent" FROM academic_terms WHERE deleted_at IS NULL ORDER BY year DESC,term_number`,
       ),
