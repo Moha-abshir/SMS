@@ -2246,12 +2246,17 @@ test('finance audit shows the staff action, Nairobi timestamp and readable field
   const { context, page } = await bursarWorkspace('BURSAR', 390);
   try {
     await page.route('**/api/bursar/audit?*', (route) => route.fulfill({
-      json: { success: true, data: { total: 1, items: [{
+      json: { success: true, data: { total: 2, items: [{
         id: 'audit-1', actor: 'Grace Bursar', actorId: 'staff-1', action: 'Saved a fee rate',
         subject: 'Fee structure', target: 'Pre-primary', reference: null, entityId: 'fee-1',
         date: '2026-12-09T07:15:28Z', amount: 'KES 6,000.00',
         details: [{ label: 'Academic period', value: 'Term 1 · 2026' }],
         changes: [{ label: 'Fee rate', before: 'KES 5,000.00', after: 'KES 6,000.00' }],
+      }, {
+        id: 'audit-2', actor: 'Grace Bursar', actorId: 'staff-1', action: 'Recorded non-fee income',
+        subject: 'Non-fee income', target: 'Community fundraiser', reference: 'INC-2026-001',
+        entityId: 'income-id-1', date: '2026-12-09T07:00:00Z', amount: 'KES 200.00',
+        details: [], changes: [],
       }] } },
     }));
     await page.goto(origin + '/finance-audit?academicYear=2026');
@@ -2272,6 +2277,12 @@ test('finance audit shows the staff action, Nairobi timestamp and readable field
     assert.equal(await dialog.locator('pre').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (process.env.UI_REVIEW_DIR) await dialog.screenshot({ path: `${process.env.UI_REVIEW_DIR}/finance-audit-details-390.png` });
+    await dialog.getByRole('button', { name: 'Close dialog' }).click();
+    await page.getByRole('button', { name: /Grace Bursar.*Recorded non-fee income/ }).click();
+    const incomeDetails = page.getByRole('dialog', { name: 'Recorded non-fee income' });
+    await incomeDetails.getByText('INC-2026-001', { exact: true }).waitFor();
+    assert.equal(await incomeDetails.getByText('Record ID', { exact: true }).count(), 0);
+    assert.equal(await incomeDetails.getByText('income-id-1', { exact: true }).count(), 0);
   } finally {
     await context.close();
   }

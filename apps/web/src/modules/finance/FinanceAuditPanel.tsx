@@ -20,7 +20,6 @@ type AuditEvent = {
   subject: string;
   target: string | null;
   reference: string | null;
-  entityId: string | null;
   amount: string | null;
   details: EventDetail[];
   changes: EventChange[];
@@ -248,7 +247,6 @@ function AuditDetails({
     ...(event.reference
       ? [{ label: "Voucher / receipt", value: event.reference }]
       : []),
-    ...(event.entityId ? [{ label: "Record ID", value: event.entityId }] : []),
     ...(event.actor === "Staff name unavailable" && event.actorId
       ? [{ label: "Staff ID", value: event.actorId }]
       : []),
