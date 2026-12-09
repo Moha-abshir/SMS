@@ -6,3 +6,4 @@ export * from './finance.js';
 export * from './audit.js';
 export * from './operations.js';
 export * from './timetable.js';
+export * from './secretary.js';

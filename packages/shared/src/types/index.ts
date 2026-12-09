@@ -1,5 +1,7 @@
 export * from '../validators/index.js';
 
+export * from './secretary.js';
+
 export type LevelCategory = 'PRIMARY' | 'JUNIOR' | 'PPE';
 export type StudentStatus = 'ACTIVE' | 'TRANSFERRED' | 'EXPELLED' | 'GRADUATED';
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
