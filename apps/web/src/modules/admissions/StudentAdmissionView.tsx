@@ -28,6 +28,7 @@ import { apiClient } from '../../lib/apiClient';
 import { Modal } from '../../components/Modal';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import type { SecretarySelections } from '@school/shared/types';
 
 interface ClassItem {
   id: string;
@@ -44,14 +45,20 @@ interface GuardianItem {
   address?: string;
 }
 
-export const StudentAdmissionView: React.FC = () => {
+export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelections }> = ({ secretaryAccess }) => {
+  const canReview = !secretaryAccess;
+  const canViewRoster = canReview || Boolean(secretaryAccess?.['admissions.view']);
+  const canSubmit = canReview || Boolean(secretaryAccess?.['admissions.submit']);
+  const canImport = canReview || Boolean(secretaryAccess?.['admissions.import']);
+  const individualNeedsReview = secretaryAccess?.['admissions.submit'] === 'review';
+  const importNeedsReview = secretaryAccess?.['admissions.import'] === 'review';
   const [loading, setLoading] = useState(true);
   const [classesList, setClassesList] = useState<ClassItem[]>([]);
   const [studentsList, setStudentsList] = useState<any[]>([]);
   const [pendingList, setPendingList] = useState<any[]>([]);
 
   // Tab State: 'roster' | 'register' | 'pending'
-  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending'>('roster');
+  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending'>(canViewRoster ? 'roster' : 'register');
 
   // Active Roster state: null = show all grade cards; string = specific class ID
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
@@ -112,13 +119,13 @@ export const StudentAdmissionView: React.FC = () => {
       setLoading(true);
       const [clsRes, stdRes, pndRes] = await Promise.all([
         apiClient.get('/api/admissions/classes'),
-        apiClient.get('/api/admissions/students'),
-        apiClient.get('/api/admissions/pending').catch(() => ({ data: { data: [] } })),
+        canViewRoster ? apiClient.get('/api/admissions/students') : null,
+        canReview ? apiClient.get('/api/admissions/pending').catch(() => ({ data: { data: [] } })) : null,
       ]);
 
       if (clsRes.data.data) setClassesList(clsRes.data.data);
-      if (stdRes.data.data) setStudentsList(stdRes.data.data);
-      if (pndRes.data?.data) setPendingList(pndRes.data.data);
+      if (stdRes?.data.data) setStudentsList(stdRes.data.data);
+      if (pndRes?.data.data) setPendingList(pndRes.data.data);
     } catch (error: any) {
       toast.error('Failed to fetch admissions directory');
     } finally {
@@ -211,7 +218,7 @@ export const StudentAdmissionView: React.FC = () => {
         admissionDate: new Date().toISOString().split('T')[0],
       });
       handleClearSelectedGuardian();
-      setActiveTab('roster');
+      if (canViewRoster) setActiveTab('roster');
       fetchData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Admission failed');
@@ -406,8 +413,8 @@ export const StudentAdmissionView: React.FC = () => {
     >
       <div className="workspace-page">
         {/* Header Banner */}
-      <WorkspaceHeader icon={UserPlus} title="Admissions & Learners" description="Browse class rosters, admit learners, and review pending applications.">
-<div className="flex flex-wrap items-center gap-2.5">
+      <WorkspaceHeader icon={UserPlus} title="Admissions & Learners" description={canReview ? 'Browse class rosters, admit learners, and review pending applications.' : undefined}>
+        {canImport && <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handleDownloadTemplate}
@@ -425,12 +432,12 @@ export const StudentAdmissionView: React.FC = () => {
             <Upload className="w-3.5 h-3.5" />
             Bulk CSV Import
           </button>
-        </div>
+        </div>}
       </WorkspaceHeader>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded-lg shadow-xs overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Page sections" tabIndex={0}>
-        <button
+      {(canViewRoster || canSubmit) && <div className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded-lg shadow-xs overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Page sections" tabIndex={0}>
+        {canViewRoster && <button
           type="button"
           onClick={() => {
             setActiveTab('roster');
@@ -444,9 +451,9 @@ export const StudentAdmissionView: React.FC = () => {
         >
           <Users className="w-4 h-4" />
           Active Roster ({activeStudents.length})
-        </button>
+        </button>}
 
-        <button
+        {canSubmit && <button
           type="button"
           onClick={() => setActiveTab('register')}
           className={`px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-2 shrink-0 ${
@@ -457,9 +464,9 @@ export const StudentAdmissionView: React.FC = () => {
         >
           <UserPlus className="w-4 h-4" />
           New Learner Admission
-        </button>
+        </button>}
 
-        <button
+        {canReview && <button
           type="button"
           onClick={() => setActiveTab('pending')}
           className={`px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-2 shrink-0 ${
@@ -481,11 +488,11 @@ export const StudentAdmissionView: React.FC = () => {
               {pendingList.length}
             </span>
           )}
-        </button>
-      </div>
+        </button>}
+      </div>}
 
       {/* TAB 1: ACTIVE ROSTER */}
-      {activeTab === 'roster' && (
+      {canViewRoster && activeTab === 'roster' && (
         <div className="workspace-panel space-y-4 sm:space-y-5 min-w-0">
           {selectedClassId === null ? (
             /* LEVEL 1: GRADE CARDS DIRECTORY OVERVIEW */
@@ -640,7 +647,7 @@ export const StudentAdmissionView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 text-center">
                             <div className="flex items-center justify-center gap-2">
-                              {row.student.status === 'ACTIVE' && (
+                              {canReview && row.student.status === 'ACTIVE' && (
                                 <>
                                   <button
                                     type="button"
@@ -674,7 +681,7 @@ export const StudentAdmissionView: React.FC = () => {
       )}
 
       {/* TAB 2: REGISTER NEW LEARNER */}
-      {activeTab === 'register' && (
+      {canSubmit && activeTab === 'register' && (
         <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
           {/* Section 1: Learner Basic Details */}
           <div className="workspace-panel space-y-4 min-w-0">
@@ -953,14 +960,14 @@ export const StudentAdmissionView: React.FC = () => {
               ) : (
                 <Plus className="w-4 h-4" />
               )}
-              {submitting ? 'Admitting Student...' : 'Complete Student Admission'}
+              {submitting ? 'Submitting…' : individualNeedsReview ? 'Submit for Head Teacher approval' : 'Complete Student Admission'}
             </button>
           </div>
         </form>
       )}
 
       {/* TAB 3: PENDING SECRETARY ADMISSIONS QUEUE */}
-      {activeTab === 'pending' && (
+      {canReview && activeTab === 'pending' && (
         <div className="workspace-panel space-y-4 min-w-0">
           <div className="border-b border-slate-200 pb-3">
             <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
@@ -1137,7 +1144,7 @@ export const StudentAdmissionView: React.FC = () => {
                 ) : (
                   <Upload className="w-3.5 h-3.5" />
                 )}
-                {importingCsv ? 'Importing Students...' : 'Import Students'}
+                {importingCsv ? 'Submitting…' : importNeedsReview ? 'Submit for Head Teacher approval' : 'Import Students'}
               </button>
             </div>
           </div>

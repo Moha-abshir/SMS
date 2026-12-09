@@ -19,7 +19,7 @@ interface LetterItem {
   status: string;
 }
 
-export const OfficialLetterView: React.FC = () => {
+export const OfficialLetterView: React.FC<{ printOnly?: boolean }> = ({ printOnly = false }) => {
   const [loading, setLoading] = useState(true);
   const [letters, setLetters] = useState<LetterItem[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -115,14 +115,14 @@ export const OfficialLetterView: React.FC = () => {
       className="workspace-page max-w-5xl mx-auto"
     >
       {/* Header Banner */}
-      <WorkspaceHeader icon={FileText} title="Official Letters" description="Draft school letters and browse saved correspondence.">
-<button
+      <WorkspaceHeader icon={FileText} title="Official Letters" description={printOnly ? 'View and print finalized school letters.' : 'Draft school letters and browse saved correspondence.'}>
+        {!printOnly && <button
           onClick={() => setShowCreateModal(true)}
           className="w-full sm:w-auto justify-center min-h-[42px] px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-sm transition-all shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Generate New Letter
-        </button>
+        </button>}
       </WorkspaceHeader>
 
       {/* Letters List Table */}
@@ -147,7 +147,7 @@ export const OfficialLetterView: React.FC = () => {
               {letters.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-slate-400 italic">
-                    No official letters generated yet. Click "Generate New Letter" to create your first letterhead.
+                    {printOnly ? 'No finalized letters are available.' : 'No official letters generated yet. Click "Generate New Letter" to create your first letterhead.'}
                   </td>
                 </tr>
               ) : (
@@ -179,7 +179,7 @@ export const OfficialLetterView: React.FC = () => {
                           )}
                           {loadingPreviewId === letItem.id ? 'Loading...' : 'Preview / Print'}
                         </button>
-                        <button
+                        {!printOnly && <button
                           onClick={() => handleDeleteLetter(letItem.id)}
                           disabled={deletingLetterId === letItem.id}
                           className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -190,7 +190,7 @@ export const OfficialLetterView: React.FC = () => {
                           ) : (
                             <Trash2 className="w-4 h-4" />
                           )}
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>

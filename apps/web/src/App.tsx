@@ -13,7 +13,10 @@ const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').
 const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
 import { AppLayout } from './components/AppLayout';
 import { RoleGuard } from './components/RoleGuard';
+import { SecretaryActivityGate, admissionActivities } from './modules/secretary/SecretaryOfficeContext';
 const SecretaryAccessView = lazy(() => import('./modules/secretary/SecretaryAccessView').then(module => ({ default: module.SecretaryAccessView })));
+const SecretaryOverview = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
+const StaffAttendancePlaceholder = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.StaffAttendancePlaceholder })));
 const OverviewView = lazy(() => import('./modules/dashboard/OverviewView').then(module => ({ default: module.OverviewView })));
 const DeputyDashboardView = lazy(() => import('./modules/dashboard/DeputyDashboardView').then(module => ({ default: module.DeputyDashboardView })));
 const DosDashboardView = lazy(() => import('./modules/dashboard/DosDashboardView').then(module => ({ default: module.DosDashboardView })));
@@ -51,6 +54,7 @@ const OverviewDispatcher: React.FC<{ user: any }> = ({ user }) => {
     return <DeputyDashboardView />;
   }
   if (userRole === 'BURSAR') return <BursarWorkspace page="dashboard" />;
+  if (userRole === 'SECRETARY') return <SecretaryOverview />;
   if (userRole === 'DOS') {
     return <DosDashboardView />;
   }
@@ -76,6 +80,7 @@ const AppContent: React.FC = () => {
   });
 
   const navigate = useNavigate();
+  const isSecretary = (currentUser?.roleName || currentUser?.role) === 'SECRETARY';
 
   useEffect(() => {
     // Synchronize school branding, tab title, and favicon dynamically
@@ -173,7 +178,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/staff"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
                 <StaffManagementView />
               </RoleGuard>
             }
@@ -183,19 +188,28 @@ const AppContent: React.FC = () => {
               <SecretaryAccessView />
             </RoleGuard>
           } />
+          <Route path="/staff-attendance" element={
+            <RoleGuard allowedRoles={['SECRETARY', 'HEAD_TEACHER']} user={currentUser}>
+              <StaffAttendancePlaceholder />
+            </RoleGuard>
+          } />
           <Route
             path="/admissions"
             element={
               <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
-                <StudentAdmissionView />
+                {isSecretary
+                  ? <SecretaryActivityGate activities={admissionActivities}>{(access) => <StudentAdmissionView secretaryAccess={access} />}</SecretaryActivityGate>
+                  : <StudentAdmissionView />}
               </RoleGuard>
             }
           />
           <Route
             path="/letters"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
-                <OfficialLetterView />
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
+                {isSecretary
+                  ? <SecretaryActivityGate activities={['letters.print']}>{() => <OfficialLetterView printOnly />}</SecretaryActivityGate>
+                  : <OfficialLetterView />}
               </RoleGuard>
             }
           />
@@ -210,7 +224,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/attendance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD']} user={currentUser}>
                 <AttendanceOversightView />
               </RoleGuard>
             }

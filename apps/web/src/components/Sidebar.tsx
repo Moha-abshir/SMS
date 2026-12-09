@@ -12,6 +12,7 @@ import {
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
 import { isSelfContainedClass } from '@school/shared/types';
+import { admissionActivities, useSecretaryOffice } from '../modules/secretary/SecretaryOfficeContext';
 
 const navigationGroups = [
   'Students',
@@ -84,6 +85,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
 
   const location = useLocation();
   const userRole = String(user?.roleName || user?.role || 'TEACHER');
+  const secretary = useSecretaryOffice()?.data;
+  const availableOfficeActivities = secretary?.activities.filter(({ id }) => secretary.selections[id]) ?? [];
   const isDeputy =
     userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
 
@@ -182,13 +185,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/staff',
       label: 'Staff Management',
       group: 'School Administration',
-      roles: ['HEAD_TEACHER', 'SECRETARY'],
+      roles: ['HEAD_TEACHER'],
     },
     {
       path: '/secretary-activities',
       label: 'Secretary Activities',
       group: 'School Administration',
       roles: ['HEAD_TEACHER'],
+    },
+    {
+      path: '/staff-attendance',
+      label: 'Staff Attendance',
+      group: 'School Administration',
+      roles: ['SECRETARY'],
     },
     {
       path: '/admissions',
@@ -200,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/letters',
       label: 'Official Letters',
       group: 'School Administration',
-      roles: ['HEAD_TEACHER'],
+      roles: ['HEAD_TEACHER', 'SECRETARY'],
     },
     {
       path: '/fee-structures',
@@ -236,7 +245,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/attendance',
       label: 'Attendance Oversight',
       group: 'Students',
-      roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'SECRETARY'],
+      roles: ['HEAD_TEACHER', 'DEPUTY_HEAD'],
     },
     {
       path: '/class-register',
@@ -390,6 +399,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
 
   // Filter items based on logged in user role, active Class Teacher assignment, and class level
   const navItems = allNavItems.filter((item) => {
+    if (userRole === 'SECRETARY') {
+      if (item.path === '/letters' && !availableOfficeActivities.some(({ id }) => id === 'letters.print')) return false;
+      if (item.path === '/admissions' && !availableOfficeActivities.some(({ id }) => admissionActivities.some((activity) => activity === id))) return false;
+    }
     // 1. Role-based check
     if (item.roles) {
       const hasRole = item.roles.some((role) => {
