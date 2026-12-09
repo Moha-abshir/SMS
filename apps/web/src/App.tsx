@@ -13,6 +13,7 @@ const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').
 const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
 import { AppLayout } from './components/AppLayout';
 import { RoleGuard } from './components/RoleGuard';
+const SecretaryAccessView = lazy(() => import('./modules/secretary/SecretaryAccessView').then(module => ({ default: module.SecretaryAccessView })));
 const OverviewView = lazy(() => import('./modules/dashboard/OverviewView').then(module => ({ default: module.OverviewView })));
 const DeputyDashboardView = lazy(() => import('./modules/dashboard/DeputyDashboardView').then(module => ({ default: module.DeputyDashboardView })));
 const DosDashboardView = lazy(() => import('./modules/dashboard/DosDashboardView').then(module => ({ default: module.DosDashboardView })));
@@ -177,6 +178,11 @@ const AppContent: React.FC = () => {
               </RoleGuard>
             }
           />
+          <Route path="/secretary-activities" element={
+            <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
+              <SecretaryAccessView />
+            </RoleGuard>
+          } />
           <Route
             path="/admissions"
             element={
