@@ -1671,7 +1671,7 @@ test('Head Teacher cannot open Finance and Reporting pages and keeps fee navigat
     await context.close();
   }
 });
-test('Head Teacher sets per-Secretary access and the Secretary sees the assigned workflows on mobile', async () => {
+test('Head Teacher manages the single Secretary and their assigned workflows on mobile', async () => {
   const office = await workspace('HEAD_TEACHER', 390);
   const assistant = await workspace('SECRETARY', 390);
   const activities = [
@@ -1679,23 +1679,21 @@ test('Head Teacher sets per-Secretary access and the Secretary sees the assigned
     { id: 'letters.print', group: 'Official letters', label: 'Print and reprint finalized letters', approval: false, available: true },
     { id: 'announcements.schoolwide', group: 'Parent communication', label: 'Send schoolwide parent announcements', approval: true, available: false },
   ];
-  const secretaries = [
-    { id: 'secretary-1', firstName: 'Grace', lastName: 'Office', email: 'grace@example.test' },
-    { id: 'secretary-2', firstName: 'Alex', lastName: 'Office', email: 'alex@example.test' },
-  ];
-  const policies = new Map(secretaries.map(({ id }) => [id, { version: 0, selections: {} }]));
+  const secretary = { id: 'secretary-1', firstName: 'Grace', lastName: 'Office', email: 'grace@example.test' };
+  let policy = { version: 0, selections: {} };
   try {
     await office.page.route('**/api/secretary-access', (route) => route.fulfill({
-      json: { success: true, data: { secretaries, activities } },
+      json: { success: true, data: { secretary, activities } },
     }));
     await office.page.route('**/api/secretary-access/*', (route) => {
       const id = new URL(route.request().url()).pathname.split('/').at(-1);
+      assert.equal(id, secretary.id);
       if (route.request().method() === 'PUT') {
         const { version, selections } = route.request().postDataJSON();
-        assert.equal(version, policies.get(id).version);
-        policies.set(id, { version: version + 1, selections });
+        assert.equal(version, policy.version);
+        policy = { version: version + 1, selections };
       }
-      return route.fulfill({ json: { success: true, data: policies.get(id) } });
+      return route.fulfill({ json: { success: true, data: policy } });
     });
     await office.page.goto(origin + '/secretary-activities');
     await office.page.getByRole('heading', { name: 'Secretary Activities' }).waitFor();
@@ -1709,14 +1707,13 @@ test('Head Teacher sets per-Secretary access and the Secretary sees the assigned
     await office.page.getByText('Planned', { exact: true }).waitFor();
     await office.page.getByRole('button', { name: 'Save activities' }).click();
     await office.page.getByText('Secretary activities saved.').waitFor();
-    assert.deepEqual(policies.get('secretary-1').selections, { 'admissions.submit': 'automatic', 'letters.print': 'direct' });
-    await office.page.getByRole('combobox', { name: 'Secretary' }).selectOption('secretary-2');
-    await allow.waitFor();
-    assert.equal(await allow.isChecked(), false);
+    assert.deepEqual(policy.selections, { 'admissions.submit': 'automatic', 'letters.print': 'direct' });
+    await office.page.getByText('Grace Office', { exact: true }).waitFor();
+    assert.equal(await office.page.getByRole('combobox', { name: 'Secretary' }).count(), 0);
     assert.ok(await office.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
     await assistant.page.route('**/api/secretary-access/mine', route => route.fulfill({
-      json: { success: true, data: { ...policies.get('secretary-1'), activities: activities.filter(({ available }) => available) } },
+      json: { success: true, data: { ...policy, activities: activities.filter(({ available }) => available) } },
     }));
     await assistant.page.route('**/api/admissions/classes', route => route.fulfill({
       json: { success: true, data: [{ id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 }] },

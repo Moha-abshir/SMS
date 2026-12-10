@@ -4,7 +4,7 @@ import { secretaryActivities } from '@school/shared';
 import { authenticate } from '../../middleware/auth.js';
 import { logServerError } from '../../utils/publicError.js';
 import {
-  listSecretaries, readSecretarySettings, saveSecretarySettings, SecretaryAccessError,
+  getSecretary, readSecretarySettings, saveSecretarySettings, SecretaryAccessError,
 } from './secretaryAccess.js';
 
 const selectionInput = z.object({
@@ -57,7 +57,7 @@ router.get('/mine', withRole('SECRETARY', async (req) => {
   };
 }));
 router.get('/', withRole('HEAD_TEACHER', async () => ({
-  secretaries: await listSecretaries(), activities: secretaryActivities,
+  secretary: await getSecretary(), activities: secretaryActivities,
 })));
 router.get('/:userId', withRole('HEAD_TEACHER', (req) => readSecretarySettings(z.uuid().parse(req.params.userId))));
 router.put('/:userId', withRole('HEAD_TEACHER', (req) => {

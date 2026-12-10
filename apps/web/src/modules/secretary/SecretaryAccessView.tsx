@@ -10,27 +10,25 @@ type Secretary = { id: string; firstName: string; lastName: string; email: strin
 type Settings = { version: number; selections: SecretarySelections };
 
 export function SecretaryAccessView() {
-  const directory = useApiResource<{ secretaries: Secretary[]; activities: SecretaryActivity[] }>('/api/secretary-access');
-  const [selected, setSelected] = useState('');
-  const userId = selected || directory.data?.secretaries[0]?.id;
+  const directory = useApiResource<{ secretary: Secretary | null; activities: SecretaryActivity[] }>('/api/secretary-access');
+  const secretary = directory.data?.secretary;
+  const userId = secretary?.id;
   const settings = useApiResource<Settings>(userId ? `/api/secretary-access/${userId}` : null);
 
   return (
     <div className="workspace-page">
-      <WorkspaceHeader icon={ShieldCheck} title="Secretary Activities" description="Choose activities and approval rules for each Secretary." />
+      <WorkspaceHeader icon={ShieldCheck} title="Secretary Activities" description="Choose activities and approval rules for the school’s Secretary." />
       {directory.loading && <ContentSkeleton layout="cards" />}
       {directory.error && <LoadError message={directory.error} retry={directory.refresh} />}
       {directory.data && (
-        directory.data.secretaries.length === 0 ? (
+        !secretary ? (
           <p className="workspace-panel text-sm">There are no active Secretary accounts. Add a Secretary in Staff Management to assign activities.</p>
         ) : (
           <>
-            <label className="workspace-panel block max-w-lg space-y-1.5 text-sm">
-              <span>Secretary</span>
-              <select className="workspace-input w-full" value={userId} onChange={(event) => setSelected(event.target.value)}>
-                {directory.data.secretaries.map(({ id, firstName, lastName, email }) => <option key={id} value={id}>{firstName} {lastName} ({email})</option>)}
-              </select>
-            </label>
+            <div className="workspace-panel max-w-lg space-y-1 text-sm">
+              <p className="font-semibold">{secretary.firstName} {secretary.lastName}</p>
+              <p className="text-slate-600 dark:text-slate-400">{secretary.email}</p>
+            </div>
             {settings.loading && <ContentSkeleton layout="cards" />}
             {settings.error && <LoadError message={settings.error} retry={settings.refresh} />}
             {userId && settings.data && (

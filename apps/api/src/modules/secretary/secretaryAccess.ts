@@ -1,5 +1,5 @@
 import {
-  and, asc, auditLogs, eq, isNull, roles, secretaryActivities,
+  and, auditLogs, eq, isNull, roles, secretaryActivities,
   secretaryActivitySettings, users, type SecretaryActivityGrants,
   type SecretaryActivityId, type SecretarySelections,
 } from '@school/shared';
@@ -27,10 +27,12 @@ function secretaryAccount(userId: string, reader: Pick<typeof db, 'select'>) {
     .where(and(eq(users.id, userId), activeSecretary));
 }
 
-export async function listSecretaries() {
-  return db.select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
+export async function getSecretary() {
+  const [secretary, duplicate] = await db.select({ id: users.id, firstName: users.firstName, lastName: users.lastName, email: users.email })
     .from(users).innerJoin(roles, eq(roles.id, users.roleId))
-    .where(activeSecretary).orderBy(asc(users.firstName), asc(users.lastName), asc(users.id));
+    .where(activeSecretary).limit(2);
+  if (duplicate) throw new SecretaryAccessError('More than one active account holds the Secretary role. Resolve the duplicate role in Staff Management.', 409);
+  return secretary ?? null;
 }
 
 async function readGrants(userId: string, reader: Pick<typeof db, 'select'> = db) {

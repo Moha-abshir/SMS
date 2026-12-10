@@ -11,16 +11,16 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   await initializeSecretarySchema();
   await initializeSecretarySchema();
   const [role] = await db.select().from(roles).where(eq(roles.name, 'SECRETARY'));
-  const [secretary, second] = await db.insert(users).values(['office', 'other-office'].map((prefix) => ({
+  const prefix = 'office';
+  const [secretary] = await db.insert(users).values({
     email: `${prefix}-${suffix}@example.test`, passwordHash: 'test-only',
     firstName: prefix, lastName: 'Test', nationalId: prefix + suffix, phoneNumber: prefix + suffix,
     roleId: role.id,
-  }))).returning();
+  }).returning();
   const token = (id: string, roleName: string) =>
     jwt.sign({ id, roleName, tokenVersion: 1, permissions: ['*'] }, env.JWT_SECRET, { expiresIn: '5m' });
   const head = token(headId, 'HEAD_TEACHER');
   const staff = token(secretary.id, 'SECRETARY');
-  const other = token(second.id, 'SECRETARY');
   const request = (credential: string, path: string, method = 'GET', body?: unknown) =>
     fetch(`http://127.0.0.1:${port}/api${path}`, {
       method, headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json' },
@@ -56,8 +56,9 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   assert.equal(live.selections['admissions.submit'], 'review');
   assert.equal(live.selections['announcements.schoolwide'], undefined);
   assert.ok(!live.activities.some(({ id }: { id: string }) => id === 'announcements.schoolwide'));
-  assert.deepEqual((await (await request(other, '/secretary-access/mine')).json()).data.selections, {});
-  assert.equal((await request(other, '/admissions/students', 'POST', admission('OTHER'))).status, 403);
+  const directory = (await (await request(head, '/secretary-access')).json()).data;
+  assert.equal(directory.secretary.id, secretary.id);
+  assert.equal((await request(head, `/staff/${headId}`, 'PUT', { roleId: role.id })).status, 409);
   assert.equal((await request(staff, '/admissions/students')).status, 403);
 
   const pending = await request(staff, '/admissions/students', 'POST', admission('MANUAL'));
