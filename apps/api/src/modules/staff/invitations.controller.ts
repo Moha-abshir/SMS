@@ -1,5 +1,6 @@
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
+import { LeadershipSeatError } from './leadershipSeats.js';
 import { InvitationsService, InvitationError } from './invitations.service.js';
 import { resolveFrontendUrl } from '../../config/env.js';
 
@@ -17,6 +18,7 @@ export class InvitationsController {
         emailSent: result.emailSent 
       });
     } catch (error: any) {
+      if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
       logServerError('Error creating invitation:', error);
       res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to create invitation') });
     }
@@ -32,6 +34,7 @@ export class InvitationsController {
         emailSent: result.emailSent 
       });
     } catch (error: any) {
+      if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
       logServerError('Error resending invitation:', error);
       res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to resend invitation') });
     }
@@ -104,6 +107,7 @@ export class InvitationsController {
       const user = await InvitationsService.acceptInvitation(email, token, password);
       res.json({ success: true, message: 'Account created successfully', data: { id: user.id, email: user.email } });
     } catch (error: any) {
+      if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: 'This office is already assigned. Contact the school for a new invitation.' });
       logServerError('Error accepting invitation:', error);
       const code = error instanceof InvitationError ? error.code : (error.code || 'INVITATION_INVALID');
       res.status(400).json({ 

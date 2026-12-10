@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
-import { users, invitations, roles, invitationSubjects, userSubjects, eq, or, and, ne, inArray, desc } from '@school/shared';
+import { users, invitations, roles, invitationSubjects, userSubjects, eq, or, and, ne, inArray, desc, isNull, requiresTeacherRegistration } from '@school/shared';
+import { assertLeadershipSeatAvailable, lockStaffRoleChanges } from './leadershipSeats.js';
 import { EmailService } from '../../services/email.service.js';
 
 export type InvitationErrorCode =
@@ -68,49 +69,33 @@ export class InvitationsService {
   /**
    * Checks if email, phone, or nationalId are already in use by active users or pending invitations
    */
-  static async checkUniqueness(email: string, phone: string, nationalId: string, tscNumber?: string) {
-    // 1. Check active/inactive Users table
-    const existingUser = await db.query.users.findFirst({
-      where: (users, { or, eq }) => {
-        const conditions = [
-          eq(users.email, email.toLowerCase()),
-          eq(users.phoneNumber, phone),
-          eq(users.nationalId, nationalId)
-        ];
-        if (tscNumber) conditions.push(eq(users.tscNumber, tscNumber));
-        return or(...conditions);
-      }
-    });
-
+  static async checkUniqueness(email: string, phone: string, nationalId: string, tscNumber?: string, reader: Pick<typeof db, 'select'> = db) {
+    const normalizedEmail = email.toLowerCase();
+    const [existingUser] = await reader.select({
+      email: users.email, phoneNumber: users.phoneNumber, nationalId: users.nationalId, tscNumber: users.tscNumber,
+    }).from(users).where(or(
+      eq(users.email, normalizedEmail), eq(users.phoneNumber, phone), eq(users.nationalId, nationalId),
+      tscNumber ? eq(users.tscNumber, tscNumber) : undefined,
+    )).limit(1);
     if (existingUser) {
-      if (existingUser.email === email.toLowerCase()) throw new Error('Email is already registered.');
+      if (existingUser.email === normalizedEmail) throw new Error('Email is already registered.');
       if (existingUser.phoneNumber === phone) throw new Error('Phone number is already registered.');
       if (existingUser.nationalId === nationalId) throw new Error('National ID is already registered.');
-      if (tscNumber && existingUser.tscNumber === tscNumber) throw new Error('TSC Number is already registered.');
+      throw new Error('TSC Number is already registered.');
     }
 
-    // 2. Check pending/accepted Invitations table
-    const existingInvitation = await db.query.invitations.findFirst({
-      where: (invs, { or, eq, inArray }) => {
-        const conditions = [
-          eq(invs.email, email.toLowerCase()),
-          eq(invs.phoneNumber, phone),
-          eq(invs.nationalId, nationalId)
-        ];
-        if (tscNumber) conditions.push(eq(invs.tscNumber, tscNumber));
-        
-        return and(
-          or(...conditions),
-          inArray(invs.status, ['PENDING', 'ACCEPTED'])
-        );
-      }
-    });
-
+    const [existingInvitation] = await reader.select({
+      email: invitations.email, phoneNumber: invitations.phoneNumber, nationalId: invitations.nationalId,
+    }).from(invitations).where(and(
+      inArray(invitations.status, ['PENDING', 'ACCEPTED']),
+      or(eq(invitations.email, normalizedEmail), eq(invitations.phoneNumber, phone),
+        eq(invitations.nationalId, nationalId), tscNumber ? eq(invitations.tscNumber, tscNumber) : undefined),
+    )).limit(1);
     if (existingInvitation) {
-      if (existingInvitation.email === email.toLowerCase()) throw new Error('An active invitation with this email already exists.');
+      if (existingInvitation.email === normalizedEmail) throw new Error('An active invitation with this email already exists.');
       if (existingInvitation.phoneNumber === phone) throw new Error('An active invitation with this phone number already exists.');
       if (existingInvitation.nationalId === nationalId) throw new Error('An active invitation with this National ID already exists.');
-      if (tscNumber && existingInvitation.tscNumber === tscNumber) throw new Error('An active invitation with this TSC Number already exists.');
+      throw new Error('An active invitation with this TSC Number already exists.');
     }
   }
 
@@ -119,18 +104,13 @@ export class InvitationsService {
    */
   static async createInvitation(data: any, invitedById: string, frontendUrl: string) {
     // 1. Validate TSC Number if role is teaching-related
-    const roleRecord = await db.query.roles.findFirst({
-      where: eq(roles.id, data.roleId)
-    });
+    const [roleRecord] = await db.select({ id: roles.id, name: roles.name }).from(roles)
+      .where(and(eq(roles.id, data.roleId), isNull(roles.deletedAt))).limit(1);
     if (!roleRecord) throw new Error('Invalid Role ID');
 
-    const teachingRoles = ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD'];
-    if (teachingRoles.includes(roleRecord.name) && !data.tscNumber) {
+    if ((requiresTeacherRegistration(roleRecord.name) || data.subjectIds?.length > 0) && !data.tscNumber?.trim()) {
       throw new Error('TSC Number is strictly required for teaching roles.');
     }
-
-    // 2. Enforce uniqueness
-    await this.checkUniqueness(data.email, data.phoneNumber, data.nationalId, data.tscNumber);
 
     // 3. Generate token and hash
     const rawToken = this.generateToken();
@@ -140,33 +120,39 @@ export class InvitationsService {
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
     // 5. Insert Invitation
-    const [newInvitation] = await db.insert(invitations).values({
-      firstName: data.firstName,
-      lastName: data.lastName,
-      middleName: data.middleName || null,
-      email: data.email.toLowerCase(),
-      phoneNumber: data.phoneNumber,
-      nationalId: data.nationalId,
-      tscNumber: data.tscNumber || null,
-      address: data.address || null,
-      salaryAmount: data.salaryAmount ? data.salaryAmount.toString() : null,
-      salaryPaymentDay: data.salaryPaymentDay || null,
-      roleId: data.roleId,
-      invitedBy: invitedById,
-      invitationTokenHash: tokenHash,
-      expiresAt,
-      status: 'PENDING'
-    }).returning();
+    const newInvitation = await db.transaction(async (tx) => {
+      await lockStaffRoleChanges(tx);
+      await assertLeadershipSeatAvailable(tx, roleRecord);
+      await this.checkUniqueness(data.email, data.phoneNumber, data.nationalId, data.tscNumber, tx);
+      const [newInvitation] = await tx.insert(invitations).values({
+        firstName: data.firstName,
+        lastName: data.lastName,
+        middleName: data.middleName || null,
+        email: data.email.toLowerCase(),
+        phoneNumber: data.phoneNumber,
+        nationalId: data.nationalId,
+        tscNumber: data.tscNumber || null,
+        address: data.address || null,
+        salaryAmount: data.salaryAmount ? data.salaryAmount.toString() : null,
+        salaryPaymentDay: data.salaryPaymentDay || null,
+        roleId: data.roleId,
+        invitedBy: invitedById,
+        invitationTokenHash: tokenHash,
+        expiresAt,
+        status: 'PENDING'
+      }).returning();
 
-    // 5.1 Insert assigned subjects if provided
-    if (Array.isArray(data.subjectIds) && data.subjectIds.length > 0) {
-      await db.insert(invitationSubjects).values(
-        data.subjectIds.map((subId: string) => ({
-          invitationId: newInvitation.id,
-          subjectId: subId,
-        }))
-      );
-    }
+      // 5.1 Insert assigned subjects if provided
+      if (Array.isArray(data.subjectIds) && data.subjectIds.length > 0) {
+        await tx.insert(invitationSubjects).values(
+          [...new Set<string>(data.subjectIds)].map((subId) => ({
+            invitationId: newInvitation.id,
+            subjectId: subId,
+          }))
+        );
+      }
+      return newInvitation;
+    });
 
     // 6. Send Email
     const inviteUrl = `${frontendUrl}/accept-invitation?email=${encodeURIComponent(newInvitation.email)}&token=${rawToken}`;
@@ -202,14 +188,22 @@ export class InvitationsService {
     // Strictly 60 minutes from now
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
-    await db.update(invitations)
-      .set({
-        invitationTokenHash: tokenHash,
-        expiresAt,
-        status: 'PENDING',
-        updatedAt: new Date()
-      })
-      .where(eq(invitations.id, invitationId));
+    await db.transaction(async (tx) => {
+      await lockStaffRoleChanges(tx);
+      const [current] = await tx.select().from(invitations).where(eq(invitations.id, invitationId)).for('update');
+      if (!current || !['PENDING', 'EXPIRED'].includes(current.status))
+        throw new InvitationError('INVITATION_INVALID', 'This invitation can no longer be resent.');
+      if (!roleRecord) throw new InvitationError('INVITATION_INVALID', 'The invitation role no longer exists.');
+      await assertLeadershipSeatAvailable(tx, roleRecord, { invitationId });
+      await tx.update(invitations)
+        .set({
+          invitationTokenHash: tokenHash,
+          expiresAt,
+          status: 'PENDING',
+          updatedAt: new Date()
+        })
+        .where(eq(invitations.id, invitationId));
+    });
 
     const inviteUrl = `${frontendUrl}/accept-invitation?email=${encodeURIComponent(inv.email)}&token=${rawToken}`;
     const emailSent = await EmailService.sendInvitationEmail(
@@ -231,7 +225,7 @@ export class InvitationsService {
     if (!inv) throw new InvitationError('INVITATION_NOT_FOUND', 'Invitation not found');
     if (inv.status === 'ACCEPTED') throw new InvitationError('INVITATION_ACCEPTED', 'Cannot cancel an accepted invitation');
 
-    await db.update(invitations)
+    const cancelled = await db.update(invitations)
       .set({
         status: 'CANCELLED',
         cancelledAt: new Date(),
@@ -246,19 +240,21 @@ export class InvitationsService {
    * Permanently deletes an unaccepted staff invitation (e.g. expired or cancelled)
    */
   static async deleteInvitation(invitationId: string) {
-    const inv = await db.query.invitations.findFirst({ where: eq(invitations.id, invitationId) });
-    if (!inv) throw new InvitationError('INVITATION_NOT_FOUND', 'Invitation not found');
-    if (inv.status === 'ACCEPTED') {
-      throw new InvitationError('INVITATION_ACCEPTED', 'Cannot delete an accepted invitation with an active user account');
-    }
+    return db.transaction(async (tx) => {
+      const [inv] = await tx.select().from(invitations).where(eq(invitations.id, invitationId)).for('update');
+      if (!inv) throw new InvitationError('INVITATION_NOT_FOUND', 'Invitation not found');
+      if (inv.status === 'ACCEPTED') {
+        throw new InvitationError('INVITATION_ACCEPTED', 'Cannot delete an accepted invitation with an active user account');
+      }
 
-    // Delete related invitation subjects first (also cascade-protected)
-    await db.delete(invitationSubjects).where(eq(invitationSubjects.invitationId, invitationId));
+      // Delete related invitation subjects first (also cascade-protected)
+      await tx.delete(invitationSubjects).where(eq(invitationSubjects.invitationId, invitationId));
 
-    // Permanently remove the invitation record
-    await db.delete(invitations).where(eq(invitations.id, invitationId));
+      // Permanently remove the invitation record
+      await tx.delete(invitations).where(eq(invitations.id, invitationId));
 
-    return { success: true, deletedEmail: inv.email, id: invitationId };
+      return { success: true, deletedEmail: inv.email, id: invitationId };
+    });
   }
 
   /**
@@ -371,7 +367,9 @@ export class InvitationsService {
 
     if (matchedInv.status === 'EXPIRED' || new Date() > new Date(matchedInv.expiresAt)) {
       if (matchedInv.status !== 'EXPIRED') {
-        await db.update(invitations).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(invitations.id, matchedInv.id));
+        await db.update(invitations).set({ status: 'EXPIRED', updatedAt: new Date() }).where(
+          and(eq(invitations.id, matchedInv.id), eq(invitations.invitationTokenHash, matchedInv.invitationTokenHash), eq(invitations.status, 'PENDING')),
+        );
       }
       throw new InvitationError(
         'INVITATION_EXPIRED',
@@ -403,10 +401,8 @@ export class InvitationsService {
     const normalizedEmail = email.toLowerCase().trim();
 
     // 1. Fetch invitations
-    const userInvs = await db.query.invitations.findMany({
-      where: eq(invitations.email, normalizedEmail),
-      orderBy: [desc(invitations.createdAt)]
-    });
+    const userInvs = await db.select().from(invitations).where(eq(invitations.email, normalizedEmail))
+      .orderBy(desc(invitations.createdAt));
 
     if (userInvs.length === 0) {
       throw new InvitationError('INVITATION_NOT_FOUND', 'No invitation found for this email address.');
@@ -423,7 +419,7 @@ export class InvitationsService {
     }
 
     if (!inv) {
-      const existingUser = await db.query.users.findFirst({ where: eq(users.email, normalizedEmail) });
+      const [existingUser] = await db.select({ id: users.id }).from(users).where(eq(users.email, normalizedEmail)).limit(1);
       if (existingUser) {
         throw new InvitationError(
           'INVITATION_ACCEPTED',
@@ -451,7 +447,7 @@ export class InvitationsService {
 
     if (inv.status === 'EXPIRED' || new Date() > new Date(inv.expiresAt)) {
       if (inv.status !== 'EXPIRED') {
-        await db.update(invitations).set({ status: 'EXPIRED', updatedAt: new Date() }).where(eq(invitations.id, inv.id));
+        await db.update(invitations).set({ status: 'EXPIRED', updatedAt: new Date() }).where(and(eq(invitations.id, inv.id), eq(invitations.invitationTokenHash, inv.invitationTokenHash), eq(invitations.status, 'PENDING')));
       }
       throw new InvitationError(
         'INVITATION_EXPIRED',
@@ -463,47 +459,61 @@ export class InvitationsService {
     // 2. Hash Password
     const passwordHash = await argon2.hash(passwordPlain);
 
-    // 3. Create User record
-    const [newUser] = await db.insert(users).values({
-      firstName: inv.firstName,
-      lastName: inv.lastName,
-      middleName: inv.middleName,
-      email: inv.email,
-      phoneNumber: inv.phoneNumber,
-      nationalId: inv.nationalId,
-      tscNumber: inv.tscNumber,
-      address: inv.address,
-      salaryAmount: inv.salaryAmount,
-      salaryPaymentDay: inv.salaryPaymentDay,
-      roleId: inv.roleId,
-      passwordHash,
-      isActive: true, // User is active upon acceptance
-      dateOfEmployment: new Date(), // Set employment date to today
-    }).returning();
+    const acceptedInvitation = inv;
+    return db.transaction(async (tx) => {
+      await lockStaffRoleChanges(tx);
+      const [current] = await tx.select().from(invitations)
+        .where(eq(invitations.id, acceptedInvitation.id)).for('update');
+      if (!current || current.status !== 'PENDING' || current.invitationTokenHash !== acceptedInvitation.invitationTokenHash ||
+          current.expiresAt <= new Date()) {
+        throw new InvitationError('INVITATION_INVALID', 'This invitation is no longer valid. Ask the school for a new link.');
+      }
+      const [role] = await tx.select({ id: roles.id, name: roles.name }).from(roles)
+        .where(and(eq(roles.id, current.roleId), isNull(roles.deletedAt)));
+      if (!role) throw new InvitationError('INVITATION_INVALID', 'The invitation role no longer exists.');
+      await assertLeadershipSeatAvailable(tx, role, { invitationId: current.id });
+      // 3. Create User record
+      const [newUser] = await tx.insert(users).values({
+        firstName: current.firstName,
+        lastName: current.lastName,
+        middleName: current.middleName,
+        email: current.email,
+        phoneNumber: current.phoneNumber,
+        nationalId: current.nationalId,
+        tscNumber: current.tscNumber,
+        address: current.address,
+        salaryAmount: current.salaryAmount,
+        salaryPaymentDay: current.salaryPaymentDay,
+        roleId: current.roleId,
+        passwordHash,
+        isActive: true, // User is active upon acceptance
+        dateOfEmployment: new Date(), // Set employment date to today
+      }).returning();
 
-    // 3.1 Copy invitation subjects to user subjects
-    const invSubjectsList = await db
-      .select({ subjectId: invitationSubjects.subjectId })
-      .from(invitationSubjects)
-      .where(eq(invitationSubjects.invitationId, inv.id));
+      // 3.1 Copy invitation subjects to user subjects
+      const invSubjectsList = await db
+        .select({ subjectId: invitationSubjects.subjectId })
+        .from(invitationSubjects)
+        .where(eq(invitationSubjects.invitationId, current.id));
 
-    if (invSubjectsList.length > 0) {
-      await db.insert(userSubjects).values(
-        invSubjectsList.map(s => ({
-          userId: newUser.id,
-          subjectId: s.subjectId,
-        }))
-      );
-    }
+      if (invSubjectsList.length > 0) {
+        await tx.insert(userSubjects).values(
+          invSubjectsList.map(s => ({
+            userId: newUser.id,
+            subjectId: s.subjectId,
+          }))
+        );
+      }
 
-    // 4. Mark Invitation as Accepted & Consume Hash
-    await db.update(invitations).set({
-      status: 'ACCEPTED',
-      acceptedAt: new Date(),
-      invitationTokenHash: 'CONSUMED', // Destroy the hash
-      updatedAt: new Date()
-    }).where(eq(invitations.id, inv.id));
+      // 4. Mark Invitation as Accepted & Consume Hash
+      await tx.update(invitations).set({
+        status: 'ACCEPTED',
+        acceptedAt: new Date(),
+        invitationTokenHash: 'CONSUMED', // Destroy the hash
+        updatedAt: new Date()
+      }).where(eq(invitations.id, current.id));
 
-    return newUser;
+      return newUser;
+    });
   }
 }

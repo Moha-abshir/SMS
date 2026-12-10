@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
-import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull } from '@school/shared';
+import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull, secretaryActivitySettings } from '@school/shared';
+import { assertLeadershipSeatAvailable, lockStaffRoleChanges, LeadershipSeatError } from './leadershipSeats.js';
 import { invalidateUserSessionCache } from '../../middleware/auth.js';
 
 let cachedRoles: { id: string; name: string }[] | null = null;
@@ -155,16 +156,16 @@ export class StaffService {
     const updateData: any = {
       firstName: data.firstName,
       lastName: data.lastName,
-      middleName: data.middleName || null,
+      middleName: data.middleName === undefined ? undefined : data.middleName || null,
       phoneNumber: data.phoneNumber,
       nationalId: data.nationalId,
-      address: data.address || null,
-      tscNumber: data.tscNumber || null,
+      address: data.address === undefined ? undefined : data.address || null,
+      tscNumber: data.tscNumber === undefined ? undefined : data.tscNumber || null,
       roleId: data.roleId,
       tokenVersion: sql`CASE WHEN ${users.roleId} <> ${data.roleId || sql`${users.roleId}`} OR ${users.email} <> ${data.email?.toLowerCase() || sql`${users.email}`} THEN ${users.tokenVersion} + 1 ELSE ${users.tokenVersion} END`,
-      salaryAmount: data.salaryAmount ? data.salaryAmount.toString() : null,
-      salaryPaymentDay: data.salaryPaymentDay ? parseInt(data.salaryPaymentDay) : null,
-      dateOfEmployment: data.dateOfEmployment ? new Date(data.dateOfEmployment) : null,
+      salaryAmount: data.salaryAmount === undefined ? undefined : data.salaryAmount ? data.salaryAmount.toString() : null,
+      salaryPaymentDay: data.salaryPaymentDay === undefined ? undefined : data.salaryPaymentDay ? parseInt(data.salaryPaymentDay) : null,
+      dateOfEmployment: data.dateOfEmployment === undefined ? undefined : data.dateOfEmployment ? new Date(data.dateOfEmployment) : null,
       updatedAt: new Date(),
     };
     
@@ -172,25 +173,39 @@ export class StaffService {
       updateData.email = data.email.toLowerCase();
     }
 
-    const updatedStaff = await db.update(users)
-      .set(updateData)
-      .where(eq(users.id, id))
-      .returning();
-
-    invalidateUserSessionCache(id);
-
-    // Update user subjects if subjectIds array is provided
-    if (Array.isArray(data.subjectIds)) {
-      await db.delete(userSubjects).where(eq(userSubjects.userId, id));
-      if (data.subjectIds.length > 0) {
-        await db.insert(userSubjects).values(
-          data.subjectIds.map((subId: string) => ({
-            userId: id,
-            subjectId: subId,
-          }))
-        );
+    const updatedStaff = await db.transaction(async (tx) => {
+      await lockStaffRoleChanges(tx);
+      const [current] = await tx.select({ roleId: users.roleId, roleName: roles.name })
+        .from(users).innerJoin(roles, eq(roles.id, users.roleId))
+        .where(and(eq(users.id, id), isNull(users.deletedAt))).for('update', { of: users });
+      if (!current) return [];
+      if (data.roleId && data.roleId !== current.roleId) {
+        const [role] = await tx.select({ id: roles.id, name: roles.name }).from(roles)
+          .where(and(eq(roles.id, data.roleId), isNull(roles.deletedAt)));
+        if (!role) throw new Error('Invalid Role ID');
+        if (current.roleName === 'HEAD_TEACHER') {
+          const [replacement] = await tx.select({ id: users.id }).from(users)
+            .where(and(eq(users.roleId, current.roleId), ne(users.id, id), eq(users.isActive, true), isNull(users.deletedAt)))
+            .limit(1);
+          if (!replacement) throw new LeadershipSeatError('The school must retain an active Head Teacher. The sole Head Teacher can only be changed through a role handover.');
+        }
+        await assertLeadershipSeatAvailable(tx, role, { userId: id });
+        if (current.roleName === 'SECRETARY')
+          await tx.delete(secretaryActivitySettings).where(eq(secretaryActivitySettings.userId, id));
       }
-    }
+
+      const updated = await tx.update(users).set(updateData).where(eq(users.id, id)).returning();
+      if (Array.isArray(data.subjectIds)) {
+        await tx.delete(userSubjects).where(eq(userSubjects.userId, id));
+        if (data.subjectIds.length > 0) {
+          await tx.insert(userSubjects).values(
+            [...new Set<string>(data.subjectIds)].map((subjectId) => ({ userId: id, subjectId })),
+          );
+        }
+      }
+      return updated;
+    });
+    invalidateUserSessionCache(id);
 
     if (!updatedStaff[0]) return undefined;
     const { passwordHash, twoFactorOtp, twoFactorExpiresAt, ...publicStaff } = updatedStaff[0];
@@ -216,14 +231,27 @@ export class StaffService {
       }
     }
 
-    const updatedStaff = await db.update(users)
-      .set({
+    const updatedStaff = await db.transaction(async (tx) => {
+      await lockStaffRoleChanges(tx);
+      const [current] = await tx.select({ roleId: users.roleId, roleName: roles.name, isActive: users.isActive })
+        .from(users).innerJoin(roles, eq(roles.id, users.roleId))
+        .where(and(eq(users.id, id), isNull(users.deletedAt))).for('update', { of: users });
+      if (!current) return [];
+      if (isActive && !current.isActive) {
+        await assertLeadershipSeatAvailable(tx, { id: current.roleId, name: current.roleName }, { userId: id });
+      }
+      if (!isActive && current.isActive && current.roleName === 'HEAD_TEACHER') {
+        const [other] = await tx.select({ id: users.id }).from(users)
+          .where(and(eq(users.roleId, current.roleId), ne(users.id, id), eq(users.isActive, true), isNull(users.deletedAt)))
+          .limit(1);
+        if (!other) throw new LeadershipSeatError('The sole active Head Teacher cannot be deactivated.');
+      }
+      return tx.update(users).set({
         isActive,
         tokenVersion: sql`${users.tokenVersion} + 1`,
-        updatedAt: new Date()
-      })
-      .where(eq(users.id, id))
-      .returning();
+        updatedAt: new Date(),
+      }).where(eq(users.id, id)).returning();
+    });
 
     invalidateUserSessionCache(id);
     if (!updatedStaff[0]) return undefined;

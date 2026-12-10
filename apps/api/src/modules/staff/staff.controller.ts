@@ -1,6 +1,7 @@
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { ROLE_DEFAULT_PERMISSIONS } from '../../middleware/auth.js';
+import { LeadershipSeatError } from './leadershipSeats.js';
 import { StaffService } from './staff.service.js';
 
 export class StaffController {
@@ -40,6 +41,7 @@ export class StaffController {
       }
       res.json({ success: true, message: 'Staff updated successfully', data: staff });
     } catch (error) {
+      if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
       logServerError('Error updating staff:', error);
       res.status(500).json({ success: false, message: 'Failed to update staff' });
     }
@@ -54,6 +56,7 @@ export class StaffController {
       }
       res.json({ success: true, message: `Staff account ${isActive ? 'activated' : 'deactivated'}`, data: staff });
     } catch (error: any) {
+      if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
       logServerError('Error toggling staff status:', error);
       if (error.code === 'CANNOT_DEACTIVATE_CLASS_TEACHER') {
         return res.status(400).json({
