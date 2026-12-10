@@ -1654,7 +1654,13 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
 }
 test('Head Teacher cannot open Finance and Reporting pages and keeps fee navigation', async () => {
   const { context, page } = await bursarWorkspace('HEAD_TEACHER', 1366);
+  const restrictedRequests = [];
   try {
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/bursar\/(?:expenses|income|reports|audit)(?:\/|$)/.test(path))
+        restrictedRequests.push(path);
+    });
     for (const path of ['/expenses', '/other-income', '/financial-reports', '/finance-audit']) {
       await page.goto(origin + path);
       await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
@@ -1667,6 +1673,7 @@ test('Head Teacher cannot open Finance and Reporting pages and keeps fee navigat
     await nav.getByRole('link', { name: 'Learner Balances', exact: true }).click();
     await page.getByRole('heading', { name: 'Learner Balances', exact: true }).waitFor();
     await page.getByRole('table').getByText('KNEC-123', { exact: true }).waitFor();
+    assert.deepEqual(restrictedRequests, []);
   } finally {
     await context.close();
   }
@@ -1847,29 +1854,6 @@ for (const width of [390, 768, 1366]) {
     }
   });
 }
-test('Head Teacher sees expense history without bursar write controls', async () => {
-  const { context, page } = await bursarWorkspace('HEAD_TEACHER');
-  try {
-    await page.goto(origin + '/expenses');
-    await page
-      .getByText('No records in this period.', { exact: true })
-      .waitFor();
-    assert.equal(
-      await page
-        .getByRole('button', { name: 'Record expense', exact: true })
-        .count(),
-      0,
-    );
-    assert.equal(
-      await page
-        .getByRole('button', { name: 'Manage categories', exact: true })
-        .count(),
-      0,
-    );
-  } finally {
-    await context.close();
-  }
-});
 test('expense outcome failure retains request key and excludes private details from retry journal', async () => {
   const { context, page } = await bursarWorkspace();
   const keys = [];
@@ -2378,6 +2362,7 @@ test('finance audit shows the staff action, Nairobi timestamp and readable field
     await page.goto(origin + '/finance-audit?academicYear=2026');
     const row = page.getByRole('button', { name: /Grace Bursar.*Saved a fee rate/ });
     await row.waitFor();
+    assert.equal(await page.getByRole('button', { name: /reversal/i }).count(), 0);
     assert.match(await row.innerText(), /10:15:28 EAT/);
     const request = page.waitForRequest((req) => new URL(req.url()).searchParams.get('area') === 'fees');
     const activityType = page.getByRole('combobox', { name: 'Activity type' });
@@ -2918,7 +2903,7 @@ test("learner balances opens historical statements in the selected term", async 
   }
 });
 
-test("finance ledger still opens historical receipts and has no reversal actions", async () => {
+test("Head Teacher can view historical receipts in the finance ledger without reversal actions", async () => {
   const { context, page, requests } = await financeWorkspace("HEAD_TEACHER", 768);
   try {
     await page.route("**/api/finance/receipts/payment-0", (route) => route.fulfill({
@@ -2930,10 +2915,6 @@ test("finance ledger still opens historical receipts and has no reversal actions
     await receipt.getByText("REC-PAGE-0", { exact: true }).waitFor();
     await receipt.getByText("REVERSED · Retained for audit history", { exact: true }).waitFor();
     await receipt.getByRole("button", { name: "Close dialog", exact: true }).click();
-    assert.equal(await page.getByRole("button", { name: /reversal/i }).count(), 0);
-    await page.goto(origin + "/finance-audit");
-    await page.getByRole("heading", { name: "Finance Audit", exact: true }).waitFor();
-    await page.getByRole("textbox", { name: "Search finance audit" }).waitFor();
     assert.equal(await page.getByRole("button", { name: /reversal/i }).count(), 0);
     assert.ok(!requests.some((url) => url.pathname.includes("/reversals")));
   } finally {
