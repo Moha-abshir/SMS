@@ -1752,6 +1752,44 @@ test('staff invitation recovers a saved record after the response is aborted', a
   }
 });
 
+test('employment contract separates the opening lines and prints an empty stamp box', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 1366);
+  try {
+    await context.addInitScript(() => {
+      const append = Node.prototype.appendChild;
+      Node.prototype.appendChild = function (node) {
+        const result = append.call(this, node);
+        if (node instanceof HTMLIFrameElement && node.id === 'sms-print-iframe') {
+          node.contentWindow.print = () => {
+            const stamp = node.contentDocument.querySelector('.stamp-box');
+            window.printedContractStamp = stamp?.textContent;
+            node.contentWindow.dispatchEvent(new Event('afterprint'));
+          };
+        }
+        return result;
+      };
+    });
+    await page.route('**/api/settings/public', route => route.fulfill({ json: { success: true, data: {
+      schoolName: 'Review School', address: 'Pioneer Road, Eldoret.',
+    } } }));
+    await page.goto(origin + '/staff');
+    await page.getByRole('button', { name: 'Invite Staff', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invite New Staff' });
+    await dialog.getByText('First Name *', { exact: true }).locator('..').getByRole('textbox').fill('Grace');
+    await dialog.getByText('Last Name *', { exact: true }).locator('..').getByRole('textbox').fill('Office');
+    await dialog.getByRole('button', { name: 'Preview Contract', exact: true }).click();
+    const contract = page.locator('#contract-document');
+    await contract.locator('p').filter({ hasText: /^Review School, located at Pioneer Road, Eldoret,$/ }).waitFor();
+    const stamp = contract.locator('.stamp-box');
+    assert.equal(await stamp.textContent(), '');
+    assert.equal(await stamp.evaluate(el => getComputedStyle(el).borderTopStyle), 'dashed');
+    await page.getByRole('button', { name: 'Print Contract', exact: true }).click();
+    await page.waitForFunction(() => window.printedContractStamp === '');
+  } finally {
+    await context.close();
+  }
+});
+
 test('Head Teacher manages the single Secretary and their assigned workflows on mobile', async () => {
   const office = await workspace('HEAD_TEACHER', 390);
   const assistant = await workspace('SECRETARY', 390);

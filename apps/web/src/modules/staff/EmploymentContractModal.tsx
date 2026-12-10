@@ -180,12 +180,14 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
 
             <div className="flex items-center gap-2 shrink-0">
               <button
+                type="button"
                 onClick={handlePrint}
                 className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-2 transition-all shadow-glass cursor-pointer"
               >
                 <Printer className="w-4 h-4" /> <span>Print Contract</span>
               </button>
               <button
+                type="button"
                 onClick={onClose}
                 className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 title="Close (Esc)"
@@ -257,17 +259,18 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
                 </div>
 
                 {/* Preamble */}
-                <div style={{ marginBottom: '16px', lineHeight: '1.8' }}>
-                  <p style={{ marginBottom: '8px' }}>
-                    This employment contract is made on this <u><b style={{ padding: '0 4px' }}>{contractDate}</b></u>{' '}
-                    Between <b>{schoolSettings.schoolName || 'ELDORET MUSLIM ACADEMY'}</b> located at {schoolSettings.address || 'Eldoret-Kitale Road near Tawakkal Mosque'}.
+                <div style={{ marginBottom: '16px', lineHeight: '1.6', overflowWrap: 'anywhere' }}>
+                  <p style={{ margin: '0 0 5px' }}>
+                    This employment contract is made on <u><b>{contractDate}</b></u> between
                   </p>
-                  <p style={{ marginBottom: '8px', fontWeight: 'bold' }}>AND</p>
-                  <p>
-                    <u><b style={{ textTransform: 'uppercase', padding: '0 4px' }}>{staffFullName}</b></u> of National ID/Passport No{' '}
-                    <u><b style={{ padding: '0 4px' }}>{staff.nationalId || dot(20)}</b></u>, residing at{' '}
-                    <u><b style={{ padding: '0 4px' }}>{staff.address || dot(20)}</b></u>{' '}
-                    TSC NO <u><b style={{ padding: '0 4px' }}>{staff.tscNumber || dot(15)}</b></u>.
+                  <p style={{ margin: 0 }}>
+                    <b>{schoolSettings.schoolName || 'ELDORET MUSLIM ACADEMY'}</b>, located at {(schoolSettings.address || 'Eldoret-Kitale Road near Tawakkal Mosque').trim().replace(/[.]+$/, '')},
+                  </p>
+                  <p style={{ margin: '5px 0' }}>and</p>
+                  <p style={{ margin: 0 }}>
+                    <u><b style={{ textTransform: 'uppercase' }}>{staffFullName}</b></u>, National ID/Passport No.{' '}
+                    <u><b>{staff.nationalId || dot(20)}</b></u>, residing at{' '}
+                    <u><b>{staff.address || dot(20)}</b></u>, TSC No. <u><b>{staff.tscNumber || dot(15)}</b></u>.
                   </p>
                 </div>
 
@@ -291,8 +294,8 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
                     2. COMMENCEMENT AND DURATION
                   </p>
                   <p>
-                    This contract shall commence from <u><b style={{ padding: '0 4px' }}>{commencementText}</b></u> and shall remain in force till{' '}
-                    <u><b style={{ padding: '0 4px' }}>{durationText}</b></u>, renewable subject to satisfactory performance and mutual agreement.
+                    This contract shall commence from <u><b>{commencementText}</b></u> and shall remain in force till{' '}
+                    <u><b>{durationText}</b></u>, renewable subject to satisfactory performance and mutual agreement.
                   </p>
                 </div>
 
@@ -399,28 +402,16 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
                     {/* Physical Rubber Stamp Box */}
                     <div
                       className="stamp-box"
+                      aria-label="School stamp area"
                       style={{
                         marginTop: '14px',
                         width: '150px',
+                        maxWidth: '100%',
                         height: '75px',
                         border: '1.5px dashed #64748b',
                         borderRadius: '6px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#64748b',
-                        fontSize: '9.5px',
-                        fontWeight: 'bold',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.5px',
-                        textAlign: 'center',
-                        lineHeight: '1.3',
                       }}
-                    >
-                      <span>Official School</span>
-                      <span>Rubber Stamp</span>
-                    </div>
+                    />
                   </div>
 
                   {/* Employee Acceptance Column */}
