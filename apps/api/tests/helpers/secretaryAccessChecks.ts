@@ -126,7 +126,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   const [teachingClass] = await db.insert(classes).values({
     name: `Secretary class ${suffix}`, levelCategory: 'JUNIOR', numericOrder: 12,
   }).returning();
-  await StaffService.updateStaff(secretary.id, { tscNumber: `TSC-${suffix}`, subjectIds: [subject.id] });
+  await StaffService.updateStaff(secretary.id, { tscNumber: ` TSC-${suffix} `, subjectIds: [subject.id] });
   const originalAllocation = await AllocationsService.assignSubjectTeacher(teachingClass.id, subject.id, secretary.id);
   assert.ok(originalAllocation);
   const secretaryActor = { id: secretary.id, roleName: 'SECRETARY' } as Parameters<typeof TeacherService.assertClassAccess>[0];
@@ -148,7 +148,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     const invitationData = (prefix: string) => ({
       firstName: prefix, lastName: 'Office', email: `${prefix}-${suffix}@example.test`,
       phoneNumber: prefix + suffix, nationalId: prefix + suffix, roleId: role.id,
-      subjectIds: [subject.id], tscNumber: `Reg-${prefix}-${suffix}`,
+      subjectIds: [subject.id], tscNumber: ' ',
     });
     const outcomes = await Promise.allSettled(['first', 'second'].map((prefix) =>
       InvitationsService.createInvitation(invitationData(prefix), headId, 'http://127.0.0.1:5173')));
@@ -157,6 +157,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     const rejected = outcomes.find((outcome) => outcome.status === 'rejected')!;
     assert.match(rejected.reason.message, /Cancel that invitation/);
     const invite = success.value.invitation;
+    assert.equal(invite.tscNumber, null);
     assert.equal(success.value.emailSent, false);
     const pendingInvitations = (await (await request(head, '/staff')).json()).data;
     assert.equal(pendingInvitations.find((row: { id: string }) => row.id === invite.id)?.emailDeliveryStatus, 'UNCONFIRMED');
@@ -171,6 +172,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
 
     const accepted = await InvitationsService.acceptInvitation(invite.email, new URL(link).searchParams.get('token')!, 'local-test-password');
     assert.equal(accepted.roleId, role.id);
+    assert.equal(accepted.tscNumber, null);
     assert.equal((await db.select().from(userSubjects).where(eq(userSubjects.userId, accepted.id))).length, 1);
     await assert.rejects(
       () => InvitationsService.createInvitation(invitationData('third'), headId, 'http://127.0.0.1:5173'),

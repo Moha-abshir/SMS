@@ -164,7 +164,7 @@ export class StaffService {
       phoneNumber: data.phoneNumber,
       nationalId: data.nationalId,
       address: data.address === undefined ? undefined : data.address || null,
-      tscNumber: data.tscNumber === undefined ? undefined : data.tscNumber || null,
+      tscNumber: data.tscNumber === undefined ? undefined : data.tscNumber?.trim() || null,
       roleId: data.roleId,
       tokenVersion: sql`CASE WHEN ${users.roleId} <> ${data.roleId || sql`${users.roleId}`} OR ${users.email} <> ${data.email?.toLowerCase() || sql`${users.email}`} THEN ${users.tokenVersion} + 1 ELSE ${users.tokenVersion} END`,
       salaryAmount: data.salaryAmount === undefined ? undefined : data.salaryAmount ? data.salaryAmount.toString() : null,

@@ -9,7 +9,7 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { EmploymentContractModal } from './EmploymentContractModal';
 import { SubjectManagementModal } from './SubjectManagementModal';
 import { TeachingSubjectPicker } from './TeachingSubjectPicker';
-import { leadershipSeat, requiresTeacherRegistration } from '@school/shared/types';
+import { leadershipSeat } from '@school/shared/types';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
 export const StaffManagementView: React.FC = () => {
@@ -946,8 +946,8 @@ export const StaffManagementView: React.FC = () => {
               />
             </div>
             <div className="flex flex-col justify-end">
-              <label className="block text-xs font-bold text-slate-500 mb-1">TSC Number <span className="font-normal text-slate-400 text-[11px]">(Required with teaching qualifications)</span></label>
-              <input type="text" required={requiresTeacherRegistration(currentRole?.name) || selectedSubjectIds.length > 0} value={formData.tscNumber} onChange={e => setFormData({...formData, tscNumber: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
+              <label htmlFor="invite-tsc-number" className="block text-xs font-bold text-slate-500 mb-1">TSC Number <span className="font-normal text-slate-500 dark:text-slate-400 text-[11px]">(Optional, recommended for teachers)</span></label>
+              <input id="invite-tsc-number" type="text" maxLength={50} value={formData.tscNumber} onChange={e => setFormData({...formData, tscNumber: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
             </div>
           </div>
 
@@ -1057,8 +1057,8 @@ export const StaffManagementView: React.FC = () => {
               />
             </div>
             <div className="flex flex-col justify-end">
-              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">TSC Number <span className="font-normal text-slate-400 text-[11px]">(Teachers)</span></label>
-              <input type="text" value={formData.tscNumber} onChange={e => setFormData({...formData, tscNumber: e.target.value})} className="w-full bg-white dark:bg-[#081224] border border-sky-200 dark:border-[#162b4d] rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-sky-500 outline-none transition-colors" />
+              <label htmlFor="edit-tsc-number" className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">TSC Number <span className="font-normal text-slate-500 dark:text-slate-400 text-[11px]">(Optional, recommended for teachers)</span></label>
+              <input id="edit-tsc-number" type="text" maxLength={50} value={formData.tscNumber} onChange={e => setFormData({...formData, tscNumber: e.target.value})} className="w-full bg-white dark:bg-[#081224] border border-sky-200 dark:border-[#162b4d] rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-sky-500 outline-none transition-colors" />
             </div>
           </div>
 

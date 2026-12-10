@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
-import { users, invitations, roles, invitationSubjects, userSubjects, eq, or, and, ne, inArray, desc, isNull, requiresTeacherRegistration } from '@school/shared';
+import { users, invitations, roles, invitationSubjects, userSubjects, eq, or, and, ne, inArray, desc, isNull } from '@school/shared';
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges } from './leadershipSeats.js';
 import { EmailService } from '../../services/email.service.js';
 import { logServerError } from '../../utils/publicError.js';
@@ -113,27 +113,20 @@ export class InvitationsService {
    * Creates a new staff invitation
    */
   static async createInvitation(data: any, invitedById: string, frontendUrl: string) {
-    // 1. Validate TSC Number if role is teaching-related
     const [roleRecord] = await db.select({ id: roles.id, name: roles.name }).from(roles)
       .where(and(eq(roles.id, data.roleId), isNull(roles.deletedAt))).limit(1);
     if (!roleRecord) throw new Error('Invalid Role ID');
 
-    if ((requiresTeacherRegistration(roleRecord.name) || data.subjectIds?.length > 0) && !data.tscNumber?.trim()) {
-      throw new Error('TSC Number is strictly required for teaching roles.');
-    }
-
-    // 3. Generate token and hash
+    const tscNumber = data.tscNumber?.trim() || undefined;
     const rawToken = this.generateToken();
     const tokenHash = await this.hashToken(rawToken);
 
-    // 4. Calculate expiry (strictly 60 minutes from now)
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
 
-    // 5. Insert Invitation
     const newInvitation = await db.transaction(async (tx) => {
       await lockStaffRoleChanges(tx);
       await assertLeadershipSeatAvailable(tx, roleRecord);
-      await this.checkUniqueness(data.email, data.phoneNumber, data.nationalId, data.tscNumber, tx);
+      await this.checkUniqueness(data.email, data.phoneNumber, data.nationalId, tscNumber, tx);
       const [newInvitation] = await tx.insert(invitations).values({
         firstName: data.firstName,
         lastName: data.lastName,
@@ -141,7 +134,7 @@ export class InvitationsService {
         email: data.email.toLowerCase(),
         phoneNumber: data.phoneNumber,
         nationalId: data.nationalId,
-        tscNumber: data.tscNumber || null,
+        tscNumber: tscNumber ?? null,
         address: data.address || null,
         salaryAmount: data.salaryAmount ? data.salaryAmount.toString() : null,
         salaryPaymentDay: data.salaryPaymentDay || null,
@@ -153,7 +146,6 @@ export class InvitationsService {
         emailDeliveryStatus: 'SENDING',
       }).returning();
 
-      // 5.1 Insert assigned subjects if provided
       if (Array.isArray(data.subjectIds) && data.subjectIds.length > 0) {
         await tx.insert(invitationSubjects).values(
           [...new Set<string>(data.subjectIds)].map((subId) => ({

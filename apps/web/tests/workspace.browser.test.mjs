@@ -1714,7 +1714,7 @@ test('staff invitation recovers a saved record after the response is aborted', a
   const { context, page } = await workspace('HEAD_TEACHER', 1366);
   const invite = {
     id: 'invite-1', firstName: 'Grace', lastName: 'Office', email: 'grace@example.test',
-    roleName: 'SECRETARY', roleId: 'secretary', isInvitation: true,
+    roleName: 'TEACHER', roleId: 'teacher', isInvitation: true,
     invitationStatus: 'PENDING', emailDeliveryStatus: 'UNCONFIRMED',
   };
   let submissions = 0;
@@ -1722,12 +1722,18 @@ test('staff invitation recovers a saved record after the response is aborted', a
     await page.route('**/api/staff/roles', route => route.fulfill({ json: { success: true, data: [
       { id: invite.roleId, name: invite.roleName },
     ] } }));
+    await page.route('**/api/subjects', route => route.fulfill({ json: { success: true, data: [
+      { id: 'math', name: 'Math', code: 'MATH', levelCategory: 'JUNIOR' },
+    ] } }));
     await page.route('**/api/staff', route => route.fulfill({
       json: { success: true, data: submissions ? [invite] : [] },
     }));
     await page.route('**/api/staff/invitations', async route => {
       assert.equal(route.request().method(), 'POST');
-      assert.equal(route.request().postDataJSON().email, invite.email);
+      const payload = route.request().postDataJSON();
+      assert.equal(payload.email, invite.email);
+      assert.equal(payload.tscNumber, '');
+      assert.deepEqual(payload.subjectIds, ['math']);
       submissions++;
       await route.abort('aborted');
     });
@@ -1742,7 +1748,10 @@ test('staff invitation recovers a saved record after the response is aborted', a
     await field('Phone Number *').fill('0712345678');
     await field('Email Address * (For Invitation)').fill(invite.email);
     await dialog.getByRole('button', { name: '-- Select a role --' }).click();
-    await dialog.getByRole('button', { name: 'Secretary', exact: true }).click();
+    await dialog.getByRole('button', { name: 'TEACHER', exact: true }).click();
+    await dialog.getByRole('button', { name: /Math/ }).click();
+    const tscNumber = dialog.getByLabel('TSC Number (Optional, recommended for teachers)', { exact: true });
+    assert.equal(await tscNumber.inputValue(), '');
     await dialog.getByRole('button', { name: 'Send Invitation', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     await page.getByText('Email unconfirmed', { exact: true }).filter({ visible: true }).waitFor();
