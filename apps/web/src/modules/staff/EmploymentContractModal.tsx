@@ -259,20 +259,14 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
                 </div>
 
                 {/* Preamble */}
-                <div style={{ marginBottom: '16px', lineHeight: '1.6', overflowWrap: 'anywhere' }}>
-                  <p style={{ margin: '0 0 5px' }}>
-                    This employment contract is made on <u><b>{contractDate}</b></u> between
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <b>{schoolSettings.schoolName || 'ELDORET MUSLIM ACADEMY'}</b>, located at {(schoolSettings.address || 'Eldoret-Kitale Road near Tawakkal Mosque').trim().replace(/[.]+$/, '')},
-                  </p>
-                  <p style={{ margin: '5px 0' }}>and</p>
-                  <p style={{ margin: 0 }}>
-                    <u><b style={{ textTransform: 'uppercase' }}>{staffFullName}</b></u>, National ID/Passport No.{' '}
-                    <u><b>{staff.nationalId || dot(20)}</b></u>, residing at{' '}
-                    <u><b>{staff.address || dot(20)}</b></u>, TSC No. <u><b>{staff.tscNumber || dot(15)}</b></u>.
-                  </p>
-                </div>
+                <p style={{ margin: '0 0 16px', textAlign: 'left', overflowWrap: 'anywhere' }}>
+                  This employment contract is made on <u><b>{contractDate}</b></u> between{' '}
+                  <b>{schoolSettings.schoolName || 'ELDORET MUSLIM ACADEMY'}</b>, located at{' '}
+                  {(schoolSettings.address || 'Eldoret-Kitale Road near Tawakkal Mosque').trim().replace(/[.]+$/, '')}, and{' '}
+                  <u><b style={{ textTransform: 'uppercase' }}>{staffFullName}</b></u>, National ID/Passport No.{' '}
+                  <u><b>{staff.nationalId || dot(20)}</b></u>, residing at{' '}
+                  <u><b>{staff.address || dot(20)}</b></u>, TSC No. <u><b>{staff.tscNumber || dot(15)}</b></u>.
+                </p>
 
                 {/* 1. Position */}
                 <div style={{ marginBottom: '14px', lineHeight: '1.7' }}>

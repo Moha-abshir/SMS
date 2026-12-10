@@ -1767,7 +1767,7 @@ test('staff invitation recovers a saved record after the response is aborted', a
   }
 });
 
-test('employment contract separates the opening lines and prints an empty stamp box', async () => {
+test('employment contract uses a continuous opening paragraph in preview and print', async () => {
   const { context, page } = await workspace('HEAD_TEACHER', 1366);
   try {
     await context.addInitScript(() => {
@@ -1776,8 +1776,10 @@ test('employment contract separates the opening lines and prints an empty stamp 
         const result = append.call(this, node);
         if (node instanceof HTMLIFrameElement && node.id === 'sms-print-iframe') {
           node.contentWindow.print = () => {
-            const stamp = node.contentDocument.querySelector('.stamp-box');
-            window.printedContractStamp = stamp?.textContent;
+            window.printedContract = {
+              paragraph: node.contentDocument.querySelector('#contract-document > p')?.textContent,
+              stamp: node.contentDocument.querySelector('.stamp-box')?.textContent,
+            };
             node.contentWindow.dispatchEvent(new Event('afterprint'));
           };
         }
@@ -1792,14 +1794,22 @@ test('employment contract separates the opening lines and prints an empty stamp 
     const dialog = page.getByRole('dialog', { name: 'Invite New Staff' });
     await dialog.getByText('First Name *', { exact: true }).locator('..').getByRole('textbox').fill('Grace');
     await dialog.getByText('Last Name *', { exact: true }).locator('..').getByRole('textbox').fill('Office');
+    await dialog.getByText('National ID / Passport *', { exact: true }).locator('..').getByRole('textbox').fill('12345678');
+    await dialog.getByText('Address', { exact: true }).locator('..').getByRole('textbox').fill('Eldoret');
+    await dialog.getByLabel('TSC Number (Optional, recommended for teachers)', { exact: true }).fill('TSC-123');
     await dialog.getByRole('button', { name: 'Preview Contract', exact: true }).click();
     const contract = page.locator('#contract-document');
-    await contract.locator('p').filter({ hasText: /^Review School, located at Pioneer Road, Eldoret,$/ }).waitFor();
+    const opening = contract.locator('p').filter({ hasText: /^This employment contract is made on/ });
+    await opening.filter({ hasText: 'Review School, located at Pioneer Road, Eldoret, and Grace Office' }).waitFor();
+    const paragraph = await opening.textContent();
+    assert.match(paragraph, / and Grace Office, National ID\/Passport No\. 12345678, residing at Eldoret, TSC No\. TSC-123\.$/);
+    assert.equal(await opening.locator('br').count(), 0);
     const stamp = contract.locator('.stamp-box');
     assert.equal(await stamp.textContent(), '');
     assert.equal(await stamp.evaluate(el => getComputedStyle(el).borderTopStyle), 'dashed');
     await page.getByRole('button', { name: 'Print Contract', exact: true }).click();
-    await page.waitForFunction(() => window.printedContractStamp === '');
+    await page.waitForFunction(() => window.printedContract !== undefined);
+    assert.deepEqual(await page.evaluate(() => window.printedContract), { paragraph, stamp: '' });
   } finally {
     await context.close();
   }
