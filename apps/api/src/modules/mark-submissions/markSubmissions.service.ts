@@ -1,3 +1,4 @@
+import { isAssignedTeachingRole } from '@school/shared';
 import { publishedExam, writableExam } from '../exams/examAccess.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { db } from '../../config/db.js';
@@ -101,7 +102,7 @@ export class MarkSubmissionsService {
     }
     const examination = await publishedExam(examId);
     const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName);
-    if (!leadership && actor.roleName !== 'TEACHER') throw Object.assign(new Error('Review access denied'), { status: 403 });
+    if (!leadership && !isAssignedTeachingRole(actor.roleName)) throw Object.assign(new Error('Review access denied'), { status: 403 });
     const assigned = leadership ? [] : await db.select({ id: classes.id }).from(classes).where(eq(classes.classTeacherId, actor.id));
     const delegation = leadership ? null : await LeaveRequestsService.getActiveStandInDelegationForTeacher(actor.id);
     const allowedClassIds = assigned.map(c => c.id);
@@ -432,7 +433,7 @@ export class MarkSubmissionsService {
     }
 
     const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName);
-    if (!leadership && (actor.roleName !== 'TEACHER' || !(await LeaveRequestsService.isEffectiveClassTeacher(actor.id, subData.submission.classId) ||
+    if (!leadership && (!isAssignedTeachingRole(actor.roleName) || !(await LeaveRequestsService.isEffectiveClassTeacher(actor.id, subData.submission.classId) ||
       await this.verifyTeacherEligibility(subData.submission.examId, subData.submission.classId, subData.submission.subjectId, actor.id))))
       throw Object.assign(new Error('Marksheet access denied'), { status: 403 });
 

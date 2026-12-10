@@ -1,3 +1,4 @@
+import { isAssignedTeachingRole } from '@school/shared';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { db } from '../../config/db.js';
 import {
@@ -31,7 +32,7 @@ import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js
 export class TeacherService {
   static async assertClassAccess(actor: AuthenticatedUser, classId: string) {
     if (['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName)) return;
-    if (actor.roleName !== 'TEACHER' || !await LeaveRequestsService.isEffectiveClassTeacher(actor.id, classId))
+    if (!isAssignedTeachingRole(actor.roleName) || !await LeaveRequestsService.isEffectiveClassTeacher(actor.id, classId))
       throw Object.assign(new Error('Learner access denied for this class'), { status: 403 });
   }
 

@@ -1,3 +1,4 @@
+import { isAssignedTeachingRole } from '@school/shared';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { teachingScope } from '../academic-access/teachingScope.js';
 
@@ -11,7 +12,7 @@ export async function catPerformanceScope(
       pairs: new Set<string>(),
       allows: (_classId: string, _subjectId?: string) => true,
     };
-  if (actor.roleName !== 'TEACHER')
+  if (!isAssignedTeachingRole(actor.roleName))
     throw Object.assign(
       new Error(
         'CAT performance is available to the DoS and assigned class or subject teachers.',
@@ -19,6 +20,8 @@ export async function catPerformanceScope(
       { status: 403 },
     );
   const scope = await teachingScope(actor.id);
+  if (['BURSAR', 'SECRETARY'].includes(actor.roleName) && !scope.managedClasses.length && !scope.allocations.length)
+    throw Object.assign(new Error('CAT performance access denied. An active teaching assignment is required.'), { status: 403 });
   const classIds = new Set(scope.managedClasses.map((c) => c.id));
   const pairs = new Set(
     scope.allocations.map((a) => `${a.classId}:${a.subjectId}`),

@@ -1,6 +1,14 @@
 import { db } from '../../config/db.js';
 import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, eq, and, isNull, sql } from '@school/shared';
 
+const assignableClassTeacher = and(
+  eq(users.isActive, true), isNull(users.deletedAt),
+  sql`(${roles.name} NOT IN ('DOS','BURSAR','SECRETARY')
+    OR nullif(btrim(${users.tscNumber}), '') IS NOT NULL
+    OR EXISTS (SELECT 1 FROM user_subjects WHERE user_id = ${users.id})
+    OR EXISTS (SELECT 1 FROM classes WHERE class_teacher_id = ${users.id} AND deleted_at IS NULL))`,
+);
+
 export class AllocationsService {
   static async getCurrentAcademicYear() {
     const [settings] = await db.select().from(systemSettings).limit(1);
@@ -39,7 +47,7 @@ export class AllocationsService {
       })
       .from(users)
       .leftJoin(roles, eq(users.roleId, roles.id))
-      .where(and(eq(users.isActive, true), isNull(users.deletedAt)));
+      .where(assignableClassTeacher);
 
     // 3. Fetch all subjects
     const subjectsList = await db
@@ -91,6 +99,12 @@ export class AllocationsService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`allocation:${classId}:${year}`}, 0))`);
 
       const normalizedTeacherId = teacherId && teacherId.trim() !== '' ? teacherId.trim() : null;
+      if (normalizedTeacherId) {
+        const [candidate] = await tx.select({ id: users.id }).from(users)
+          .innerJoin(roles, eq(roles.id, users.roleId))
+          .where(and(eq(users.id, normalizedTeacherId), assignableClassTeacher));
+        if (!candidate) throw new Error('Select an active staff member with teaching qualifications.');
+      }
 
     // 1. Update class teacher ID on classes table
       const [updatedClass] = await tx
@@ -157,7 +171,8 @@ export class AllocationsService {
       const [qualification] = await tx
         .select()
         .from(userSubjects)
-        .where(and(eq(userSubjects.userId, teacherId), eq(userSubjects.subjectId, subjectId)))
+        .innerJoin(users, eq(users.id, userSubjects.userId))
+        .where(and(eq(userSubjects.userId, teacherId), eq(userSubjects.subjectId, subjectId), eq(users.isActive, true), isNull(users.deletedAt)))
         .limit(1);
 
       if (!qualification) {

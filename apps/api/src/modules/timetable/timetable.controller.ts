@@ -1,3 +1,4 @@
+import { isAssignedTeachingRole } from '@school/shared';
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { TimetableService } from './timetable.service.js';
@@ -111,7 +112,7 @@ export class TimetableController {
       const userRole = (req as any).user?.roleName;
 
       // If user is HEAD_TEACHER or regular TEACHER, strictly scope to their personal timetable
-      if (userRole === 'HEAD_TEACHER' || userRole === 'TEACHER') {
+      if (userRole === 'HEAD_TEACHER' || isAssignedTeachingRole(userRole)) {
         teacherId = (req as any).user?.id || teacherId;
       }
 

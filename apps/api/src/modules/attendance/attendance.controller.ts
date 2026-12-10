@@ -46,7 +46,7 @@ export class AttendanceController {
       const isPrivileged =
         userRole === 'HEAD_TEACHER' ||
         userRole === 'DEPUTY_HEAD' ||
-        (userRole !== 'SECRETARY' && req.user?.permissions?.includes('attendance:manage'));
+        (!['SECRETARY', 'BURSAR'].includes(userRole ?? '') && req.user?.permissions?.includes('attendance:manage'));
 
       if (!isPrivileged) {
         // Verify user is assigned as Class Teacher for this class or active standing-in teacher

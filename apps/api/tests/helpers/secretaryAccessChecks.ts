@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { auditLogs, eq, officialLetters, roles, students, users } from '@school/shared';
+import { auditLogs, classes, eq, officialLetters, roles, students, users, userSubjects, subjects } from '@school/shared';
 import { db } from '../../src/config/db.js';
 import { env } from '../../src/config/env.js';
 import { initializeSecretarySchema } from '../../src/config/secretaryMigration.js';
+import { StaffService } from '../../src/modules/staff/staff.service.js';
+import { InvitationsService } from '../../src/modules/staff/invitations.service.js';
+import { EmailService } from '../../src/services/email.service.js';
+import { AllocationsService } from '../../src/modules/allocations/allocations.service.js';
+import { TeacherService } from '../../src/modules/teacher/teacher.service.js';
 
 export async function secretaryAccessChecks({ port, suffix, headId, classId, className, guardianId, guardianIdentity }: {
   port: number; suffix: string; headId: string; classId: string; className: string; guardianId: string; guardianIdentity: string;
@@ -114,4 +119,52 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   assert.equal((await request(head, policyPath, 'PUT', { version: 3, selections: {} })).status, 200);
   assert.equal((await request(staff, `/official-letters/${finalized.id}/print`)).status, 403);
   assert.equal((await request(staff, '/admissions/students', 'POST', admission('REVOKED'))).status, 403);
+
+  const [teacherRole] = await db.insert(roles).values({ name: 'TEACHER' }).onConflictDoNothing().returning();
+  const teacherRoleId = teacherRole?.id ?? (await db.select().from(roles).where(eq(roles.name, 'TEACHER')))[0].id;
+  const [subject] = await db.select().from(subjects).where(eq(subjects.code, suffix));
+  const [teachingClass] = await db.insert(classes).values({
+    name: `Secretary class ${suffix}`, levelCategory: 'JUNIOR', numericOrder: 12,
+  }).returning();
+  await StaffService.updateStaff(secretary.id, { tscNumber: `TSC-${suffix}`, subjectIds: [subject.id] });
+  const originalAllocation = await AllocationsService.assignSubjectTeacher(teachingClass.id, subject.id, secretary.id);
+  assert.ok(originalAllocation);
+  const secretaryActor = { id: secretary.id, roleName: 'SECRETARY' } as Parameters<typeof TeacherService.assertClassAccess>[0];
+  await assert.rejects(() => TeacherService.assertClassAccess(secretaryActor, teachingClass.id), /access denied/);
+  await AllocationsService.assignClassTeacher(teachingClass.id, secretary.id);
+  await TeacherService.assertClassAccess(secretaryActor, teachingClass.id);
+  assert.equal((await request(head, `/staff/${secretary.id}`, 'PUT', { roleId: teacherRoleId })).status, 200);
+  const [formerSecretary] = await db.select().from(users).where(eq(users.id, secretary.id));
+  assert.equal(formerSecretary.roleId, teacherRoleId);
+  assert.equal(formerSecretary.tscNumber, `TSC-${suffix}`);
+  assert.equal((await db.select().from(userSubjects).where(eq(userSubjects.userId, secretary.id))).length, 1);
+  assert.equal((await request(staff, '/secretary-access/mine')).status, 401);
+  await TeacherService.assertClassAccess({ ...secretaryActor, roleName: 'TEACHER' }, teachingClass.id);
+
+  const send = EmailService.sendInvitationEmail;
+  let link = '';
+  EmailService.sendInvitationEmail = async (_email, _name, _role, url) => { link = url; return true; };
+  try {
+    const invitationData = (prefix: string) => ({
+      firstName: prefix, lastName: 'Office', email: `${prefix}-${suffix}@example.test`,
+      phoneNumber: prefix + suffix, nationalId: prefix + suffix, roleId: role.id,
+      subjectIds: [subject.id], tscNumber: `Reg-${prefix}-${suffix}`,
+    });
+    const outcomes = await Promise.allSettled(['first', 'second'].map((prefix) =>
+      InvitationsService.createInvitation(invitationData(prefix), headId, 'http://127.0.0.1:5173')));
+    assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
+    const success = outcomes.find((outcome) => outcome.status === 'fulfilled')!;
+    const rejected = outcomes.find((outcome) => outcome.status === 'rejected')!;
+    assert.match(rejected.reason.message, /Cancel that invitation/);
+    const invite = success.value.invitation;
+    const accepted = await InvitationsService.acceptInvitation(invite.email, new URL(link).searchParams.get('token')!, 'local-test-password');
+    assert.equal(accepted.roleId, role.id);
+    assert.equal((await db.select().from(userSubjects).where(eq(userSubjects.userId, accepted.id))).length, 1);
+    await assert.rejects(
+      () => InvitationsService.createInvitation(invitationData('third'), headId, 'http://127.0.0.1:5173'),
+      /Revoke their role/,
+    );
+  } finally {
+    EmailService.sendInvitationEmail = send;
+  }
 }

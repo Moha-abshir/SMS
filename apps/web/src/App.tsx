@@ -232,7 +232,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-register"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassRegisterView />
               </RoleGuard>
             }
@@ -240,7 +240,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/my-learners"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassLearnersView />
               </RoleGuard>
             }
@@ -248,7 +248,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-performance"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassPerformanceView />
               </RoleGuard>
             }
@@ -256,7 +256,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-performance/:classId"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassPerformanceView />
               </RoleGuard>
             }
@@ -272,7 +272,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/subject-performance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'TEACHER']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'TEACHER', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <SubjectPerformanceView />
               </RoleGuard>
             }
@@ -299,7 +299,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/timetable"
             element={
-              <RoleGuard allowedRoles={['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <TimetableManagementView user={currentUser} />
               </RoleGuard>
             }
@@ -323,7 +323,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/marks-entry"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <MarksheetEntryView />
               </RoleGuard>
             }
@@ -331,7 +331,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-exam-progress"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassExamProgressView />
               </RoleGuard>
             }
@@ -340,7 +340,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/cat-performance"
             element={
-              <RoleGuard allowedRoles={['DOS', 'TEACHER']} user={currentUser}>
+              <RoleGuard allowedRoles={['DOS', 'TEACHER', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <CatPerformanceView />
               </RoleGuard>
             }

@@ -1,3 +1,4 @@
+import { sql } from '@school/shared';
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
 import {
@@ -101,7 +102,7 @@ export class TimetableService {
         and(
           eq(users.isActive, true),
           isNull(users.deletedAt),
-          inArray(roles.name, ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'])
+          sql`(${roles.name} IN ('TEACHER','CLASS_TEACHER','SUBJECT_TEACHER','HEAD_TEACHER','DEPUTY_HEAD','DEPUTY_HEAD_TEACHER','DOS') OR EXISTS (SELECT 1 FROM user_subjects WHERE user_id = ${users.id}) OR EXISTS (SELECT 1 FROM classes WHERE class_teacher_id = ${users.id} AND deleted_at IS NULL))`
         )
       )
       .orderBy(asc(users.firstName), asc(users.lastName));

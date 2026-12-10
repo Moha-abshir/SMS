@@ -87,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
   const userRole = String(user?.roleName || user?.role || 'TEACHER');
   const secretary = useSecretaryOffice()?.data;
   const availableOfficeActivities = secretary?.activities.filter(({ id }) => secretary.selections[id]) ?? [];
+  const officeTeacher = userRole === 'BURSAR' || userRole === 'SECRETARY';
   const isDeputy =
     userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
 
@@ -132,6 +133,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       'DEPUTY_HEAD',
       'DEPUTY_HEAD_TEACHER',
       'DOS',
+      'BURSAR',
+      'SECRETARY',
     ].includes(userRole);
     if (!canHaveTeacherWorkstation) {
       return;
@@ -227,7 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/timetable',
       label: isDeputy ? 'School Timetable' : 'My Timetable',
       group: 'Academics',
-      roles: ['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER'],
+      roles: ['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/inventory',
@@ -258,6 +261,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD',
         'DEPUTY_HEAD_TEACHER',
         'DOS',
+        'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -271,6 +276,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD',
         'DEPUTY_HEAD_TEACHER',
         'DOS',
+        'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -284,13 +291,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD',
         'DEPUTY_HEAD_TEACHER',
         'DOS',
+        'BURSAR',
+        'SECRETARY',
       ],
     },
     {
       path: '/cat-performance',
       label: 'CAT Performance',
       group: 'Academics',
-      roles: ['DOS', 'TEACHER'],
+      roles: ['DOS', 'TEACHER', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/exams',
@@ -314,7 +323,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/marks-entry',
       label: 'Marksheet Entry',
       group: 'Academics',
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS'],
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/class-performance',
@@ -327,6 +336,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD',
         'DEPUTY_HEAD_TEACHER',
         'DOS',
+        'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -345,6 +356,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD_TEACHER',
         'DOS',
         'TEACHER',
+        'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -429,8 +442,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       return false;
     }
 
-    // 3. Specific contextual rules for TEACHER role
-    if (userRole === 'TEACHER') {
+    if (officeTeacher && ['/timetable', '/marks-entry'].includes(item.path) &&
+        !isClassTeacher && !hasSubjectAllocations) return false;
+    if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations) return false;
+
+    // 3. Assignment-based teaching links
+    if (userRole === 'TEACHER' || officeTeacher) {
       if (
         item.path === '/cat-performance' &&
         !isClassTeacher &&

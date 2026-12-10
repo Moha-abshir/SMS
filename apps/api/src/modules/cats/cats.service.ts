@@ -1,3 +1,4 @@
+import { isAssignedTeachingRole } from '@school/shared';
 import { catPerformanceScope } from './catPerformanceScope.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
@@ -48,7 +49,7 @@ export class CatsService {
   static async assertAccess(actor: Pick<AuthenticatedUser, 'id' | 'roleName'>, classId: string, subjectId?: string, reader: Pick<typeof db, 'select'> = db) {
     if (['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName)) return;
     const denied = () => Object.assign(new Error('CAT access denied for this class and subject'), { status: 403 });
-    if (actor.roleName !== 'TEACHER') throw denied();
+    if (!isAssignedTeachingRole(actor.roleName)) throw denied();
     const [cls] = await reader.select().from(classes).where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
     if (!cls) throw denied();
     const effective = await LeaveRequestsService.isEffectiveClassTeacher(actor.id, classId, reader);
@@ -443,7 +444,7 @@ export class CatsService {
     if (!cat) {
       throw new Error('CAT assessment not found or has been deleted.');
     }
-    if (actor.roleName === 'TEACHER') {
+    if (isAssignedTeachingRole(actor.roleName)) {
       const scope = await catPerformanceScope(actor);
       if (!scope.allows(cat.classId, cat.subjectId)) throw Object.assign(new Error('CAT access denied: results are outside your assigned classes and subjects.'), { status: 403 });
     } else {
