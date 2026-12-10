@@ -1671,6 +1671,38 @@ test('Head Teacher cannot open Finance and Reporting pages and keeps fee navigat
     await context.close();
   }
 });
+test('Staff invitations show occupied office seats and keep teaching subjects visible', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 390);
+  try {
+    const roles = [
+      { id: 'secretary', name: 'SECRETARY' },
+      { id: 'bursar', name: 'BURSAR' },
+      { id: 'dos', name: 'DOS' },
+    ];
+    await page.route('**/api/staff/roles', route => route.fulfill({ json: { success: true, data: roles } }));
+    await page.route('**/api/staff', route => route.fulfill({ json: { success: true, data: [
+      { id: 'existing', firstName: 'Grace', lastName: 'Office', roleName: 'SECRETARY', roleId: 'secretary', isActive: true },
+    ] } }));
+    await page.route('**/api/subjects', route => route.fulfill({ json: { success: true, data: [
+      { id: 'math', name: 'Math', code: 'MATH', levelCategory: 'JUNIOR' },
+    ] } }));
+    await page.goto(origin + '/staff');
+    await page.getByRole('button', { name: 'Invite Staff', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invite New Staff' });
+    await dialog.getByRole('button', { name: '-- Select a role --', exact: true }).click();
+    const occupied = dialog.getByRole('button', { name: /Secretary.*Revoke their role first/ });
+    await occupied.waitFor();
+    assert.equal(await occupied.isDisabled(), true);
+    await dialog.getByRole('button', { name: 'Bursar', exact: true }).click();
+    await dialog.getByText('Subjects Qualified to Teach', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Bursar', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Director of Studies', exact: true }).click();
+    await dialog.getByText('Subjects Qualified to Teach', { exact: true }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
 test('Head Teacher manages the single Secretary and their assigned workflows on mobile', async () => {
   const office = await workspace('HEAD_TEACHER', 390);
   const assistant = await workspace('SECRETARY', 390);

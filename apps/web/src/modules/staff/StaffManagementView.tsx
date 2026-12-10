@@ -9,6 +9,7 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { EmploymentContractModal } from './EmploymentContractModal';
 import { SubjectManagementModal } from './SubjectManagementModal';
 import { TeachingSubjectPicker } from './TeachingSubjectPicker';
+import { leadershipSeat, requiresTeacherRegistration } from '@school/shared/types';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
 export const StaffManagementView: React.FC = () => {
@@ -98,12 +99,26 @@ export const StaffManagementView: React.FC = () => {
     fetchStaff();
   }, []);
 
-  const isTeachingRole = (roleId: string) => {
-    const r = roles.find(role => role.id === roleId);
-    if (!r) return true;
-    const name = r.name.toUpperCase();
-    return ['TEACHER', 'SUBJECT_TEACHER', 'CLASS_TEACHER', 'HOD', 'DEPUTY_HEAD', 'HEAD_TEACHER'].some(roleName => name.includes(roleName));
-  };
+  const currentRole = roles.find((role) => role.id === formData.roleId);
+  const teacherRole = roles.find((role) => role.name === 'TEACHER');
+
+  function roleConflict(roleName: string, except?: string) {
+    const seat = leadershipSeat(roleName);
+    if (!seat) return undefined;
+    const holder = staff.find((person) => person.id !== except && leadershipSeat(person.roleName) === seat && !person.isInvitation);
+    if (holder) return `Revoke their role first. Held by ${holder.firstName} ${holder.lastName}.`;
+    const pending = staff.find((person) => leadershipSeat(person.roleName) === seat && person.isInvitation &&
+      person.invitationStatus === 'PENDING' && (!person.expiresAt || Date.parse(person.expiresAt) > Date.now()));
+    if (pending) return `Cancel the pending invitation for ${pending.firstName} ${pending.lastName} first.`;
+    return undefined;
+  }
+
+  function roleOptions(editing = false) {
+    return roles.map((role) => {
+      const conflict = editing && role.id === selectedStaff?.roleId ? undefined : roleConflict(role.name, editing ? selectedStaff?.id : undefined);
+      return { value: role.id, label: leadershipSeat(role.name) ?? role.name.replace(/_/g, ' '), sublabel: conflict, disabled: Boolean(conflict) };
+    });
+  }
 
   const toggleSubjectSelection = (subjectId: string) => {
     setSelectedSubjectIds(prev => 
@@ -119,7 +134,7 @@ export const StaffManagementView: React.FC = () => {
       const payload = { 
         ...formData,
         salaryPaymentDay: formData.salaryPaymentDay ? parseInt(formData.salaryPaymentDay) : null,
-        subjectIds: isTeachingRole(formData.roleId) ? selectedSubjectIds : []
+        subjectIds: selectedSubjectIds
       };
       
       const res = await apiClient.post('/api/staff/invitations', payload);
@@ -142,7 +157,7 @@ export const StaffManagementView: React.FC = () => {
     try {
       const payload = {
         ...formData,
-        subjectIds: isTeachingRole(formData.roleId) ? selectedSubjectIds : []
+        subjectIds: selectedSubjectIds
       };
       await apiClient.put(`/api/staff/${selectedStaff.id}`, payload);
       toast.success('Staff details updated');
@@ -277,7 +292,7 @@ export const StaffManagementView: React.FC = () => {
     setFormData({ 
       firstName: '', middleName: '', lastName: '', 
       email: '', phoneNumber: '', nationalId: '', address: '', tscNumber: '',
-      roleId: roles.length > 0 ? roles[0].id : '', 
+      roleId: '',
       salaryAmount: '', salaryPaymentDay: '' 
     });
   };
@@ -888,26 +903,21 @@ export const StaffManagementView: React.FC = () => {
                 onChange={(val) => setFormData({ ...formData, roleId: val })}
                 placeholder="-- Select a role --"
                 searchPlaceholder="Search role..."
-                options={roles.map((r) => ({
-                  value: r.id,
-                  label: r.name.replace(/_/g, ' '),
-                }))}
+                options={roleOptions()}
               />
             </div>
             <div className="flex flex-col justify-end">
-              <label className="block text-xs font-bold text-slate-500 mb-1">TSC Number <span className="font-normal text-slate-400 text-[11px]">(Required for Teachers)</span></label>
-              <input type="text" value={formData.tscNumber} onChange={e => setFormData({...formData, tscNumber: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
+              <label className="block text-xs font-bold text-slate-500 mb-1">TSC Number <span className="font-normal text-slate-400 text-[11px]">(Required with teaching qualifications)</span></label>
+              <input type="text" required={requiresTeacherRegistration(currentRole?.name) || selectedSubjectIds.length > 0} value={formData.tscNumber} onChange={e => setFormData({...formData, tscNumber: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
             </div>
           </div>
 
-          {isTeachingRole(formData.roleId) && (
-            <TeachingSubjectPicker
+          <TeachingSubjectPicker
               subjects={subjects}
               selectedSubjectIds={selectedSubjectIds}
               onToggleSubject={toggleSubjectSelection}
               onClearAll={() => setSelectedSubjectIds([])}
             />
-          )}
 
           <div className="pb-2 pt-4 border-b border-slate-200">
             <h3 className="text-sm font-bold text-slate-800">Financial Details</h3>
@@ -1004,10 +1014,7 @@ export const StaffManagementView: React.FC = () => {
                 onChange={(val) => setFormData({ ...formData, roleId: val })}
                 placeholder="-- Select a role --"
                 searchPlaceholder="Search role..."
-                options={roles.map((r) => ({
-                  value: r.id,
-                  label: r.name.replace(/_/g, ' '),
-                }))}
+                options={roleOptions(true)}
               />
             </div>
             <div className="flex flex-col justify-end">
@@ -1016,14 +1023,17 @@ export const StaffManagementView: React.FC = () => {
             </div>
           </div>
 
-          {isTeachingRole(formData.roleId) && (
-            <TeachingSubjectPicker
+                    {teacherRole && selectedStaff?.roleName !== 'HEAD_TEACHER' && leadershipSeat(selectedStaff?.roleName) && currentRole?.id !== teacherRole.id && (
+            <button type="button" className="workspace-button-secondary" onClick={() => setFormData({ ...formData, roleId: teacherRole.id })}>
+              Revoke office role and keep as Teacher
+            </button>
+          )}
+          <TeachingSubjectPicker
               subjects={subjects}
               selectedSubjectIds={selectedSubjectIds}
               onToggleSubject={toggleSubjectSelection}
               onClearAll={() => setSelectedSubjectIds([])}
             />
-          )}
 
           <div className="pb-2 pt-4 border-b border-slate-200 dark:border-[#162b4d]">
             <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Financial Details</h3>
