@@ -1710,6 +1710,48 @@ test('Staff invitations show occupied office seats and keep teaching subjects vi
   }
 });
 
+test('staff invitation recovers a saved record after the response is aborted', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 1366);
+  const invite = {
+    id: 'invite-1', firstName: 'Grace', lastName: 'Office', email: 'grace@example.test',
+    roleName: 'SECRETARY', roleId: 'secretary', isInvitation: true,
+    invitationStatus: 'PENDING', emailDeliveryStatus: 'UNCONFIRMED',
+  };
+  let submissions = 0;
+  try {
+    await page.route('**/api/staff/roles', route => route.fulfill({ json: { success: true, data: [
+      { id: invite.roleId, name: invite.roleName },
+    ] } }));
+    await page.route('**/api/staff', route => route.fulfill({
+      json: { success: true, data: submissions ? [invite] : [] },
+    }));
+    await page.route('**/api/staff/invitations', async route => {
+      assert.equal(route.request().method(), 'POST');
+      assert.equal(route.request().postDataJSON().email, invite.email);
+      submissions++;
+      await route.abort('aborted');
+    });
+
+    await page.goto(origin + '/staff');
+    await page.getByRole('button', { name: 'Invite Staff', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Invite New Staff' });
+    const field = label => dialog.getByText(label, { exact: true }).locator('..').getByRole('textbox');
+    await field('First Name *').fill(invite.firstName);
+    await field('Last Name *').fill(invite.lastName);
+    await field('National ID / Passport *').fill('12345678');
+    await field('Phone Number *').fill('0712345678');
+    await field('Email Address * (For Invitation)').fill(invite.email);
+    await dialog.getByRole('button', { name: '-- Select a role --' }).click();
+    await dialog.getByRole('button', { name: 'Secretary', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Send Invitation', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByText('Email unconfirmed', { exact: true }).filter({ visible: true }).waitFor();
+    assert.equal(submissions, 1);
+  } finally {
+    await context.close();
+  }
+});
+
 test('Head Teacher manages the single Secretary and their assigned workflows on mobile', async () => {
   const office = await workspace('HEAD_TEACHER', 390);
   const assistant = await workspace('SECRETARY', 390);

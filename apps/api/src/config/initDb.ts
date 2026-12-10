@@ -11,6 +11,7 @@ export async function initializeDatabaseTables() {
   await db.execute(sql`ALTER TABLE "examinations" ADD COLUMN IF NOT EXISTS "schedule_config" jsonb`);
   await db.execute(sql`ALTER TABLE "students" ALTER COLUMN "assessment_number" DROP NOT NULL`);
   await db.execute(sql`ALTER TABLE "mark_submissions" ADD COLUMN IF NOT EXISTS "forwarded_to_deputy_at" timestamptz`);
+  await db.execute(sql`ALTER TABLE "invitations" ADD COLUMN IF NOT EXISTS "email_delivery_status" varchar(20)`);
   await initializeFinanceSchema();
   await initializeBursarSchema();
   await initializeSecretarySchema();

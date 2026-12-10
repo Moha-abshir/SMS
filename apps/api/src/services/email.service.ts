@@ -26,7 +26,7 @@ export class EmailService {
     toName: string;
     subject: string;
     htmlContent: string;
-  }): Promise<boolean> {
+  }, fallbackAfterBrevo = true): Promise<boolean> {
     // 1. If Brevo API Key is configured, use Brevo HTTP API
     if (env.BREVO_API_KEY) {
       try {
@@ -49,11 +49,12 @@ export class EmailService {
         if (response.ok) {
           return true;
         }
-        const errorText = await response.text();
-        console.error(`[Brevo API Error] Status ${response.status}:`, errorText);
+        console.error(`[Brevo API Error] Status ${response.status}`);
       } catch (error) {
         console.error('[Brevo Error] Failed to send email via Brevo:', error);
       }
+      // A timed-out invitation may already have been accepted by Brevo.
+      if (!fallbackAfterBrevo) return false;
     }
 
     // 2. Otherwise / fallback: Send via local SMTP (Mailpit at localhost:1025)
@@ -115,7 +116,7 @@ export class EmailService {
           </div>
         </div>
       `,
-    });
+    }, false);
   }
 
   static async sendPasswordResetEmail(toEmail: string, recipientName: string, resetUrl: string, expiryMinutes: number): Promise<boolean> {

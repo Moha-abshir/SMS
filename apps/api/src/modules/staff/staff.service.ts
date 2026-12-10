@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import { db } from '../../config/db.js';
 import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull, secretaryActivitySettings } from '@school/shared';
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges, LeadershipSeatError } from './leadershipSeats.js';
+import { invitationDeliveryStatus } from './invitations.service.js';
 import { invalidateUserSessionCache } from '../../middleware/auth.js';
 
 let cachedRoles: { id: string; name: string }[] | null = null;
@@ -65,6 +66,8 @@ export class StaffService {
           roleId: invitations.roleId,
           roleName: roles.name,
           invitationStatus: invitations.status,
+          emailDeliveryStatus: invitations.emailDeliveryStatus,
+          updatedAt: invitations.updatedAt,
           expiresAt: invitations.expiresAt,
           createdAt: invitations.createdAt,
         })
@@ -142,6 +145,7 @@ export class StaffService {
           ...i,
           isInvitation: true,
           invitationStatus: isExpired ? 'EXPIRED' : i.invitationStatus,
+          emailDeliveryStatus: invitationDeliveryStatus(i),
           qualifiedSubjects: invSubMap.get(i.id) || [],
           assignedSubjects: invSubMap.get(i.id) || [],
           classTeacherFor: [],

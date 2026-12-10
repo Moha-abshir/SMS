@@ -4,12 +4,22 @@ import { db } from '../../config/db.js';
 import { users, invitations, roles, invitationSubjects, userSubjects, eq, or, and, ne, inArray, desc, isNull, requiresTeacherRegistration } from '@school/shared';
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges } from './leadershipSeats.js';
 import { EmailService } from '../../services/email.service.js';
+import { logServerError } from '../../utils/publicError.js';
+
+type Invitation = typeof invitations.$inferSelect;
+
+export function invitationDeliveryStatus(invitation: Pick<Invitation, 'emailDeliveryStatus' | 'updatedAt'>) {
+  if (invitation.emailDeliveryStatus === 'SENDING' && Date.now() - invitation.updatedAt.getTime() >= 60_000)
+    return 'UNCONFIRMED';
+  return invitation.emailDeliveryStatus;
+}
 
 export type InvitationErrorCode =
   | 'INVITATION_NOT_FOUND'
   | 'INVITATION_INVALID'
   | 'INVITATION_EXPIRED'
   | 'INVITATION_CANCELLED'
+  | 'INVITATION_SENDING'
   | 'INVITATION_ACCEPTED';
 
 export class InvitationError extends Error {
@@ -139,7 +149,8 @@ export class InvitationsService {
         invitedBy: invitedById,
         invitationTokenHash: tokenHash,
         expiresAt,
-        status: 'PENDING'
+        status: 'PENDING',
+        emailDeliveryStatus: 'SENDING',
       }).returning();
 
       // 5.1 Insert assigned subjects if provided
@@ -154,67 +165,69 @@ export class InvitationsService {
       return newInvitation;
     });
 
-    // 6. Send Email
-    const inviteUrl = `${frontendUrl}/accept-invitation?email=${encodeURIComponent(newInvitation.email)}&token=${rawToken}`;
-    const emailSent = await EmailService.sendInvitationEmail(
-      newInvitation.email,
-      newInvitation.firstName,
-      roleRecord.name,
-      inviteUrl,
-      formatKenyanDateTime(expiresAt)
-    );
-
-    return { invitation: newInvitation, emailSent };
+    const emailSent = await this.dispatchInvitation(newInvitation, roleRecord.name, frontendUrl, rawToken);
+    return { invitation: { ...newInvitation, emailDeliveryStatus: emailSent ? 'SENT' : 'UNCONFIRMED' }, emailSent };
   }
 
   /**
    * Resends an invitation (generates new token, strictly 60 minutes expiry)
    */
   static async resendInvitation(invitationId: string, frontendUrl: string) {
-    const inv = await db.query.invitations.findFirst({
-      where: eq(invitations.id, invitationId)
-    });
-
-    if (!inv) throw new InvitationError('INVITATION_NOT_FOUND', 'Invitation not found');
-    if (inv.status === 'ACCEPTED') throw new InvitationError('INVITATION_ACCEPTED', 'Invitation has already been accepted');
-    if (inv.status === 'CANCELLED') throw new InvitationError('INVITATION_CANCELLED', 'Cannot resend a cancelled invitation');
-
-    // Manually fetch role if 'with' fails
-    const roleRecord = await db.query.roles.findFirst({ where: eq(roles.id, inv.roleId) });
-
     const rawToken = this.generateToken();
     const tokenHash = await this.hashToken(rawToken);
-    
-    // Strictly 60 minutes from now
-    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
-
-    await db.transaction(async (tx) => {
+    const { invitation, roleName } = await db.transaction(async (tx) => {
       await lockStaffRoleChanges(tx);
       const [current] = await tx.select().from(invitations).where(eq(invitations.id, invitationId)).for('update');
-      if (!current || !['PENDING', 'EXPIRED'].includes(current.status))
-        throw new InvitationError('INVITATION_INVALID', 'This invitation can no longer be resent.');
+      if (!current) throw new InvitationError('INVITATION_NOT_FOUND', 'Invitation not found');
+      if (current.status === 'ACCEPTED') throw new InvitationError('INVITATION_ACCEPTED', 'Invitation has already been accepted');
+      if (current.status === 'CANCELLED') throw new InvitationError('INVITATION_CANCELLED', 'Cannot resend a cancelled invitation');
+      if (invitationDeliveryStatus(current) === 'SENDING')
+        throw new InvitationError('INVITATION_SENDING', 'The current email attempt is still running. Refresh Invitations before resending.');
+      const [roleRecord] = await tx.select({ id: roles.id, name: roles.name }).from(roles)
+        .where(and(eq(roles.id, current.roleId), isNull(roles.deletedAt)));
       if (!roleRecord) throw new InvitationError('INVITATION_INVALID', 'The invitation role no longer exists.');
       await assertLeadershipSeatAvailable(tx, roleRecord, { invitationId });
-      await tx.update(invitations)
+      const now = new Date();
+      const [invitation] = await tx.update(invitations)
         .set({
           invitationTokenHash: tokenHash,
-          expiresAt,
+          expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
           status: 'PENDING',
-          updatedAt: new Date()
+          emailDeliveryStatus: 'SENDING',
+          updatedAt: now,
         })
-        .where(eq(invitations.id, invitationId));
+        .where(eq(invitations.id, invitationId)).returning();
+      return { invitation, roleName: roleRecord.name };
     });
 
-    const inviteUrl = `${frontendUrl}/accept-invitation?email=${encodeURIComponent(inv.email)}&token=${rawToken}`;
-    const emailSent = await EmailService.sendInvitationEmail(
-      inv.email,
-      inv.firstName,
-      roleRecord?.name || 'Staff Member',
-      inviteUrl,
-      formatKenyanDateTime(expiresAt)
-    );
-
+    const emailSent = await this.dispatchInvitation(invitation, roleName, frontendUrl, rawToken);
     return { success: true, emailSent };
+  }
+
+  private static async dispatchInvitation(invitation: Invitation, roleName: string, frontendUrl: string, rawToken: string) {
+    const inviteUrl = `${frontendUrl}/accept-invitation?email=${encodeURIComponent(invitation.email)}&token=${rawToken}`;
+    let sent = false;
+    try {
+      sent = await EmailService.sendInvitationEmail(
+        invitation.email, invitation.firstName, roleName, inviteUrl, formatKenyanDateTime(invitation.expiresAt),
+      );
+    } catch (error) {
+      logServerError('Invitation email attempt failed', error);
+    }
+
+    try {
+      // A late result must not overwrite a newer attempt or an accepted/cancelled invitation.
+      await db.update(invitations).set({
+        emailDeliveryStatus: sent ? 'SENT' : 'UNCONFIRMED',
+        updatedAt: new Date(),
+      }).where(and(
+        eq(invitations.id, invitation.id), eq(invitations.invitationTokenHash, invitation.invitationTokenHash),
+        eq(invitations.status, 'PENDING'),
+      ));
+    } catch (error) {
+      logServerError('Unable to save invitation email outcome', error);
+    }
+    return sent;
   }
 
   /**

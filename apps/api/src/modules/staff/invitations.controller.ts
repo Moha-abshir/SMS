@@ -11,10 +11,11 @@ export class InvitationsController {
       const invitedById = (req as any).user?.id || '00000000-0000-0000-0000-000000000000';
       
       const result = await InvitationsService.createInvitation(req.body, invitedById, frontendUrl);
+      const { invitationTokenHash, ...invitation } = result.invitation;
       res.status(201).json({ 
         success: true, 
-        message: 'Invitation sent successfully', 
-        data: result.invitation,
+        message: result.emailSent ? 'Invitation email sent' : 'Invitation saved. Email could not be confirmed.',
+        data: invitation,
         emailSent: result.emailSent 
       });
     } catch (error: any) {
@@ -30,11 +31,13 @@ export class InvitationsController {
       const result = await InvitationsService.resendInvitation(req.params.id, frontendUrl);
       res.json({ 
         success: true, 
-        message: 'Invitation resent successfully (valid for 60 minutes)', 
+        message: result.emailSent ? 'Invitation email resent' : 'Invitation saved. Email could not be confirmed.',
         emailSent: result.emailSent 
       });
     } catch (error: any) {
       if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
+      if (error instanceof InvitationError && error.code === 'INVITATION_SENDING')
+        return res.status(409).json({ success: false, code: error.code, message: error.message });
       logServerError('Error resending invitation:', error);
       res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to resend invitation') });
     }

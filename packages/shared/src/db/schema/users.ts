@@ -94,6 +94,7 @@ export const invitations = pgTable('invitations', {
   acceptedAt: timestamp('accepted_at', { withTimezone: true, mode: 'date' }),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true, mode: 'date' }),
   status: varchar('status', { length: 50 }).default('PENDING').notNull(), // PENDING, ACCEPTED, EXPIRED, CANCELLED
+  emailDeliveryStatus: varchar('email_delivery_status', { length: 20 }).$type<'SENDING' | 'SENT' | 'UNCONFIRMED'>(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
 }, (table) => [

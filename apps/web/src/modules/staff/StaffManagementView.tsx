@@ -99,6 +99,17 @@ export const StaffManagementView: React.FC = () => {
     fetchStaff();
   }, []);
 
+  async function refreshInvitationHistory() {
+    try {
+      const { data } = await apiClient.get('/api/staff');
+      if (!Array.isArray(data.data)) return null;
+      setStaff(data.data);
+      return data.data as any[];
+    } catch {
+      return null;
+    }
+  }
+
   const currentRole = roles.find((role) => role.id === formData.roleId);
   const teacherRole = roles.find((role) => role.name === 'TEACHER');
 
@@ -139,12 +150,28 @@ export const StaffManagementView: React.FC = () => {
       
       const res = await apiClient.post('/api/staff/invitations', payload);
       
-      toast.success(res.data.emailSent ? 'Invitation sent successfully!' : 'Invitation created, but failed to send email. Check API key.', { autoClose: false });
+      if (res.data.emailSent) toast.success('Invitation email sent.');
+      else toast.warning('Invitation saved. The email could not be confirmed. Use Resend Invitation in Pending Invitations to try again.');
       setShowInviteModal(false);
+      setActiveTab('INVITATIONS');
       resetForm();
-      await fetchStaff();
+      if (!await refreshInvitationHistory()) toast.error('Could not refresh Pending Invitations.');
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to send invitation');
+      if (!error.response || error.response.status >= 500) {
+        const records = await refreshInvitationHistory();
+        const saved = records?.find((record) => record.isInvitation && record.invitationStatus === 'PENDING' &&
+          record.roleId === formData.roleId && record.email?.toLowerCase() === formData.email.trim().toLowerCase());
+        if (saved) {
+          toast.info('The invitation was saved. Check its email status in Pending Invitations.');
+          setShowInviteModal(false);
+          setActiveTab('INVITATIONS');
+          resetForm();
+        } else {
+          toast.warning('The invitation outcome is unknown. Check Pending Invitations before trying again.');
+        }
+      } else {
+        toast.error(error.response.data?.message || 'Failed to create invitation');
+      }
     } finally {
       setSubmittingInvite(false);
     }
@@ -248,10 +275,12 @@ export const StaffManagementView: React.FC = () => {
     setResendingInviteId(invitationId);
     try {
       const res = await apiClient.post(`/api/staff/invitations/${invitationId}/resend`);
-      toast.success(res.data.emailSent ? 'Invitation resent successfully!' : 'Invitation resent, but email failed to send.');
-      await fetchStaff();
+      if (res.data.emailSent) toast.success('Invitation email resent.');
+      else toast.warning('Invitation saved. The email could not be confirmed.');
+      if (!await refreshInvitationHistory()) toast.error('Could not refresh Pending Invitations.');
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to resend invitation');
+      toast.error(error.response?.data?.message || 'Could not confirm the resend. Check the invitation’s email status.');
+      await refreshInvitationHistory();
     } finally {
       setResendingInviteId(null);
     }
@@ -411,7 +440,9 @@ export const StaffManagementView: React.FC = () => {
         case 'PENDING':
           return (
             <span className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 w-max bg-sky-100/60 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-              <MailWarning className="w-3.5 h-3.5" /> Pending Invitation
+              <MailWarning className="w-3.5 h-3.5" /> {s.emailDeliveryStatus === 'SENT' ? 'Email sent' :
+                s.emailDeliveryStatus === 'SENDING' ? 'Sending email…' :
+                s.emailDeliveryStatus === 'UNCONFIRMED' ? 'Email unconfirmed' : 'Pending invitation'}
             </span>
           );
         case 'EXPIRED':
@@ -682,6 +713,14 @@ export const StaffManagementView: React.FC = () => {
           Showing {displayedList.length} staff records
         </div>
       </div>
+
+      {activeTab === 'INVITATIONS' && (
+        <button type="button" className="workspace-button-secondary gap-2" onClick={async () => {
+          if (!await refreshInvitationHistory()) toast.error('Could not refresh Pending Invitations.');
+        }}>
+          <RefreshCw className="size-4" aria-hidden="true" /> Refresh invitations
+        </button>
+      )}
 
       {/* Zero Trust Alert Banner when on Deactivated Tab */}
       {activeTab === 'DEACTIVATED' && (

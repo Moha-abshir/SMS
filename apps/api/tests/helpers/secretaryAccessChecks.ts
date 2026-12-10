@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { auditLogs, classes, eq, officialLetters, roles, students, users, userSubjects, subjects } from '@school/shared';
+import { auditLogs, classes, eq, invitations, officialLetters, roles, students, users, userSubjects, subjects } from '@school/shared';
 import { db } from '../../src/config/db.js';
 import { env } from '../../src/config/env.js';
 import { initializeSecretarySchema } from '../../src/config/secretaryMigration.js';
@@ -143,7 +143,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
 
   const send = EmailService.sendInvitationEmail;
   let link = '';
-  EmailService.sendInvitationEmail = async (_email, _name, _role, url) => { link = url; return true; };
+  EmailService.sendInvitationEmail = async () => false;
   try {
     const invitationData = (prefix: string) => ({
       firstName: prefix, lastName: 'Office', email: `${prefix}-${suffix}@example.test`,
@@ -157,6 +157,18 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     const rejected = outcomes.find((outcome) => outcome.status === 'rejected')!;
     assert.match(rejected.reason.message, /Cancel that invitation/);
     const invite = success.value.invitation;
+    assert.equal(success.value.emailSent, false);
+    const pendingInvitations = (await (await request(head, '/staff')).json()).data;
+    assert.equal(pendingInvitations.find((row: { id: string }) => row.id === invite.id)?.emailDeliveryStatus, 'UNCONFIRMED');
+
+    EmailService.sendInvitationEmail = async (_email, _name, _role, url) => { link = url; return true; };
+    const resent = await InvitationsService.resendInvitation(invite.id, 'http://127.0.0.1:5173');
+    assert.equal(resent.emailSent, true);
+    const savedInvitations = await db.select().from(invitations).where(eq(invitations.email, invite.email));
+    assert.deepEqual(savedInvitations.map(({ id, emailDeliveryStatus }) => ({ id, emailDeliveryStatus })), [
+      { id: invite.id, emailDeliveryStatus: 'SENT' },
+    ]);
+
     const accepted = await InvitationsService.acceptInvitation(invite.email, new URL(link).searchParams.get('token')!, 'local-test-password');
     assert.equal(accepted.roleId, role.id);
     assert.equal((await db.select().from(userSubjects).where(eq(userSubjects.userId, accepted.id))).length, 1);
