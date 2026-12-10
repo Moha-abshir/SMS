@@ -3,6 +3,7 @@ import { Request, Response } from 'express';
 import { LeadershipSeatError } from './leadershipSeats.js';
 import { InvitationsService, InvitationError } from './invitations.service.js';
 import { resolveFrontendUrl } from '../../config/env.js';
+import { InvalidSalaryPaymentDayError } from './salaryPaymentDay.js';
 
 export class InvitationsController {
   static async createInvitation(req: Request, res: Response) {
@@ -20,6 +21,7 @@ export class InvitationsController {
       });
     } catch (error: any) {
       if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
+      if (error instanceof InvalidSalaryPaymentDayError) return res.status(400).json({ success: false, message: error.message });
       logServerError('Error creating invitation:', error);
       res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to create invitation') });
     }

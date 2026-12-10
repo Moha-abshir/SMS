@@ -4,6 +4,7 @@ import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, u
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges, LeadershipSeatError } from './leadershipSeats.js';
 import { invitationDeliveryStatus } from './invitations.service.js';
 import { invalidateUserSessionCache } from '../../middleware/auth.js';
+import { parseSalaryPaymentDay } from './salaryPaymentDay.js';
 
 let cachedRoles: { id: string; name: string }[] | null = null;
 let rolesCachedAt = 0;
@@ -168,7 +169,7 @@ export class StaffService {
       roleId: data.roleId,
       tokenVersion: sql`CASE WHEN ${users.roleId} <> ${data.roleId || sql`${users.roleId}`} OR ${users.email} <> ${data.email?.toLowerCase() || sql`${users.email}`} THEN ${users.tokenVersion} + 1 ELSE ${users.tokenVersion} END`,
       salaryAmount: data.salaryAmount === undefined ? undefined : data.salaryAmount ? data.salaryAmount.toString() : null,
-      salaryPaymentDay: data.salaryPaymentDay === undefined ? undefined : data.salaryPaymentDay ? parseInt(data.salaryPaymentDay) : null,
+      salaryPaymentDay: parseSalaryPaymentDay(data.salaryPaymentDay),
       dateOfEmployment: data.dateOfEmployment === undefined ? undefined : data.dateOfEmployment ? new Date(data.dateOfEmployment) : null,
       updatedAt: new Date(),
     };

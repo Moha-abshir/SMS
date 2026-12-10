@@ -1734,6 +1734,7 @@ test('staff invitation recovers a saved record after the response is aborted', a
       assert.equal(payload.email, invite.email);
       assert.equal(payload.tscNumber, '');
       assert.deepEqual(payload.subjectIds, ['math']);
+      assert.equal(payload.salaryPaymentDay, 31);
       submissions++;
       await route.abort('aborted');
     });
@@ -1752,6 +1753,11 @@ test('staff invitation recovers a saved record after the response is aborted', a
     await dialog.getByRole('button', { name: /Math/ }).click();
     const tscNumber = dialog.getByLabel('TSC Number (Optional, recommended for teachers)', { exact: true });
     assert.equal(await tscNumber.inputValue(), '');
+    const paymentDay = dialog.getByRole('combobox', { name: 'Payment Day (1–31)' });
+    assert.deepEqual(await paymentDay.locator('option').evaluateAll(options => options.map(option => option.value)), [
+      '', ...Array.from({ length: 31 }, (_, index) => String(index + 1)),
+    ]);
+    await paymentDay.selectOption('31');
     await dialog.getByRole('button', { name: 'Send Invitation', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
     await page.getByText('Email unconfirmed', { exact: true }).filter({ visible: true }).waitFor();

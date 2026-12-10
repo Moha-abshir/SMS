@@ -12,6 +12,21 @@ import { TeachingSubjectPicker } from './TeachingSubjectPicker';
 import { leadershipSeat } from '@school/shared/types';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
+const paymentDays = Array.from({ length: 31 }, (_, index) => String(index + 1));
+
+function SalaryPaymentDayField({ id, value, onChange }: { id: string; value: string; onChange: (day: string) => void }) {
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Payment Day (1–31)</label>
+      <select id={id} value={value} onChange={event => onChange(event.target.value)} className="w-full bg-white dark:bg-[#081224] border border-sky-200 dark:border-[#162b4d] rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-sky-500 outline-none transition-colors">
+        <option value="">Choose a day (optional)</option>
+        {value && !paymentDays.includes(value) && <option value={value} disabled>Invalid day ({value})</option>}
+        {paymentDays.map(day => <option key={day} value={day}>{day}</option>)}
+      </select>
+    </div>
+  );
+}
+
 export const StaffManagementView: React.FC = () => {
   const [staff, setStaff] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
@@ -144,7 +159,7 @@ export const StaffManagementView: React.FC = () => {
     try {
       const payload = { 
         ...formData,
-        salaryPaymentDay: formData.salaryPaymentDay ? parseInt(formData.salaryPaymentDay) : null,
+        salaryPaymentDay: formData.salaryPaymentDay ? Number(formData.salaryPaymentDay) : null,
         subjectIds: selectedSubjectIds
       };
       
@@ -967,10 +982,7 @@ export const StaffManagementView: React.FC = () => {
               <label className="block text-xs font-bold text-slate-500 mb-1">Salary Amount (KSH)</label>
               <input type="number" value={formData.salaryAmount} onChange={e => setFormData({...formData, salaryAmount: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-500 mb-1">Payment Day (1-31)</label>
-              <input type="number" min="1" max="31" value={formData.salaryPaymentDay} onChange={e => setFormData({...formData, salaryPaymentDay: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
-            </div>
+            <SalaryPaymentDayField id="invite-payment-day" value={formData.salaryPaymentDay} onChange={salaryPaymentDay => setFormData({ ...formData, salaryPaymentDay })} />
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 sm:gap-3 pt-3 sm:pt-4 mt-4 sm:mt-6 border-t border-slate-200 sticky bottom-0 bg-white">
@@ -1083,10 +1095,7 @@ export const StaffManagementView: React.FC = () => {
               <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Salary Amount (KSH)</label>
               <input type="number" value={formData.salaryAmount} onChange={e => setFormData({...formData, salaryAmount: e.target.value})} className="w-full bg-white dark:bg-[#081224] border border-sky-200 dark:border-[#162b4d] rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-sky-500 outline-none transition-colors" />
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Payment Day (1-31)</label>
-              <input type="number" min="1" max="31" value={formData.salaryPaymentDay} onChange={e => setFormData({...formData, salaryPaymentDay: e.target.value})} className="w-full bg-white dark:bg-[#081224] border border-sky-200 dark:border-[#162b4d] rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-sky-500 outline-none transition-colors" />
-            </div>
+            <SalaryPaymentDayField id="edit-payment-day" value={formData.salaryPaymentDay} onChange={salaryPaymentDay => setFormData({ ...formData, salaryPaymentDay })} />
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 sm:gap-3 pt-3 sm:pt-4 border-t border-slate-200 dark:border-[#162b4d] sticky bottom-0 bg-white/95 dark:bg-[#091326]/95 mt-4">

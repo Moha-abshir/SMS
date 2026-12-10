@@ -5,6 +5,7 @@ import { users, invitations, roles, invitationSubjects, userSubjects, eq, or, an
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges } from './leadershipSeats.js';
 import { EmailService } from '../../services/email.service.js';
 import { logServerError } from '../../utils/publicError.js';
+import { parseSalaryPaymentDay } from './salaryPaymentDay.js';
 
 type Invitation = typeof invitations.$inferSelect;
 
@@ -113,6 +114,7 @@ export class InvitationsService {
    * Creates a new staff invitation
    */
   static async createInvitation(data: any, invitedById: string, frontendUrl: string) {
+    const salaryPaymentDay = parseSalaryPaymentDay(data.salaryPaymentDay);
     const [roleRecord] = await db.select({ id: roles.id, name: roles.name }).from(roles)
       .where(and(eq(roles.id, data.roleId), isNull(roles.deletedAt))).limit(1);
     if (!roleRecord) throw new Error('Invalid Role ID');
@@ -137,7 +139,7 @@ export class InvitationsService {
         tscNumber: tscNumber ?? null,
         address: data.address || null,
         salaryAmount: data.salaryAmount ? data.salaryAmount.toString() : null,
-        salaryPaymentDay: data.salaryPaymentDay || null,
+        salaryPaymentDay: salaryPaymentDay ?? null,
         roleId: data.roleId,
         invitedBy: invitedById,
         invitationTokenHash: tokenHash,

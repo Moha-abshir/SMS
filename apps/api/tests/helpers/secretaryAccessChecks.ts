@@ -148,8 +148,14 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     const invitationData = (prefix: string) => ({
       firstName: prefix, lastName: 'Office', email: `${prefix}-${suffix}@example.test`,
       phoneNumber: prefix + suffix, nationalId: prefix + suffix, roleId: role.id,
-      subjectIds: [subject.id], tscNumber: ' ',
+      subjectIds: [subject.id], tscNumber: ' ', salaryPaymentDay: 31,
     });
+    const invalidInvitation = await request(head, '/staff/invitations', 'POST', {
+      ...invitationData('invalid'), salaryPaymentDay: 32,
+    });
+    assert.equal(invalidInvitation.status, 400);
+    assert.match((await invalidInvitation.json()).message, /whole number from 1 to 31/);
+
     const outcomes = await Promise.allSettled(['first', 'second'].map((prefix) =>
       InvitationsService.createInvitation(invitationData(prefix), headId, 'http://127.0.0.1:5173')));
     assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
@@ -173,7 +179,17 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     const accepted = await InvitationsService.acceptInvitation(invite.email, new URL(link).searchParams.get('token')!, 'local-test-password');
     assert.equal(accepted.roleId, role.id);
     assert.equal(accepted.tscNumber, null);
+    assert.equal(accepted.salaryPaymentDay, 31);
     assert.equal((await db.select().from(userSubjects).where(eq(userSubjects.userId, accepted.id))).length, 1);
+    const staffPath = `/staff/${accepted.id}`;
+    const updated = await request(head, staffPath, 'PUT', { salaryPaymentDay: '1' });
+    assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).data.salaryPaymentDay, 1);
+    for (const invalidDay of [0, 32, '1.5', '20abc']) {
+      const response = await request(head, staffPath, 'PUT', { salaryPaymentDay: invalidDay });
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).message, /whole number from 1 to 31/);
+    }
     await assert.rejects(
       () => InvitationsService.createInvitation(invitationData('third'), headId, 'http://127.0.0.1:5173'),
       /Revoke their role/,
