@@ -379,6 +379,18 @@ test(
         .from(s.examinations)
         .where(s.eq(s.examinations.id, next.id));
       assert.equal(configured.scheduleConfig?.dailyStartTime, '08:00');
+      const [subjectTeacher] = await db
+        .insert(s.users)
+        .values({
+          email: `subject-${suffix}@example.test`,
+          passwordHash: 'fixture-only',
+          firstName: 'Subject',
+          lastName: 'Teacher',
+          nationalId: `s${suffix}`,
+          phoneNumber: `s${suffix}`,
+          roleId: role.id,
+        })
+        .returning();
       await assert.rejects(
         () =>
           CatPerformanceService.getPerformance(
@@ -390,10 +402,10 @@ test(
       await assert.rejects(
         () =>
           CatPerformanceService.getPerformance(
-            { id: user.id, roleName: 'BURSAR' },
+            { id: subjectTeacher.id, roleName: 'BURSAR' },
             { termId: term.id },
           ),
-        /available to the DoS/,
+        /active teaching assignment/,
       );
       const [guardian] = await db
         .insert(s.guardians)
@@ -434,14 +446,14 @@ test(
           );
         const address = server.address() as { port: number };
         const url = `http://127.0.0.1:${address.port}/api/cats/performance?termId=${term.id}&classId=${classes[0].id}`;
-        const token = (roleName: string) =>
+        const token = (roleName: string, staff = user) =>
           jwt.sign(
             {
-              id: user.id,
-              email: user.email,
+              id: staff.id,
+              email: staff.email,
               roleId: role.id,
               roleName,
-              tokenVersion: user.tokenVersion,
+              tokenVersion: staff.tokenVersion,
               permissions: [],
             },
             env.JWT_SECRET,
@@ -462,25 +474,32 @@ test(
           assert.equal(hidden.status, 403);
           await hidden.json();
         }
-        for (const roleName of [
-          'HEAD_TEACHER',
-          'DEPUTY_HEAD',
-          'BURSAR',
-          'SECRETARY',
-        ]) {
+        for (const [roleName, staff] of [
+          ['HEAD_TEACHER', user],
+          ['DEPUTY_HEAD', user],
+          ['BURSAR', subjectTeacher],
+          ['SECRETARY', subjectTeacher],
+        ] as const) {
           const response = await fetch(url, {
-            headers: { Authorization: `Bearer ${token(roleName)}` },
+            headers: { Authorization: `Bearer ${token(roleName, staff)}` },
           });
           assert.equal(response.status, 403);
           await response.json();
         }
-        const response = await fetch(url, {
-          headers: { Authorization: `Bearer ${token('DOS')}` },
-        });
-        assert.equal(response.status, 200);
-        const result = (await response.json()) as any;
-        assert.equal(result.data.summary.mean, 0);
-        assert.equal(result.data.supportLearners[0].studentId, learner.id);
+        for (const [roleName, scope] of [
+          ['DOS', 'SCHOOL'],
+          ['BURSAR', 'CLASS_TEACHER'],
+          ['SECRETARY', 'CLASS_TEACHER'],
+        ] as const) {
+          const response = await fetch(url, {
+            headers: { Authorization: `Bearer ${token(roleName)}` },
+          });
+          assert.equal(response.status, 200);
+          const { data } = (await response.json()) as any;
+          assert.equal(data.scope, scope);
+          assert.equal(data.summary.mean, 0);
+          assert.equal(data.supportLearners[0].studentId, learner.id);
+        }
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
@@ -530,18 +549,6 @@ test(
         subjectView.grades.map((row) => row.id),
         [classes[0].id],
       );
-      const [subjectTeacher] = await db
-        .insert(s.users)
-        .values({
-          email: `subject-${suffix}@example.test`,
-          passwordHash: 'fixture-only',
-          firstName: 'Subject',
-          lastName: 'Teacher',
-          nationalId: `s${suffix}`,
-          phoneNumber: `s${suffix}`,
-          roleId: role.id,
-        })
-        .returning();
       const [otherSubject] = await db
         .insert(s.subjects)
         .values({
