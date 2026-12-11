@@ -13,7 +13,7 @@ const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').
 const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
 import { AppLayout } from './components/AppLayout';
 import { RoleGuard } from './components/RoleGuard';
-import { SecretaryActivityGate, admissionActivities } from './modules/secretary/SecretaryOfficeContext';
+import { SecretaryActivityGate } from './modules/secretary/SecretaryOfficeContext';
 const SecretaryAccessView = lazy(() => import('./modules/secretary/SecretaryAccessView').then(module => ({ default: module.SecretaryAccessView })));
 const SecretaryOverview = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
 const StaffAttendancePlaceholder = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.StaffAttendancePlaceholder })));
@@ -198,7 +198,7 @@ const AppContent: React.FC = () => {
             element={
               <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
                 {isSecretary
-                  ? <SecretaryActivityGate activities={admissionActivities}>{(access) => <StudentAdmissionView secretaryAccess={access} />}</SecretaryActivityGate>
+                  ? <SecretaryActivityGate>{(access) => <StudentAdmissionView secretaryAccess={access} />}</SecretaryActivityGate>
                   : <StudentAdmissionView />}
               </RoleGuard>
             }

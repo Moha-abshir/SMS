@@ -1883,7 +1883,7 @@ test('employment contract uses a continuous opening paragraph in preview and pri
   }
 });
 
-test('Secretary portal explains empty access and keeps planned attendance off the sidebar', async () => {
+test('Secretary portal always opens Admissions and explains every restricted action', async () => {
   const { context, page } = await workspace('SECRETARY', 1366);
   const officeRequests = [];
   try {
@@ -1898,13 +1898,27 @@ test('Secretary portal explains empty access and keeps planned attendance off th
     });
     await page.goto(origin + '/staff-attendance');
     await page.getByRole('link', { name: 'Back to overview', exact: true }).click();
-    await page.getByRole('heading', { name: 'No office access assigned' }).waitFor();
-    await page.getByText(/enabling View learner rosters/).waitFor();
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     assert.equal(await nav.getByRole('link', { name: 'Staff Attendance' }).count(), 0);
-    assert.equal(await page.getByRole('link', { name: 'Admissions & Learners' }).count(), 0);
-    await page.getByRole('link', { name: 'Staff Attendance', exact: true }).click();
-    await page.getByRole('heading', { name: 'Future development', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Admissions & Learners', exact: true }).waitFor();
+    await nav.getByRole('link', { name: 'Admissions', exact: true }).click();
+    const actions = page.getByRole('region', { name: 'Admissions activities' });
+    for (const [name, message] of [
+      ['Class Roster', 'You are not allowed to view learner rosters.'],
+      ['New Learner Admission', 'You are not allowed to submit individual admissions.'],
+      ['Bulk CSV Import', 'You are not allowed to submit admissions by CSV.'],
+      ['My Submissions', 'You are not allowed to view admission submissions.'],
+      ['Approve or Reject Admissions', 'Only the Head Teacher can approve or reject admissions.'],
+    ]) {
+      await actions.getByRole('button', { name, exact: true }).click();
+      const denial = page.getByRole('dialog', { name: 'Head Teacher permission required' });
+      await denial.getByRole('alert').getByText(message, { exact: true }).waitFor();
+      await denial.getByRole('button', { name: 'Close', exact: true }).click();
+      await denial.waitFor({ state: 'hidden' });
+    }
+    await page.goto(origin + '/admissions?tab=submissions', { waitUntil: 'commit' });
+    await page.getByRole('heading', { name: 'Admissions & Learners', exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: 'My admission submissions' }).count(), 0);
     assert.deepEqual(officeRequests, []);
   } finally {
     await context.close();
@@ -1994,12 +2008,15 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
     assert.equal(await office.page.getByRole('checkbox', { name: 'Allow View learner rosters' }).isChecked(), true);
     assert.equal(await automatic.isDisabled(), true);
     await allow.check();
-    await automatic.check();
+    assert.equal(await automatic.isChecked(), false);
+    await office.page.getByRole('checkbox', { name: 'Allow Submit admissions by CSV' }).check();
     await office.page.getByRole('checkbox', { name: 'Allow Print and reprint finalized letters' }).check();
     assert.equal(await office.page.getByText('Send schoolwide parent announcements', { exact: true }).count(), 0);
     await office.page.getByRole('button', { name: 'Save activities' }).click();
     await office.page.getByText('Secretary activities saved.').waitFor();
-    assert.deepEqual(policy.selections, { 'admissions.view': 'direct', 'admissions.submit': 'automatic', 'letters.print': 'direct' });
+    assert.deepEqual(policy.selections, {
+      'admissions.view': 'direct', 'admissions.submit': 'review', 'admissions.import': 'review', 'letters.print': 'direct',
+    });
     await office.page.getByText('Grace Office', { exact: true }).waitFor();
     assert.equal(await office.page.getByRole('combobox', { name: 'Secretary' }).count(), 0);
     assert.ok(await office.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -2007,12 +2024,17 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
     await assistant.page.route('**/api/official-letters', route => route.fulfill({ json: { success: true, data: [] } }));
     await assistant.page.goto(origin + '/overview');
     await assistant.page.getByRole('heading', { name: 'Secretary Overview' }).waitFor();
-    await assistant.page.getByText('Automatically approved', { exact: true }).waitFor();
+    await assistant.page.getByText('Head Teacher review', { exact: true }).first().waitFor();
     await assistant.page.getByRole('link', { name: 'Admissions & Learners', exact: true }).click();
+    await assistant.page.getByRole('button', { name: 'Bulk CSV Import', exact: true, description: 'Head Teacher reviews submissions' }).click();
+    const importDialog = assistant.page.getByRole('dialog', { name: 'Bulk CSV Learner & Guardian Import' });
+    await importDialog.getByRole('button', { name: 'Submit for Head Teacher approval', exact: true }).waitFor();
+    await importDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+    await importDialog.waitFor({ state: 'hidden' });
     await assistant.page.getByRole('button', { name: 'New Learner Admission' }).click();
-    await assistant.page.getByRole('button', { name: 'Complete Student Admission' }).waitFor();
+    await assistant.page.getByRole('button', { name: 'Submit for Head Teacher approval' }).waitFor();
     assert.equal(await assistant.page.getByRole('button', { name: 'Pending Approvals' }).count(), 0);
-    assert.equal(await assistant.page.getByRole('button', { name: 'CSV Template' }).count(), 0);
+    assert.equal(await assistant.page.getByRole('button', { name: 'CSV Template' }).count(), 1);
     await assistant.page.goto(origin + '/letters');
     await assistant.page.getByText('No finalized letters are available.').waitFor();
     assert.equal(await assistant.page.getByRole('button', { name: 'Generate New Letter' }).count(), 0);

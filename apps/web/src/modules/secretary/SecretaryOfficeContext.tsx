@@ -19,7 +19,7 @@ export function useSecretaryOffice() {
 export const admissionActivities = ['admissions.view', 'admissions.submit', 'admissions.import'] as const;
 
 export function SecretaryActivityGate({ activities, children }: {
-  activities: readonly SecretaryActivityId[];
+  activities?: readonly SecretaryActivityId[];
   children: (selections: SecretarySelections) => ReactNode;
 }) {
   const office = useSecretaryOffice();
@@ -31,7 +31,7 @@ export function SecretaryActivityGate({ activities, children }: {
     </div>
   );
   const selections: SecretarySelections = office?.data?.selections ?? {};
-  if (office?.data?.activities.some(({ id }) => activities.includes(id) && selections[id])) return <>{children(selections)}</>;
+  if (!activities || office?.data?.activities.some(({ id }) => activities.includes(id) && selections[id])) return <>{children(selections)}</>;
   return (
     <div className="workspace-panel space-y-3">
       <h1 className="text-base font-semibold">Activity unavailable</h1>

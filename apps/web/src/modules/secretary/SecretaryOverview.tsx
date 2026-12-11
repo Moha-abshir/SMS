@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarCheck, ClipboardList, FileText, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarCheck, ClipboardList, FileText, Users, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -50,44 +50,37 @@ export function SecretaryOverview() {
       {office?.error && <RequestError message={office.error} onRetry={office.refresh} />}
       {office?.data && (
         <>
-          {!admissions.length && !letters && (
-            <section className="workspace-panel flex items-start gap-3">
-              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold">No office access assigned</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">The Head Teacher can restore read-only Admissions access under Secretary Activities by enabling View learner rosters.</p>
-              </div>
-            </section>
-          )}
           <div className="grid gap-3 sm:grid-cols-2">
+            <OfficeCard to="/admissions" label="Admissions & Learners" icon={Users}>
+              {admissions.length > 0 ? (
+                <dl className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {admissions.map(({ id, mode }) => (
+                    <div key={id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2 text-xs">
+                      <dt>{admissionLabels[id]}</dt>
+                      <dd className="font-medium text-slate-600 dark:text-slate-400">{accessLabels[mode]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="text-sm text-slate-600 dark:text-slate-400">Explore Admissions activities and see which permissions they require.</p>
+              )}
+            </OfficeCard>
             {admissions.length > 0 && (
-              <>
-                <OfficeCard to="/admissions" label="Admissions & Learners" icon={Users}>
-                  <dl className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {admissions.map(({ id, mode }) => (
-                      <div key={id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2 text-xs">
-                        <dt>{admissionLabels[id]}</dt>
-                        <dd className="font-medium text-slate-600 dark:text-slate-400">{accessLabels[mode]}</dd>
+              <OfficeCard to="/admissions?tab=submissions" label="My Submissions" icon={ClipboardList}>
+                {submissions.loading && <ContentSkeleton layout="cards" rows={1} />}
+                {submissions.error && <RequestError message={submissions.error} onRetry={submissions.refresh} />}
+                {submissions.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Your admission decisions will appear here after you submit an application.</p>}
+                {submissions.data && submissions.data.length > 0 && (
+                  <dl className="grid grid-cols-3 gap-2">
+                    {submissionStatuses.map(({ id, label, color }) => (
+                      <div key={id} className="rounded-lg bg-slate-50 p-2 dark:bg-slate-900/60">
+                        <dt className="text-xs text-slate-600 dark:text-slate-400">{label}</dt>
+                        <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>{counts[id]}</dd>
                       </div>
                     ))}
                   </dl>
-                </OfficeCard>
-                <OfficeCard to="/admissions?tab=submissions" label="My Submissions" icon={ClipboardList}>
-                  {submissions.loading && <ContentSkeleton layout="cards" rows={1} />}
-                  {submissions.error && <RequestError message={submissions.error} onRetry={submissions.refresh} />}
-                  {submissions.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Your admission decisions will appear here after you submit an application.</p>}
-                  {submissions.data && submissions.data.length > 0 && (
-                    <dl className="grid grid-cols-3 gap-2">
-                      {submissionStatuses.map(({ id, label, color }) => (
-                        <div key={id} className="rounded-lg bg-slate-50 p-2 dark:bg-slate-900/60">
-                          <dt className="text-xs text-slate-600 dark:text-slate-400">{label}</dt>
-                          <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>{counts[id]}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </OfficeCard>
-              </>
+                )}
+              </OfficeCard>
             )}
             {letters && (
               <OfficeCard to="/letters" label="Print official letters" icon={FileText}>

@@ -12,7 +12,7 @@ import {
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
 import { isSelfContainedClass } from '@school/shared/types';
-import { admissionActivities, useSecretaryOffice } from '../modules/secretary/SecretaryOfficeContext';
+import { useSecretaryOffice } from '../modules/secretary/SecretaryOfficeContext';
 
 const navigationGroups = [
   'Students',
@@ -200,8 +200,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     },
     {
       path: '/admissions',
-      label: 'Admissions & Students',
-      group: 'Students',
+      label: userRole === 'SECRETARY' ? 'Admissions' : 'Admissions & Students',
+      group: userRole === 'SECRETARY' ? undefined : 'Students',
       roles: ['HEAD_TEACHER', 'SECRETARY'],
     },
     {
@@ -417,7 +417,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
   const navItems = allNavItems.filter((item) => {
     if (userRole === 'SECRETARY') {
       if (item.path === '/letters' && !availableOfficeActivities.some(({ id }) => id === 'letters.print')) return false;
-      if (item.path === '/admissions' && !availableOfficeActivities.some(({ id }) => admissionActivities.some((activity) => activity === id))) return false;
     }
     // 1. Role-based check
     if (item.roles) {
