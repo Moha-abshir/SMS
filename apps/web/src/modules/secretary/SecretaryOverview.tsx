@@ -55,7 +55,7 @@ export function SecretaryOverview() {
               <ShieldCheck className="mt-0.5 size-5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
               <div className="space-y-1">
                 <h2 className="text-sm font-semibold">No office access assigned</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">Ask the Head Teacher to enable the work you need under Secretary Activities. Your workspaces will appear here when access is granted.</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">The Head Teacher can restore read-only Admissions access under Secretary Activities by enabling View learner rosters.</p>
               </div>
             </section>
           )}

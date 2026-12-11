@@ -1899,6 +1899,7 @@ test('Secretary portal explains empty access and keeps planned attendance off th
     await page.goto(origin + '/staff-attendance');
     await page.getByRole('link', { name: 'Back to overview', exact: true }).click();
     await page.getByRole('heading', { name: 'No office access assigned' }).waitFor();
+    await page.getByText(/enabling View learner rosters/).waitFor();
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     assert.equal(await nav.getByRole('link', { name: 'Staff Attendance' }).count(), 0);
     assert.equal(await page.getByRole('link', { name: 'Admissions & Learners' }).count(), 0);

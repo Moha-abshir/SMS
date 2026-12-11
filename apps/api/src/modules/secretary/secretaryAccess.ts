@@ -14,7 +14,11 @@ const activeSecretary = and(
   eq(users.isActive, true),
   isNull(users.deletedAt),
 );
-const defaultSecretarySelections: SecretarySelections = { 'admissions.view': 'direct' };
+const rosterActivity = 'admissions.view';
+
+function canViewAdmissionsRoster(grants: SecretaryActivityGrants | null) {
+  return grants?.admissionsRosterRevoked !== true;
+}
 
 export class SecretaryAccessError extends Error {
   constructor(message: string, readonly status: 403 | 404 | 409) {
@@ -47,11 +51,13 @@ async function readGrants(userId: string, reader: Pick<typeof db, 'select'> = db
 }
 
 function presentSettings(settings: { version: number | null; grants: SecretaryActivityGrants | null }) {
-  const selections: SecretarySelections = settings.version === null ? { ...defaultSecretarySelections } : {};
+  const selections: SecretarySelections = {};
   for (const activity of secretaryActivities) {
+    if (activity.id === rosterActivity) continue;
     const grant = settings.grants?.[activity.id];
     if (grant) selections[activity.id] = grant.mode;
   }
+  if (canViewAdmissionsRoster(settings.grants)) selections[rosterActivity] = 'direct';
   return { version: settings.version ?? 0, selections };
 }
 
@@ -83,6 +89,7 @@ export async function saveSecretarySettings(
       if (mode !== before.selections[activity.id]) changed = true;
       if (mode) grants[activity.id] = previous?.mode === mode ? previous : { mode, grantedById: actorId };
     }
+    if (!selections[rosterActivity]) grants.admissionsRosterRevoked = true;
     if (!changed) return before;
 
     const version = before.version + 1;
@@ -116,7 +123,7 @@ export function secretaryOnlyActivities(...activityIds: SecretaryActivityId[]): 
     try {
       const settings = await readGrants(req.user!.id);
       if (!settings || !activityIds.some((id) =>
-        grantFor(id, settings) || (settings.version === null && defaultSecretarySelections[id]))) {
+        id === rosterActivity ? canViewAdmissionsRoster(settings.grants) : grantFor(id, settings))) {
         const message = activityIds.length === 1
           ? secretaryActivityDenial(activityIds[0])
           : 'You are not allowed to access this workspace.';

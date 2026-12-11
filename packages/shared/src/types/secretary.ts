@@ -32,7 +32,7 @@ export type SecretarySelections = Partial<Record<SecretaryActivityId, SecretaryA
 export type SecretaryActivityGrants = Partial<Record<SecretaryActivityId, {
   mode: SecretaryActivityMode;
   grantedById: string;
-}>>;
+}>> & { admissionsRosterRevoked?: true };
 
 export function secretaryActivityDenial(activityId: SecretaryActivityId) {
   const activity = secretaryActivities.find(({ id }) => id === activityId);

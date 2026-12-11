@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { auditLogs, classes, eq, invitations, officialLetters, roles, students, users, userSubjects, subjects } from '@school/shared';
+import { auditLogs, classes, eq, invitations, officialLetters, roles, secretaryActivitySettings, students, users, userSubjects, subjects } from '@school/shared';
 import { db } from '../../src/config/db.js';
 import { env } from '../../src/config/env.js';
 import { initializeSecretarySchema } from '../../src/config/secretaryMigration.js';
@@ -40,6 +40,11 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
 
   const defaults = await (await request(staff, '/secretary-access/mine')).json();
   assert.deepEqual(defaults.data.selections, { 'admissions.view': 'direct' });
+  // A previously saved empty policy still gets the read-only default.
+  await db.insert(secretaryActivitySettings).values({ userId: secretary.id, version: 1, grants: {} });
+  await initializeSecretarySchema();
+  const legacy = await (await request(staff, '/secretary-access/mine')).json();
+  assert.deepEqual(legacy.data, { ...defaults.data, version: 1 });
   assert.equal((await request(staff, '/admissions/students')).status, 200);
   const deniedAdmission = await request(staff, '/admissions/students', 'POST', admission('OFF'));
   assert.equal(deniedAdmission.status, 403);
@@ -47,6 +52,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   const deniedImport = await request(staff, '/admissions/bulk-import', 'POST', []);
   assert.equal(deniedImport.status, 403);
   assert.equal((await deniedImport.json()).message, 'You are not allowed to submit admissions by CSV.');
+  await db.delete(secretaryActivitySettings).where(eq(secretaryActivitySettings.userId, secretary.id));
   assert.equal((await request(staff, '/admissions/guardians/search?q=test')).status, 403);
   assert.equal((await request(staff, '/dashboard/head-teacher')).status, 403);
   assert.equal((await request(staff, '/official-letters')).status, 403);
@@ -73,6 +79,13 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   const directory = (await (await request(head, '/secretary-access')).json()).data;
   assert.equal(directory.secretary.id, secretary.id);
   assert.equal((await request(head, `/staff/${headId}`, 'PUT', { roleId: role.id })).status, 409);
+  assert.equal((await request(staff, '/admissions/students')).status, 403);
+  // Simulate a revocation written before the explicit marker existed.
+  const [revocation] = await db.select().from(secretaryActivitySettings).where(eq(secretaryActivitySettings.userId, secretary.id));
+  assert.equal(revocation.grants.admissionsRosterRevoked, true);
+  const { admissionsRosterRevoked, ...legacyGrants } = revocation.grants;
+  await db.update(secretaryActivitySettings).set({ grants: legacyGrants }).where(eq(secretaryActivitySettings.userId, secretary.id));
+  await initializeSecretarySchema();
   assert.equal((await request(staff, '/admissions/students')).status, 403);
 
   const pending = await request(staff, '/admissions/students', 'POST', admission('MANUAL'));
