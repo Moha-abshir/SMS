@@ -48,7 +48,7 @@ interface GuardianItem {
   address?: string;
 }
 
-interface AdmissionSubmission {
+export interface AdmissionSubmission {
   id: string;
   firstName: string;
   middleName: string | null;

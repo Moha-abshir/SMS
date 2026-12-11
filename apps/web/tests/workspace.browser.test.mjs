@@ -1927,6 +1927,12 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     await page.route('**/api/admissions/guardians/search?*', route => route.fulfill({
       json: { success: true, data: [guardian] },
     }));
+    await page.route('**/api/admissions/my-submissions', route => route.fulfill({
+      json: { success: true, data: [{
+        id: 'pending-1', firstName: 'Amina', lastName: 'Review', className: gradeThree.name,
+        admissionDate: '2026-12-10', status: 'PENDING', rejectionReason: null,
+      }] },
+    }));
     await page.route('**/api/official-letters', route => route.fulfill({
       json: { success: true, data: [letter] },
     }));
@@ -1936,6 +1942,11 @@ test('Secretary can look up learners, complete an admission, and print a letter 
 
     await page.goto(origin + '/overview');
     await page.getByRole('heading', { name: 'School Office', exact: true }).waitFor();
+    const summary = page.locator('dl[aria-label="My admission summary"]');
+    await summary.getByText('Awaiting review', { exact: true }).waitFor();
+    assert.equal((await summary.getByText('Awaiting review', { exact: true }).locator('..').locator('dd').textContent()).trim(), '1');
+    await page.getByRole('region', { name: 'Recent admissions' }).getByText('Amina Review', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     const administration = nav.getByRole('button', { name: 'School Administration', exact: true });
@@ -1966,8 +1977,12 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+    await page.setViewportSize({ width: 1366, height: 844 });
     await page.goto(origin + '/overview');
-    await page.getByRole('link', { name: 'Print official letters', exact: true }).click();
+    const shortcuts = page.getByRole('region', { name: 'Office shortcuts' });
+    await shortcuts.getByRole('link', { name: /^Admissions & Learners/ }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shortcuts.getByRole('link', { name: /^Print official letters/ }).click();
     await page.getByRole('button', { name: 'Preview / Print' }).click();
     const preview = page.getByRole('dialog', { name: 'Official Letterhead Preview' });
     await preview.getByText(letter.body, { exact: true }).waitFor();
