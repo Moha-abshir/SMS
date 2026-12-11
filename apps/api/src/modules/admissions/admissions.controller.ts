@@ -1,7 +1,6 @@
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
-import { AdmissionsService } from './admissions.service.js';
-import { SecretaryAccessError } from '../secretary/secretaryAccess.js';
+import { AdmissionsService, SecretaryAdmissionAccessError } from './admissions.service.js';
 
 export class AdmissionsController {
   static async searchGuardians(req: Request, res: Response) {
@@ -38,7 +37,7 @@ export class AdmissionsController {
         message: created.status === 'ACTIVE' ? 'Student admitted successfully' : 'Student admission submitted for Head Teacher approval',
       });
     } catch (error: any) {
-      if (error instanceof SecretaryAccessError) return res.status(error.status).json({ success: false, message: error.message });
+      if (error instanceof SecretaryAdmissionAccessError) return res.status(403).json({ success: false, message: error.message });
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to admit student') });
     }
   }
@@ -57,11 +56,10 @@ export class AdmissionsController {
   static async bulkImportStudents(req: Request, res: Response) {
     try {
       const userRole = req.user?.roleName || 'HEAD_TEACHER';
-      const mode = userRole === 'SECRETARY' ? 'secretary' : userRole === 'HEAD_TEACHER';
       const result = await AdmissionsService.bulkImportStudents(
         req.body,
         req.user!.id,
-        mode
+        userRole === 'HEAD_TEACHER'
       );
       return res.status(200).json({
         success: true,
@@ -69,7 +67,6 @@ export class AdmissionsController {
         message: `${result.pendingApproval ? 'Submitted for Head Teacher approval' : 'Imported'}: ${result.insertedCount} student(s)${result.errors.length ? ` with ${result.errors.length} skipped row(s)` : ''}`,
       });
     } catch (error: any) {
-      if (error instanceof SecretaryAccessError) return res.status(error.status).json({ success: false, message: error.message });
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Bulk import failed') });
     }
   }

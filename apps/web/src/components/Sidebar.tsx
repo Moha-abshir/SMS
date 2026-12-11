@@ -12,7 +12,6 @@ import {
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
 import { isSelfContainedClass } from '@school/shared/types';
-import { useSecretaryOffice } from '../modules/secretary/SecretaryOfficeContext';
 
 const navigationGroups = [
   'Students',
@@ -87,8 +86,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
 
   const location = useLocation();
   const userRole = String(user?.roleName || user?.role || 'TEACHER');
-  const secretary = useSecretaryOffice()?.data;
-  const availableOfficeActivities = secretary?.activities.filter(({ id }) => secretary.selections[id]) ?? [];
   const officeTeacher = userRole === 'BURSAR' || userRole === 'SECRETARY';
   const isDeputy =
     userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
@@ -189,12 +186,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     {
       path: '/staff',
       label: 'Staff Management',
-      group: 'School Administration',
-      roles: ['HEAD_TEACHER'],
-    },
-    {
-      path: '/secretary-activities',
-      label: 'Secretary Activities',
       group: 'School Administration',
       roles: ['HEAD_TEACHER'],
     },
@@ -415,9 +406,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
 
   // Filter items based on logged in user role, active Class Teacher assignment, and class level
   const navItems = allNavItems.filter((item) => {
-    if (userRole === 'SECRETARY') {
-      if (item.path === '/letters' && !availableOfficeActivities.some(({ id }) => id === 'letters.print')) return false;
-    }
     // 1. Role-based check
     if (item.roles) {
       const hasRole = item.roles.some((role) => {

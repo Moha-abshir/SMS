@@ -13,8 +13,6 @@ const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').
 const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
 import { AppLayout } from './components/AppLayout';
 import { RoleGuard } from './components/RoleGuard';
-import { SecretaryActivityGate } from './modules/secretary/SecretaryOfficeContext';
-const SecretaryAccessView = lazy(() => import('./modules/secretary/SecretaryAccessView').then(module => ({ default: module.SecretaryAccessView })));
 const SecretaryOverview = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
 const StaffAttendancePlaceholder = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.StaffAttendancePlaceholder })));
 const OverviewView = lazy(() => import('./modules/dashboard/OverviewView').then(module => ({ default: module.OverviewView })));
@@ -183,11 +181,6 @@ const AppContent: React.FC = () => {
               </RoleGuard>
             }
           />
-          <Route path="/secretary-activities" element={
-            <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
-              <SecretaryAccessView />
-            </RoleGuard>
-          } />
           <Route path="/staff-attendance" element={
             <RoleGuard allowedRoles={['SECRETARY', 'HEAD_TEACHER']} user={currentUser}>
               <StaffAttendancePlaceholder />
@@ -197,9 +190,7 @@ const AppContent: React.FC = () => {
             path="/admissions"
             element={
               <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
-                {isSecretary
-                  ? <SecretaryActivityGate>{(access) => <StudentAdmissionView secretaryAccess={access} />}</SecretaryActivityGate>
-                  : <StudentAdmissionView />}
+                <StudentAdmissionView isSecretary={isSecretary} />
               </RoleGuard>
             }
           />
@@ -207,9 +198,7 @@ const AppContent: React.FC = () => {
             path="/letters"
             element={
               <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
-                {isSecretary
-                  ? <SecretaryActivityGate activities={['letters.print']}>{() => <OfficialLetterView printOnly />}</SecretaryActivityGate>
-                  : <OfficialLetterView />}
+                <OfficialLetterView printOnly={isSecretary} />
               </RoleGuard>
             }
           />

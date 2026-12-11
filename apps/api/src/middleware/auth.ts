@@ -152,7 +152,7 @@ export function authorizePermission(permissionCode: string | string[]) {
     }
 
     const defaultRolePerms = ROLE_DEFAULT_PERMISSIONS[roleName] || [];
-    // Secretary office permissions use the current per-user policy.
+    // Secretary office access is granted by the specific routes that support the role.
     const userPerms = roleName === 'SECRETARY' ? [] : [...(req.user.permissions || []), ...defaultRolePerms];
 
     if (userPerms.includes('*')) {

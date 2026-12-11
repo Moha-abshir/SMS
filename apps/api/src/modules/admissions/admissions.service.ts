@@ -1,7 +1,8 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
-import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, sql } from '@school/shared';
-import { secretaryActionGrant } from '../secretary/secretaryAccess.js';
+import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, sql, roles, users } from '@school/shared';
+
+export class SecretaryAdmissionAccessError extends Error {}
 
 export class AdmissionsService {
   static async searchGuardians(query: string) {
@@ -74,8 +75,15 @@ export class AdmissionsService {
     mode: boolean | 'secretary' = true,
   ) {
     return db.transaction(async (tx) => {
-      const grant = mode === 'secretary' ? await secretaryActionGrant(tx, admittedById, 'admissions.submit') : undefined;
-      const approvedById = grant?.mode === 'automatic' ? grant.grantedById : mode === true ? admittedById : null;
+      if (mode === 'secretary') {
+        const [account] = await tx.select({ id: users.id }).from(users)
+          .innerJoin(roles, eq(roles.id, users.roleId))
+          .where(and(eq(users.id, admittedById), eq(roles.name, 'SECRETARY'),
+            eq(users.isActive, true), isNull(users.deletedAt), isNull(roles.deletedAt)))
+          .for('update', { of: users });
+        if (!account) throw new SecretaryAdmissionAccessError('An active Secretary account is required.');
+      }
+      const approvedById = mode ? admittedById : null;
       await CurrentFeesService.lock(tx);
       const [targetClass] = await tx
         .select()
@@ -150,9 +158,9 @@ export class AdmissionsService {
         })
         .returning();
 
-      if (grant) await tx.insert(auditLogs).values({
+      if (mode === 'secretary') await tx.insert(auditLogs).values({
         actorId: admittedById, userIdentifier: admittedById, entityName: 'students', entityId: newStudent.id,
-        action: approvedById ? 'ADMISSION_AUTOMATICALLY_APPROVED' : 'ADMISSION_SUBMITTED',
+        action: 'ADMISSION_COMPLETED',
         newValues: { status: newStudent.status, approvedById, activity: 'admissions.submit' },
       });
       if (approvedById) await CurrentFeesService.apply(tx, admittedById);
@@ -215,7 +223,7 @@ export class AdmissionsService {
   static async bulkImportStudents(
     input: any,
     admittedById: string,
-    mode: boolean | 'secretary' = true,
+    activate = true,
   ) {
     let rows: any[] = [];
     if (typeof input === 'string') {
@@ -339,9 +347,8 @@ export class AdmissionsService {
     let insertedCount = 0;
     let pendingApproval = false;
     await db.transaction(async (tx) => {
-      const grant = mode === 'secretary' ? await secretaryActionGrant(tx, admittedById, 'admissions.import') : undefined;
-      const approvedById = grant?.mode === 'automatic' ? grant.grantedById : mode === true ? admittedById : null;
-      pendingApproval = !approvedById;
+      const approvedById = activate ? admittedById : null;
+      pendingApproval = !activate;
       await CurrentFeesService.lock(tx);
       const guardiansByIdentity = new Map<string, any>();
       for (const item of validRows) if (!guardiansByIdentity.has(item.guardian.idNumber)) guardiansByIdentity.set(item.guardian.idNumber, item.guardian);
@@ -353,19 +360,8 @@ export class AdmissionsService {
       const guardianIds = new Map(guardianRows.map(guardian => [guardian.idNumber, guardian.id]));
       const studentValues = validRows.map(item => ({ ...item.student, primaryGuardianId: guardianIds.get(item.guardian.idNumber)!,
         approvedById, status: approvedById ? 'ACTIVE' as const : 'PENDING' as const, createdBy: admittedById }));
-      for (let offset = 0; offset < studentValues.length; offset += 500) {
-        const batch = tx.insert(students).values(studentValues.slice(offset, offset + 500));
-        if (!grant) {
-          await batch;
-          continue;
-        }
-        const inserted = await batch.returning({ id: students.id, status: students.status });
-        await tx.insert(auditLogs).values(inserted.map(({ id, status }) => ({
-          actorId: admittedById, userIdentifier: admittedById, entityName: 'students', entityId: id,
-          action: approvedById ? 'ADMISSION_AUTOMATICALLY_APPROVED' : 'ADMISSION_SUBMITTED',
-          newValues: { status, approvedById, activity: 'admissions.import' },
-        })));
-      }
+      for (let offset = 0; offset < studentValues.length; offset += 500)
+        await tx.insert(students).values(studentValues.slice(offset, offset + 500));
       if (approvedById) await CurrentFeesService.apply(tx, admittedById);
       insertedCount = studentValues.length;
     });

@@ -28,7 +28,6 @@ import financeRoutes from './modules/finance/finance.routes.js';
 import teacherRoutes from './modules/teacher/teacher.routes.js';
 import timetableRoutes from './modules/timetable/timetable.routes.js';
 import catsRoutes from './modules/cats/cats.routes.js';
-import secretaryAccessRoutes from './modules/secretary/secretaryAccess.routes.js';
 
 const app = express();
 // Railway terminates TLS at its edge. Never trust arbitrary forwarded headers globally.
@@ -119,7 +118,6 @@ app.use('/api/bursar', bursarRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/cats', catsRoutes);
-app.use('/api/secretary-access', secretaryAccessRoutes);
 
 export default app;
 

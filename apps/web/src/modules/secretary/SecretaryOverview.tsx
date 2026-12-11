@@ -1,118 +1,27 @@
-import { ArrowRight, CalendarCheck, ClipboardList, FileText, Users, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowRight, CalendarCheck, ClipboardList, FileText, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
-import { admissionActivities, useSecretaryOffice } from './SecretaryOfficeContext';
-import { ContentSkeleton } from '../../components/ContentSkeleton';
-import { RequestError } from '../../components/RequestError';
-import { useApiResource } from '../../hooks/useApiResource';
 
-const admissionLabels = {
-  'admissions.view': 'Learner rosters',
-  'admissions.submit': 'Individual admissions',
-  'admissions.import': 'CSV imports',
-};
-
-const accessLabels = {
-  automatic: 'Automatically approved',
-  review: 'Head Teacher review',
-  direct: 'Read only',
-};
-
-const submissionStatuses = [
-  { id: 'PENDING', label: 'Awaiting review', color: 'text-amber-700 dark:text-amber-300' },
-  { id: 'APPROVED', label: 'Approved', color: 'text-emerald-700 dark:text-emerald-300' },
-  { id: 'REJECTED', label: 'Rejected', color: 'text-rose-700 dark:text-rose-300' },
-] as const;
+const officeLinks = [
+  { path: '/admissions', label: 'Admissions & Learners', icon: Users },
+  { path: '/admissions?tab=submissions', label: 'My Submissions', icon: ClipboardList },
+  { path: '/letters', label: 'Print official letters', icon: FileText },
+];
 
 export function SecretaryOverview() {
-  const office = useSecretaryOffice();
-  const selections = office?.data?.selections ?? {};
-  const activeIds = new Set(office?.data?.activities.filter(({ id, available }) => available && selections[id]).map(({ id }) => id));
-  const admissions = admissionActivities.flatMap((id) => {
-    const mode = selections[id];
-    return activeIds.has(id) && mode ? [{ id, mode }] : [];
-  });
-  const letters = activeIds.has('letters.print');
-  const submissions = useApiResource<{ status: (typeof submissionStatuses)[number]['id'] }[]>(
-    admissions.length ? '/api/admissions/my-submissions' : null,
-    Array.isArray,
-  );
-  const counts = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
-  for (const { status } of submissions.data ?? []) counts[status]++;
-
   return (
     <div className="workspace-page">
-      <WorkspaceHeader icon={FileText} title="Secretary Overview" description="Learner records, admission decisions, and school correspondence.">
-        <button type="button" className="workspace-button-secondary" disabled={office?.loading} onClick={office?.refresh}>Refresh workspace</button>
-      </WorkspaceHeader>
-      {office?.loading && <ContentSkeleton layout="cards" rows={2} />}
-      {office?.error && <RequestError message={office.error} onRetry={office.refresh} />}
-      {office?.data && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <OfficeCard to="/admissions" label="Admissions & Learners" icon={Users}>
-              {admissions.length > 0 ? (
-                <dl className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {admissions.map(({ id, mode }) => (
-                    <div key={id} className="flex flex-wrap justify-between gap-x-3 gap-y-1 py-2 text-xs">
-                      <dt>{admissionLabels[id]}</dt>
-                      <dd className="font-medium text-slate-600 dark:text-slate-400">{accessLabels[mode]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <p className="text-sm text-slate-600 dark:text-slate-400">Explore Admissions activities and see which permissions they require.</p>
-              )}
-            </OfficeCard>
-            {admissions.length > 0 && (
-              <OfficeCard to="/admissions?tab=submissions" label="My Submissions" icon={ClipboardList}>
-                {submissions.loading && <ContentSkeleton layout="cards" rows={1} />}
-                {submissions.error && <RequestError message={submissions.error} onRetry={submissions.refresh} />}
-                {submissions.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">Your admission decisions will appear here after you submit an application.</p>}
-                {submissions.data && submissions.data.length > 0 && (
-                  <dl className="grid grid-cols-3 gap-2">
-                    {submissionStatuses.map(({ id, label, color }) => (
-                      <div key={id} className="rounded-lg bg-slate-50 p-2 dark:bg-slate-900/60">
-                        <dt className="text-xs text-slate-600 dark:text-slate-400">{label}</dt>
-                        <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>{counts[id]}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </OfficeCard>
-            )}
-            {letters && (
-              <OfficeCard to="/letters" label="Print official letters" icon={FileText}>
-                <p className="text-sm text-slate-600 dark:text-slate-400">Open finalized school letters for printing.</p>
-              </OfficeCard>
-            )}
-          </div>
-        </>
-      )}
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
-        <CalendarCheck className="size-4 text-slate-500" aria-hidden="true" />
-        <Link to="/staff-attendance" className="font-medium text-slate-600 underline underline-offset-2 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-300">Staff Attendance</Link>
-        <span className="text-slate-500 dark:text-slate-400">Planned</span>
+      <WorkspaceHeader icon={FileText} title="School Office" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        {officeLinks.map(({ path, label, icon: Icon }) => (
+          <Link key={path} to={path} className="workspace-panel flex items-center gap-3 text-sm font-semibold hover:text-sky-700 dark:hover:text-sky-300">
+            <Icon className="size-5 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+            {label}
+            <ArrowRight className="ml-auto size-4 text-slate-400" aria-hidden="true" />
+          </Link>
+        ))}
       </div>
     </div>
-  );
-}
-
-function OfficeCard({ to, label, icon: Icon, children }: { to: string; label: string; icon: LucideIcon; children: ReactNode }) {
-  return (
-    <section className="workspace-panel min-w-0 space-y-3">
-      <h2 className="text-sm font-semibold">
-        <Link to={to} className="group flex items-center gap-2 rounded-md hover:text-sky-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:hover:text-sky-300">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300">
-            <Icon className="size-4" aria-hidden="true" />
-          </span>
-          {label}
-          <ArrowRight className="ml-auto size-4 shrink-0 text-slate-400 group-hover:text-sky-600" aria-hidden="true" />
-        </Link>
-      </h2>
-      {children}
-    </section>
   );
 }
 

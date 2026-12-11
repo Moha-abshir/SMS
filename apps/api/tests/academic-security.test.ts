@@ -196,8 +196,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       });
       assert.equal(privilegedInvitation.status, 403);
       await secretaryAccessChecks({
-        port, suffix, headId: outsider.id, classId: cls.id, className: cls.name,
-        guardianId: guardian.id, guardianIdentity: guardian.idNumber,
+        port, suffix, headId: outsider.id, classId: cls.id, guardianId: guardian.id,
       });
       const invalidLogin = await fetch(`http://127.0.0.1:${port}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'invalid', password: '' }) });
       assert.equal(invalidLogin.status, 400);
