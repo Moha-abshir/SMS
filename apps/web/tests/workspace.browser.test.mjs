@@ -1910,6 +1910,12 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
         guardian: { fullName: 'Parent Review' }, class: rosterClass,
       }] } });
     });
+    await assistant.page.route('**/api/admissions/my-submissions', route => route.fulfill({
+      json: { success: true, data: [{
+        id: 'l-2', firstName: 'Bilal', lastName: 'Review', className: 'Grade 3',
+        admissionDate: '2026-01-10', status: 'REJECTED', rejectionReason: 'Guardian document incomplete',
+      }] },
+    }));
     const mutationRequests = [];
     assistant.page.on('request', request => {
       if (request.url().includes('/api/admissions/') && request.method() !== 'GET') mutationRequests.push(request.url());
@@ -1930,6 +1936,8 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
       await denial.waitFor({ state: 'hidden' });
     }
     assert.deepEqual(mutationRequests, []);
+    await assistant.page.getByRole('button', { name: 'My Submissions', exact: true }).click();
+    await assistant.page.getByText('Guardian document incomplete', { exact: true }).waitFor();
 
     await office.page.route('**/api/secretary-access', (route) => route.fulfill({
       json: { success: true, data: { secretary, activities } },

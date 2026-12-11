@@ -83,6 +83,15 @@ export class AdmissionsController {
     }
   }
 
+  static async getMySubmissions(req: Request, res: Response) {
+    try {
+      const data = await AdmissionsService.getSecretarySubmissions(req.user!.id);
+      return res.json({ success: true, data });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to load your admissions submissions') });
+    }
+  }
+
   static async approveAdmission(req: Request, res: Response) {
     try {
       const { id } = req.params;

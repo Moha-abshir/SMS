@@ -29,6 +29,9 @@ import { apiClient } from '../../lib/apiClient';
 import { Modal } from '../../components/Modal';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import { ContentSkeleton } from '../../components/ContentSkeleton';
+import { RequestError } from '../../components/RequestError';
+import { useApiResource } from '../../hooks/useApiResource';
 import { secretaryActivityDenial, type SecretarySelections } from '@school/shared/types';
 
 interface ClassItem {
@@ -46,6 +49,23 @@ interface GuardianItem {
   address?: string;
 }
 
+interface AdmissionSubmission {
+  id: string;
+  firstName: string;
+  middleName: string | null;
+  lastName: string;
+  className: string;
+  admissionDate: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  rejectionReason: string | null;
+}
+
+const submissionLabels = {
+  PENDING: 'Awaiting Head Teacher approval',
+  APPROVED: 'Approved',
+  REJECTED: 'Rejected',
+};
+
 export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelections }> = ({ secretaryAccess }) => {
   const canReview = !secretaryAccess;
   const canViewRoster = canReview || Boolean(secretaryAccess?.['admissions.view']);
@@ -58,8 +78,14 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
   const [studentsList, setStudentsList] = useState<any[]>([]);
   const [pendingList, setPendingList] = useState<any[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending'>(canViewRoster ? 'roster' : 'register');
+  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions'>(
+    canViewRoster ? 'roster' : canSubmit ? 'register' : 'submissions',
+  );
   const [restrictedActivity, setRestrictedActivity] = useState<'admissions.submit' | 'admissions.import' | null>(null);
+  const submissions = useApiResource<AdmissionSubmission[]>(
+    !canReview && activeTab === 'submissions' ? '/api/admissions/my-submissions' : null,
+    Array.isArray,
+  );
 
   // Active Roster state: null = show all grade cards; string = specific class ID
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
@@ -219,7 +245,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
         admissionDate: new Date().toISOString().split('T')[0],
       });
       handleClearSelectedGuardian();
-      if (canViewRoster) setActiveTab('roster');
+      setActiveTab(canReview ? 'roster' : 'submissions');
       fetchData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Admission failed');
@@ -364,6 +390,10 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
       setCsvText('');
       setCsvFileName('');
       setCsvPreview([]);
+      if (!canReview) {
+        setActiveTab('submissions');
+        submissions.refresh();
+      }
       fetchData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Bulk import failed');
@@ -468,6 +498,14 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
           New Learner Admission
         </button>
 
+        {!canReview && <button
+          type="button"
+          onClick={() => setActiveTab('submissions')}
+          className={`px-4 py-2 text-xs font-bold rounded-xl flex items-center gap-2 shrink-0 ${activeTab === 'submissions' ? 'bg-sky-500 text-white shadow-glass' : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'}`}
+        >
+          <Clock className="w-4 h-4" /> My Submissions
+        </button>}
+
         {canReview && <button
           type="button"
           onClick={() => setActiveTab('pending')}
@@ -492,6 +530,32 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
           )}
         </button>}
       </div>
+
+      {!canReview && activeTab === 'submissions' && (
+        <section className="workspace-panel space-y-3" aria-busy={submissions.loading}>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">My admission submissions</h2>
+            <button type="button" className="workspace-button-secondary" onClick={submissions.refresh} disabled={submissions.loading}>Refresh</button>
+          </div>
+          {submissions.error && <RequestError message={submissions.error} onRetry={submissions.refresh} />}
+          {submissions.loading && <ContentSkeleton layout="cards" rows={3} />}
+          {submissions.data?.length === 0 && <p className="text-sm text-slate-500">You have no admission submissions yet.</p>}
+          {submissions.data && submissions.data.length > 0 && (
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              {submissions.data.map((row) => (
+                <li key={row.id} className="space-y-1 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{[row.firstName, row.middleName, row.lastName].filter(Boolean).join(' ')}</span>
+                    <span className="text-xs font-medium">{submissionLabels[row.status]}</span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{row.className} · {row.admissionDate}</p>
+                  {row.rejectionReason && <p className="text-xs text-slate-600 dark:text-slate-300">{row.rejectionReason}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <Modal isOpen={Boolean(restrictedActivity)} onClose={() => setRestrictedActivity(null)} title="Head Teacher permission required">
         <p className="text-sm" role="alert">{restrictedActivity && secretaryActivityDenial(restrictedActivity)}</p>

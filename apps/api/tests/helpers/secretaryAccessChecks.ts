@@ -89,6 +89,14 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     student.status === 'ACTIVE' && !('idNumber' in guardian)));
   const approvePath = `/admissions/students/${pendingStudent.id}/approve`;
   assert.equal((await request(staff, approvePath, 'PUT')).status, 403);
+  const pendingHistory = await (await request(staff, '/admissions/my-submissions')).json();
+  assert.deepEqual(pendingHistory.data.map(({ id, status }: { id: string; status: string }) => ({ id, status })), [
+    { id: pendingStudent.id, status: 'PENDING' },
+  ]);
+  const rejected = await request(staff, '/admissions/students', 'POST', admission('RETURNED'));
+  assert.equal(rejected.status, 201);
+  const rejectedStudent = (await rejected.json()).data;
+  assert.equal((await request(head, `/admissions/students/${rejectedStudent.id}/reject`, 'PUT', { reason: 'Guardian document incomplete' })).status, 200);
 
   const imported = await request(staff, '/admissions/bulk-import', 'POST', [{
     ...admission('BATCH').student, className,
@@ -129,6 +137,13 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   assert.equal((await request(staff, `/official-letters/${finalized.id}/print`)).status, 403);
   assert.equal((await request(staff, '/admissions/students', 'POST', admission('REVOKED'))).status, 403);
   assert.equal((await request(staff, '/admissions/students')).status, 200);
+  const history = (await (await request(staff, '/admissions/my-submissions')).json()).data;
+  const entryFor = (id: string) => history.find((row: { id: string }) => row.id === id);
+  assert.equal(history.length, 4);
+  assert.equal(entryFor(pendingStudent.id).status, 'APPROVED');
+  assert.equal(entryFor(importedStudent.id).status, 'APPROVED');
+  assert.equal(entryFor(rejectedStudent.id).status, 'REJECTED');
+  assert.equal(entryFor(rejectedStudent.id).rejectionReason, 'Guardian document incomplete');
 
   const [teacherRole] = await db.insert(roles).values({ name: 'TEACHER' }).onConflictDoNothing().returning();
   const teacherRoleId = teacherRole?.id ?? (await db.select().from(roles).where(eq(roles.name, 'TEACHER')))[0].id;

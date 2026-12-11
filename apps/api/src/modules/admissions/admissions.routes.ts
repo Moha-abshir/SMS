@@ -24,6 +24,10 @@ router.get('/guardians/search', admissionAccess(createAccess, 'admissions.submit
 router.get('/classes', admissionAccess(authenticatedAccess, 'admissions.view', 'admissions.submit', 'admissions.import'), AdmissionsController.getClasses);
 router.get('/template.csv', admissionAccess(authenticatedAccess, 'admissions.import'), AdmissionsController.getImportTemplateCsv);
 router.get('/pending', reviewAccess, AdmissionsController.getPendingAdmissions);
+router.get('/my-submissions', (req, res, next) => {
+  if (req.user!.roleName === 'SECRETARY') return next();
+  res.status(403).json({ success: false, message: 'This list is available to the Secretary.' });
+}, secretaryOnlyActivities('admissions.view', 'admissions.submit', 'admissions.import'), AdmissionsController.getMySubmissions);
 router.get('/students', admissionAccess(readAccess, 'admissions.view'), AdmissionsController.getStudents);
 router.post('/bulk-import', admissionAccess(createAccess, 'admissions.import'), AdmissionsController.bulkImportStudents);
 router.post('/students', admissionAccess(createAccess, 'admissions.submit'), AdmissionsController.admitStudent);

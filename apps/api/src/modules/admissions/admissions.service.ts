@@ -1,6 +1,6 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
-import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray } from '@school/shared';
+import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, sql } from '@school/shared';
 import { secretaryActionGrant } from '../secretary/secretaryAccess.js';
 
 export class AdmissionsService {
@@ -489,6 +489,31 @@ export class AdmissionsService {
       .innerJoin(classes, eq(students.classId, classes.id))
       .where(eq(students.status, 'PENDING'))
       .orderBy(desc(students.createdAt));
+  }
+
+  static async getSecretarySubmissions(secretaryId: string) {
+    return db.select({
+      id: students.id,
+      firstName: students.firstName,
+      middleName: students.middleName,
+      lastName: students.lastName,
+      className: classes.name,
+      admissionDate: students.admissionDate,
+      status: sql<'REJECTED' | 'PENDING' | 'APPROVED'>`CASE
+        WHEN ${auditLogs.id} IS NOT NULL THEN 'REJECTED'
+        WHEN ${students.status} = 'PENDING' THEN 'PENDING'
+        ELSE 'APPROVED'
+      END`,
+      rejectionReason: sql<string | null>`${auditLogs.newValues}->>'reason'`,
+    })
+      .from(students)
+      .innerJoin(classes, eq(students.classId, classes.id))
+      .leftJoin(auditLogs, and(
+        eq(auditLogs.entityName, 'students'), eq(auditLogs.entityId, students.id),
+        eq(auditLogs.action, 'ADMISSION_REJECTED'),
+      ))
+      .where(and(eq(students.createdBy, secretaryId), or(isNull(students.deletedAt), eq(auditLogs.action, 'ADMISSION_REJECTED'))))
+      .orderBy(desc(students.createdAt), desc(students.id));
   }
 
   static async getStudents(secretaryRoster = false) {
