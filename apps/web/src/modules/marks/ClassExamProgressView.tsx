@@ -39,6 +39,10 @@ interface Paper {
   allocatedTeacher?: Teacher | null;
   correctionReason?: string | null;
 }
+interface ClassOverview {
+  class: { id: string; name: string };
+  papers: Paper[];
+}
 const statuses: Record<string, { label: string; style: string }> = {
   NOT_STARTED: {
     label: 'Not started',
@@ -81,9 +85,10 @@ const submittedStatuses = new Set([
   'LOCKED',
 ]);
 
-export const ClassExamProgressView: React.FC = () => {
+export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ schoolwide = false }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selection, setSelection] = useState(searchParams.get('examId') || '');
+  const [selectedClassId, setSelectedClassId] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -106,20 +111,26 @@ export const ClassExamProgressView: React.FC = () => {
     exams.find((exam) => exam.status === 'APPROVED') ||
     exams[0];
   const examId = activeExam?.id || '';
-  const classId = assignedClass?.classId;
-  const overview = useApiResource<any[]>(
-    classId && examId
+  const assignedClassId = assignedClass?.classId;
+  const overview = useApiResource<ClassOverview[]>(
+    (schoolwide || assignedClassId) && examId
       ? `/api/mark-submissions/classes-overview?examId=${examId}`
       : null,
     Array.isArray,
   );
-  const classOverview = Array.isArray(overview.data)
-    ? overview.data.find((row) => row.class?.id === classId)
-    : null;
+  const classes = overview.data ?? [];
+  const assignedOverview = classes.find((row) => row.class.id === assignedClassId);
+  const classOverview = schoolwide
+    ? classes.find((row) => row.class.id === selectedClassId) ??
+      assignedOverview ?? classes.find((row) => row.papers.length > 0) ?? classes[0]
+    : assignedOverview;
+  const classId = classOverview?.class.id ?? assignedClassId;
+  const managesClass = Boolean(assignedClassId && assignedClassId === classId);
   const papers: Paper[] = Array.isArray(classOverview?.papers)
     ? classOverview.papers
     : [];
-  const error = ws.error || examResource.error || overview.error;
+  const error = (schoolwide ? null : ws.error) || examResource.error || overview.error;
+  const loading = (!schoolwide && ws.loading) || examResource.loading;
   const submitted = papers.filter((paper) =>
     submittedStatuses.has(paper.status),
   ).length;
@@ -135,13 +146,14 @@ export const ClassExamProgressView: React.FC = () => {
         Boolean(paper.forwardedToDeputyAt) &&
         ['LOCKED', 'APPROVED'].includes(paper.status),
     );
-  const canSubmit =
+  const readyToForward =
     activeExam?.status === 'APPROVED' &&
     papers.length > 0 &&
     submitted === papers.length &&
     !forwarded &&
     !error &&
     !overview.loading;
+  const canSubmit = managesClass && readyToForward;
   const percent = papers.length
     ? Math.round((submitted / papers.length) * 100)
     : 0;
@@ -196,9 +208,11 @@ export const ClassExamProgressView: React.FC = () => {
       <WorkspaceHeader
         icon={Layers}
         title="Class Exam Progress"
-        description="Check each learning area, review marks, and forward your class marksheet."
+        description={schoolwide
+          ? 'Track exam marksheet submissions by class.'
+          : 'Check each learning area, review marks, and forward your class marksheet.'}
       >
-        {assignedClass && (
+        {!schoolwide && assignedClass && (
           <span className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
             {assignedClass.className}
           </span>
@@ -210,7 +224,7 @@ export const ClassExamProgressView: React.FC = () => {
             examResource.refresh();
             overview.refresh();
           }}
-          disabled={ws.loading || examResource.loading || overview.loading}
+          disabled={loading || overview.loading}
           aria-label="Refresh class progress"
         >
           <RefreshCw className="h-4 w-4" /> Refresh
@@ -228,11 +242,11 @@ export const ClassExamProgressView: React.FC = () => {
       )}
       <PageLoadingWrapper
         header={false}
-        isLoading={ws.loading || examResource.loading}
+        isLoading={loading}
         title="Class Exam Progress"
         icon={Layers}
       >
-        {!error && !assignedClass ? (
+        {!error && !schoolwide && !assignedClass ? (
           <div className="workspace-panel p-6 text-sm text-slate-500 dark:text-slate-400">
             <BookOpen className="mb-3 h-6 w-6 text-sky-600" />
             You need an active class teacher assignment to review class
@@ -267,6 +281,29 @@ export const ClassExamProgressView: React.FC = () => {
                     ))}
                   </select>
                 </label>
+                {schoolwide && (
+                  <label className="block w-full space-y-1.5 sm:max-w-xs">
+                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Class
+                    </span>
+                    <select
+                      className="workspace-input w-full"
+                      disabled={!classes.length}
+                      value={classOverview?.class.id ?? ''}
+                      onChange={(event) => {
+                        setSelectedClassId(event.target.value);
+                        setSearchParams({}, { replace: true });
+                      }}
+                    >
+                      {!classes.length && (
+                        <option value="">{overview.loading ? 'Loading classes…' : 'No classes available'}</option>
+                      )}
+                      {classes.map(({ class: examClass }) => (
+                        <option key={examClass.id} value={examClass.id}>{examClass.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {activeExam?.term?.year} · Term {activeExam?.term?.termNumber}{' '}
                   · {papers.length} learning areas
@@ -312,7 +349,7 @@ export const ClassExamProgressView: React.FC = () => {
                         ? 'Class marksheet locked'
                         : forwarded
                           ? 'Forwarded for review'
-                          : canSubmit
+                          : readyToForward
                             ? 'Ready to forward'
                             : 'Submission progress'}
                     </h2>
@@ -320,17 +357,19 @@ export const ClassExamProgressView: React.FC = () => {
                       {locked
                         ? 'Scores are locked. Further changes require an explicit unlock.'
                         : forwarded
-                          ? 'The Deputy Head can now review your class marksheet.'
-                          : 'Review submitted marks and follow up on outstanding learning areas.'}
+                          ? 'The Deputy Head can now review this class marksheet.'
+                          : 'Follow up on learning areas awaiting submission.'}
                     </p>
                   </div>
-                  <button
-                    className="workspace-button-primary w-full sm:w-auto"
-                    disabled={!canSubmit || submitting}
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    <Send className="h-4 w-4" /> Forward to Deputy Head
-                  </button>
+                  {managesClass && (
+                    <button
+                      className="workspace-button-primary w-full sm:w-auto"
+                      disabled={!canSubmit || submitting}
+                      onClick={() => setConfirmOpen(true)}
+                    >
+                      <Send className="h-4 w-4" /> Forward to Deputy Head
+                    </button>
+                  )}
                 </div>
                 <div className="mt-4 flex justify-between text-xs text-slate-500 dark:text-slate-400">
                   <span>
@@ -451,15 +490,17 @@ export const ClassExamProgressView: React.FC = () => {
                               </p>
                             )}
                           </div>
-                          <button
-                            className="workspace-button-secondary w-full md:w-auto"
-                            onClick={() => openSheet(paper)}
-                          >
-                            <Eye className="h-4 w-4" />
-                            {paper.status === 'CORRECTION_REQUESTED'
-                              ? 'Review & unlock'
-                              : 'Review marks'}
-                          </button>
+                          {managesClass && (
+                            <button
+                              className="workspace-button-secondary w-full md:w-auto"
+                              onClick={() => openSheet(paper)}
+                            >
+                              <Eye className="h-4 w-4" />
+                              {paper.status === 'CORRECTION_REQUESTED'
+                                ? 'Review & unlock'
+                                : 'Review marks'}
+                            </button>
+                          )}
                         </article>
                       );
                     })}
@@ -473,7 +514,7 @@ export const ClassExamProgressView: React.FC = () => {
       <MarksheetEntrySlideOver
         key={`${examId}_${classId}_${searchParams.get('subjectId')}`}
         isOpen={Boolean(
-          searchParams.get('subjectId') &&
+          managesClass && searchParams.get('subjectId') &&
           searchParams.get('examId') === examId &&
           searchParams.get('classId') === classId,
         )}

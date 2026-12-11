@@ -332,7 +332,7 @@ const AppContent: React.FC = () => {
             path="/class-exam-progress"
             element={
               <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
-                <ClassExamProgressView />
+                <ClassExamProgressView schoolwide={(currentUser?.roleName || currentUser?.role) === 'HEAD_TEACHER'} />
               </RoleGuard>
             }
           />
