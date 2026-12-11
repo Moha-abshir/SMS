@@ -466,19 +466,18 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
   // Active learners (exclude expelled/transferred)
   const activeStudents = studentsList.filter((s) => s.student.status === 'ACTIVE');
 
-  // Selected class details and learners
   const selectedClass = classesList.find((c) => c.id === selectedClassId);
-  const classStudents = selectedClassId
-    ? studentsList.filter((s) => s.class.id === selectedClassId)
-    : [];
-
-  const filteredClassStudents = classStudents.filter((row) => {
-    if (!rosterSearchQuery.trim()) return true;
-    const q = rosterSearchQuery.toLowerCase();
-    const fullName = `${row.student.firstName} ${row.student.middleName || ''} ${row.student.lastName}`.toLowerCase();
-    const knec = (row.student.assessmentNumber || '').toLowerCase();
-    const parent = (row.guardian.fullName || '').toLowerCase();
-    return fullName.includes(q) || knec.includes(q) || parent.includes(q);
+  const rosterQuery = rosterSearchQuery.trim().toLowerCase();
+  const searchingAllClasses = !canReview && selectedClassId === null && Boolean(rosterQuery);
+  const rosterStudents = selectedClassId
+    ? studentsList.filter((row) => row.class.id === selectedClassId)
+    : activeStudents;
+  const filteredStudents = rosterStudents.filter(({ student, guardian }) => {
+    if (!rosterQuery) return true;
+    const fullName = [student.firstName, student.middleName, student.lastName].filter(Boolean).join(' ').toLowerCase();
+    const assessmentNumber = student.assessmentNumber?.toLowerCase() ?? '';
+    const guardianName = guardian.fullName?.toLowerCase() ?? '';
+    return fullName.includes(rosterQuery) || assessmentNumber.includes(rosterQuery) || guardianName.includes(rosterQuery);
   });
 
   return (
@@ -643,7 +642,20 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
       {/* TAB 1: ACTIVE ROSTER */}
       {canViewRoster && activeTab === 'roster' && (
         <div className="workspace-panel space-y-4 sm:space-y-5 min-w-0">
-          {selectedClassId === null ? (
+          {!canReview && selectedClassId === null && (
+            <div className="relative sm:max-w-sm">
+              <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search learners across all classes"
+                placeholder="Search by learner name or assessment number"
+                value={rosterSearchQuery}
+                onChange={(event) => setRosterSearchQuery(event.target.value)}
+                className="workspace-input w-full pl-8"
+              />
+            </div>
+          )}
+          {selectedClassId === null && !searchingAllClasses ? (
             /* LEVEL 1: GRADE CARDS DIRECTORY OVERVIEW */
             <div className="space-y-4 min-w-0">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
@@ -711,11 +723,14 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
             /* LEVEL 2: DRILL-DOWN ENROLLED LEARNERS TABLE FOR SELECTED GRADE */
             <div className="space-y-4 min-w-0">
               {/* Header & Back Action */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              {selectedClass && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={() => setSelectedClassId(null)}
+                    onClick={() => {
+                      setSelectedClassId(null);
+                      setRosterSearchQuery('');
+                    }}
                     className="px-3 py-1.5 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shrink-0 min-h-[36px]"
                   >
                     <ArrowLeft className="w-4 h-4" /> Back to All Grades
@@ -726,7 +741,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                       <GraduationCap className="w-5 h-5 text-sky-600" />
                       {selectedClass?.name} Roster
                       <span className="px-2.5 py-0.5 bg-sky-50 text-sky-700 border border-slate-200 text-xs font-bold rounded-full">
-                        {classStudents.length} {classStudents.length === 1 ? 'Learner' : 'Learners'}
+                        {rosterStudents.length} {rosterStudents.length === 1 ? 'Learner' : 'Learners'}
                       </span>
                     </h3>
                   </div>
@@ -743,7 +758,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                     className="w-full pl-8 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
                   />
                 </div>
-              </div>
+              </div>}
 
               {/* Students Table */}
               <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
@@ -752,23 +767,23 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                     <tr>
                       <th className="py-3 px-3 sm:px-4">KNEC Assessment No</th>
                       <th className="py-3 px-3 sm:px-4">Student Name</th>
-                      <th className="py-3 px-3 sm:px-4">Gender</th>
+                      <th className="py-3 px-3 sm:px-4">{!canReview ? 'Class' : 'Gender'}</th>
                       <th className="py-3 px-3 sm:px-4">Primary Parent / Phone</th>
                       <th className="py-3 px-3 sm:px-4 text-center">Status</th>
                       {canReview && <th className="py-3 px-3 sm:px-4 text-center">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredClassStudents.length === 0 ? (
+                    {filteredStudents.length === 0 ? (
                       <tr>
                         <td colSpan={canReview ? 6 : 5} className="py-8 text-center text-slate-400 italic">
-                          {rosterSearchQuery
-                            ? `No learners found matching "${rosterSearchQuery}" in ${selectedClass?.name}.`
+                          {rosterQuery
+                            ? `No learners found matching "${rosterSearchQuery.trim()}".`
                             : `No learners enrolled in ${selectedClass?.name} yet.`}
                         </td>
                       </tr>
                     ) : (
-                      filteredClassStudents.map((row) => (
+                      filteredStudents.map((row) => (
                         <tr key={row.student.id} className="hover:bg-sky-50/40 transition-colors">
                           <td className="py-3 px-4 font-mono font-bold text-sky-600">
                             {row.student.assessmentNumber}
@@ -776,7 +791,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                           <td className="py-3 px-4 font-bold text-slate-800">
                             {row.student.firstName} {row.student.middleName || ''} {row.student.lastName}
                           </td>
-                          <td className="py-3 px-4 text-slate-500">{row.student.gender}</td>
+                          <td className="py-3 px-4 text-slate-500">{!canReview ? row.class.name : row.student.gender}</td>
                           <td className="py-3 px-4 text-slate-600">
                             <p className="font-semibold">{row.guardian.fullName}</p>
                             <p className="text-[10px] text-slate-400">{row.guardian.phoneNumber}</p>
