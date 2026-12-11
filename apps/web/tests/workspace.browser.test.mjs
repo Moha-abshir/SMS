@@ -1936,7 +1936,13 @@ test('Secretary can look up learners, complete an admission, and print a letter 
 
     await page.goto(origin + '/overview');
     await page.getByRole('heading', { name: 'School Office', exact: true }).waitFor();
-    await page.getByRole('link', { name: 'Admissions & Learners', exact: true }).click();
+    await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
+    const nav = page.getByRole('navigation', { name: 'Workspaces' });
+    const administration = nav.getByRole('button', { name: 'School Administration', exact: true });
+    const administrationLinks = nav.locator(`#${await administration.getAttribute('aria-controls')}`);
+    await administration.click();
+    await administrationLinks.getByRole('link', { name: 'Official Letters', exact: true }).waitFor();
+    await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).click();
     const lookup = page.getByRole('searchbox', { name: 'Search learners across all classes' });
     await lookup.fill('  Aisha Review  ');
     await page.getByRole('row', { name: /KNEC-123.*Aisha Review.*Grade 7/ }).waitFor();
