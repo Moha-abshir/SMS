@@ -1,6 +1,6 @@
 import { getPublicSettings } from '../lib/publicSettings';
 import React, { useState, useEffect } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   ChevronDown,
   ChevronRight,
@@ -16,7 +16,9 @@ import { admissionActivities, useSecretaryOffice } from '../modules/secretary/Se
 
 const navigationGroups = [
   'Students',
-  'Academics',
+  'Classes & Teaching',
+  'Exams',
+  'Continuous Assessment',
   'Fees & Payments',
   'Finance & Reporting',
   'School Administration',
@@ -24,11 +26,11 @@ const navigationGroups = [
 
 interface NavItem {
   path: string;
+  assessment?: 'cat';
   label: string;
   group?: (typeof navigationGroups)[number];
   roles?: string[]; // Allowed roles (if omitted, visible to all)
   isClassTeacherFeature?: boolean; // Visible if user is an active Class Teacher
-  isClassTeacherUpperFeature?: boolean; // Visible if Class Teacher of Upper Primary or Junior Secondary (Grades 4-9)
 }
 
 interface SidebarProps {
@@ -223,13 +225,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     {
       path: '/allocations',
       label: 'Class & Teacher Allocations',
-      group: 'Academics',
+      group: 'Classes & Teaching',
       roles: ['DEPUTY_HEAD'],
     },
     {
       path: '/timetable',
       label: isDeputy ? 'School Timetable' : 'My Timetable',
-      group: 'Academics',
+      group: 'Classes & Teaching',
       roles: ['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY'],
     },
     {
@@ -253,7 +255,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     {
       path: '/class-register',
       label: 'Daily Class Register',
-      group: 'Students',
+      group: 'Classes & Teaching',
       isClassTeacherFeature: true,
       roles: [
         'TEACHER',
@@ -268,7 +270,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     {
       path: '/my-learners',
       label: 'Class Learners',
-      group: 'Students',
+      group: 'Classes & Teaching',
       isClassTeacherFeature: true,
       roles: [
         'TEACHER',
@@ -279,56 +281,29 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'BURSAR',
         'SECRETARY',
       ],
-    },
-    {
-      path: '/class-exam-progress',
-      label: 'Class Exam Progress',
-      group: 'Academics',
-      isClassTeacherFeature: true,
-      roles: [
-        'TEACHER',
-        'HEAD_TEACHER',
-        'DEPUTY_HEAD',
-        'DEPUTY_HEAD_TEACHER',
-        'DOS',
-        'BURSAR',
-        'SECRETARY',
-      ],
-    },
-    {
-      path: '/cat-performance',
-      label: 'CAT Performance',
-      group: 'Academics',
-      roles: ['DOS', 'TEACHER', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/exams',
       label: 'Exam Timetabling',
-      group: 'Academics',
+      group: 'Exams',
       roles: ['DOS'],
     },
     {
       path: '/marking-allocations',
       label: 'Marking Allocations',
-      group: 'Academics',
-      roles: ['DOS'],
-    },
-    {
-      path: '/mark-review',
-      label: 'Exam Mark Review',
-      group: 'Academics',
+      group: 'Exams',
       roles: ['DOS'],
     },
     {
       path: '/marks-entry',
       label: 'Marksheet Entry',
-      group: 'Academics',
+      group: 'Exams',
       roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
     },
     {
-      path: '/class-performance',
-      label: 'Class Performance',
-      group: 'Academics',
+      path: '/class-exam-progress',
+      label: 'Class Exam Progress',
+      group: 'Exams',
       isClassTeacherFeature: true,
       roles: [
         'TEACHER',
@@ -336,6 +311,41 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD',
         'DEPUTY_HEAD_TEACHER',
         'DOS',
+        'BURSAR',
+        'SECRETARY',
+      ],
+    },
+    {
+      path: '/mark-review',
+      label: 'Exam Mark Review',
+      group: 'Exams',
+      roles: ['DOS'],
+    },
+    {
+      path: '/class-performance',
+      label: 'Class Results',
+      group: 'Exams',
+      isClassTeacherFeature: true,
+      roles: [
+        'TEACHER',
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+        'BURSAR',
+        'SECRETARY',
+      ],
+    },
+    {
+      path: '/subject-performance',
+      label: 'Subject Results',
+      group: 'Exams',
+      roles: [
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+        'TEACHER',
         'BURSAR',
         'SECRETARY',
       ],
@@ -343,22 +353,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     {
       path: '/school-results',
       label: 'Schoolwide Results',
-      group: 'Academics',
+      group: 'Exams',
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
     },
     {
-      path: '/subject-performance',
-      label: 'Subject Performance',
-      group: 'Academics',
-      roles: [
-        'HEAD_TEACHER',
-        'DEPUTY_HEAD',
-        'DEPUTY_HEAD_TEACHER',
-        'DOS',
-        'TEACHER',
-        'BURSAR',
-        'SECRETARY',
-      ],
+      path: '/marks-entry',
+      assessment: 'cat',
+      label: 'CAT Marksheet Entry',
+      group: 'Continuous Assessment',
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
+    },
+    {
+      path: '/cat-performance',
+      label: 'CAT Performance',
+      group: 'Continuous Assessment',
+      roles: ['DOS', 'TEACHER', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/fee-payments',
@@ -434,14 +443,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       return false;
     }
 
-    // Class Exam Progress is exclusive to Upper Primary / Junior Secondary Class Teachers (Grades 4-9)
-    if (
-      item.isClassTeacherUpperFeature &&
-      (!isClassTeacher || isLowerPrimaryOrPP)
-    ) {
-      return false;
-    }
-
     if (officeTeacher && ['/timetable', '/marks-entry'].includes(item.path) &&
         !isClassTeacher && !hasSubjectAllocations) return false;
     if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations) return false;
@@ -473,11 +474,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     return true;
   });
 
-  const isActive = (path: string) =>
-    location.pathname === path ||
-    location.pathname.startsWith(`${path}/`) ||
-    (path === '/overview' && location.pathname === '/');
-  const activeGroup = navItems.find((item) => isActive(item.path))?.group;
+  const isCatEntry = new URLSearchParams(location.search).get('assessment') === 'cat';
+  const activeItem = navItems.find(({ path, assessment }) => {
+    if (path === '/marks-entry') {
+      return location.pathname === path && (assessment === 'cat') === isCatEntry;
+    }
+    return location.pathname === path ||
+      location.pathname.startsWith(`${path}/`) ||
+      (path === '/overview' && location.pathname === '/');
+  });
+  const activeGroup = activeItem?.group;
 
   useEffect(() => {
     if (activeGroup)
@@ -485,12 +491,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
   }, [activeGroup, location.pathname]);
 
   const renderLink = (item: NavItem, nested = false) => (
-    <NavLink
-      key={item.path}
-      to={item.path}
+    <Link
+      key={item.label}
+      to={item.assessment === 'cat' ? `${item.path}?assessment=cat` : item.path}
+      aria-current={item === activeItem ? 'page' : undefined}
       onClick={() => setMobileOpen(false)}
       className={`flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-xs leading-snug transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 ${
-        isActive(item.path)
+        item === activeItem
           ? 'bg-sky-100 font-semibold text-sky-800 dark:bg-[#102c4c] dark:text-sky-200'
           : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#0d1c38] dark:hover:text-white'
       } ${nested ? 'relative before:absolute before:-left-2.5 before:top-1/2 before:w-2.5 before:border-t before:border-slate-200 dark:before:border-[#253956]' : ''}`}
@@ -501,7 +508,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
           {assignedClassName}
         </span>
       )}
-    </NavLink>
+    </Link>
   );
 
   return (

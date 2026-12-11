@@ -50,9 +50,6 @@ export const MarksheetEntryView: React.FC = () => {
   const [schoolSettings, setSchoolSettings] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'subject_papers' | 'tracker'>('subject_papers');
 
-  // Mode: Summative Examinations vs Continuous Assessment Tests (CATs)
-  const [assessmentMode, setAssessmentMode] = useState<'summative' | 'cat'>('summative');
-
   // CATs state
   const [catData, setCatData] = useState<{ activeTerm: any; allocations: any[] } | null>(null);
   const [catLoading, setCatLoading] = useState(false);
@@ -62,6 +59,13 @@ export const MarksheetEntryView: React.FC = () => {
 
   // Search and URL parameters for slide-over drawer
   const [searchParams, setSearchParams] = useSearchParams();
+  const assessmentMode = searchParams.get('assessment') === 'cat' ? 'cat' : 'summative';
+  const setAssessmentMode = (mode: 'summative' | 'cat') => {
+    const params = new URLSearchParams(searchParams);
+    if (mode === 'cat') params.set('assessment', 'cat');
+    else params.delete('assessment');
+    setSearchParams(params);
+  };
   const [searchQuery, setSearchQuery] = useState('');
 
   // Selected exam ID
@@ -74,7 +78,7 @@ export const MarksheetEntryView: React.FC = () => {
   const activeClassIdParam = searchParams.get('classId');
   const activeSubjectIdParam = searchParams.get('subjectId');
 
-  const isSlideOverOpen = Boolean(activeExamIdParam && activeClassIdParam && activeSubjectIdParam);
+  const isSlideOverOpen = assessmentMode === 'summative' && Boolean(activeExamIdParam && activeClassIdParam && activeSubjectIdParam);
 
   // Fetch workstation & exam data
   const fetchData = async (showLoading = false) => {
@@ -298,6 +302,7 @@ export const MarksheetEntryView: React.FC = () => {
             <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
+                aria-pressed={assessmentMode === 'summative'}
                 onClick={() => setAssessmentMode('summative')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                   assessmentMode === 'summative'
@@ -310,10 +315,8 @@ export const MarksheetEntryView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setAssessmentMode('cat');
-                  if (!catData) fetchCatAllocations(true);
-                }}
+                aria-pressed={assessmentMode === 'cat'}
+                onClick={() => setAssessmentMode('cat')}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                   assessmentMode === 'cat'
                     ? 'bg-white dark:bg-slate-700 text-sky-600 dark:text-sky-300 shadow-xs'
@@ -357,10 +360,7 @@ export const MarksheetEntryView: React.FC = () => {
                 {selectedExamStatus === 'LOCKED' ? 'This examination has concluded. Its marksheets are read-only.' : 'Select a published examination to enter marks.'}{' '}
                 <button
                   type="button"
-                  onClick={() => {
-                    setAssessmentMode('cat');
-                    if (!catData) fetchCatAllocations(true);
-                  }}
+                  onClick={() => setAssessmentMode('cat')}
                   className="underline font-bold text-amber-950 dark:text-amber-100 hover:text-sky-600 cursor-pointer"
                 >
                   Click here to manage Continuous Assessments (CATs)

@@ -250,6 +250,43 @@ for (const width of [390, 1366]) {
   });
 }
 
+async function sidebarGroup(nav, name) {
+  const button = nav.getByRole('button', { name, exact: true });
+  if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+  return nav.locator(`#${await button.getAttribute('aria-controls')}`);
+}
+
+test('Director of Studies sidebar follows the exam workflow and keeps teaching and CATs together in their own groups', async () => {
+  const { context, page } = await workspace('DOS', 1366);
+  try {
+    await page.route('**/api/cats/teacher-allocations', route => route.fulfill({
+      json: { success: true, data: { activeTerm: term, allocations: [] } },
+    }));
+    await page.goto(origin + '/marks-entry');
+    const nav = page.getByRole('navigation', { name: 'Workspaces' });
+    const exams = await sidebarGroup(nav, 'Exams');
+    await exams.getByRole('link', { name: 'Marksheet Entry', exact: true }).waitFor();
+    const hrefs = group => group.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+    assert.deepEqual(await hrefs(exams), [
+      '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
+      '/mark-review', '/class-performance', '/subject-performance', '/school-results',
+    ]);
+    assert.deepEqual(await hrefs(await sidebarGroup(nav, 'Classes & Teaching')), [
+      '/timetable', '/class-register', '/my-learners',
+    ]);
+    const cats = await sidebarGroup(nav, 'Continuous Assessment');
+    assert.deepEqual(await hrefs(cats), ['/marks-entry?assessment=cat', '/cat-performance']);
+    await cats.getByRole('link', { name: 'CAT Marksheet Entry', exact: true }).click();
+    await page.getByRole('button', { name: 'Continuous Assessments (CATs)', exact: true, pressed: true }).waitFor();
+    assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/marks-entry?assessment=cat');
+    await page.goBack();
+    await page.getByRole('button', { name: 'Summative Examinations', exact: true, pressed: true }).waitFor();
+    assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/marks-entry');
+  } finally {
+    await context.close();
+  }
+});
+
 test('marksheet first open renders learner rows, and a failed request can be retried', async () => {
   const { context, page } = await workspace();
   try {
