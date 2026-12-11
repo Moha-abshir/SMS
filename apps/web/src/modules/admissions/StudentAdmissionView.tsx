@@ -1,5 +1,6 @@
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   UserPlus,
@@ -78,8 +79,11 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
   const [studentsList, setStudentsList] = useState<any[]>([]);
   const [pendingList, setPendingList] = useState<any[]>([]);
 
+  const [searchParams] = useSearchParams();
+  const opensSubmissions = !canReview && searchParams.get('tab') === 'submissions';
+  const defaultTab = canViewRoster ? 'roster' : canSubmit ? 'register' : 'submissions';
   const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions'>(
-    canViewRoster ? 'roster' : canSubmit ? 'register' : 'submissions',
+    opensSubmissions ? 'submissions' : defaultTab,
   );
   const [restrictedActivity, setRestrictedActivity] = useState<'admissions.submit' | 'admissions.import' | null>(null);
   const submissions = useApiResource<AdmissionSubmission[]>(

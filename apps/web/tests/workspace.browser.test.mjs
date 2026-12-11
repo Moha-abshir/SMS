@@ -1883,6 +1883,33 @@ test('employment contract uses a continuous opening paragraph in preview and pri
   }
 });
 
+test('Secretary portal explains empty access and keeps planned attendance off the sidebar', async () => {
+  const { context, page } = await workspace('SECRETARY', 1366);
+  const officeRequests = [];
+  try {
+    await page.route('**/api/secretary-access/mine', route => route.fulfill({
+      json: { success: true, data: { version: 1, selections: {}, activities: [] } },
+    }));
+    await page.route('**/api/teacher/workstation', route => route.fulfill({
+      json: { success: true, data: { classTeacher: null, subjectAllocations: [] } },
+    }));
+    page.on('request', request => {
+      if (/^\/api\/(admissions|official-letters)(?:\/|$)/.test(new URL(request.url()).pathname)) officeRequests.push(request.url());
+    });
+    await page.goto(origin + '/staff-attendance');
+    await page.getByRole('link', { name: 'Back to overview', exact: true }).click();
+    await page.getByRole('heading', { name: 'No office access assigned' }).waitFor();
+    const nav = page.getByRole('navigation', { name: 'Workspaces' });
+    assert.equal(await nav.getByRole('link', { name: 'Staff Attendance' }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: 'Admissions & Learners' }).count(), 0);
+    await page.getByRole('link', { name: 'Staff Attendance', exact: true }).click();
+    await page.getByRole('heading', { name: 'Future development', exact: true }).waitFor();
+    assert.deepEqual(officeRequests, []);
+  } finally {
+    await context.close();
+  }
+});
+
 test('Head Teacher manages the single Secretary and their assigned workflows on mobile', async () => {
   const office = await workspace('HEAD_TEACHER', 390);
   const assistant = await workspace('SECRETARY', 390);
@@ -1921,6 +1948,7 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
       if (request.url().includes('/api/admissions/') && request.method() !== 'GET') mutationRequests.push(request.url());
     });
     await assistant.page.goto(origin + '/overview');
+    await assistant.page.getByText('Read only', { exact: true }).waitFor();
     await assistant.page.getByRole('link', { name: 'Admissions & Learners', exact: true }).click();
     await assistant.page.getByText('Grade 3', { exact: true }).click();
     await assistant.page.getByText('Aisha Review', { exact: false }).waitFor();
@@ -1936,7 +1964,11 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
       await denial.waitFor({ state: 'hidden' });
     }
     assert.deepEqual(mutationRequests, []);
-    await assistant.page.getByRole('button', { name: 'My Submissions', exact: true }).click();
+    await assistant.page.goto(origin + '/overview');
+    await assistant.page.getByText('Rejected', { exact: true }).waitFor();
+    assert.ok(await assistant.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await assistant.page.getByRole('link', { name: 'My Submissions', exact: true }).click();
+    await assistant.page.waitForURL('**/admissions?tab=submissions');
     await assistant.page.getByText('Guardian document incomplete', { exact: true }).waitFor();
 
     await office.page.route('**/api/secretary-access', (route) => route.fulfill({
