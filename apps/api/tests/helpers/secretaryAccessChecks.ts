@@ -38,7 +38,16 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
     guardian: { existingGuardianId: guardianId },
   });
 
-  assert.equal((await request(staff, '/admissions/students', 'POST', admission('OFF'))).status, 403);
+  const defaults = await (await request(staff, '/secretary-access/mine')).json();
+  assert.deepEqual(defaults.data.selections, { 'admissions.view': 'direct' });
+  assert.equal((await request(staff, '/admissions/students')).status, 200);
+  const deniedAdmission = await request(staff, '/admissions/students', 'POST', admission('OFF'));
+  assert.equal(deniedAdmission.status, 403);
+  assert.equal((await deniedAdmission.json()).message, 'You are not allowed to submit individual admissions.');
+  const deniedImport = await request(staff, '/admissions/bulk-import', 'POST', []);
+  assert.equal(deniedImport.status, 403);
+  assert.equal((await deniedImport.json()).message, 'You are not allowed to submit admissions by CSV.');
+  assert.equal((await request(staff, '/admissions/guardians/search?q=test')).status, 403);
   assert.equal((await request(staff, '/dashboard/head-teacher')).status, 403);
   assert.equal((await request(staff, '/official-letters')).status, 403);
   assert.equal((await request(staff, policyPath, 'PUT', { version: 0, selections: {} })).status, 403);
@@ -116,9 +125,10 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, cla
   assert.equal((await request(staff, `/official-letters/${finalized.id}/print`)).status, 200);
   assert.equal((await request(staff, `/official-letters/${draft.id}/print`)).status, 404);
   assert.equal((await request(staff, '/official-letters', 'POST', { title: 'Not delegated' })).status, 403);
-  assert.equal((await request(head, policyPath, 'PUT', { version: 3, selections: {} })).status, 200);
+  assert.equal((await request(head, policyPath, 'PUT', { version: 3, selections: { 'admissions.view': 'direct' } })).status, 200);
   assert.equal((await request(staff, `/official-letters/${finalized.id}/print`)).status, 403);
   assert.equal((await request(staff, '/admissions/students', 'POST', admission('REVOKED'))).status, 403);
+  assert.equal((await request(staff, '/admissions/students')).status, 200);
 
   const [teacherRole] = await db.insert(roles).values({ name: 'TEACHER' }).onConflictDoNothing().returning();
   const teacherRoleId = teacherRole?.id ?? (await db.select().from(roles).where(eq(roles.name, 'TEACHER')))[0].id;

@@ -1,7 +1,7 @@
 export const secretaryActivities = [
-  { id: 'admissions.view', group: 'Admissions and transfers', label: 'View learner rosters', approval: false, available: true },
-  { id: 'admissions.submit', group: 'Admissions and transfers', label: 'Submit individual admissions', approval: true, available: true },
-  { id: 'admissions.import', group: 'Admissions and transfers', label: 'Submit admissions by CSV', approval: true, available: true },
+  { id: 'admissions.view', group: 'Admissions', label: 'View learner rosters', approval: false, available: true },
+  { id: 'admissions.submit', group: 'Admissions', label: 'Submit individual admissions', approval: true, available: true },
+  { id: 'admissions.import', group: 'Admissions', label: 'Submit admissions by CSV', approval: true, available: true },
   { id: 'transfers.submit', group: 'Admissions and transfers', label: 'Prepare learner transfers', approval: true, available: false },
   { id: 'guardians.view', group: 'Guardian records', label: 'View the guardian directory and linked learners', approval: false, available: false },
   { id: 'guardians.edit_contact', group: 'Guardian records', label: 'Update routine guardian contact details', approval: false, available: false },
@@ -33,3 +33,10 @@ export type SecretaryActivityGrants = Partial<Record<SecretaryActivityId, {
   mode: SecretaryActivityMode;
   grantedById: string;
 }>>;
+
+export function secretaryActivityDenial(activityId: SecretaryActivityId) {
+  const activity = secretaryActivities.find(({ id }) => id === activityId);
+  return activity
+    ? `You are not allowed to ${activity.label[0].toLowerCase()}${activity.label.slice(1)}.`
+    : 'You are not allowed to perform this activity.';
+}

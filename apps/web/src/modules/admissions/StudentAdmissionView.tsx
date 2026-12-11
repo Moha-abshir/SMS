@@ -22,13 +22,14 @@ import {
   AlertTriangle,
   UserX,
   Clock,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { Modal } from '../../components/Modal';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
-import type { SecretarySelections } from '@school/shared/types';
+import { secretaryActivityDenial, type SecretarySelections } from '@school/shared/types';
 
 interface ClassItem {
   id: string;
@@ -57,8 +58,8 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
   const [studentsList, setStudentsList] = useState<any[]>([]);
   const [pendingList, setPendingList] = useState<any[]>([]);
 
-  // Tab State: 'roster' | 'register' | 'pending'
   const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending'>(canViewRoster ? 'roster' : 'register');
+  const [restrictedActivity, setRestrictedActivity] = useState<'admissions.submit' | 'admissions.import' | null>(null);
 
   // Active Roster state: null = show all grade cards; string = specific class ID
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
@@ -139,7 +140,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
 
   // Guardian keystroke search
   useEffect(() => {
-    if (!guardianQuery || guardianQuery.trim().length < 2) {
+    if (!canSubmit || !guardianQuery || guardianQuery.trim().length < 2) {
       setGuardianSearchResults([]);
       return;
     }
@@ -158,7 +159,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
     }, 300);
 
     return () => { clearTimeout(timer); controller.abort(); setSearchingGuardian(false); };
-  }, [guardianQuery]);
+  }, [canSubmit, guardianQuery]);
 
   const handleSelectExistingGuardian = (guardian: GuardianItem) => {
     setSelectedGuardian(guardian);
@@ -188,7 +189,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (!canSubmit || submitting) return;
     if (!studentForm.classId) {
       toast.error('Please select a class placement for the student');
       return;
@@ -302,6 +303,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
   };
 
   const handleDownloadTemplate = async () => {
+    if (!canImport) return;
     try {
       const res = await apiClient.get('/api/admissions/template.csv', {
         responseType: 'blob',
@@ -347,7 +349,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
   };
 
   const handleExecuteBulkImport = async () => {
-    if (importingCsv) return;
+    if (!canImport || importingCsv) return;
     if (!csvText.trim()) {
       toast.error('Please upload or provide a valid CSV file');
       return;
@@ -414,8 +416,8 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
       <div className="workspace-page">
         {/* Header Banner */}
       <WorkspaceHeader icon={UserPlus} title="Admissions & Learners" description={canReview ? 'Browse class rosters, admit learners, and review pending applications.' : undefined}>
-        {canImport && <div className="flex flex-wrap items-center gap-2.5">
-          <button
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canImport && <button
             type="button"
             onClick={handleDownloadTemplate}
             className="px-3.5 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
@@ -423,20 +425,20 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
           >
             <Download className="w-3.5 h-3.5 text-sky-600" />
             CSV Template
-          </button>
+          </button>}
           <button
             type="button"
-            onClick={() => setBulkModalOpen(true)}
-            className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
+            onClick={() => canImport ? setBulkModalOpen(true) : setRestrictedActivity('admissions.import')}
+            className={canImport ? 'workspace-button-primary' : 'workspace-button-secondary'}
           >
-            <Upload className="w-3.5 h-3.5" />
+            {canImport ? <Upload className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" aria-hidden="true" />}
             Bulk CSV Import
           </button>
-        </div>}
+        </div>
       </WorkspaceHeader>
 
       {/* Navigation Tabs */}
-      {(canViewRoster || canSubmit) && <div className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded-lg shadow-xs overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Page sections" tabIndex={0}>
+      <div className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded-lg shadow-xs overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Page sections" tabIndex={0}>
         {canViewRoster && <button
           type="button"
           onClick={() => {
@@ -453,18 +455,18 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
           Active Roster ({activeStudents.length})
         </button>}
 
-        {canSubmit && <button
+        <button
           type="button"
-          onClick={() => setActiveTab('register')}
+          onClick={() => canSubmit ? setActiveTab('register') : setRestrictedActivity('admissions.submit')}
           className={`px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-2 shrink-0 ${
             activeTab === 'register'
               ? 'bg-sky-500 text-white shadow-glass'
               : 'text-slate-600 hover:text-sky-700 hover:bg-sky-50/70'
           } `}
         >
-          <UserPlus className="w-4 h-4" />
+          {canSubmit ? <UserPlus className="w-4 h-4" /> : <Lock className="w-4 h-4" aria-hidden="true" />}
           New Learner Admission
-        </button>}
+        </button>
 
         {canReview && <button
           type="button"
@@ -489,7 +491,13 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
             </span>
           )}
         </button>}
-      </div>}
+      </div>
+
+      <Modal isOpen={Boolean(restrictedActivity)} onClose={() => setRestrictedActivity(null)} title="Head Teacher permission required">
+        <p className="text-sm" role="alert">{restrictedActivity && secretaryActivityDenial(restrictedActivity)}</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Ask the Head Teacher to enable it under Secretary Activities.</p>
+        <button type="button" className="workspace-button-secondary" onClick={() => setRestrictedActivity(null)}>Close</button>
+      </Modal>
 
       {/* TAB 1: ACTIVE ROSTER */}
       {canViewRoster && activeTab === 'roster' && (
@@ -504,7 +512,9 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                     Active School Roster ({classesList.length} Classes — {activeStudents.length} Active Learners)
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Select a grade card below to view enrolled learners, process transfers, or record disciplinary actions.
+                    {canReview
+                      ? 'Select a grade to view enrolled learners, process transfers, or record disciplinary actions.'
+                      : 'Select a grade to view enrolled learners.'}
                   </p>
                 </div>
               </div>
@@ -604,13 +614,13 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                       <th className="py-3 px-3 sm:px-4">Gender</th>
                       <th className="py-3 px-3 sm:px-4">Primary Parent / Phone</th>
                       <th className="py-3 px-3 sm:px-4 text-center">Status</th>
-                      <th className="py-3 px-3 sm:px-4 text-center">Actions</th>
+                      {canReview && <th className="py-3 px-3 sm:px-4 text-center">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredClassStudents.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-8 text-center text-slate-400 italic">
+                        <td colSpan={canReview ? 6 : 5} className="py-8 text-center text-slate-400 italic">
                           {rosterSearchQuery
                             ? `No learners found matching "${rosterSearchQuery}" in ${selectedClass?.name}.`
                             : `No learners enrolled in ${selectedClass?.name} yet.`}
@@ -645,9 +655,9 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                               {row.student.status}
                             </span>
                           </td>
-                          <td className="py-3 px-4 text-center">
+                          {canReview && <td className="py-3 px-4 text-center">
                             <div className="flex items-center justify-center gap-2">
-                              {canReview && row.student.status === 'ACTIVE' && (
+                              {row.student.status === 'ACTIVE' && (
                                 <>
                                   <button
                                     type="button"
@@ -668,7 +678,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
                                 </>
                               )}
                             </div>
-                          </td>
+                          </td>}
                         </tr>
                       ))
                     )}
@@ -1053,7 +1063,7 @@ export const StudentAdmissionView: React.FC<{ secretaryAccess?: SecretarySelecti
       )}
 
       {/* Bulk CSV Import Modal */}
-      {bulkModalOpen && (
+      {canImport && bulkModalOpen && (
         <Modal
           isOpen={bulkModalOpen}
           onClose={() => setBulkModalOpen(false)}

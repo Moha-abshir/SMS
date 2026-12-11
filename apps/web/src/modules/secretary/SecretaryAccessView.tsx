@@ -32,7 +32,7 @@ export function SecretaryAccessView() {
             {settings.loading && <ContentSkeleton layout="cards" />}
             {settings.error && <LoadError message={settings.error} retry={settings.refresh} />}
             {userId && settings.data && (
-              <SecretaryActivityForm key={userId} userId={userId} initialSettings={settings.data} activities={directory.data.activities} reload={settings.refresh} />
+              <SecretaryActivityForm key={userId} userId={userId} initialSettings={settings.data} activities={directory.data.activities.filter(({ available }) => available)} reload={settings.refresh} />
             )}
           </>
         )
@@ -92,20 +92,20 @@ function SecretaryActivityForm({ userId, initialSettings, activities, reload }: 
 
   return (
     <form onSubmit={save} className="space-y-3">
-      <p className="text-sm text-slate-600 dark:text-slate-400">Allow an activity to delegate it. Activities that require approval go to the Head Teacher unless automatic approval is selected. Choices for planned activities are saved and take effect when the workflow becomes available.</p>
+      <p className="text-sm text-slate-600 dark:text-slate-400">Learner roster access, individual admissions, and CSV imports can be granted separately. A permitted admission goes to the Head Teacher for review unless automatic approval is selected.</p>
       <fieldset disabled={saving || conflict} className="space-y-3">
         {groups.map((group) => (
           <section key={group} className="workspace-panel !p-0 overflow-hidden">
             <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-semibold dark:border-slate-800">{group}</h2>
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
               {activities.filter((activity) => activity.group === group).map((activity) => {
-                const { id, label, available, approval } = activity;
+                const { id, label, approval } = activity;
                 const mode = selections[id];
                 return (
                   <div key={id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_7rem_11rem] sm:items-center">
                     <div>
                       <p className="text-sm">{label}</p>
-                      {!available && <p className="text-xs text-slate-500 dark:text-slate-400">{id === 'attendance.staff_reports' ? 'Future development' : 'Planned'}</p>}
+                      {id === 'admissions.view' && <p className="text-xs text-slate-500 dark:text-slate-400">Read-only access to active learner records</p>}
                     </div>
                     <label className="flex items-center gap-2 text-sm">
                       <input type="checkbox" aria-label={`Allow ${label}`} checked={Boolean(mode)} onChange={(event) => setMode(id, event.target.checked ? (approval ? 'review' : 'direct') : undefined)} className="size-4 accent-sky-600" />

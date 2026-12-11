@@ -1887,13 +1887,50 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
   const office = await workspace('HEAD_TEACHER', 390);
   const assistant = await workspace('SECRETARY', 390);
   const activities = [
-    { id: 'admissions.submit', group: 'Admissions and transfers', label: 'Submit individual admissions', approval: true, available: true },
+    { id: 'admissions.view', group: 'Admissions', label: 'View learner rosters', approval: false, available: true },
+    { id: 'admissions.submit', group: 'Admissions', label: 'Submit individual admissions', approval: true, available: true },
+    { id: 'admissions.import', group: 'Admissions', label: 'Submit admissions by CSV', approval: true, available: true },
     { id: 'letters.print', group: 'Official letters', label: 'Print and reprint finalized letters', approval: false, available: true },
     { id: 'announcements.schoolwide', group: 'Parent communication', label: 'Send schoolwide parent announcements', approval: true, available: false },
   ];
   const secretary = { id: 'secretary-1', firstName: 'Grace', lastName: 'Office', email: 'grace@example.test' };
-  let policy = { version: 0, selections: {} };
+  let policy = { version: 0, selections: { 'admissions.view': 'direct' } };
+  const rosterClass = { id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 };
   try {
+    await assistant.page.route('**/api/secretary-access/mine', route => route.fulfill({
+      json: { success: true, data: { ...policy, activities: activities.filter(({ available }) => available) } },
+    }));
+    await assistant.page.route('**/api/admissions/classes', route => route.fulfill({
+      json: { success: true, data: [rosterClass] },
+    }));
+    await assistant.page.route('**/api/admissions/students', route => {
+      assert.equal(route.request().method(), 'GET');
+      return route.fulfill({ json: { success: true, data: [{
+        student: { id: 'l-1', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE', gender: 'FEMALE' },
+        guardian: { fullName: 'Parent Review' }, class: rosterClass,
+      }] } });
+    });
+    const mutationRequests = [];
+    assistant.page.on('request', request => {
+      if (request.url().includes('/api/admissions/') && request.method() !== 'GET') mutationRequests.push(request.url());
+    });
+    await assistant.page.goto(origin + '/overview');
+    await assistant.page.getByRole('link', { name: 'Admissions & Learners', exact: true }).click();
+    await assistant.page.getByText('Grade 3', { exact: true }).click();
+    await assistant.page.getByText('Aisha Review', { exact: false }).waitFor();
+    assert.equal(await assistant.page.getByRole('button', { name: 'Expel', exact: true }).count(), 0);
+    for (const [name, message] of [
+      ['New Learner Admission', 'You are not allowed to submit individual admissions.'],
+      ['Bulk CSV Import', 'You are not allowed to submit admissions by CSV.'],
+    ]) {
+      await assistant.page.getByRole('button', { name, exact: true }).click();
+      const denial = assistant.page.getByRole('dialog', { name: 'Head Teacher permission required' });
+      await denial.getByRole('alert').getByText(message, { exact: true }).waitFor();
+      await denial.getByRole('button', { name: 'Close', exact: true }).click();
+      await denial.waitFor({ state: 'hidden' });
+    }
+    assert.deepEqual(mutationRequests, []);
+
     await office.page.route('**/api/secretary-access', (route) => route.fulfill({
       json: { success: true, data: { secretary, activities } },
     }));
@@ -1912,32 +1949,29 @@ test('Head Teacher manages the single Secretary and their assigned workflows on 
     const allow = office.page.getByRole('checkbox', { name: 'Allow Submit individual admissions' });
     const automatic = office.page.getByRole('checkbox', { name: 'Automatically approve Submit individual admissions' });
     await allow.waitFor();
+    assert.equal(await allow.isChecked(), false);
+    assert.equal(await office.page.getByRole('checkbox', { name: 'Allow View learner rosters' }).isChecked(), true);
     assert.equal(await automatic.isDisabled(), true);
     await allow.check();
     await automatic.check();
     await office.page.getByRole('checkbox', { name: 'Allow Print and reprint finalized letters' }).check();
-    await office.page.getByText('Planned', { exact: true }).waitFor();
+    assert.equal(await office.page.getByText('Send schoolwide parent announcements', { exact: true }).count(), 0);
     await office.page.getByRole('button', { name: 'Save activities' }).click();
     await office.page.getByText('Secretary activities saved.').waitFor();
-    assert.deepEqual(policy.selections, { 'admissions.submit': 'automatic', 'letters.print': 'direct' });
+    assert.deepEqual(policy.selections, { 'admissions.view': 'direct', 'admissions.submit': 'automatic', 'letters.print': 'direct' });
     await office.page.getByText('Grace Office', { exact: true }).waitFor();
     assert.equal(await office.page.getByRole('combobox', { name: 'Secretary' }).count(), 0);
     assert.ok(await office.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-    await assistant.page.route('**/api/secretary-access/mine', route => route.fulfill({
-      json: { success: true, data: { ...policy, activities: activities.filter(({ available }) => available) } },
-    }));
-    await assistant.page.route('**/api/admissions/classes', route => route.fulfill({
-      json: { success: true, data: [{ id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 }] },
-    }));
     await assistant.page.route('**/api/official-letters', route => route.fulfill({ json: { success: true, data: [] } }));
     await assistant.page.goto(origin + '/overview');
     await assistant.page.getByRole('heading', { name: 'Secretary Overview' }).waitFor();
     await assistant.page.getByText('Automatically approved', { exact: true }).waitFor();
     await assistant.page.getByRole('link', { name: 'Admissions & Learners', exact: true }).click();
+    await assistant.page.getByRole('button', { name: 'New Learner Admission' }).click();
     await assistant.page.getByRole('button', { name: 'Complete Student Admission' }).waitFor();
     assert.equal(await assistant.page.getByRole('button', { name: 'Pending Approvals' }).count(), 0);
-    assert.equal(await assistant.page.getByRole('button', { name: 'Bulk CSV Import' }).count(), 0);
+    assert.equal(await assistant.page.getByRole('button', { name: 'CSV Template' }).count(), 0);
     await assistant.page.goto(origin + '/letters');
     await assistant.page.getByText('No finalized letters are available.').waitFor();
     assert.equal(await assistant.page.getByRole('button', { name: 'Generate New Letter' }).count(), 0);

@@ -1,5 +1,5 @@
 import {
-  and, auditLogs, eq, isNull, roles, secretaryActivities,
+  and, auditLogs, eq, isNull, roles, secretaryActivities, secretaryActivityDenial,
   secretaryActivitySettings, users, type SecretaryActivityGrants,
   type SecretaryActivityId, type SecretarySelections,
 } from '@school/shared';
@@ -14,6 +14,7 @@ const activeSecretary = and(
   eq(users.isActive, true),
   isNull(users.deletedAt),
 );
+const defaultSecretarySelections: SecretarySelections = { 'admissions.view': 'direct' };
 
 export class SecretaryAccessError extends Error {
   constructor(message: string, readonly status: 403 | 404 | 409) {
@@ -46,7 +47,7 @@ async function readGrants(userId: string, reader: Pick<typeof db, 'select'> = db
 }
 
 function presentSettings(settings: { version: number | null; grants: SecretaryActivityGrants | null }) {
-  const selections: SecretarySelections = {};
+  const selections: SecretarySelections = settings.version === null ? { ...defaultSecretarySelections } : {};
   for (const activity of secretaryActivities) {
     const grant = settings.grants?.[activity.id];
     if (grant) selections[activity.id] = grant.mode;
@@ -79,7 +80,7 @@ export async function saveSecretarySettings(
     for (const activity of secretaryActivities) {
       const mode = selections[activity.id];
       const previous = current.grants?.[activity.id];
-      if (mode !== previous?.mode) changed = true;
+      if (mode !== before.selections[activity.id]) changed = true;
       if (mode) grants[activity.id] = previous?.mode === mode ? previous : { mode, grantedById: actorId };
     }
     if (!changed) return before;
@@ -106,7 +107,7 @@ export async function secretaryActionGrant(tx: Transaction, userId: string, acti
   // Serialize the business write with policy changes, including the first grant.
   const [account] = await secretaryAccount(userId, tx).for('update', { of: users });
   const grant = account && grantFor(activityId, await readGrants(userId, tx));
-  if (!grant) throw new SecretaryAccessError('The Head Teacher has not enabled this activity.', 403);
+  if (!grant) throw new SecretaryAccessError(secretaryActivityDenial(activityId), 403);
   return grant;
 }
 
@@ -114,8 +115,12 @@ export function secretaryOnlyActivities(...activityIds: SecretaryActivityId[]): 
   return async (req, res, next) => {
     try {
       const settings = await readGrants(req.user!.id);
-      if (!activityIds.some((id) => grantFor(id, settings))) {
-        res.status(403).json({ success: false, message: 'The Head Teacher has not enabled this activity.' });
+      if (!settings || !activityIds.some((id) =>
+        grantFor(id, settings) || (settings.version === null && defaultSecretarySelections[id]))) {
+        const message = activityIds.length === 1
+          ? secretaryActivityDenial(activityIds[0])
+          : 'You are not allowed to access this workspace.';
+        res.status(403).json({ success: false, message });
         return;
       }
       next();

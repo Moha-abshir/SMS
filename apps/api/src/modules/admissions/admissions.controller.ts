@@ -16,7 +16,9 @@ export class AdmissionsController {
 
   static async getClasses(req: Request, res: Response) {
     try {
-      const classList = await AdmissionsService.seedClassesIfEmpty();
+      const classList = req.user?.roleName === 'SECRETARY'
+        ? await AdmissionsService.getClasses()
+        : await AdmissionsService.seedClassesIfEmpty();
       return res.status(200).json({ success: true, data: classList });
     } catch (error: any) {
       return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch classes') });
