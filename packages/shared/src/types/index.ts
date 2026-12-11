@@ -1,6 +1,5 @@
 export * from '../validators/index.js';
 
-export * from './secretary.js';
 export * from './staffRoles.js';
 
 export type LevelCategory = 'PRIMARY' | 'JUNIOR' | 'PPE';

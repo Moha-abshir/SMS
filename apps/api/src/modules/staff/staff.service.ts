@@ -1,6 +1,6 @@
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
-import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull, secretaryActivitySettings } from '@school/shared';
+import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull } from '@school/shared';
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges, LeadershipSeatError } from './leadershipSeats.js';
 import { invitationDeliveryStatus } from './invitations.service.js';
 import { invalidateUserSessionCache } from '../../middleware/auth.js';
@@ -195,8 +195,6 @@ export class StaffService {
           if (!replacement) throw new LeadershipSeatError('The school must retain an active Head Teacher. The sole Head Teacher can only be changed through a role handover.');
         }
         await assertLeadershipSeatAvailable(tx, role, { userId: id });
-        if (current.roleName === 'SECRETARY')
-          await tx.delete(secretaryActivitySettings).where(eq(secretaryActivitySettings.userId, id));
       }
 
       const updated = await tx.update(users).set(updateData).where(eq(users.id, id)).returning();
