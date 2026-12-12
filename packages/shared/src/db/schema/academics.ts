@@ -80,6 +80,11 @@ export const examinations = pgTable('examinations', {
   index('examinations_status_idx').on(table.status),
 ]);
 
+export const examCandidateRosters = pgTable('exam_candidate_rosters', {
+  examId: uuid('exam_id').primaryKey().references(() => examinations.id, { onDelete: 'cascade' }),
+  candidates: jsonb('candidates').$type<Array<{ studentId: string; classId: string }>>().notNull(),
+});
+
 export const markSubmissions = pgTable('mark_submissions', {
   id: uuid('id').defaultRandom().primaryKey(),
   examId: uuid('exam_id').notNull().references(() => examinations.id, { onDelete: 'cascade' }),

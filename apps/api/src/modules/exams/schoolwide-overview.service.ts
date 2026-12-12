@@ -1,10 +1,10 @@
+import { getExamRoster } from './examRoster.js';
 import { publishedExam } from './examAccess.js';
 import { db } from '../../config/db.js';
 import {
   classes,
   examinations,
   academicTerms,
-  students,
   examScores,
   subjects,
   teacherSubjectAllocations,
@@ -243,18 +243,15 @@ export class SchoolwideOverviewService {
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder, classes.name);
 
-    // 2. Fetch Active Students
-    const allStudents = await db
-      .select({
-        id: students.id,
-        classId: students.classId,
-        firstName: students.firstName,
-        lastName: students.lastName,
-        admissionNumber: students.admissionNumber,
-        assessmentNumber: students.assessmentNumber,
-      })
-      .from(students)
-      .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
+    const allStudents = await getExamRoster(selectedExam.id);
+    const previousStudentsByClass = new Map<string, typeof allStudents>();
+    if (compareExam) {
+      for (const learner of await getExamRoster(compareExam.id)) {
+        const classRoster = previousStudentsByClass.get(learner.classId) ?? [];
+        classRoster.push(learner);
+        previousStudentsByClass.set(learner.classId, classRoster);
+      }
+    }
 
     const studentsByClass = new Map<string, typeof allStudents>();
     for (const s of allStudents) {
@@ -336,6 +333,8 @@ export class SchoolwideOverviewService {
         if (cur && cur.subjectCount > 0) {
           satLearners.push({ student: st, ...cur });
         }
+      }
+      for (const st of previousStudentsByClass.get(cls.id) ?? []) {
         const prev = compareLearnerAggregates.get(st.id);
         if (prev && prev.subjectCount > 0) {
           prevSatLearners.push({ student: st, ...prev });
@@ -643,23 +642,13 @@ export class SchoolwideOverviewService {
       ? `${targetClass.teacherFirstName} ${targetClass.teacherLastName || ''}`.trim()
       : 'Not Assigned';
 
-    // 2. Fetch Active Students in Class
-    const classStudents = await db
-      .select({
-        id: students.id,
-        admissionNumber: students.admissionNumber,
-        assessmentNumber: students.assessmentNumber,
-        firstName: students.firstName,
-        middleName: students.middleName,
-        lastName: students.lastName,
-        gender: students.gender,
-      })
-      .from(students)
-      .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)))
-      .orderBy(students.lastName, students.firstName);
+    const classStudents = await getExamRoster(selectedExam.id, classId);
+    const previousStudents = compareExam ? await getExamRoster(compareExam.id, classId) : [];
 
     const enrolledCount = classStudents.length;
-    const studentIds = classStudents.map((s) => s.id);
+    const studentIds = new Set(classStudents.map((student) => student.id));
+    const previousStudentIds = new Set(previousStudents.map((student) => student.id));
+    const candidateIds = [...new Set([...studentIds, ...previousStudentIds])];
 
     // 3. Fetch Teacher Subject Allocations for this class
     const allocations = await db
@@ -689,7 +678,7 @@ export class SchoolwideOverviewService {
       marksObtained: string | number;
     }> = [];
 
-    if (studentIds.length > 0) {
+    if (candidateIds.length > 0) {
       scores = await db
         .select({
           examId: examScores.examId,
@@ -701,14 +690,14 @@ export class SchoolwideOverviewService {
         .where(
           and(
             inArray(examScores.examId, examIdsToFetch),
-            inArray(examScores.studentId, studentIds),
+            inArray(examScores.studentId, candidateIds),
             isNull(examScores.deletedAt)
           )
         );
     }
 
-    const currentScores = scores.filter((s) => s.examId === selectedExam.id);
-    const compareScores = compareExam ? scores.filter((s) => s.examId === compareExam.id) : [];
+    const currentScores = scores.filter((s) => s.examId === selectedExam.id && studentIds.has(s.studentId));
+    const compareScores = compareExam ? scores.filter((s) => s.examId === compareExam.id && previousStudentIds.has(s.studentId)) : [];
 
     // Distinct subject IDs with scores or allocations
     const subjectIds = new Set<string>();
@@ -882,7 +871,7 @@ export class SchoolwideOverviewService {
         gradeMeanPoints = +(sumPts / satCount).toFixed(1);
       }
 
-      const prevLearners = classStudents
+      const prevLearners = previousStudents
         .map((st) => compareLearnerAggregates.get(st.id))
         .filter((c) => c && c.subjectCount > 0);
 

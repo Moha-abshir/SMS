@@ -1,3 +1,4 @@
+import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
 import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, sql, roles, users } from '@school/shared';
@@ -85,6 +86,7 @@ export class AdmissionsService {
       }
       const approvedById = mode ? admittedById : null;
       await CurrentFeesService.lock(tx);
+      await captureStartedExamRosters(tx);
       const [targetClass] = await tx
         .select()
         .from(classes)
@@ -350,6 +352,7 @@ export class AdmissionsService {
       const approvedById = activate ? admittedById : null;
       pendingApproval = !activate;
       await CurrentFeesService.lock(tx);
+      await captureStartedExamRosters(tx);
       const guardiansByIdentity = new Map<string, any>();
       for (const item of validRows) if (!guardiansByIdentity.has(item.guardian.idNumber)) guardiansByIdentity.set(item.guardian.idNumber, item.guardian);
       const guardianValues = [...guardiansByIdentity.values()].map(guardian => ({ ...guardian, createdBy: admittedById }));
@@ -377,6 +380,7 @@ export class AdmissionsService {
   static async approveAdmission(studentId: string, approvedById: string) {
     return db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
+      await captureStartedExamRosters(tx);
       await CurrentFeesService.apply(tx);
       const [updated] = await tx
         .update(students)
@@ -434,6 +438,7 @@ export class AdmissionsService {
   ) {
     return db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
+      await captureStartedExamRosters(tx);
       await CurrentFeesService.apply(tx);
       const [updated] = await tx
         .update(students)
@@ -457,6 +462,7 @@ export class AdmissionsService {
   ) {
     return db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
+      await captureStartedExamRosters(tx);
       await CurrentFeesService.apply(tx);
       const [updated] = await tx
         .update(students)

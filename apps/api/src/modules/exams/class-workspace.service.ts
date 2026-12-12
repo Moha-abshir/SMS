@@ -1,3 +1,4 @@
+import { getExamRoster } from './examRoster.js';
 import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { publishedExam } from './examAccess.js';
 import { db } from '../../config/db.js';
@@ -5,7 +6,6 @@ import {
   classes,
   examinations,
   academicTerms,
-  students,
   examScores,
   subjects,
   teacherSubjectAllocations,
@@ -198,27 +198,11 @@ export class ClassWorkspaceService {
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder);
 
-    // 5. Fetch all enrolled active learners in this class
-    const enrolledStudents = await db
-      .select({
-        id: students.id,
-        admissionNumber: students.admissionNumber,
-        assessmentNumber: students.assessmentNumber,
-        firstName: students.firstName,
-        lastName: students.lastName,
-        gender: students.gender,
-      })
-      .from(students)
-      .where(
-        and(
-          eq(students.classId, classId),
-          isNull(students.deletedAt),
-          eq(students.status, 'ACTIVE')
-        )
-      )
-      .orderBy(students.admissionNumber);
-
-    const studentIds = enrolledStudents.map((s) => s.id);
+    const examRoster = await getExamRoster(selectedExam.id);
+    const enrolledStudents = examRoster.filter((candidate) => candidate.classId === classId);
+    const comparisonStudents = compareExam ? await getExamRoster(compareExam.id, classId) : [];
+    const studentIds = enrolledStudents.map((student) => student.id);
+    const comparisonStudentIds = comparisonStudents.map((student) => student.id);
 
     // 6. Fetch subjects allocated to this class
     const subjectAllocations = await db
@@ -300,7 +284,7 @@ export class ClassWorkspaceService {
       : [];
 
     // 8. Fetch baseline comparison scores
-    const baselineScores = compareExam && studentIds.length > 0
+    const baselineScores = compareExam && comparisonStudentIds.length > 0
       ? await db
           .select({
             studentId: examScores.studentId,
@@ -313,7 +297,7 @@ export class ClassWorkspaceService {
           .where(
             and(
               eq(examScores.examId, compareExam.id),
-              inArray(examScores.studentId, studentIds),
+              inArray(examScores.studentId, comparisonStudentIds),
               isNull(examScores.deletedAt)
             )
           )
@@ -482,7 +466,7 @@ export class ClassWorkspaceService {
 
     // Calculate baseline student means & ranks
     const baselineLearnerStats: Array<{ studentId: string; meanPct: number; points: number }> = [];
-    for (const student of enrolledStudents) {
+    for (const student of comparisonStudents) {
       const bScores = studentBaselineMap.get(student.id);
       if (bScores && bScores.size > 0) {
         let total = 0;
@@ -922,21 +906,17 @@ export class ClassWorkspaceService {
       const tierClassIds = tierClasses.map((c) => c.id);
 
       if (tierClassIds.length > 0) {
-        const tierScores = await db
-          .select({
-            marksObtained: examScores.marksObtained,
-            juniorPoints: examScores.juniorPoints,
-          })
-          .from(examScores)
-          .innerJoin(students, eq(examScores.studentId, students.id))
-          .where(
-            and(
-              eq(examScores.examId, selectedExam.id),
-              inArray(students.classId, tierClassIds),
-              isNull(examScores.deletedAt),
-              isNull(students.deletedAt)
-            )
-          );
+        const tierClassSet = new Set(tierClassIds);
+        const tierStudentIds = examRoster
+          .filter((learner) => tierClassSet.has(learner.classId)).map((learner) => learner.id);
+        const tierScores = await db.select({
+          marksObtained: examScores.marksObtained,
+          juniorPoints: examScores.juniorPoints,
+        }).from(examScores).where(and(
+          eq(examScores.examId, selectedExam.id),
+          inArray(examScores.studentId, tierStudentIds),
+          isNull(examScores.deletedAt),
+        ));
 
         if (tierScores.length > 0) {
           const sumMarks = tierScores.reduce((acc, s) => acc + parseFloat(s.marksObtained as any || '0'), 0);

@@ -9,6 +9,12 @@ export async function initializeDatabaseTables() {
   // Required schema must be ready before the API accepts requests. Do not
   // silently start a new deployment that cannot read its examination records.
   await db.execute(sql`ALTER TABLE "examinations" ADD COLUMN IF NOT EXISTS "schedule_config" jsonb`);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS exam_candidate_rosters (
+      exam_id uuid PRIMARY KEY REFERENCES examinations(id) ON DELETE CASCADE,
+      candidates jsonb NOT NULL
+    )
+  `);
   await db.execute(sql`ALTER TABLE "students" ALTER COLUMN "assessment_number" DROP NOT NULL`);
   await db.execute(sql`ALTER TABLE "mark_submissions" ADD COLUMN IF NOT EXISTS "forwarded_to_deputy_at" timestamptz`);
   await db.execute(sql`ALTER TABLE "invitations" ADD COLUMN IF NOT EXISTS "email_delivery_status" varchar(20)`);

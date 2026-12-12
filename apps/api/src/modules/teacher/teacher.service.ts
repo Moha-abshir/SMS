@@ -1,3 +1,4 @@
+import { getExamCandidates } from '../exams/examRoster.js';
 import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { isAssignedTeachingRole } from '@school/shared';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
@@ -25,7 +26,6 @@ import {
   isNull,
   desc,
   inArray,
-  sql,
 } from '@school/shared';
 import { SmsService } from '../../services/sms.service.js';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
@@ -286,70 +286,48 @@ export class TeacherService {
       const classIds = Array.from(new Set(allTeachingAreas.map((a) => a.classId)));
       const subjectIds = Array.from(new Set(allTeachingAreas.map((a) => a.subjectId)));
 
-      // Fetch batch data in parallel instead of N*M individual queries
-      const [classCounts, submissions, scoredCounts] = await Promise.all([
-        db
-          .select({
-            classId: students.classId,
-            total: sql<number>`count(*)::int`,
-          })
-          .from(students)
-          .where(
-            and(
-              inArray(students.classId, classIds),
-              eq(students.status, 'ACTIVE'),
-              isNull(students.deletedAt)
-            )
-          )
-          .groupBy(students.classId),
+      const classSet = new Set(classIds);
+      const classByExamAndStudent = new Map<string, Map<string, string>>();
+      const studentCountMap = new Map<string, number>();
+      const candidateIds = new Set<string>();
+      for (const examId of examIds) {
+        const classByStudent = new Map<string, string>();
+        for (const candidate of await getExamCandidates(examId)) {
+          if (!classSet.has(candidate.classId)) continue;
+          classByStudent.set(candidate.studentId, candidate.classId);
+          candidateIds.add(candidate.studentId);
+          const key = `${examId}-${candidate.classId}`;
+          studentCountMap.set(key, (studentCountMap.get(key) ?? 0) + 1);
+        }
+        classByExamAndStudent.set(examId, classByStudent);
+      }
 
-        db
-          .select()
-          .from(markSubmissions)
-          .where(
-            and(
-              inArray(markSubmissions.examId, examIds),
-              inArray(markSubmissions.classId, classIds),
-              inArray(markSubmissions.subjectId, subjectIds)
-            )
-          ),
-
-        db
-          .select({
-            examId: examScores.examId,
-            subjectId: examScores.subjectId,
-            classId: students.classId,
-            scored: sql<number>`count(*)::int`,
-          })
-          .from(examScores)
-          .innerJoin(students, eq(examScores.studentId, students.id))
-          .where(
-            and(
-              inArray(examScores.examId, examIds),
-              inArray(examScores.subjectId, subjectIds),
-              inArray(students.classId, classIds),
-              eq(students.status, 'ACTIVE'),
-              isNull(students.deletedAt)
-            )
-          )
-          .groupBy(examScores.examId, examScores.subjectId, students.classId),
+      const [submissions, scores] = await Promise.all([
+        db.select().from(markSubmissions).where(and(
+          inArray(markSubmissions.examId, examIds),
+          inArray(markSubmissions.classId, classIds),
+          inArray(markSubmissions.subjectId, subjectIds),
+        )),
+        db.select({
+          examId: examScores.examId,
+          subjectId: examScores.subjectId,
+          studentId: examScores.studentId,
+        }).from(examScores).where(and(
+          inArray(examScores.examId, examIds),
+          inArray(examScores.subjectId, subjectIds),
+          inArray(examScores.studentId, [...candidateIds]),
+          isNull(examScores.deletedAt),
+        )),
       ]);
 
-      const studentCountMap = new Map<string, number>();
-      for (const c of classCounts) {
-        if (c.classId) studentCountMap.set(c.classId, c.total);
-      }
-
-      const submissionMap = new Map<string, any>();
-      for (const s of submissions) {
-        submissionMap.set(`${s.examId}-${s.classId}-${s.subjectId}`, s);
-      }
-
+      const submissionMap = new Map<string, (typeof submissions)[number]>(submissions.map((submission) =>
+        [`${submission.examId}-${submission.classId}-${submission.subjectId}`, submission] as const));
       const scoredCountMap = new Map<string, number>();
-      for (const sc of scoredCounts) {
-        if (sc.classId) {
-          scoredCountMap.set(`${sc.examId}-${sc.classId}-${sc.subjectId}`, sc.scored);
-        }
+      for (const { examId, subjectId, studentId } of scores) {
+        const classId = classByExamAndStudent.get(examId)?.get(studentId);
+        if (!classId) continue;
+        const key = `${examId}-${classId}-${subjectId}`;
+        scoredCountMap.set(key, (scoredCountMap.get(key) ?? 0) + 1);
       }
 
       const seenTasks = new Set<string>();
@@ -368,7 +346,7 @@ export class TeacherService {
 
           const submission = submissionMap.get(key);
           const scoredCount = scoredCountMap.get(key) || 0;
-          const totalStudents = studentCountMap.get(area.classId) || 0;
+          const totalStudents = studentCountMap.get(`${exam.id}-${area.classId}`) || 0;
 
           let status = submission?.status || (scoredCount > 0 ? 'DRAFT' : 'NOT_STARTED');
           const isUnlockedForCorrection = status === 'DRAFT' && Boolean(submission?.correctionReason);

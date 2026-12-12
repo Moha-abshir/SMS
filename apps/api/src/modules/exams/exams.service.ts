@@ -1,3 +1,4 @@
+import { captureExamRoster, getExamRoster } from './examRoster.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { randomUUID } from 'node:crypto';
 import { parseISO, format, isWeekend, eachDayOfInterval } from 'date-fns';
@@ -17,7 +18,6 @@ import {
   subjects,
   invigilatorAllocations,
   classes,
-  students,
   users,
   teacherSubjectAllocations,
   markSubmissions,
@@ -239,6 +239,7 @@ export class ExamsService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${examId}`}, 0))`);
       const readiness = await this.terminationReadiness(examId, tx);
       if (!readiness.canConclude) throw new Error(readiness.reason);
+      await captureExamRoster(tx, examId);
       await tx.update(examinations).set({ status: 'LOCKED', updatedAt: new Date() }).where(eq(examinations.id, examId));
     });
     return { success: true, message: 'Examination concluded. It cannot be reopened.' };
@@ -712,20 +713,12 @@ export class ExamsService {
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder, classes.name);
 
-    // 2. Count active students per class
-    const studentCounts = await db
-      .select({
-        classId: students.classId,
-        total: count(students.id),
-      })
-      .from(students)
-      .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt)))
-      .groupBy(students.classId);
-
+    const roster = await getExamRoster(examId);
+    const classByCandidate = new Map(roster.map((learner) => [learner.id, learner.classId]));
     const studentCountMap = new Map<string, number>();
-    studentCounts.forEach((s) => {
-      if (s.classId) studentCountMap.set(s.classId, Number(s.total) || 0);
-    });
+    for (const { classId } of roster) {
+      studentCountMap.set(classId, (studentCountMap.get(classId) ?? 0) + 1);
+    }
 
     // 3. Get all teacherSubjectAllocations for this academic year
     const rawAllocations = await db
@@ -793,24 +786,15 @@ export class ExamsService {
       submissionMap.set(`${sub.classId}_${sub.subjectId}`, sub);
     });
 
-    // 5. Get score counts per (classId, subjectId) for this exam
-    const scoreCounts = await db
-      .select({
-        classId: students.classId,
-        subjectId: examScores.subjectId,
-        total: count(examScores.id),
-      })
-      .from(examScores)
-      .innerJoin(students, eq(examScores.studentId, students.id))
-      .where(and(eq(examScores.examId, examId), isNull(examScores.deletedAt)))
-      .groupBy(students.classId, examScores.subjectId);
-
+    const scores = await db.select({ studentId: examScores.studentId, subjectId: examScores.subjectId })
+      .from(examScores).where(and(eq(examScores.examId, examId), isNull(examScores.deletedAt)));
     const scoreCountMap = new Map<string, number>();
-    scoreCounts.forEach((sc) => {
-      if (sc.classId && sc.subjectId) {
-        scoreCountMap.set(`${sc.classId}_${sc.subjectId}`, Number(sc.total) || 0);
-      }
-    });
+    for (const { studentId, subjectId } of scores) {
+      const classId = classByCandidate.get(studentId);
+      if (!classId) continue;
+      const key = `${classId}_${subjectId}`;
+      scoreCountMap.set(key, (scoreCountMap.get(key) ?? 0) + 1);
+    }
 
     // Build mapping of class allocations
     const classAllocMap = new Map<string, typeof allocations>();

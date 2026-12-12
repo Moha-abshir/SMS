@@ -1,3 +1,4 @@
+import { getExamRoster } from '../exams/examRoster.js';
 import { teachingScope } from '../academic-access/teachingScope.js';
 import { publishedExam } from '../exams/examAccess.js';
 import { db } from '../../config/db.js';
@@ -353,13 +354,11 @@ export class DosService {
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder, classes.name);
 
-    const activeStudents = await db
-      .select({
-        id: students.id,
-        classId: students.classId,
-      })
-      .from(students)
-      .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
+    const activeStudents = targetExamRecord
+      ? await getExamRoster(targetExamRecord.exam.id)
+      : await db.select({ id: students.id, classId: students.classId }).from(students)
+          .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
+    const classByCandidate = new Map(activeStudents.map((learner) => [learner.id, learner.classId]));
 
     const allSubjects = await db
       .select()
@@ -427,20 +426,20 @@ export class DosService {
           ? Array.from(managedClassIds)
           : Array.from(allocatedClassIds));
 
-    const whereConditions: any[] = [
-      isNull(examScores.deletedAt),
-      isNull(students.deletedAt),
-      isNull(subjects.deletedAt),
-      isNull(classes.deletedAt),
-    ];
+    const whereConditions = [isNull(examScores.deletedAt), isNull(subjects.deletedAt), isNull(classes.deletedAt)];
     if (targetExamId) {
       whereConditions.push(eq(examScores.examId, targetExamId));
     }
-    if (allowedClassIds && allowedClassIds.length > 0) {
+    if (targetExamRecord) {
+      const allowed = allowedClassIds ? new Set(allowedClassIds) : null;
+      whereConditions.push(inArray(examScores.studentId, activeStudents
+        .filter((learner) => !allowed || allowed.has(learner.classId))
+        .map((learner) => learner.id)));
+    } else if (allowedClassIds && allowedClassIds.length > 0) {
       whereConditions.push(inArray(classes.id, allowedClassIds));
     }
 
-    let scoresQuery = db
+    const scoresQuery = db
       .select({
         score: {
           id: examScores.id,
@@ -475,7 +474,12 @@ export class DosService {
       .innerJoin(classes, eq(students.classId, classes.id))
       .where(and(...whereConditions));
 
-    const rawScores = await scoresQuery;
+    const classesById = new Map(allClasses.map((grade) => [grade.id, grade]));
+    const rawScores = (await scoresQuery).flatMap((row) => {
+      if (!targetExamRecord) return [row];
+      const grade = classesById.get(classByCandidate.get(row.student.id) ?? '');
+      return grade ? [{ ...row, class: grade }] : [];
+    });
 
     const isScoreAuthorized = (row: typeof rawScores[0]) => {
       if (isLeadership) return true;
@@ -1202,25 +1206,14 @@ export class DosService {
     const allocatedClassIds = [...new Set(userAllocations.map((a) => a.classId))];
     const allocatedSubjectIds = [...new Set(userAllocations.map((a) => a.subjectId))];
 
-    const activeStudents = allocatedClassIds.length > 0
-      ? await db
-          .select({
-            id: students.id,
-            classId: students.classId,
-            firstName: students.firstName,
-            lastName: students.lastName,
-            admissionNumber: students.admissionNumber,
-            assessmentNumber: students.assessmentNumber,
-          })
-          .from(students)
-          .where(
-            and(
-              eq(students.status, 'ACTIVE'),
-              isNull(students.deletedAt),
-              inArray(students.classId, allocatedClassIds)
-            )
-          )
-          .orderBy(students.admissionNumber)
+    const classIds = new Set(allocatedClassIds);
+    const activeStudents = selectedExam
+      ? (await getExamRoster(selectedExam.id)).filter((learner) => classIds.has(learner.classId))
+      : await db.select().from(students).where(and(
+          eq(students.status, 'ACTIVE'), isNull(students.deletedAt), inArray(students.classId, allocatedClassIds),
+        ));
+    const comparisonStudents = compareExam
+      ? (await getExamRoster(compareExam.id)).filter((learner) => classIds.has(learner.classId))
       : [];
 
     const examScoreRows = (selectedExam && allocatedSubjectIds.length > 0 && allocatedClassIds.length > 0)
@@ -1235,12 +1228,11 @@ export class DosService {
             teacherRemarks: examScores.teacherRemarks,
           })
           .from(examScores)
-          .innerJoin(students, eq(examScores.studentId, students.id))
           .where(
             and(
               eq(examScores.examId, selectedExam.id),
               inArray(examScores.subjectId, allocatedSubjectIds),
-              inArray(students.classId, allocatedClassIds),
+              inArray(examScores.studentId, activeStudents.map((learner) => learner.id)),
               isNull(examScores.deletedAt)
             )
           )
@@ -1256,12 +1248,11 @@ export class DosService {
             juniorPoints: examScores.juniorPoints,
           })
           .from(examScores)
-          .innerJoin(students, eq(examScores.studentId, students.id))
           .where(
             and(
               eq(examScores.examId, compareExam.id),
               inArray(examScores.subjectId, allocatedSubjectIds),
-              inArray(students.classId, allocatedClassIds),
+              inArray(examScores.studentId, comparisonStudents.map((learner) => learner.id)),
               isNull(examScores.deletedAt)
             )
           )
@@ -1275,7 +1266,8 @@ export class DosService {
       const clsStudents = activeStudents.filter((s) => s.classId === alloc.classId);
       const clsStudentIds = new Set(clsStudents.map((s) => s.id));
       const clsScores = examScoreRows.filter((r) => r.subjectId === alloc.subjectId && clsStudentIds.has(r.studentId));
-      const clsBaseScores = baselineScoreRows.filter((r) => r.subjectId === alloc.subjectId && clsStudentIds.has(r.studentId));
+      const baselineIds = new Set(comparisonStudents.filter((learner) => learner.classId === alloc.classId).map(({ id }) => id));
+      const clsBaseScores = baselineScoreRows.filter((r) => r.subjectId === alloc.subjectId && baselineIds.has(r.studentId));
 
       const totalEnrolled = clsStudents.length;
       const totalSat = clsScores.length;
@@ -1349,7 +1341,8 @@ export class DosService {
     const selectedClassStudents = activeStudents.filter((s) => s.classId === selectedAlloc.classId);
     const selectedStudentIds = new Set(selectedClassStudents.map((s) => s.id));
     const currentClassScores = examScoreRows.filter((r) => r.subjectId === selectedAlloc.subjectId && selectedStudentIds.has(r.studentId));
-    const baselineClassScores = baselineScoreRows.filter((r) => r.subjectId === selectedAlloc.subjectId && selectedStudentIds.has(r.studentId));
+    const selectedBaselineIds = new Set(comparisonStudents.filter((learner) => learner.classId === selectedAlloc.classId).map(({ id }) => id));
+    const baselineClassScores = baselineScoreRows.filter((r) => r.subjectId === selectedAlloc.subjectId && selectedBaselineIds.has(r.studentId));
 
     // Baseline ranking map
     const baseRankMap = new Map<string, { rank: number; marks: number }>();

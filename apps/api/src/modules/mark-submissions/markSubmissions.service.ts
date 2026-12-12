@@ -1,3 +1,4 @@
+import { getExamRoster } from '../exams/examRoster.js';
 import { isAssignedTeachingRole } from '@school/shared';
 import { publishedExam, writableExam } from '../exams/examAccess.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
@@ -9,7 +10,6 @@ import {
   users,
   examinations,
   examScores,
-  students,
   teacherSubjectAllocations,
   markingAllocations,
   examSessions,
@@ -43,9 +43,8 @@ async function persistExamScores(tx: Transaction, examId: string, classId: strin
   userId: string, isJunior: boolean) {
   const ids = scores.map(s => s.studentId);
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate learners in marksheet');
-  const roster = ids.length ? await tx.select({ id: students.id }).from(students)
-    .where(and(inArray(students.id, ids), eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt))) : [];
-  if (roster.length !== ids.length) throw new Error('Marksheet contains learners outside the active class roster');
+  const candidateIds = new Set((await getExamRoster(examId, classId, tx)).map((learner) => learner.id));
+  if (ids.some((id) => !candidateIds.has(id))) throw new Error('Marksheet contains learners outside the examination roster');
   const values = scores.flatMap(item => {
     if (item.marksObtained === null || item.marksObtained === '') return [];
     const mark = Number(item.marksObtained);
@@ -437,20 +436,8 @@ export class MarkSubmissionsService {
       await this.verifyTeacherEligibility(subData.submission.examId, subData.submission.classId, subData.submission.subjectId, actor.id))))
       throw Object.assign(new Error('Marksheet access denied'), { status: 403 });
 
-    // Fetch class students
-    const classStudents = await db
-      .select()
-      .from(students)
-      .where(
-        and(
-          eq(students.classId, subData.class.id),
-          eq(students.status, 'ACTIVE'),
-          isNull(students.deletedAt)
-        )
-      )
-      .orderBy(students.firstName, students.lastName);
-
     await publishedExam(subData.submission.examId);
+    const classStudents = await getExamRoster(subData.submission.examId, subData.class.id);
     // Fetch exam scores for this exam and subject
     const scores = await db
       .select()
@@ -756,18 +743,7 @@ export class MarkSubmissionsService {
       }
     }
 
-    // Fetch active students in class
-    const classStudents = await db
-      .select()
-      .from(students)
-      .where(
-        and(
-          eq(students.classId, classId),
-          eq(students.status, 'ACTIVE'),
-          isNull(students.deletedAt)
-        )
-      )
-      .orderBy(students.firstName, students.lastName);
+    const classStudents = await getExamRoster(examId, classId);
 
     // Fetch existing scores
     const scores = await db
@@ -943,7 +919,7 @@ export class MarkSubmissionsService {
   }
 
   /**
-   * Submits marksheet for Deputy Head review. Requires all active learners to have scores.
+   * Submits marksheet for Deputy Head review. Requires all exam candidates to have scores.
    */
   static async submitMarksheet(
     examId: string,
@@ -974,17 +950,7 @@ export class MarkSubmissionsService {
         }
       }
 
-    // Verify all active students in class have scores
-      const classStudents = await tx
-        .select({ id: students.id, name: students.firstName })
-        .from(students)
-        .where(
-          and(
-            eq(students.classId, classId),
-            eq(students.status, 'ACTIVE'),
-            isNull(students.deletedAt)
-          )
-        );
+      const classStudents = await getExamRoster(examId, classId, tx);
 
       const scoresMap = new Map<string, any>();
       scores.forEach((s) => scoresMap.set(s.studentId, s));
@@ -1001,7 +967,7 @@ export class MarkSubmissionsService {
 
       if (missingLearners.length > 0) {
         throw new Error(
-          `Cannot submit marksheet: All ${classStudents.length} active learners must have a recorded mark. Missing scores for ${missingLearners.length} learner(s).`
+          `Cannot submit marksheet: All ${classStudents.length} exam candidates must have a recorded mark. Missing scores for ${missingLearners.length} learner(s).`
         );
       }
 
