@@ -150,6 +150,16 @@ html.dark .border-slate-200:not(.physical-paper-document *) {
   border-color: #162b4d !important;
 }
 
+.admission-form :is(input, select):focus,
+.admission-form button:focus-visible {
+  outline: 1px solid rgb(2 132 199 / 65%);
+}
+
+html.dark .admission-form :is(input, select):focus,
+html.dark .admission-form button:focus-visible {
+  outline-color: rgb(56 189 248 / 60%);
+}
+
 html.dark [class*="divide-sky-100"] > :not([hidden]) ~ :not([hidden]),
 html.dark [class*="divide-slate-100"] > :not([hidden]) ~ :not([hidden]),
 html.dark [class*="divide-slate-200"] > :not([hidden]) ~ :not([hidden]) {

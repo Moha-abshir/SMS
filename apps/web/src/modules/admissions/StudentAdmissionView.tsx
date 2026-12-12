@@ -1,5 +1,5 @@
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -123,6 +123,20 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
     classId: '',
     admissionDate: new Date().toISOString().split('T')[0],
   });
+  const assessmentInputId = useId();
+  const assessmentInput = useRef<HTMLInputElement>(null);
+  const [assessmentFocusRequest, requestAssessmentFocus] = useState(0);
+  useLayoutEffect(() => {
+    if (assessmentFocusRequest) assessmentInput.current?.focus();
+  }, [assessmentFocusRequest]);
+
+  const requiresAssessmentNumber = (classId: string) =>
+    (classesList.find((schoolClass) => schoolClass.id === classId)?.numericOrder ?? 0) > 6;
+
+  const handleClassPlacement = (classId: string) => {
+    setStudentForm((form) => ({ ...form, classId }));
+    if (requiresAssessmentNumber(classId)) requestAssessmentFocus((request) => request + 1);
+  };
 
   const [guardianForm, setGuardianForm] = useState({
     fullName: '',
@@ -732,7 +746,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
       {/* TAB 2: REGISTER NEW LEARNER */}
       {activeTab === 'register' && (
-        <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
+        <form onSubmit={handleSubmit} className="admission-form min-w-0 space-y-4">
           {/* Section 1: Learner Basic Details */}
           <div className="workspace-panel space-y-4 min-w-0">
             <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
@@ -741,11 +755,13 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
-              {(classesList.find((cls: any) => cls.id === studentForm.classId)?.numericOrder ?? 0) > 6 && <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+              {requiresAssessmentNumber(studentForm.classId) && <div>
+                <label htmlFor={assessmentInputId} className="block text-xs font-semibold text-slate-700 mb-1">
                   KNEC Assessment Number *
                 </label>
                 <input
+                  id={assessmentInputId}
+                  ref={assessmentInput}
                   type="text"
                   required
                   placeholder="e.g. 26701004012"
@@ -817,7 +833,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                 <SearchableSelect
                   required
                   value={studentForm.classId}
-                  onChange={(val) => setStudentForm({ ...studentForm, classId: val })}
+                  onChange={handleClassPlacement}
                   placeholder="-- Select Placement --"
                   searchPlaceholder="Search class placement..."
                   options={classesList.map((c) => ({

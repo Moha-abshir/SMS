@@ -1195,50 +1195,71 @@ test('conclusion waits for publication and class forwarding', async () => {
   }
 });
 
-test('assessment-number admission field appears only above Grade 3', async () => {
-  const { context, page } = await workspace('HEAD_TEACHER', 390);
-  try {
-    await page.route('**/api/admissions/classes', (route) =>
-      route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          data: [
-            {
-              id: 'grade3',
-              name: 'Grade 3',
-              numericOrder: 6,
-              levelCategory: 'LOWER_PRIMARY',
-            },
-            {
-              id: 'grade4',
-              name: 'Grade 4',
-              numericOrder: 7,
-              levelCategory: 'UPPER_PRIMARY',
-            },
-          ],
+for (const theme of ['light', 'dark']) {
+  test(`assessment-number admission field follows grade selection in ${theme} mode`, async () => {
+    const { context, page } = await workspace('HEAD_TEACHER', 390);
+    try {
+      await context.addInitScript((mode) => localStorage.setItem('sms_theme', mode), theme);
+      await page.route('**/api/admissions/classes', (route) =>
+        route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: [
+              {
+                id: 'grade3',
+                name: 'Grade 3',
+                numericOrder: 6,
+                levelCategory: 'LOWER_PRIMARY',
+              },
+              {
+                id: 'grade4',
+                name: 'Grade 4',
+                numericOrder: 7,
+                levelCategory: 'UPPER_PRIMARY',
+              },
+              {
+                id: 'grade5',
+                name: 'Grade 5',
+                numericOrder: 8,
+                levelCategory: 'UPPER_PRIMARY',
+              },
+            ],
+          }),
         }),
-      }),
-    );
-    await page.goto(origin + '/admissions');
-    await page
-      .getByRole('button', { name: 'New Learner Admission', exact: true })
-      .click();
-    assert.equal(await page.getByPlaceholder('e.g. 26701004012').count(), 0);
-    await page
-      .getByRole('button', { name: '-- Select Placement --', exact: false })
-      .click();
-    await page.getByRole('button', { name: 'Grade 4', exact: false }).click();
-    const assessment = page.getByPlaceholder('e.g. 26701004012');
-    await assessment.waitFor();
-    assert.equal(await assessment.getAttribute('required'), '');
-    await page.getByRole('button', { name: 'Grade 4', exact: false }).click();
-    await page.getByRole('button', { name: 'Grade 3', exact: false }).click();
-    await assessment.waitFor({ state: 'hidden' });
-  } finally {
-    await context.close();
-  }
-});
+      );
+      await page.goto(origin + '/admissions');
+      await page
+        .getByRole('button', { name: 'New Learner Admission', exact: true })
+        .click();
+      assert.equal(await page.getByPlaceholder('e.g. 26701004012').count(), 0);
+      await page
+        .getByRole('button', { name: '-- Select Placement --', exact: false })
+        .click();
+      await page.getByRole('button', { name: 'Grade 4', exact: false }).click();
+      const assessment = page.getByRole('textbox', { name: 'KNEC Assessment Number' });
+      await assessment.waitFor();
+      assert.equal(await assessment.getAttribute('required'), '');
+      assert.equal(await assessment.evaluate((input) => input === document.activeElement), true);
+      const outline = await assessment.evaluate((input) => {
+        const { outlineWidth, outlineStyle, outlineColor } = getComputedStyle(input);
+        return { outlineWidth, outlineStyle, outlineColor };
+      });
+      assert.equal(outline.outlineWidth, '1px');
+      assert.equal(outline.outlineStyle, 'solid');
+      assert.notEqual(outline.outlineColor, 'rgba(0, 0, 0, 0)');
+      await page.getByRole('button', { name: 'Grade 4', exact: false }).click();
+      await page.getByRole('button', { name: 'Grade 5', exact: false }).press('Enter');
+      assert.equal(await assessment.evaluate((input) => input === document.activeElement), true);
+      await page.getByPlaceholder('Search class placement...').waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Grade 5', exact: false }).click();
+      await page.getByRole('button', { name: 'Grade 3', exact: false }).click();
+      await assessment.waitFor({ state: 'hidden' });
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test('self-contained class teachers can explicitly forward their completed class', async () => {
   const { context, page } = await workspace('TEACHER', 390);
