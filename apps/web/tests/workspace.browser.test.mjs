@@ -1904,6 +1904,43 @@ test('employment contract uses a continuous opening paragraph in preview and pri
   }
 });
 
+test('admission guardian search waits one second and reports no matches', async () => {
+  const { context, page } = await workspace('SECRETARY', 390);
+  const requests = [];
+  try {
+    await page.route('**/api/admissions/guardians/search?*', route => {
+      requests.push(new URL(route.request().url()).searchParams.get('q'));
+      return route.fulfill({ json: { success: true, data: [] } });
+    });
+    await page.clock.install({ time: new Date('2026-12-12T09:00:00Z') });
+    await page.goto(origin + '/admissions');
+    await page.getByRole('button', { name: 'New Learner Admission' }).click();
+    const search = page.getByRole('searchbox', { name: 'Search for an existing parent or guardian' });
+    await search.waitFor();
+    await page.clock.pauseAt(new Date('2026-12-12T09:01:00Z'));
+
+    await search.fill('Mo');
+    await page.clock.runFor(600);
+    await search.fill('Moham');
+    await page.clock.runFor(600);
+    await search.fill('  Mohamed Adan  ');
+    await page.clock.runFor(999);
+    assert.deepEqual(requests, []);
+    await page.clock.runFor(1);
+    await page.getByRole('status').filter({ hasText: 'No matching parent or guardian found.' }).waitFor();
+    assert.deepEqual(requests, ['Mohamed Adan']);
+
+    await search.fill('Other parent');
+    assert.equal(await page.getByText('No matching parent or guardian found.', { exact: false }).count(), 0);
+    await page.clock.runFor(600);
+    await search.clear();
+    await page.clock.runFor(1500);
+    assert.deepEqual(requests, ['Mohamed Adan']);
+  } finally {
+    await context.close();
+  }
+});
+
 test('Secretary can look up and edit learners, submit an application, and print a letter', async () => {
   const { context, page } = await workspace('SECRETARY', 390);
   const gradeThree = { id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 };
@@ -2015,7 +2052,7 @@ test('Secretary can look up and edit learners, submit an application, and print 
     await page.getByPlaceholder('e.g. Kemboi', { exact: true }).fill('Review');
     await page.getByRole('button', { name: '-- Select Placement --' }).click();
     await page.getByRole('button', { name: /Grade 3/ }).click();
-    await page.getByPlaceholder('Search existing guardian by ID/Phone...').fill(guardian.idNumber);
+    await page.getByRole('searchbox', { name: 'Search for an existing parent or guardian' }).fill(guardian.idNumber);
     await page.getByText(guardian.fullName, { exact: true }).click();
     await page.getByRole('button', { name: 'Submit for Head Teacher Approval' }).click();
     await page.getByText('Student admission submitted for Head Teacher approval', { exact: true }).waitFor();

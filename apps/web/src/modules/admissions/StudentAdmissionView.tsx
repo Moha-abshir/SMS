@@ -50,6 +50,8 @@ interface GuardianItem {
   address?: string;
 }
 
+const GUARDIAN_SEARCH_DELAY_MS = 1000;
+
 export interface AdmissionSubmission {
   id: string;
   firstName: string;
@@ -90,9 +92,20 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
   // Guardian Autocomplete state
   const [guardianQuery, setGuardianQuery] = useState('');
-  const [guardianSearchResults, setGuardianSearchResults] = useState<GuardianItem[]>([]);
-  const [searchingGuardian, setSearchingGuardian] = useState(false);
+  const [debouncedGuardianQuery, setDebouncedGuardianQuery] = useState('');
   const [selectedGuardian, setSelectedGuardian] = useState<GuardianItem | null>(null);
+  const guardianSearchTerm = guardianQuery.trim();
+  const canSearchGuardians = activeTab === 'register' && !selectedGuardian && guardianSearchTerm.length >= 2;
+  const guardianLookup = useApiResource<GuardianItem[]>(
+    canSearchGuardians && debouncedGuardianQuery === guardianQuery
+      ? `/api/admissions/guardians/search?q=${encodeURIComponent(guardianSearchTerm)}`
+      : null,
+    Array.isArray,
+  );
+  const guardianSearchMessage = guardianLookup.loading ? 'Searching…'
+    : guardianLookup.error ? 'Could not search for parents or guardians.'
+    : guardianLookup.data?.length === 0 ? 'No matching parent or guardian found. Try another search or enter their details below.'
+    : '';
 
   // Transfer Modal state
   const [transferModalStudent, setTransferModalStudent] = useState<any | null>(null);
@@ -174,28 +187,11 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
     fetchData();
   }, []);
 
-  // Guardian keystroke search
   useEffect(() => {
-    if (!guardianQuery || guardianQuery.trim().length < 2) {
-      setGuardianSearchResults([]);
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        setSearchingGuardian(true);
-        const res = await apiClient.get(`/api/admissions/guardians/search?q=${encodeURIComponent(guardianQuery)}`, { signal: controller.signal });
-        if (!controller.signal.aborted) setGuardianSearchResults(res.data.data || []);
-      } catch (error) {
-        if (!controller.signal.aborted) console.error('Guardian search failed', error);
-      } finally {
-        if (!controller.signal.aborted) setSearchingGuardian(false);
-      }
-    }, 300);
-
-    return () => { clearTimeout(timer); controller.abort(); setSearchingGuardian(false); };
-  }, [guardianQuery]);
+    if (!canSearchGuardians) return;
+    const timer = setTimeout(() => setDebouncedGuardianQuery(guardianQuery), GUARDIAN_SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [canSearchGuardians, guardianQuery]);
 
   const handleSelectExistingGuardian = (guardian: GuardianItem) => {
     setSelectedGuardian(guardian);
@@ -208,7 +204,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
       relationship: 'Parent',
     });
     setGuardianQuery('');
-    setGuardianSearchResults([]);
+    setDebouncedGuardianQuery('');
   };
 
   const handleClearSelectedGuardian = () => {
@@ -925,29 +921,34 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                 </div>
               ) : (
                 <div className="relative w-full sm:w-64">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" aria-hidden="true" />
                   <input
-                    type="text"
-                    placeholder="Search existing guardian by ID/Phone..."
+                    type="search"
+                    aria-label="Search for an existing parent or guardian"
+                    placeholder="Name, ID or phone number"
                     value={guardianQuery}
-                    onChange={(e) => setGuardianQuery(e.target.value)}
+                    onChange={(event) => {
+                      setDebouncedGuardianQuery('');
+                      setGuardianQuery(event.target.value);
+                    }}
                     className="w-full pl-8 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
                   />
-                  {searchingGuardian && (
-                    <div className="absolute right-3 top-2.5 text-[10px] text-slate-400">Searching...</div>
-                  )}
+                  <p role="status" className={`text-xs text-slate-600 dark:text-slate-400 ${guardianSearchMessage ? 'mt-1.5' : ''}`}>
+                    {guardianSearchMessage}
+                  </p>
 
-                  {guardianSearchResults.length > 0 && (
+                  {guardianLookup.data && guardianLookup.data.length > 0 && (
                     <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-sky-200 rounded-xl shadow-lg z-20 max-h-48 overflow-y-auto">
-                      {guardianSearchResults.map((g) => (
-                        <div
-                          key={g.id}
-                          onClick={() => handleSelectExistingGuardian(g)}
-                          className="p-2.5 hover:bg-sky-50 cursor-pointer border-b border-sky-50 last:border-0"
+                      {guardianLookup.data.map((guardian) => (
+                        <button
+                          type="button"
+                          key={guardian.id}
+                          onClick={() => handleSelectExistingGuardian(guardian)}
+                          className="block w-full p-2.5 text-left hover:bg-sky-50 cursor-pointer border-b border-sky-50 last:border-0"
                         >
-                          <p className="text-xs font-bold text-slate-800">{g.fullName}</p>
-                          <p className="text-[10px] text-slate-500">ID: {g.idNumber} | Tel: {g.phoneNumber}</p>
-                        </div>
+                          <span className="block text-xs font-bold text-slate-800">{guardian.fullName}</span>
+                          <span className="block text-[10px] text-slate-500">ID: {guardian.idNumber} | Tel: {guardian.phoneNumber}</span>
+                        </button>
                       ))}
                     </div>
                   )}
