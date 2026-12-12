@@ -77,7 +77,7 @@ export const ClassLearnersView: React.FC = () => {
     })
     .sort((a, b) => {
       if (sortBy === 'ATTENDANCE') {
-        return a.attendance.attendanceRate - b.attendance.attendanceRate;
+        return (a.attendance.attendanceRate ?? Infinity) - (b.attendance.attendanceRate ?? Infinity);
       }
       if (sortBy === 'ACADEMIC') {
         return (b.academicAverage || 0) - (a.academicAverage || 0);
@@ -175,7 +175,7 @@ export const ClassLearnersView: React.FC = () => {
                 </div>
                 <dl className="grid grid-cols-2 gap-3 text-xs">
                   <div className="min-w-0"><dt className="text-slate-500">Guardian</dt><dd className="mt-1 break-words font-medium text-slate-800 dark:text-slate-200">{learner.guardianName}<span className="mt-0.5 block text-slate-500">{learner.guardianPhone}</span></dd></div>
-                  <div><dt className="text-slate-500">Attendance</dt><dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{learner.attendance.attendanceRate}% <span className="font-normal text-slate-500">({learner.attendance.presentDays}/{learner.attendance.totalDays} days)</span></dd><dd className="mt-1 text-slate-500">Academic average: <span className="font-semibold text-slate-800 dark:text-slate-200">{learner.academicAverage !== null ? `${learner.academicAverage}%` : 'Pending'}</span></dd></div>
+                  <div><dt className="text-slate-500">Attendance</dt><dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{learner.attendance.attendanceRate == null ? 'Not recorded' : `${learner.attendance.attendanceRate}%`} <span className="font-normal text-slate-500">({learner.attendance.presentDays}/{learner.attendance.totalDays} days)</span></dd><dd className="mt-1 text-slate-500">Academic average: <span className="font-semibold text-slate-800 dark:text-slate-200">{learner.academicAverage !== null ? `${learner.academicAverage}%` : 'Pending'}</span></dd></div>
                 </dl>
                 <div className="flex gap-2">
                   {(['profile', 'contact'] as const).map(panel => (
@@ -237,7 +237,7 @@ export const ClassLearnersView: React.FC = () => {
                             learner.attendance.isChronicAbsent ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'
                           } `}
                         >
-                          {learner.attendance.attendanceRate}%
+                          {learner.attendance.attendanceRate == null ? 'Not recorded' : `${learner.attendance.attendanceRate}%`}
                         </span>
                         {learner.attendance.isChronicAbsent && (
                           <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />

@@ -1,3 +1,4 @@
+import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { publishedExam } from './examAccess.js';
 import { db } from '../../config/db.js';
 import {
@@ -16,8 +17,6 @@ import {
   reportUnlockRequests,
   reportCardRemarks,
   classExamTargets,
-  attendanceRegisters,
-  attendanceRecords,
   teacherLeaveRequests,
   isNationalExamClass,
   eq,
@@ -1258,68 +1257,18 @@ export class ClassWorkspaceService {
       .limit(1);
 
     const termId = activeExam[0]?.termId;
-    let attendanceSummary = {
-      totalSchoolDays: 0,
-      daysPresent: 0,
-      daysAbsent: 0,
-      attendancePct: 100,
+    const [term] = termId ? await db
+      .select({ startDate: academicTerms.startDate, endDate: academicTerms.endDate })
+      .from(academicTerms)
+      .where(eq(academicTerms.id, termId)) : [];
+    const attendance = term ? await recordedAttendance(classId, { studentId, ...term }) : undefined;
+    const attendanceStats = summarizeAttendance(attendance?.get(studentId));
+    const attendanceSummary = attendanceStats.attendanceRate === null ? null : {
+      totalSchoolDays: attendanceStats.totalDays,
+      daysPresent: attendanceStats.presentDays,
+      daysAbsent: attendanceStats.absentDays,
+      attendancePct: attendanceStats.attendanceRate,
     };
-
-    if (termId) {
-      const termInfo = await db
-        .select({
-          startDate: academicTerms.startDate,
-          endDate: academicTerms.endDate,
-        })
-        .from(academicTerms)
-        .where(eq(academicTerms.id, termId))
-        .limit(1);
-
-      if (termInfo.length > 0 && termInfo[0].startDate && termInfo[0].endDate) {
-        const registers = await db
-          .select({
-            id: attendanceRegisters.id,
-            date: attendanceRegisters.date,
-          })
-          .from(attendanceRegisters)
-          .where(
-            and(
-              eq(attendanceRegisters.classId, classId),
-              sql`${attendanceRegisters.date} >= ${termInfo[0].startDate}::date`,
-              sql`${attendanceRegisters.date} <= ${termInfo[0].endDate}::date`,
-              isNull(attendanceRegisters.deletedAt)
-            )
-          );
-
-        const registerIds = registers.map((r) => r.id);
-        if (registerIds.length > 0) {
-          const records = await db
-            .select({
-              status: attendanceRecords.status,
-            })
-            .from(attendanceRecords)
-            .where(
-              and(
-                inArray(attendanceRecords.registerId, registerIds),
-                eq(attendanceRecords.studentId, studentId),
-                isNull(attendanceRecords.deletedAt)
-              )
-            );
-
-          const daysPresent = records.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
-          const daysAbsent = records.filter((r) => r.status === 'ABSENT').length;
-          const totalDays = registers.length;
-          const attendancePct = totalDays > 0 ? Math.round((daysPresent / totalDays) * 100) : 100;
-
-          attendanceSummary = {
-            totalSchoolDays: totalDays,
-            daysPresent,
-            daysAbsent,
-            attendancePct,
-          };
-        }
-      }
-    }
 
     // 6. Report Card Remark State
     let classTeacherRemark = '';

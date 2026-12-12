@@ -1,10 +1,13 @@
 import { db } from '../../config/db.js';
-import { attendanceRegisters, attendanceRecords, students, guardians, classes, users, absenceSmsLogs, systemSettings, sql, eq, inArray, isNull, and, desc } from '@school/shared';
+import { attendanceRegisters, attendanceRecords, students, guardians, classes, users, absenceSmsLogs, systemSettings, sql, eq, inArray, isNull, and, desc, lte } from '@school/shared';
+import { recordedAttendance, summarizeAttendance } from './recordedAttendance.js';
 import { SmsService } from '../../services/sms.service.js';
+
+const schoolDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
 
 export class AttendanceService {
   static async getSchoolWideAttendance(targetDate?: string) {
-    const dateStr = targetDate || new Date().toISOString().split('T')[0];
+    const dateStr = targetDate || schoolDate();
 
     // 1. Fetch all classes ordered
     const totalClasses = await db
@@ -20,7 +23,7 @@ export class AttendanceService {
         classId: students.classId,
       })
       .from(students)
-      .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
+      .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt), lte(students.admissionDate, dateStr)));
 
     // 3. Fetch all class registers for the date with submitted teacher details
     const registers = await db
@@ -38,7 +41,7 @@ export class AttendanceService {
       .where(and(eq(attendanceRegisters.date, dateStr), isNull(attendanceRegisters.deletedAt)))
       .orderBy(classes.numericOrder);
 
-    const registerIds = registers.map((r) => r.register.id);
+    const registerIds = registers.filter((r) => r.register.isSubmitted).map((r) => r.register.id);
 
     // 4. Fetch all records for these registers
     let records: any[] = [];
@@ -55,10 +58,10 @@ export class AttendanceService {
         .leftJoin(guardians, eq(students.primaryGuardianId, guardians.id))
         .innerJoin(attendanceRegisters, eq(attendanceRecords.registerId, attendanceRegisters.id))
         .innerJoin(classes, eq(attendanceRegisters.classId, classes.id))
-        .where(inArray(attendanceRecords.registerId, registerIds));
+        .where(and(inArray(attendanceRecords.registerId, registerIds), isNull(attendanceRecords.deletedAt), lte(students.admissionDate, dateStr)));
     }
 
-    const totalPresent = records.filter((r) => r.record.status === 'PRESENT').length;
+    const totalPresent = records.filter((r) => ['PRESENT', 'LATE'].includes(r.record.status)).length;
     const totalAbsentRecords = records.filter((r) => r.record.status === 'ABSENT');
     const totalExcused = records.filter((r) => r.record.status === 'EXCUSED').length;
 
@@ -95,10 +98,10 @@ export class AttendanceService {
     const classSummaries = totalClasses.map((c) => {
       const reg = registers.find((r) => r.class.id === c.id);
       const classRecords = reg ? records.filter((r) => r.class.id === c.id) : [];
-      const present = classRecords.filter((r) => r.record.status === 'PRESENT').length;
+      const present = classRecords.filter((r) => ['PRESENT', 'LATE'].includes(r.record.status)).length;
       const absent = classRecords.filter((r) => r.record.status === 'ABSENT').length;
       const excused = classRecords.filter((r) => r.record.status === 'EXCUSED').length;
-      const enrolledCount = allActiveStudents.filter((s) => s.classId === c.id).length || classRecords.length;
+      const enrolledCount = reg?.register.isSubmitted ? new Set(classRecords.map(({ record }) => record.studentId)).size : allActiveStudents.filter((s) => s.classId === c.id).length;
       const teacherName = reg?.takenByUser?.firstName ? `${reg.takenByUser.firstName} ${reg.takenByUser.lastName}`.trim() : null;
 
       return {
@@ -128,11 +131,48 @@ export class AttendanceService {
       totalExcused,
       absentStudents,
       classSummaries,
+      overdueRegisters: await this.getOverdueRegisters(dateStr),
     };
   }
 
+  static async getOverdueRegisters(targetDate: string) {
+    const today = schoolDate();
+    return db.execute<{ date: string; classId: string; className: string }>(sql`
+      WITH term AS (
+        SELECT * FROM academic_terms
+        WHERE deleted_at IS NULL AND (is_current OR ${targetDate}::date BETWEEN start_date AND end_date)
+        ORDER BY (${targetDate}::date BETWEEN start_date AND end_date) DESC, year DESC, term_number DESC LIMIT 1
+      ), expected_days AS (
+        SELECT day::date AS date
+        FROM term t
+        LEFT JOIN timetable_settings settings
+          ON settings.academic_year = t.year AND settings.term = t.term_number
+          AND settings.is_active AND settings.deleted_at IS NULL
+        CROSS JOIN LATERAL generate_series(
+          t.start_date, least(t.end_date, ${today}::date - 1), interval '1 day'
+        ) AS day
+        WHERE coalesce(settings.school_days, '["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY"]'::jsonb)
+          ? CASE extract(isodow FROM day)
+            WHEN 1 THEN 'MONDAY' WHEN 2 THEN 'TUESDAY' WHEN 3 THEN 'WEDNESDAY'
+            WHEN 4 THEN 'THURSDAY' WHEN 5 THEN 'FRIDAY' WHEN 6 THEN 'SATURDAY' ELSE 'SUNDAY' END
+      ), enrolled_classes AS (
+        SELECT c.id, c.name, c.numeric_order, min(s.admission_date) AS first_admission
+        FROM classes c JOIN students s ON s.class_id = c.id
+        WHERE c.deleted_at IS NULL AND s.deleted_at IS NULL AND s.status = 'ACTIVE'
+        GROUP BY c.id
+      )
+      SELECT d.date::text AS date, c.id AS "classId", c.name AS "className"
+      FROM expected_days d JOIN enrolled_classes c ON c.first_admission <= d.date
+      WHERE NOT EXISTS (
+        SELECT 1 FROM attendance_registers r
+        WHERE r.class_id = c.id AND r.date = d.date AND r.is_submitted AND r.deleted_at IS NULL
+      )
+      ORDER BY d.date DESC, c.numeric_order, c.name
+    `);
+  }
+
   static async getClassRegister(classId: string, targetDate?: string) {
-    const dateStr = targetDate || new Date().toISOString().split('T')[0];
+    const dateStr = targetDate || schoolDate();
 
     const [targetClass] = await db
       .select()
@@ -162,27 +202,20 @@ export class AttendanceService {
     const register = registerData?.register;
     const takenByUser = registerData?.takenByUser;
 
-    // Fetch active students in this class with leftJoin to guardians
-    const classStudents = await db
-      .select({
-        student: students,
-        guardian: guardians,
-      })
-      .from(students)
-      .leftJoin(guardians, eq(students.primaryGuardianId, guardians.id))
-      .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)))
+    // Submitted registers keep the original recorded roster. Open registers use
+    // the learners admitted by the date of the roll call.
+    const existingRecords = register ? await db.select().from(attendanceRecords)
+      .where(and(eq(attendanceRecords.registerId, register.id), isNull(attendanceRecords.deletedAt))) : [];
+    const recordsMap = new Map(existingRecords.map((record) => [record.studentId, record]));
+    const classStudents = await db.select({ student: students, guardian: guardians })
+      .from(students).leftJoin(guardians, eq(students.primaryGuardianId, guardians.id))
+      .where(and(
+        lte(students.admissionDate, dateStr),
+        register?.isSubmitted
+          ? inArray(students.id, [...recordsMap.keys()])
+          : and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)),
+      ))
       .orderBy(students.firstName, students.lastName);
-
-    let existingRecords: any[] = [];
-    if (register) {
-      existingRecords = await db
-        .select()
-        .from(attendanceRecords)
-        .where(eq(attendanceRecords.registerId, register.id));
-    }
-
-    const recordsMap = new Map<string, any>();
-    existingRecords.forEach((r) => recordsMap.set(r.studentId, r));
 
     const studentRows = classStudents.map((cs) => {
       const rec = recordsMap.get(cs.student.id);
@@ -202,7 +235,7 @@ export class AttendanceService {
       };
     });
 
-    const presentCount = studentRows.filter((s) => s.status === 'PRESENT').length;
+    const presentCount = studentRows.filter((s) => ['PRESENT', 'LATE'].includes(s.status)).length;
     const absentCount = studentRows.filter((s) => s.status === 'ABSENT').length;
     const excusedCount = studentRows.filter((s) => s.status === 'EXCUSED').length;
 
@@ -242,7 +275,13 @@ export class AttendanceService {
     records: Array<{ studentId: string; status: 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE'; remarks?: string }>,
     takenById: string
   ) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || dateStr > schoolDate())
+      throw new Error('Choose a valid attendance date on or before today.');
+
     return await db.transaction(async (tx) => {
+      // New admissions take a foreign-key lock on the class. Serialize that
+      // insert with final roster validation and submission.
+      await tx.select({ id: classes.id }).from(classes).where(eq(classes.id, classId)).for('update');
       let [register] = await tx
         .select()
         .from(attendanceRegisters)
@@ -259,6 +298,14 @@ export class AttendanceService {
           `The attendance register for this class on ${dateStr} has already been submitted and locked. Resubmission is blocked to preserve audit integrity.`
         );
       }
+
+      const ids = new Set(records.map((item) => item.studentId));
+      if (ids.size !== records.length) throw new Error('Duplicate learners in attendance submission');
+      const roster = await tx.select({ id: students.id }).from(students)
+        .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), lte(students.admissionDate, dateStr), isNull(students.deletedAt)));
+      const eligible = new Set(roster.map((learner) => learner.id));
+      if ([...ids].some((id) => !eligible.has(id))) throw new Error('Attendance includes learners outside this class roster');
+      if (ids.size !== eligible.size) throw new Error('The class roster has changed. Reload the register before submitting.');
 
       if (!register) {
         const [newRegister] = await tx
@@ -282,12 +329,7 @@ export class AttendanceService {
           .where(eq(attendanceRegisters.id, register.id));
       }
 
-      const ids = records.map(item => item.studentId);
-      if (new Set(ids).size !== ids.length) throw new Error('Duplicate learners in attendance submission');
-      if (ids.length) {
-        const valid = await tx.select({ id: students.id }).from(students)
-          .where(and(inArray(students.id, ids), eq(students.classId, classId), isNull(students.deletedAt)));
-        if (valid.length !== ids.length) throw new Error('Attendance includes learners outside this class');
+      if (records.length) {
         // Keep existing record IDs/audit timestamps, and update all submitted rows in one statement.
         const payload = JSON.stringify(records.map(item => ({
           student_id: item.studentId, status: item.status, remarks: item.remarks || null,
@@ -366,11 +408,10 @@ export class AttendanceService {
     const registers = await db
       .select()
       .from(attendanceRegisters)
-      .where(and(eq(attendanceRegisters.classId, classId), isNull(attendanceRegisters.deletedAt)))
+      .where(and(eq(attendanceRegisters.classId, classId), eq(attendanceRegisters.isSubmitted, true), isNull(attendanceRegisters.deletedAt)))
       .orderBy(desc(attendanceRegisters.date));
 
     const totalRegisters = registers.length;
-    const registerIds = registers.map((r) => r.id);
 
     const classStudents = await db
       .select({
@@ -382,26 +423,14 @@ export class AttendanceService {
       .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)))
       .orderBy(students.firstName, students.lastName);
 
-    let allRecords: any[] = [];
-    if (registerIds.length > 0) {
-      allRecords = await db
-        .select()
-        .from(attendanceRecords)
-        .where(inArray(attendanceRecords.registerId, registerIds));
-    }
-
-    let totalPossibleAttendances = totalRegisters * classStudents.length;
+    const records = await recordedAttendance(classId);
+    let totalPossibleAttendances = 0;
     let totalPresentAcrossAll = 0;
 
     const studentRows = classStudents.map((cs) => {
-      const records = allRecords.filter((r) => r.studentId === cs.student.id);
-      const presentCount = records.filter((r) => r.status === 'PRESENT').length;
-      const absentCount = records.filter((r) => r.status === 'ABSENT').length;
-      const excusedCount = records.filter((r) => r.status === 'EXCUSED').length;
-      const lateCount = records.filter((r) => r.status === 'LATE').length;
-
-      totalPresentAcrossAll += presentCount;
-      const attendanceRate = totalRegisters > 0 ? Math.round((presentCount / totalRegisters) * 100) : 100;
+      const stats = summarizeAttendance(records.get(cs.student.id));
+      totalPossibleAttendances += stats.totalDays;
+      totalPresentAcrossAll += stats.presentDays;
 
       return {
         studentId: cs.student.id,
@@ -411,22 +440,14 @@ export class AttendanceService {
         gender: cs.student.gender,
         guardianName: cs.guardian.fullName,
         guardianPhone: cs.guardian.phoneNumber,
-        stats: {
-          totalDays: totalRegisters,
-          presentDays: presentCount,
-          absentDays: absentCount,
-          excusedDays: excusedCount,
-          lateDays: lateCount,
-          attendanceRate,
-          isChronicAbsent: attendanceRate < 85 && totalRegisters >= 3,
-        },
+        stats,
       };
     });
 
     const overallAttendanceRate =
       totalPossibleAttendances > 0
         ? Math.round((totalPresentAcrossAll / totalPossibleAttendances) * 100)
-        : 100;
+        : null;
 
     return {
       class: targetClass,

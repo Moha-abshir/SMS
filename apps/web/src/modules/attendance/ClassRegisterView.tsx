@@ -38,7 +38,7 @@ interface HistoryLearner {
     absentDays: number;
     excusedDays: number;
     lateDays: number;
-    attendanceRate: number;
+    attendanceRate: number | null;
     isChronicAbsent: boolean;
   };
 }
@@ -76,7 +76,7 @@ export const ClassRegisterView: React.FC = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyData, setHistoryData] = useState<{
     totalRegisters: number;
-    overallAttendanceRate: number;
+    overallAttendanceRate: number | null;
     students: HistoryLearner[];
   } | null>(null);
 
@@ -748,7 +748,7 @@ export const ClassRegisterView: React.FC = () => {
             <div className="workspace-panel shadow-xs">
               <div className="text-xs font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider">Overall Attendance Rate</div>
               <div className="text-2xl font-black text-sky-700 dark:text-sky-400 mt-1">
-                {historyData?.overallAttendanceRate || 100}%
+                {historyData?.overallAttendanceRate == null ? 'Not recorded' : `${historyData.overallAttendanceRate}%`}
               </div>
               <div className="text-[11px] text-sky-600/80 mt-0.5">Term attendance performance</div>
             </div>
@@ -835,10 +835,10 @@ export const ClassRegisterView: React.FC = () => {
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`font-bold ${
-                                h.stats.attendanceRate < 85 ? 'text-rose-600' : 'text-slate-800 dark:text-slate-200'
+                                h.stats.attendanceRate !== null && h.stats.attendanceRate < 85 ? 'text-rose-600' : 'text-slate-800 dark:text-slate-200'
                               } `}
                             >
-                              {h.stats.attendanceRate}%
+                              {h.stats.attendanceRate == null ? 'Not recorded' : `${h.stats.attendanceRate}%`}
                             </span>
                           </div>
                         </td>

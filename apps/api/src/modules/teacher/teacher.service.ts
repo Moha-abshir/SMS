@@ -1,3 +1,4 @@
+import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { isAssignedTeachingRole } from '@school/shared';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { db } from '../../config/db.js';
@@ -475,27 +476,7 @@ export class TeacherService {
       )
       .orderBy(students.firstName, students.lastName);
 
-    // Fetch total registers for this class to calculate attendance rates
-    const registers = await db
-      .select({ id: attendanceRegisters.id })
-      .from(attendanceRegisters)
-      .where(
-        and(
-          eq(attendanceRegisters.classId, targetClassId),
-          isNull(attendanceRegisters.deletedAt)
-        )
-      );
-
-    const totalRegisters = registers.length;
-    const registerIds = registers.map((r) => r.id);
-
-    let allAttendanceRecords: any[] = [];
-    if (registerIds.length > 0) {
-      allAttendanceRecords = await db
-        .select()
-        .from(attendanceRecords)
-        .where(inArray(attendanceRecords.registerId, registerIds));
-    }
+    const attendanceByStudent = await recordedAttendance(targetClassId);
 
     // Fetch recent exam scores for these students to compute average mark
     const studentIds = classStudents.map((cs) => cs.student.id);
@@ -512,14 +493,8 @@ export class TeacherService {
     let chronicAbsenteeCount = 0;
 
     const learners = classStudents.map((cs) => {
-      const studentRecords = allAttendanceRecords.filter((r) => r.studentId === cs.student.id);
-      const presentCount = studentRecords.filter((r) => r.status === 'PRESENT').length;
-      const absentCount = studentRecords.filter((r) => r.status === 'ABSENT').length;
-      const attendanceRate = totalRegisters > 0 ? Math.round((presentCount / totalRegisters) * 100) : 100;
-
-      if (attendanceRate < 85 && totalRegisters >= 3) {
-        chronicAbsenteeCount++;
-      }
+      const attendance = summarizeAttendance(attendanceByStudent.get(cs.student.id));
+      if (attendance.isChronicAbsent) chronicAbsenteeCount++;
 
       const scores = allScores.filter((s) => s.studentId === cs.student.id);
       let studentAvg: number | null = null;
@@ -541,13 +516,7 @@ export class TeacherService {
         guardianName: cs.guardian.fullName,
         guardianPhone: cs.guardian.phoneNumber,
         emergencyContact: cs.guardian.emergencyContact,
-        attendance: {
-          totalDays: totalRegisters,
-          presentDays: presentCount,
-          absentDays: absentCount,
-          attendanceRate,
-          isChronicAbsent: attendanceRate < 85 && totalRegisters >= 3,
-        },
+        attendance,
         academicAverage: studentAvg,
       };
     });

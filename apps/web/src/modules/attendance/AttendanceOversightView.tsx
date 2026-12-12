@@ -61,7 +61,7 @@ interface AttendanceRecord {
   studentId: string;
   admissionNumber: string;
   studentName: string;
-  status: 'PRESENT' | 'ABSENT' | 'EXCUSED';
+  status: 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
   remarks: string;
 }
 
@@ -110,6 +110,7 @@ export const AttendanceOversightView: React.FC = () => {
     totalExcused: number;
     absentStudents: AbsentStudent[];
     classSummaries: ClassSummary[];
+    overdueRegisters?: Array<{ date: string; classId: string; className: string }>;
   }>({
     date: todayIso,
     totalClassesCount: 0,
@@ -179,6 +180,12 @@ export const AttendanceOversightView: React.FC = () => {
   };
 
   const isToday = targetDate === todayIso;
+  const overdueByDate = new Map<string, number>();
+  const overdueClasses = new Set<string>();
+  for (const register of data.overdueRegisters ?? []) {
+    overdueByDate.set(register.date, (overdueByDate.get(register.date) ?? 0) + 1);
+    if (register.date === targetDate) overdueClasses.add(register.classId);
+  }
 
   const handleSendSms = async (student: any) => {
     if (sendingSmsId) return;
@@ -532,6 +539,21 @@ export const AttendanceOversightView: React.FC = () => {
             </span>
           </div>
 
+          {overdueByDate.size > 0 && (
+            <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              Overdue registers
+              <select
+                value={overdueByDate.has(targetDate) ? targetDate : ''}
+                onChange={(event) => setTargetDate(event.target.value)}
+                className="workspace-input"
+              >
+                <option value="" disabled>Jump to a missed date</option>
+                {[...overdueByDate].map(([date, count]) => (
+                  <option key={date} value={date}>{formatToDdMmYy(date)} · {count} {count === 1 ? 'class' : 'classes'}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {data.classSummaries?.length === 0 ? (
               <div className="col-span-full py-8 text-center text-slate-400 italic">
@@ -540,6 +562,7 @@ export const AttendanceOversightView: React.FC = () => {
             ) : (
               data.classSummaries?.map((cls) => {
                 const isSubmitted = Boolean(cls.submitted ?? cls.isSubmitted);
+                const overdue = !isSubmitted && overdueClasses.has(cls.classId);
                 const totalLearners = cls.totalStudents ?? cls.totalEnrolled ?? (cls.presentCount + cls.absentCount + cls.excusedCount);
 
                 return (
@@ -562,7 +585,7 @@ export const AttendanceOversightView: React.FC = () => {
                               : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                           } `}
                         >
-                          {isSubmitted ? 'SUBMITTED' : 'PENDING'}
+                          {isSubmitted ? 'SUBMITTED' : overdue ? 'OVERDUE' : 'PENDING'}
                         </span>
                       </div>
 
@@ -589,7 +612,7 @@ export const AttendanceOversightView: React.FC = () => {
                             {cls.submittedAt ? new Date(cls.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded'}
                           </span>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-500 italic">Not yet submitted today</span>
+                          <span className="text-slate-400 dark:text-slate-500 italic">{overdue ? 'Missed register for this date' : 'Not yet submitted'}</span>
                         )}
                       </div>
                     </div>
