@@ -108,6 +108,7 @@ test(
             primaryGuardianId: parents[i === 2 ? 1 : 0].id,
             classId: cls.id,
             admissionDate: "2026-01-01",
+            status: "PENDING" as const, // Legacy accounts have posted charges despite their enrollment status.
           })),
         )
         .returning();

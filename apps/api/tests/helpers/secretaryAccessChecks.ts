@@ -60,6 +60,8 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.equal(admitted.createdBy, secretary.id);
   assert.equal(admitted.approvedById, null);
   assert.equal((await db.select().from(studentBills).where(eq(studentBills.studentId, admitted.id))).length, 0);
+  const statementPath = `/finance/students/${admitted.id}/statement?academicYear=2080&termNumber=1`;
+  assert.equal((await request(head, statementPath)).status, 404);
   for (const account of [staff, head]) {
     const roster = (await (await request(account, '/admissions/students')).json()).data;
     assert.ok(!roster.some(({ student }: { student: { id: string } }) => student.id === admitted.id));
@@ -79,6 +81,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.equal((await request(head, approvalPath, 'PUT')).status, 400);
   const bills = await db.select().from(studentBills).where(eq(studentBills.studentId, admitted.id));
   assert.equal(bills.length, 1);
+  assert.equal((await request(head, statementPath)).status, 200);
   const audit = await db.select().from(auditLogs).where(eq(auditLogs.entityId, admitted.id));
   assert.equal(audit.find(({ action }) => action === 'ADMISSION_SUBMITTED')?.actorId, secretary.id);
   assert.equal(audit.find(({ action }) => action === 'ADMISSION_APPROVED')?.actorId, headId);

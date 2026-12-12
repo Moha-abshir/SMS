@@ -1,5 +1,6 @@
 import { CurrentFeesService } from './currentFees.service.js';
 import {learnerFeeAccount,postedAccountTotals} from './feeAccounts.js';
+import { postedFeeHistory } from './learnerEligibility.js';
 import { createHash } from 'node:crypto';
 import { db } from '../../config/db.js';
 import {
@@ -454,7 +455,13 @@ export class FinanceService {
       })
       .from(students)
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(and(eq(students.id, studentId), ne(students.status, 'PENDING'), isNull(students.deletedAt)));
+      .where(and(
+        eq(students.id, studentId),
+        or(
+          and(ne(students.status, 'PENDING'), isNull(students.deletedAt)),
+          postedFeeHistory(sql`${students.id}`),
+        ),
+      ));
 
     if (!student) {
       throw Object.assign(new FinanceValidationError('Student not found'), { status: 404 });
