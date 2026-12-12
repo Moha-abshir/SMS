@@ -7,7 +7,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import type { AdmissionSubmission } from '../admissions/StudentAdmissionView';
 
 const officeLinks = [
-  { path: '/admissions', label: 'Admissions & Learners', description: 'Find learners and admit new students', icon: Users },
+  { path: '/admissions', label: 'Admissions & Learners', description: 'Find learners and submit applications', icon: Users },
   { path: '/admissions?tab=submissions', label: 'My Submissions', description: 'Review your admission history', icon: ClipboardList },
   { path: '/letters', label: 'Print official letters', description: 'Open finalized correspondence', icon: FileText },
 ];

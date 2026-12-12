@@ -1904,7 +1904,7 @@ test('employment contract uses a continuous opening paragraph in preview and pri
   }
 });
 
-test('Secretary can look up learners, complete an admission, and print a letter on mobile', async () => {
+test('Secretary can look up and edit learners, submit an application, and print a letter', async () => {
   const { context, page } = await workspace('SECRETARY', 390);
   const gradeThree = { id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 };
   const guardian = { id: 'guardian-1', fullName: 'Parent Review', phoneNumber: '0712345678', idNumber: '100001' };
@@ -1912,6 +1912,8 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     student: { id: 'l-1', assessmentNumber: 'KNEC-123', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE', gender: 'FEMALE' },
     guardian, class: cls,
   }];
+  const submissions = [{ id: 'pending-1', firstName: 'Amina', lastName: 'Review', className: gradeThree.name,
+    admissionDate: '2026-12-10', status: 'PENDING', rejectionReason: null }];
   const letter = { id: 'letter-1', title: 'School meeting notice', body: 'Please attend the meeting.', letterDate: '2026-12-11' };
   const retiredPolicyRequests = [];
   try {
@@ -1939,9 +1941,9 @@ test('Secretary can look up learners, complete an admission, and print a letter 
         const { student, guardian: selectedGuardian } = route.request().postDataJSON();
         assert.deepEqual(selectedGuardian, { existingGuardianId: guardian.id });
         assert.equal(student.classId, gradeThree.id);
-        const admitted = { ...student, id: 'l-2', status: 'ACTIVE' };
-        learners.push({ student: admitted, guardian, class: gradeThree });
-        return route.fulfill({ status: 201, json: { success: true, data: admitted, message: 'Student admitted successfully' } });
+        const application = { ...student, id: 'l-2', status: 'PENDING', className: gradeThree.name };
+        submissions.unshift(application);
+        return route.fulfill({ status: 201, json: { success: true, data: application, message: 'Student admission submitted for Head Teacher approval' } });
       }
       return route.fulfill({ json: { success: true, data: learners } });
     });
@@ -1965,10 +1967,7 @@ test('Secretary can look up learners, complete an admission, and print a letter 
       } } });
     });
     await page.route('**/api/admissions/my-submissions', route => route.fulfill({
-      json: { success: true, data: [{
-        id: 'pending-1', firstName: 'Amina', lastName: 'Review', className: gradeThree.name,
-        admissionDate: '2026-12-10', status: 'PENDING', rejectionReason: null,
-      }] },
+      json: { success: true, data: submissions },
     }));
     await page.route('**/api/official-letters', route => route.fulfill({
       json: { success: true, data: [letter] },
@@ -2018,18 +2017,19 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     await page.getByRole('button', { name: /Grade 3/ }).click();
     await page.getByPlaceholder('Search existing guardian by ID/Phone...').fill(guardian.idNumber);
     await page.getByText(guardian.fullName, { exact: true }).click();
-    await page.getByRole('button', { name: 'Complete Student Admission' }).click();
-    await page.getByText('Student admitted successfully', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Submit for Head Teacher Approval' }).click();
+    await page.getByText('Student admission submitted for Head Teacher approval', { exact: true }).waitFor();
+    await page.getByRole('listitem').filter({ hasText: 'Bilal Review' }).getByText('Awaiting Head Teacher approval', { exact: true }).waitFor();
     await page.getByRole('button', { name: /Active Roster/ }).click();
     await lookup.fill('Bilal Review');
-    await page.getByRole('row', { name: /Bilal Review.*Grade 3/ }).waitFor();
+    await page.getByText('No learners found matching "Bilal Review".', { exact: true }).waitFor();
+    await lookup.fill('Aisha Review');
     for (const name of ['Pending Approvals', 'Bulk CSV Import', 'Transfer', 'Expel']) {
       assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0);
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
     await page.setViewportSize({ width: 1366, height: 844 });
-    await lookup.fill('Aisha Review');
     await page.getByRole('button', { name: 'Edit details for Aisha Review', exact: true }).click();
     const editor = page.getByRole('dialog', { name: 'Edit learner details' });
     await editor.getByText('Guardian changes apply to every learner linked to this record.').waitFor();
@@ -2061,17 +2061,23 @@ test('Secretary can look up learners, complete an admission, and print a letter 
   }
 });
 
-test('Head Teacher retains admissions controls and the old Secretary settings route redirects', async () => {
+test('Head Teacher searches across grades and approves pending admissions', async () => {
   const { context, page } = await workspace('HEAD_TEACHER', 1366);
+  const gradeThree = { id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 };
+  const guardian = { fullName: 'Test Guardian', phoneNumber: '0700000001' };
+  const learners = [{ student: { id: 'active-1', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE' }, guardian, class: cls }];
+  const application = { student: { id: 'pending-1', firstName: 'Bilal', lastName: 'Applicant', status: 'PENDING' }, guardian, class: gradeThree };
+  let pending = true;
   try {
-    const learners = [{
-      student: { id: 'active-1', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE' },
-      guardian: { fullName: 'Test Guardian', phoneNumber: '0700000001' },
-      class: cls,
-    }];
-    await page.route('**/api/admissions/classes', route => route.fulfill({ json: { success: true, data: [cls] } }));
+    await page.route('**/api/admissions/classes', route => route.fulfill({ json: { success: true, data: [gradeThree, cls] } }));
     await page.route('**/api/admissions/students', route => route.fulfill({ json: { success: true, data: learners } }));
-    await page.route('**/api/admissions/pending', route => route.fulfill({ json: { success: true, data: [] } }));
+    await page.route('**/api/admissions/pending', route => route.fulfill({ json: { success: true, data: pending ? [application] : [] } }));
+    await page.route('**/api/admissions/students/pending-1/approve', route => {
+      assert.equal(route.request().method(), 'PUT');
+      pending = false;
+      learners.push({ ...application, student: { ...application.student, status: 'ACTIVE' } });
+      return route.fulfill({ json: { success: true } });
+    });
     await page.goto(origin + '/secretary-activities');
     await page.waitForURL('**/overview');
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
@@ -2083,8 +2089,15 @@ test('Head Teacher retains admissions controls and the old Secretary settings ro
     const matched = page.getByRole('row', { name: /Aisha Review/ });
     await matched.getByRole('cell', { name: 'Grade 7', exact: true }).waitFor();
     await matched.getByRole('button', { name: 'Edit details for Aisha Review' }).waitFor();
-    await page.getByRole('button', { name: 'Pending Approvals' }).waitFor();
     await page.getByRole('button', { name: 'Bulk CSV Import' }).waitFor();
+    await lookup.fill('Bilal Applicant');
+    await page.getByText('No learners found matching "Bilal Applicant".', { exact: true }).waitFor();
+    await page.getByRole('button', { name: /Pending Approvals/ }).click();
+    await page.getByRole('row', { name: /Bilal Applicant/ }).getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.getByText('No pending admissions awaiting review.', { exact: true }).waitFor();
+    await page.getByRole('button', { name: /Active Roster/ }).click();
+    await lookup.fill('Bilal Applicant');
+    await page.getByRole('row', { name: /Bilal Applicant/ }).getByRole('cell', { name: 'Grade 3', exact: true }).waitFor();
   } finally {
     await context.close();
   }

@@ -14,6 +14,7 @@ import {
   feeStructures,
   systemSettings,
   eq,
+  ne,
   and,
   desc,
   sql,
@@ -453,10 +454,10 @@ export class FinanceService {
       })
       .from(students)
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(eq(students.id, studentId));
+      .where(and(eq(students.id, studentId), ne(students.status, 'PENDING'), isNull(students.deletedAt)));
 
     if (!student) {
-      throw new FinanceValidationError('Student not found');
+      throw Object.assign(new FinanceValidationError('Student not found'), { status: 404 });
     }
 
     this.paymentConditions(filters);

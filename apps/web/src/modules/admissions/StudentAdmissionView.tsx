@@ -72,7 +72,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   const [loading, setLoading] = useState(true);
   const [classesList, setClassesList] = useState<ClassItem[]>([]);
   const [studentsList, setStudentsList] = useState<any[]>([]);
-  const [pendingList, setPendingList] = useState<any[]>([]);
+  const pendingAdmissions = useApiResource<any[]>(canReview ? '/api/admissions/pending' : null, Array.isArray);
+  const pendingList = pendingAdmissions.data ?? [];
 
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions'>(
@@ -155,15 +156,13 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [clsRes, stdRes, pndRes] = await Promise.all([
+      const [clsRes, stdRes] = await Promise.all([
         apiClient.get('/api/admissions/classes'),
         apiClient.get('/api/admissions/students'),
-        canReview ? apiClient.get('/api/admissions/pending').catch(() => ({ data: { data: [] } })) : null,
       ]);
 
       if (clsRes?.data.data) setClassesList(clsRes.data.data);
       if (stdRes?.data.data) setStudentsList(stdRes.data.data);
-      if (pndRes?.data.data) setPendingList(pndRes.data.data);
     } catch (error: any) {
       toast.error('Failed to fetch admissions directory');
     } finally {
@@ -242,7 +241,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
       };
 
       const res = await apiClient.post('/api/admissions/students', payload);
-      toast.success(res.data.message || 'Student admitted successfully');
+      toast.success(res.data.message || (isSecretary ? 'Admission submitted for Head Teacher approval' : 'Student admitted successfully'));
 
       // Reset form
       setStudentForm({
@@ -256,7 +255,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
         admissionDate: new Date().toISOString().split('T')[0],
       });
       handleClearSelectedGuardian();
-      setActiveTab('roster');
+      setActiveTab(isSecretary ? 'submissions' : 'roster');
       setSelectedClassId(null);
       setRosterSearchQuery('');
       fetchData();
@@ -274,6 +273,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
       setApprovingStudentId(studentId);
       await apiClient.put(`/api/admissions/students/${studentId}/approve`);
       toast.success('Student admission approved successfully');
+      pendingAdmissions.refresh();
       await fetchData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to approve admission');
@@ -293,6 +293,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
       toast.success('Student admission rejected');
       setRejectModalStudent(null);
       setRejectReason('');
+      pendingAdmissions.refresh();
       fetchData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to reject admission');
@@ -476,7 +477,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
         title="Admissions & Learners"
         description={canReview
           ? 'Browse class rosters, admit learners, and review pending applications.'
-          : 'Find active learners and complete new admissions.'}
+          : 'Find active learners and submit new admissions for Head Teacher approval.'}
       >
         {canReview && (
           <div className="flex flex-wrap items-center gap-2.5">
@@ -530,7 +531,10 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
           <button
             type="button"
             aria-pressed={activeTab === 'pending'}
-            onClick={() => setActiveTab('pending')}
+            onClick={() => {
+              pendingAdmissions.refresh();
+              setActiveTab('pending');
+            }}
             className={tabClass('pending')}
           >
             <Clock className="w-4 h-4" />
@@ -1048,7 +1052,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
               ) : (
                 <Plus className="w-4 h-4" />
               )}
-              {submitting ? 'Submitting…' : 'Complete Student Admission'}
+              {submitting ? 'Submitting…' : isSecretary ? 'Submit for Head Teacher Approval' : 'Complete Student Admission'}
             </button>
           </div>
         </form>
@@ -1057,21 +1061,27 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
       {/* TAB 3: PENDING SECRETARY ADMISSIONS QUEUE */}
       {canReview && activeTab === 'pending' && (
         <div className="workspace-panel space-y-4 min-w-0">
-          <div className="border-b border-slate-200 pb-3">
-            <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <Clock className="w-4.5 h-4.5 text-sky-600" />
-              Pending Admissions Queue ({pendingList.length})
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Review applications that are awaiting an admission decision.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <Clock className="size-4 text-sky-600" />
+                Pending Admissions Queue
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Approve after meeting the parent or guardian. Approval enrolls the learner in the selected class.
+              </p>
+            </div>
+            <button type="button" className="workspace-button-secondary" onClick={pendingAdmissions.refresh} disabled={pendingAdmissions.loading}>
+              Refresh
+            </button>
           </div>
 
-          {pendingList.length === 0 ? (
+          {pendingAdmissions.loading ? <ContentSkeleton layout="table" rows={3} />
+          : pendingAdmissions.error ? <RequestError message={pendingAdmissions.error} onRetry={pendingAdmissions.refresh} />
+          : pendingList.length === 0 ? (
             <div className="py-12 text-center text-slate-400">
               <CheckCircle className="w-8 h-8 text-sky-500 mx-auto mb-2 opacity-60" />
               <p className="font-semibold text-xs text-slate-600">No pending admissions awaiting review.</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">All student admissions are up-to-date and active.</p>
             </div>
           ) : (
             <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>

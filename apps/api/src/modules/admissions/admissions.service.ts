@@ -1,7 +1,7 @@
 import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
-import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, sql, roles, users } from '@school/shared';
+import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
 
 export class SecretaryAdmissionAccessError extends Error {}
 
@@ -84,7 +84,7 @@ export class AdmissionsService {
           .for('update', { of: users });
         if (!account) throw new SecretaryAdmissionAccessError('An active Secretary account is required.');
       }
-      const approvedById = mode ? admittedById : null;
+      const approvedById = mode === true ? admittedById : null;
       await CurrentFeesService.lock(tx);
       await captureStartedExamRosters(tx);
       const [targetClass] = await tx
@@ -162,7 +162,7 @@ export class AdmissionsService {
 
       if (mode === 'secretary') await tx.insert(auditLogs).values({
         actorId: admittedById, userIdentifier: admittedById, entityName: 'students', entityId: newStudent.id,
-        action: 'ADMISSION_COMPLETED',
+        action: 'ADMISSION_SUBMITTED',
         newValues: { status: newStudent.status, approvedById, activity: 'admissions.submit' },
       });
       if (approvedById) await CurrentFeesService.apply(tx, admittedById);
@@ -381,7 +381,6 @@ export class AdmissionsService {
     return db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
       await captureStartedExamRosters(tx);
-      await CurrentFeesService.apply(tx);
       const [updated] = await tx
         .update(students)
         .set({
@@ -397,7 +396,7 @@ export class AdmissionsService {
         actorId: approvedById, userIdentifier: approvedById, entityName: 'students', entityId: studentId,
         action: 'ADMISSION_APPROVED', oldValues: { status: 'PENDING' }, newValues: { status: 'ACTIVE' },
       });
-      await CurrentFeesService.apply(tx);
+      await CurrentFeesService.apply(tx, approvedById);
       return updated;
     });
   }
@@ -489,7 +488,7 @@ export class AdmissionsService {
       .from(students)
       .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(eq(students.status, 'PENDING'))
+      .where(and(eq(students.status, 'PENDING'), isNull(students.deletedAt)))
       .orderBy(desc(students.createdAt));
   }
 
@@ -528,7 +527,7 @@ export class AdmissionsService {
       .from(students)
       .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(and(isNull(students.deletedAt), secretaryRoster ? eq(students.status, 'ACTIVE') : undefined))
+      .where(and(isNull(students.deletedAt), secretaryRoster ? eq(students.status, 'ACTIVE') : ne(students.status, 'PENDING')))
       .orderBy(desc(students.createdAt));
   }
 }

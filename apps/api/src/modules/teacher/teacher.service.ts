@@ -22,6 +22,7 @@ import {
   calculateJuniorPoints,
   isJuniorSecondaryClass,
   eq,
+  ne,
   and,
   isNull,
   desc,
@@ -524,10 +525,10 @@ export class TeacherService {
       .from(students)
       .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(eq(students.id, studentId));
+      .where(and(eq(students.id, studentId), ne(students.status, 'PENDING'), isNull(students.deletedAt)));
 
     if (!studentData) {
-      throw new Error('Student not found');
+      throw Object.assign(new Error('Student not found'), { status: 404 });
     }
 
     await this.assertClassAccess(actor, studentData.student.classId);
@@ -636,7 +637,7 @@ export class TeacherService {
       .from(students)
       .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
       .innerJoin(classes, eq(students.classId, classes.id))
-      .where(eq(students.id, studentId));
+      .where(and(eq(students.id, studentId), ne(students.status, 'PENDING'), isNull(students.deletedAt)));
 
     if (!studentData) {
       throw new Error('Student or guardian record not found');

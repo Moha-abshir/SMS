@@ -38,10 +38,14 @@ test('new admissions leave past exam participation and marksheets unchanged', {
     const [guardian] = await db.insert(schema.guardians).values({
       fullName: 'Test Guardian', idNumber: 'ROSTER-GUARDIAN', phoneNumber: '0700000000',
     }).returning();
-    const admit = (firstName: string, admissionDate: string) => AdmissionsService.admitStudent({
-      firstName, lastName: 'Learner', assessmentNumber: firstName, classId: grade.id,
-      gender: 'FEMALE', admissionDate,
-    }, { existingGuardianId: guardian.id }, secretary.id, 'secretary');
+    const admit = async (firstName: string, admissionDate: string) => {
+      const application = await AdmissionsService.admitStudent({
+        firstName, lastName: 'Learner', assessmentNumber: firstName, classId: grade.id,
+        gender: 'FEMALE', admissionDate,
+      }, { existingGuardianId: guardian.id }, secretary.id, 'secretary');
+      assert.equal(application.status, 'PENDING');
+      return AdmissionsService.approveAdmission(application.id, head.id);
+    };
     const enrolled = await admit('Existing', '2020-01-01');
     const afterFirstPaper = await admit('After first paper', '2020-04-02');
     const [pastTerm, nextTerm] = await db.insert(schema.academicTerms).values([

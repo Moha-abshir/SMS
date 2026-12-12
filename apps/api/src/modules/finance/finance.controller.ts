@@ -154,7 +154,7 @@ export class FinanceController {
       });
       return res.status(200).json({ success: true, data: statement });
     } catch (error: any) {
-      return res.status(500).json({
+      return res.status(error instanceof FinanceValidationError ? error.status : 500).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to fetch student statement'),
       });

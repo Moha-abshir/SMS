@@ -2,7 +2,7 @@ import { publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { AttendanceService } from './attendance.service.js';
 import { db } from '../../config/db.js';
-import { classes, students, guardians, eq } from '@school/shared';
+import { classes, students, guardians, and, eq, isNull, ne } from '@school/shared';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 
 export class AttendanceController {
@@ -73,7 +73,8 @@ export class AttendanceController {
     try {
       const { studentId } = req.body;
       const [record] = await db.select({ student: students, guardian: guardians }).from(students)
-        .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id)).where(eq(students.id, studentId));
+        .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
+        .where(and(eq(students.id, studentId), ne(students.status, 'PENDING'), isNull(students.deletedAt)));
       if (!record) return res.status(404).json({ success: false, message: 'Learner not found' });
       const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(req.user!.roleName);
       if (!leadership && (req.user!.roleName !== 'TEACHER' || !await LeaveRequestsService.isEffectiveClassTeacher(req.user!.id, record.student.classId)))

@@ -56,14 +56,32 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   const completed = await request(staff, '/admissions/students', 'POST', admission('OFFICE'));
   assert.equal(completed.status, 201, await completed.clone().text());
   const admitted = (await completed.json()).data;
-  assert.equal(admitted.status, 'ACTIVE');
+  assert.equal(admitted.status, 'PENDING');
   assert.equal(admitted.createdBy, secretary.id);
-  assert.equal(admitted.approvedById, secretary.id);
+  assert.equal(admitted.approvedById, null);
+  assert.equal((await db.select().from(studentBills).where(eq(studentBills.studentId, admitted.id))).length, 0);
+  for (const account of [staff, head]) {
+    const roster = (await (await request(account, '/admissions/students')).json()).data;
+    assert.ok(!roster.some(({ student }: { student: { id: string } }) => student.id === admitted.id));
+  }
+  const submitted = (await (await request(staff, '/admissions/my-submissions')).json()).data;
+  assert.equal(submitted.find(({ id }: { id: string }) => id === admitted.id).status, 'PENDING');
+  const pending = (await (await request(head, '/admissions/pending')).json()).data;
+  assert.ok(pending.some(({ student }: { student: { id: string } }) => student.id === admitted.id));
+  assert.equal((await request(head, `/teacher/learners/${admitted.id}/performance`)).status, 404);
+  const approvalPath = `/admissions/students/${admitted.id}/approve`;
+  assert.equal((await request(staff, approvalPath, 'PUT')).status, 403);
+  const approval = await request(head, approvalPath, 'PUT');
+  assert.equal(approval.status, 200, await approval.clone().text());
+  const { data: approved } = await approval.json();
+  assert.equal(approved.status, 'ACTIVE');
+  assert.equal(approved.approvedById, headId);
+  assert.equal((await request(head, approvalPath, 'PUT')).status, 400);
   const bills = await db.select().from(studentBills).where(eq(studentBills.studentId, admitted.id));
   assert.equal(bills.length, 1);
-  const [audit] = await db.select().from(auditLogs).where(eq(auditLogs.entityId, admitted.id));
-  assert.equal(audit.actorId, secretary.id);
-  assert.equal(audit.action, 'ADMISSION_COMPLETED');
+  const audit = await db.select().from(auditLogs).where(eq(auditLogs.entityId, admitted.id));
+  assert.equal(audit.find(({ action }) => action === 'ADMISSION_SUBMITTED')?.actorId, secretary.id);
+  assert.equal(audit.find(({ action }) => action === 'ADMISSION_APPROVED')?.actorId, headId);
 
   const detailsPath = `/admissions/students/${admitted.id}/details`;
   const currentDetails = (await (await request(staff, detailsPath)).json()).data;
