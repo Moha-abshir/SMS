@@ -197,7 +197,7 @@ export const AttendanceOversightView: React.FC = () => {
         guardianPhone: student.guardianPhone,
         studentName: student.studentName,
       });
-      toast.success(`Absentee SMS alert sent to ${student.guardianName} (${student.guardianPhone})`);
+      toast.success(`SMS accepted for delivery to ${student.guardianName} (${student.guardianPhone})`);
       fetchAttendance();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to send SMS');
@@ -229,7 +229,7 @@ export const AttendanceOversightView: React.FC = () => {
     try {
       setBulkSendingSms(true);
       const res = await apiClient.post('/api/attendance/notify-all-absent', { date: targetDate });
-      toast.success(res.data?.data?.message || `Dispatched absentee SMS to ${res.data?.data?.count || 0} parent(s)`);
+      toast.success(res.data?.message || 'Absentee SMS request completed.');
       fetchAttendance();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to dispatch bulk SMS');
@@ -739,7 +739,7 @@ export const AttendanceOversightView: React.FC = () => {
                       <td className="py-2.5 px-4 text-center">
                         {row.smsSentStatus === 'SENT' ? (
                           <span className="px-2.5 py-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-emerald-500/20">
-                            <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> SMS Delivered
+                            <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> SMS Submitted
                           </span>
                         ) : row.smsSentStatus === 'FAILED' ? (
                           <span className="px-2.5 py-1 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-rose-500/20">

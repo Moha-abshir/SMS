@@ -9,6 +9,7 @@
     "build": "npm --workspace=@school/shared run build && tsc",
     "start": "node dist/server.js",
     "db:seed": "tsx src/scripts/seed.ts",
+    "sms:check": "node dist/scripts/test-hostpinnacle.js",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

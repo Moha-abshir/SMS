@@ -80,7 +80,7 @@ export class AttendanceController {
       if (!leadership && (req.user!.roleName !== 'TEACHER' || !await LeaveRequestsService.isEffectiveClassTeacher(req.user!.id, record.student.classId)))
         return res.status(403).json({ success: false, message: 'Attendance access requires your assigned class' });
       const log = await AttendanceService.notifyParentOfAbsence(studentId, record.guardian.id, record.guardian.phoneNumber, `${record.student.firstName} ${record.student.lastName}`);
-      return res.status(200).json({ success: true, data: log, message: 'Absentee SMS alert sent to parent' });
+      return res.status(200).json({ success: true, data: log, message: 'Absentee SMS accepted for delivery' });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to send SMS') });
     }

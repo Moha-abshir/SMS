@@ -24,8 +24,8 @@ export const env = {
   SMTP_PORT: parseInt(process.env.SMTP_PORT || '1025', 10),
   SMTP_USER: process.env.SMTP_USER || '',
   SMTP_PASS: process.env.SMTP_PASS || '',
-  AFRICAS_TALKING_USERNAME: process.env.AFRICAS_TALKING_USERNAME || 'sandbox',
-  AFRICAS_TALKING_API_KEY: process.env.AFRICAS_TALKING_API_KEY || '',
+  HOSTPINNACLE_API_KEY: process.env.HOSTPINNACLE_API_KEY?.trim() || '',
+  HOSTPINNACLE_SENDER_ID: process.env.HOSTPINNACLE_SENDER_ID?.trim() || '',
   DEFAULT_FRONTEND_URL: 'https://sms-eldoret.pages.dev',
 };
 
