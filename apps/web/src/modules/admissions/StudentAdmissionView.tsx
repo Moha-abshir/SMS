@@ -422,6 +422,17 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   const selectedClass = classesList.find((c) => c.id === selectedClassId);
   const rosterQuery = rosterSearchQuery.trim().toLowerCase();
   const searchingAllClasses = isSecretary && selectedClassId === null && Boolean(rosterQuery);
+  const showRosterTable = Boolean(selectedClass) || searchingAllClasses;
+  const classesByLevel = new Map<string, ClassItem[]>();
+  for (const schoolClass of classesList) {
+    const levelClasses = classesByLevel.get(schoolClass.levelCategory) ?? [];
+    levelClasses.push(schoolClass);
+    classesByLevel.set(schoolClass.levelCategory, levelClasses);
+  }
+  const enrollmentByClass = new Map<string, number>();
+  for (const { class: { id } } of activeStudents) {
+    enrollmentByClass.set(id, (enrollmentByClass.get(id) ?? 0) + 1);
+  }
   const rosterStudents = selectedClassId
     ? studentsList.filter((row) => row.class.id === selectedClassId)
     : activeStudents;
@@ -553,209 +564,170 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
       {/* TAB 1: ACTIVE ROSTER */}
       {activeTab === 'roster' && (
-        <div className="workspace-panel space-y-4 sm:space-y-5 min-w-0">
-          {isSecretary && selectedClassId === null && (
-            <div className="relative sm:max-w-sm">
-              <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Search learners across all classes"
-                placeholder="Search by learner name or assessment number"
-                value={rosterSearchQuery}
-                onChange={(event) => setRosterSearchQuery(event.target.value)}
-                className="workspace-input w-full pl-8"
-              />
-            </div>
-          )}
-          {selectedClassId === null && !searchingAllClasses ? (
-            /* LEVEL 1: GRADE CARDS DIRECTORY OVERVIEW */
-            <div className="space-y-4 min-w-0">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                    <Users className="w-4.5 h-4.5 text-sky-600" />
-                    Active School Roster ({classesList.length} Classes — {activeStudents.length} Active Learners)
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {canReview
-                      ? 'Select a grade to view enrolled learners, process transfers, or record disciplinary actions.'
-                      : 'Select a grade to view enrolled learners.'}
-                  </p>
-                </div>
-              </div>
-
-              {classesList.length === 0 ? (
-                <p className="text-xs text-slate-400 italic py-6 text-center">No active classes configured in system.</p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-4">
-                  {classesList.map((c) => {
-                    const enrolledCount = studentsList.filter(
-                      (s) => s.class.id === c.id && s.student.status === 'ACTIVE'
-                    ).length;
-                    return (
-                      <div
-                        key={c.id}
-                        onClick={() => {
-                          setSelectedClassId(c.id);
-                          setRosterSearchQuery('');
-                        }}
-                        className="workspace-panel group cursor-pointer hover:border-sky-400 hover:bg-sky-50/40 hover:shadow-sm transition-all flex flex-col justify-between shadow-xs"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-sm text-slate-800 group-hover:text-sky-600 transition-colors">
-                              {c.name}
-                            </span>
-                            <span className="px-2 py-0.5 bg-sky-50 text-sky-700 text-[10px] font-bold rounded-md border border-slate-200">
-                              {formatLevelTag(c.levelCategory)}
-                            </span>
-                          </div>
-
-                          <div className="pt-2 flex items-baseline gap-1.5">
-                            <span className="text-3xl font-black text-sky-600">
-                              {enrolledCount}
-                            </span>
-                            <span className="text-xs font-semibold text-slate-500">
-                              {enrolledCount === 1 ? 'Learner' : 'Learners'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs font-bold text-sky-600">
-                          <span>View Class Roster</span>
-                          <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+        <section className="workspace-panel space-y-4" aria-labelledby="roster-heading">
+          <header className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
+            <div className="min-w-0 space-y-1">
+              {selectedClass && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedClassId(null);
+                    setRosterSearchQuery('');
+                  }}
+                  className="mb-1 inline-flex min-h-8 items-center gap-1.5 rounded-md text-xs font-semibold text-sky-700 hover:text-sky-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 dark:text-sky-300 dark:hover:text-sky-100"
+                >
+                  <ArrowLeft className="size-3.5" aria-hidden="true" />
+                  All classes
+                </button>
               )}
+              <h2 id="roster-heading" className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+                <GraduationCap className="size-5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                {selectedClass ? `${selectedClass.name} roster` : searchingAllClasses ? 'Learner search results' : 'Class directory'}
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400" aria-live="polite">
+                {showRosterTable
+                  ? rosterQuery
+                    ? `${filteredStudents.length} of ${rosterStudents.length} learners`
+                    : `${rosterStudents.length} ${rosterStudents.length === 1 ? 'learner' : 'learners'}`
+                  : `${classesList.length} ${classesList.length === 1 ? 'class' : 'classes'} · ${activeStudents.length} active learners`}
+              </p>
             </div>
-          ) : (
-            /* LEVEL 2: DRILL-DOWN ENROLLED LEARNERS TABLE FOR SELECTED GRADE */
-            <div className="space-y-4 min-w-0">
-              {/* Header & Back Action */}
-              {selectedClass && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedClassId(null);
-                      setRosterSearchQuery('');
-                    }}
-                    className="px-3 py-1.5 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shrink-0 min-h-[36px]"
-                  >
-                    <ArrowLeft className="w-4 h-4" /> Back to All Grades
-                  </button>
-
-                  <div>
-                    <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                      <GraduationCap className="w-5 h-5 text-sky-600" />
-                      {selectedClass?.name} Roster
-                      <span className="px-2.5 py-0.5 bg-sky-50 text-sky-700 border border-slate-200 text-xs font-bold rounded-full">
-                        {rosterStudents.length} {rosterStudents.length === 1 ? 'Learner' : 'Learners'}
-                      </span>
-                    </h3>
-                  </div>
-                </div>
-
-                {/* Class Filter / Search Bar */}
-                <div className="relative w-full sm:w-64">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    placeholder={`Search ${selectedClass?.name}...`}
-                    value={rosterSearchQuery}
-                    onChange={(e) => setRosterSearchQuery(e.target.value)}
-                    className="w-full pl-8 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-                  />
-                </div>
-              </div>}
-
-              {/* Students Table */}
-              <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
-                <table className="w-full text-left text-xs min-w-[760px]">
-                  <thead className="bg-sky-50/80 text-sky-900 font-bold uppercase tracking-wider border-b border-slate-200">
-                    <tr>
-                      <th className="py-3 px-3 sm:px-4">KNEC Assessment No</th>
-                      <th className="py-3 px-3 sm:px-4">Student Name</th>
-                      <th className="py-3 px-3 sm:px-4">{isSecretary ? 'Class' : 'Gender'}</th>
-                      <th className="py-3 px-3 sm:px-4">Primary Parent / Phone</th>
-                      <th className="py-3 px-3 sm:px-4 text-center">Status</th>
-                      {canReview && <th className="py-3 px-3 sm:px-4 text-center">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredStudents.length === 0 ? (
-                      <tr>
-                        <td colSpan={canReview ? 6 : 5} className="py-8 text-center text-slate-400 italic">
-                          {rosterQuery
-                            ? `No learners found matching "${rosterSearchQuery.trim()}".`
-                            : `No learners enrolled in ${selectedClass?.name} yet.`}
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredStudents.map((row) => (
-                        <tr key={row.student.id} className="hover:bg-sky-50/40 transition-colors">
-                          <td className="py-3 px-4 font-mono font-bold text-sky-600">
-                            {row.student.assessmentNumber}
-                          </td>
-                          <td className="py-3 px-4 font-bold text-slate-800">
-                            {row.student.firstName} {row.student.middleName || ''} {row.student.lastName}
-                          </td>
-                          <td className="py-3 px-4 text-slate-500">{isSecretary ? row.class.name : row.student.gender}</td>
-                          <td className="py-3 px-4 text-slate-600">
-                            <p className="font-semibold">{row.guardian.fullName}</p>
-                            <p className="text-[10px] text-slate-400">{row.guardian.phoneNumber}</p>
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`px-2.5 py-0.5 text-[10px] font-extrabold rounded-full ${
-                                row.student.status === 'ACTIVE'
-                                  ? 'bg-sky-50 border border-sky-200 text-sky-700'
-                                  : row.student.status === 'PENDING'
-                                  ? 'bg-amber-50 border border-amber-200 text-amber-700'
-                                  : row.student.status === 'EXPELLED'
-                                  ? 'bg-rose-50 border border-rose-200 text-rose-700'
-                                  : 'bg-slate-100 border border-slate-200 text-slate-600'
-                              } `}
-                            >
-                              {row.student.status}
-                            </span>
-                          </td>
-                          {canReview && <td className="py-3 px-4 text-center">
-                            <div className="flex items-center justify-center gap-2">
-                              {row.student.status === 'ACTIVE' && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setTransferModalStudent(row)}
-                                    className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
-                                    title="Transfer student"
-                                  >
-                                    <ArrowRightLeft className="w-3 h-3 text-sky-600" /> Transfer
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpelModalStudent(row)}
-                                    className="px-2.5 py-1 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
-                                    title="Expel student"
-                                  >
-                                    <UserX className="w-3 h-3" /> Expel
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </td>}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+            {(isSecretary || selectedClass) && (
+              <div className="relative w-full sm:max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label={selectedClass ? `Search ${selectedClass.name} roster` : 'Search learners across all classes'}
+                  placeholder="Search learner, assessment no. or parent"
+                  value={rosterSearchQuery}
+                  onChange={(event) => setRosterSearchQuery(event.target.value)}
+                  className="workspace-input w-full pl-9"
+                />
               </div>
+            )}
+          </header>
+
+          {showRosterTable ? (
+            <div className="workspace-table-scroll border border-slate-200 dark:border-slate-800" role="region" aria-label="Scrollable learner roster" tabIndex={0}>
+              <table className="w-full min-w-[43rem] text-left text-xs" aria-labelledby="roster-heading">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-300">
+                  <tr>
+                    <th scope="col" className="py-3 px-3 sm:px-4">Assessment No.</th>
+                    <th scope="col" className="py-3 px-3 sm:px-4">Learner Name</th>
+                    <th scope="col" className="py-3 px-3 sm:px-4">{isSecretary ? 'Class' : 'Gender'}</th>
+                    <th scope="col" className="py-3 px-3 sm:px-4">Parent / Guardian Name</th>
+                    <th scope="col" className="whitespace-nowrap px-3 py-3 sm:px-4">Phone Number</th>
+                    <th scope="col" className="py-3 px-3 sm:px-4 text-center">Status</th>
+                    {canReview && <th scope="col" className="py-3 px-3 sm:px-4 text-center">Actions</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {filteredStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={canReview ? 7 : 6} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+                        {rosterQuery
+                          ? `No learners found matching "${rosterSearchQuery.trim()}".`
+                          : `No learners enrolled in ${selectedClass?.name} yet.`}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredStudents.map((row) => (
+                      <tr key={row.student.id} className="transition-colors hover:bg-sky-50/60 dark:hover:bg-sky-950/30">
+                        <td className="whitespace-nowrap px-3 py-2.5 font-mono font-medium text-sky-700 dark:text-sky-300 sm:px-4">
+                          {row.student.assessmentNumber || '—'}
+                        </td>
+                        <td className="min-w-[8rem] px-3 py-2.5 font-semibold text-slate-900 dark:text-slate-100 sm:px-4">
+                          {[row.student.firstName, row.student.middleName, row.student.lastName].filter(Boolean).join(' ')}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-600 dark:text-slate-400 sm:px-4">{isSecretary ? row.class.name : row.student.gender}</td>
+                        <td className="min-w-[9rem] px-3 py-2.5 font-medium text-slate-800 dark:text-slate-200 sm:px-4">
+                          {row.guardian.fullName || '—'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600 dark:text-slate-400 sm:px-4">
+                          {row.guardian.phoneNumber || '—'}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              row.student.status === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : row.student.status === 'PENDING'
+                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                                : row.student.status === 'EXPELLED'
+                                ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                            } `}
+                          >
+                            {row.student.status}
+                          </span>
+                        </td>
+                        {canReview && <td className="py-3 px-4 text-center">
+                          <div className="flex items-center justify-center gap-2">
+                            {row.student.status === 'ACTIVE' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setTransferModalStudent(row)}
+                                  className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
+                                  title="Transfer student"
+                                >
+                                  <ArrowRightLeft className="w-3 h-3 text-sky-600" /> Transfer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpelModalStudent(row)}
+                                  className="px-2.5 py-1 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
+                                  title="Expel student"
+                                >
+                                  <UserX className="w-3 h-3" /> Expel
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : classesList.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-slate-500 dark:text-slate-400">No active classes are configured.</p>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              {[...classesByLevel].map(([level, levelClasses]) => (
+                <section key={level} className="min-w-0 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+                  <h3 className="border-b border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-300">
+                    {formatLevelTag(level)}
+                  </h3>
+                  <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {levelClasses.map((schoolClass) => {
+                      const count = enrollmentByClass.get(schoolClass.id) ?? 0;
+                      return (
+                        <li key={schoolClass.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedClassId(schoolClass.id);
+                              setRosterSearchQuery('');
+                            }}
+                            className="group flex min-h-12 w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-500 dark:hover:bg-sky-950/40"
+                          >
+                            <span className="min-w-0 flex-1 text-sm font-semibold text-slate-900 dark:text-slate-100">{schoolClass.name}</span>
+                            <span className="shrink-0 text-xs tabular-nums text-slate-600 dark:text-slate-400">
+                              {count} {count === 1 ? 'learner' : 'learners'}
+                            </span>
+                            <ChevronRight className="size-4 shrink-0 text-slate-400 group-hover:text-sky-600 dark:group-hover:text-sky-300" aria-hidden="true" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* TAB 2: REGISTER NEW LEARNER */}

@@ -1954,11 +1954,25 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     await administration.click();
     await administrationLinks.getByRole('link', { name: 'Official Letters', exact: true }).waitFor();
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).click();
+    await page.getByRole('heading', { name: 'Class directory', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Lower Primary (1–3)', exact: true }).waitFor();
+    const gradeSeven = page.getByRole('button', { name: 'Grade 7 1 learner', exact: true });
+    await gradeSeven.press('Enter');
+    const classRoster = page.getByRole('table', { name: 'Grade 7 roster', exact: true });
+    await classRoster.getByRole('columnheader', { name: 'Parent / Guardian Name', exact: true }).waitFor();
+    await classRoster.getByRole('columnheader', { name: 'Phone Number', exact: true }).waitFor();
+    await classRoster.getByRole('cell', { name: guardian.fullName, exact: true }).waitFor();
+    await classRoster.getByRole('cell', { name: guardian.phoneNumber, exact: true }).waitFor();
+    const classSearch = page.getByRole('searchbox', { name: 'Search Grade 7 roster', exact: true });
+    await classSearch.fill('Missing learner');
+    await classRoster.getByText('No learners found matching "Missing learner".', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'All classes', exact: true }).click();
     const lookup = page.getByRole('searchbox', { name: 'Search learners across all classes' });
     await lookup.fill('  Aisha Review  ');
     await page.getByRole('row', { name: /KNEC-123.*Aisha Review.*Grade 7/ }).waitFor();
     await lookup.fill('KNEC-123');
-    await page.getByRole('cell', { name: /Parent Review.*0712345678/ }).waitFor();
+    await page.getByRole('cell', { name: guardian.fullName, exact: true }).waitFor();
+    await page.getByRole('cell', { name: guardian.phoneNumber, exact: true }).waitFor();
 
     await page.getByRole('button', { name: 'New Learner Admission' }).click();
     await page.getByPlaceholder('e.g. Brian', { exact: true }).fill('Bilal');
@@ -1978,6 +1992,11 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
     await page.setViewportSize({ width: 1366, height: 844 });
+    await page.getByRole('button', { name: /Active Roster/ }).click();
+    await gradeSeven.click();
+    await classRoster.getByRole('cell', { name: guardian.fullName, exact: true }).waitFor();
+    const rosterScroller = page.getByRole('region', { name: 'Scrollable learner roster' });
+    assert.ok(await rosterScroller.evaluate((element) => element.scrollWidth <= element.clientWidth));
     await page.goto(origin + '/overview');
     const shortcuts = page.getByRole('region', { name: 'Office shortcuts' });
     await shortcuts.getByRole('link', { name: /^Admissions & Learners/ }).waitFor();
