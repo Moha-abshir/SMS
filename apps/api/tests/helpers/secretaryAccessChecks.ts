@@ -51,7 +51,6 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.equal((await request(staff, '/admissions/classes')).status, 200);
   assert.equal((await request(staff, '/admissions/guardians/search?q=test')).status, 200);
   assert.equal((await request(staff, '/admissions/students')).status, 200);
-  assert.equal((await request(staff, `/official-letters/${finalized.id}/print`)).status, 200);
 
   const completed = await request(staff, '/admissions/students', 'POST', admission('OFFICE'));
   assert.equal(completed.status, 201, await completed.clone().text());
@@ -134,10 +133,16 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   }
   assert.equal((await request(head, '/secretary-access')).status, 404);
 
-  const listedLetters = (await (await request(staff, '/official-letters')).json()).data;
-  assert.ok(listedLetters.some(({ id }: { id: string }) => id === finalized.id));
-  assert.ok(listedLetters.every(({ status }: { status: string }) => status === 'FINALIZED'));
-  assert.equal((await request(staff, `/official-letters/${draft.id}/print`)).status, 404);
+  const headLetters = await request(head, '/official-letters');
+  assert.equal(headLetters.status, 200);
+  const listedLetters = (await headLetters.json()).data;
+  assert.equal((await request(staff, '/official-letters')).status, 403);
+  for (const letter of [finalized, draft]) {
+    assert.ok(listedLetters.some(({ id }: { id: string }) => id === letter.id));
+    const path = `/official-letters/${letter.id}/print`;
+    assert.equal((await request(head, path)).status, 200);
+    assert.equal((await request(staff, path)).status, 403);
+  }
   assert.equal((await request(staff, '/official-letters', 'POST', { title: 'Restricted' })).status, 403);
   assert.equal((await request(staff, `/official-letters/${finalized.id}`, 'DELETE')).status, 403);
 

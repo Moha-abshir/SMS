@@ -1941,18 +1941,9 @@ test('admission guardian search waits one second and reports no matches', async 
   }
 });
 
-test('Secretary can look up and edit learners, submit an application, and print a letter', async () => {
-  const { context, page } = await workspace('SECRETARY', 390);
-  const gradeThree = { id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 };
-  const guardian = { id: 'guardian-1', fullName: 'Parent Review', phoneNumber: '0712345678', idNumber: '100001' };
-  const learners = [{
-    student: { id: 'l-1', assessmentNumber: 'KNEC-123', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE', gender: 'FEMALE' },
-    guardian, class: cls,
-  }];
-  const submissions = [{ id: 'pending-1', firstName: 'Amina', lastName: 'Review', className: gradeThree.name,
-    admissionDate: '2026-12-10', status: 'PENDING', rejectionReason: null }];
+test('Head Teacher can preview and print an official letter', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 390);
   const letter = { id: 'letter-1', title: 'School meeting notice', body: 'Please attend the meeting.', letterDate: '2026-12-11' };
-  const retiredPolicyRequests = [];
   try {
     await context.addInitScript(() => {
       const append = Node.prototype.appendChild;
@@ -1967,8 +1958,39 @@ test('Secretary can look up and edit learners, submit an application, and print 
         return result;
       };
     });
+    await page.route('**/api/official-letters', route => route.fulfill({
+      json: { success: true, data: [letter] },
+    }));
+    await page.route('**/api/official-letters/letter-1/print', route => route.fulfill({
+      json: { success: true, data: { letter, settings: { schoolName: 'Test School' } } },
+    }));
+    await page.goto(origin + '/letters');
+    await page.getByRole('button', { name: 'Preview / Print' }).click();
+    const preview = page.getByRole('dialog', { name: 'Official Letterhead Preview' });
+    await preview.getByText(letter.body, { exact: true }).waitFor();
+    await preview.getByRole('button', { name: 'Print A4 Letter' }).click();
+    await page.waitForFunction(body => window.printedLetter?.includes(body), letter.body);
+  } finally {
+    await context.close();
+  }
+});
+
+test('Secretary can manage admissions and cannot view official letters', async () => {
+  const { context, page } = await workspace('SECRETARY', 390);
+  const gradeThree = { id: 'grade-3', name: 'Grade 3', levelCategory: 'LOWER_PRIMARY', numericOrder: 6 };
+  const guardian = { id: 'guardian-1', fullName: 'Parent Review', phoneNumber: '0712345678', idNumber: '100001' };
+  const learners = [{
+    student: { id: 'l-1', assessmentNumber: 'KNEC-123', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE', gender: 'FEMALE' },
+    guardian, class: cls,
+  }];
+  const submissions = [{ id: 'pending-1', firstName: 'Amina', lastName: 'Review', className: gradeThree.name,
+    admissionDate: '2026-12-10', status: 'PENDING', rejectionReason: null }];
+  const retiredPolicyRequests = [];
+  const letterRequests = [];
+  try {
     page.on('request', request => {
       if (request.url().includes('/api/secretary-access')) retiredPolicyRequests.push(request.url());
+      if (request.url().includes('/api/official-letters')) letterRequests.push(request.url());
     });
     await page.route('**/api/admissions/classes', route => route.fulfill({
       json: { success: true, data: [gradeThree, cls] },
@@ -2006,12 +2028,6 @@ test('Secretary can look up and edit learners, submit an application, and print 
     await page.route('**/api/admissions/my-submissions', route => route.fulfill({
       json: { success: true, data: submissions },
     }));
-    await page.route('**/api/official-letters', route => route.fulfill({
-      json: { success: true, data: [letter] },
-    }));
-    await page.route('**/api/official-letters/letter-1/print', route => route.fulfill({
-      json: { success: true, data: { letter, settings: { schoolName: 'Test School' } } },
-    }));
 
     await page.goto(origin + '/overview');
     await page.getByRole('heading', { name: 'School Office', exact: true }).waitFor();
@@ -2025,7 +2041,7 @@ test('Secretary can look up and edit learners, submit an application, and print 
     const administration = nav.getByRole('button', { name: 'School Administration', exact: true });
     const administrationLinks = nav.locator(`#${await administration.getAttribute('aria-controls')}`);
     await administration.click();
-    await administrationLinks.getByRole('link', { name: 'Official Letters', exact: true }).waitFor();
+    assert.equal(await administrationLinks.getByRole('link', { name: 'Official Letters', exact: true }).count(), 0);
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).click();
     await page.getByRole('heading', { name: 'Class directory', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Lower Primary (1–3)', exact: true }).waitFor();
@@ -2085,13 +2101,10 @@ test('Secretary can look up and edit learners, submit an application, and print 
     const shortcuts = page.getByRole('region', { name: 'Office shortcuts' });
     await shortcuts.getByRole('link', { name: /^Admissions & Learners/ }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await shortcuts.getByRole('link', { name: /^Print official letters/ }).click();
-    await page.getByRole('button', { name: 'Preview / Print' }).click();
-    const preview = page.getByRole('dialog', { name: 'Official Letterhead Preview' });
-    await preview.getByText(letter.body, { exact: true }).waitFor();
-    await preview.getByRole('button', { name: 'Print A4 Letter' }).click();
-    await page.waitForFunction(body => window.printedLetter?.includes(body), letter.body);
-    assert.equal(await page.getByRole('button', { name: 'Generate New Letter' }).count(), 0);
+    assert.equal(await shortcuts.getByRole('link', { name: /^Print official letters/ }).count(), 0);
+    await page.goto(origin + '/letters');
+    await page.getByRole('heading', { name: 'Permission Denied', exact: true }).waitFor();
+    assert.deepEqual(letterRequests, []);
     assert.deepEqual(retiredPolicyRequests, []);
   } finally {
     await context.close();

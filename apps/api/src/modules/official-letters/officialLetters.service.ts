@@ -2,11 +2,11 @@ import { db } from '../../config/db.js';
 import { officialLetters, systemSettings, and, eq, isNull, desc } from '@school/shared';
 
 export class OfficialLettersService {
-  static async getLetters(finalizedOnly = false) {
+  static async getLetters() {
     return await db
       .select()
       .from(officialLetters)
-      .where(and(isNull(officialLetters.deletedAt), finalizedOnly ? eq(officialLetters.status, 'FINALIZED') : undefined))
+      .where(isNull(officialLetters.deletedAt))
       .orderBy(desc(officialLetters.createdAt));
   }
 
@@ -31,10 +31,9 @@ export class OfficialLettersService {
     return created;
   }
 
-  static async getLetterPrintData(id: string, finalizedOnly = false) {
+  static async getLetterPrintData(id: string) {
     const [letter] = await db.select().from(officialLetters).where(and(
       eq(officialLetters.id, id), isNull(officialLetters.deletedAt),
-      finalizedOnly ? eq(officialLetters.status, 'FINALIZED') : undefined,
     ));
     const [settings] = await db.select().from(systemSettings).limit(1);
 

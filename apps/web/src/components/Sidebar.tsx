@@ -199,7 +199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/letters',
       label: 'Official Letters',
       group: 'School Administration',
-      roles: ['HEAD_TEACHER', 'SECRETARY'],
+      roles: ['HEAD_TEACHER'],
     },
     {
       path: '/fee-structures',

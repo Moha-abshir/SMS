@@ -197,8 +197,8 @@ const AppContent: React.FC = () => {
           <Route
             path="/letters"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
-                <OfficialLetterView printOnly={isSecretary} />
+              <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
+                <OfficialLetterView />
               </RoleGuard>
             }
           />
