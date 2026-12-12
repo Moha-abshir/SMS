@@ -65,6 +65,35 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.equal(audit.actorId, secretary.id);
   assert.equal(audit.action, 'ADMISSION_COMPLETED');
 
+  const detailsPath = `/admissions/students/${admitted.id}/details`;
+  const currentDetails = (await (await request(staff, detailsPath)).json()).data;
+  const edits = {
+    studentUpdatedAt: currentDetails.student.updatedAt,
+    guardianUpdatedAt: currentDetails.guardian.updatedAt,
+    student: { firstName: 'Corrected', middleName: '', lastName: admitted.lastName },
+    guardian: {
+      fullName: 'Corrected Guardian', phoneNumber: '0712345678',
+      relationship: 'Parent', address: 'Office test address', emergencyContact: '',
+    },
+  };
+  const outsider = token(headId, 'TEACHER');
+  assert.equal((await request(outsider, detailsPath)).status, 403);
+  assert.equal((await request(outsider, detailsPath, 'PATCH', edits)).status, 403);
+  assert.equal((await request(staff, `/admissions/students/${pendingStudent.id}/details`)).status, 404);
+  assert.equal((await request(staff, detailsPath, 'PATCH', { ...edits, student: { ...edits.student, status: 'PENDING' } })).status, 400);
+  const saved = await request(staff, detailsPath, 'PATCH', edits);
+  assert.equal(saved.status, 200, await saved.text());
+  assert.equal((await request(head, detailsPath, 'PATCH', edits)).status, 409);
+  const editedDetails = (await (await request(head, detailsPath)).json()).data;
+  assert.equal(editedDetails.student.firstName, 'Corrected');
+  const sibling = (await (await request(head, `/admissions/students/${pendingStudent.id}/details`)).json()).data;
+  assert.equal(sibling.guardian.phoneNumber, edits.guardian.phoneNumber);
+  assert.equal(sibling.guardian.fullName, edits.guardian.fullName);
+  assert.equal((await request(head, detailsPath, 'PATCH', {
+    ...edits, studentUpdatedAt: editedDetails.student.updatedAt, guardianUpdatedAt: editedDetails.guardian.updatedAt,
+    student: { ...edits.student, middleName: 'Updated by Head Teacher' },
+  })).status, 200);
+
   // A saved legacy policy cannot alter the new role's access.
   await db.insert(secretaryActivitySettings).values({
     userId: secretary.id, version: 1,

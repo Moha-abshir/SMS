@@ -23,6 +23,7 @@ import {
   AlertTriangle,
   UserX,
   Clock,
+  Pencil,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -32,6 +33,7 @@ import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
+import { EditLearnerDetailsDialog } from './EditLearnerDetailsDialog';
 
 interface ClassItem {
   id: string;
@@ -112,6 +114,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
   const [processingAction, setProcessingAction] = useState(false);
   const [approvingStudentId, setApprovingStudentId] = useState<string | null>(null);
+  const [editingLearnerId, setEditingLearnerId] = useState<string | null>(null);
 
   const [studentForm, setStudentForm] = useState({
     assessmentNumber: '',
@@ -631,13 +634,13 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                     <th scope="col" className="py-3 px-3 sm:px-4">Parent / Guardian Name</th>
                     <th scope="col" className="whitespace-nowrap px-3 py-3 sm:px-4">Phone Number</th>
                     <th scope="col" className="py-3 px-3 sm:px-4 text-center">Status</th>
-                    {canReview && <th scope="col" className="py-3 px-3 sm:px-4 text-center">Actions</th>}
+                    <th scope="col" className="py-3 px-3 sm:px-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                   {filteredStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={canReview ? 7 : 6} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-500 dark:text-slate-400">
                         {rosterQuery
                           ? `No learners found matching "${rosterSearchQuery.trim()}".`
                           : `No learners enrolled in ${selectedClass?.name} yet.`}
@@ -674,9 +677,17 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                             {row.student.status}
                           </span>
                         </td>
-                        {canReview && <td className="py-3 px-4 text-center">
+                        <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-2">
-                            {row.student.status === 'ACTIVE' && (
+                            <button
+                              type="button"
+                              onClick={() => setEditingLearnerId(row.student.id)}
+                              aria-label={`Edit details for ${row.student.firstName} ${row.student.lastName}`}
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-500 dark:border-slate-700 dark:text-sky-300 dark:hover:bg-sky-950/40"
+                            >
+                              <Pencil className="size-3" aria-hidden="true" /> Edit
+                            </button>
+                            {canReview && row.student.status === 'ACTIVE' && (
                               <>
                                 <button
                                   type="button"
@@ -697,7 +708,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                               </>
                             )}
                           </div>
-                        </td>}
+                        </td>
                       </tr>
                     ))
                   )}
@@ -741,6 +752,18 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
             </div>
           )}
         </section>
+      )}
+
+      {editingLearnerId && (
+        <EditLearnerDetailsDialog
+          key={editingLearnerId}
+          studentId={editingLearnerId}
+          onClose={() => setEditingLearnerId(null)}
+          onSaved={() => {
+            setEditingLearnerId(null);
+            void fetchData();
+          }}
+        />
       )}
 
       {/* TAB 2: REGISTER NEW LEARNER */}

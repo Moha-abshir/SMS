@@ -1948,6 +1948,22 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     await page.route('**/api/admissions/guardians/search?*', route => route.fulfill({
       json: { success: true, data: [guardian] },
     }));
+    const version = '2026-12-12T08:00:00.000Z';
+    await page.route('**/api/admissions/students/l-1/details', route => {
+      const [row] = learners;
+      if (route.request().method() === 'PATCH') {
+        const edits = route.request().postDataJSON();
+        assert.equal(edits.studentUpdatedAt, version);
+        assert.equal(edits.guardianUpdatedAt, version);
+        Object.assign(row.student, edits.student);
+        Object.assign(row.guardian, edits.guardian);
+        return route.fulfill({ json: { success: true } });
+      }
+      return route.fulfill({ json: { success: true, data: {
+        student: { ...row.student, updatedAt: version },
+        guardian: { ...row.guardian, updatedAt: version },
+      } } });
+    });
     await page.route('**/api/admissions/my-submissions', route => route.fulfill({
       json: { success: true, data: [{
         id: 'pending-1', firstName: 'Amina', lastName: 'Review', className: gradeThree.name,
@@ -2013,6 +2029,16 @@ test('Secretary can look up learners, complete an admission, and print a letter 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
     await page.setViewportSize({ width: 1366, height: 844 });
+    await lookup.fill('Aisha Review');
+    await page.getByRole('button', { name: 'Edit details for Aisha Review', exact: true }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit learner details' });
+    await editor.getByText('Guardian changes apply to every learner linked to this record.').waitFor();
+    await editor.getByRole('textbox', { name: 'First name', exact: true }).fill('Aisha Updated');
+    await editor.getByRole('textbox', { name: 'Primary phone number', exact: true }).fill('0701234567');
+    await editor.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByText('Learner details updated.', { exact: true }).waitFor();
+    await lookup.fill('Aisha Updated');
+    await page.getByRole('row', { name: /Aisha Updated Review.*0701234567/ }).waitFor();
     await page.getByRole('button', { name: /Active Roster/ }).click();
     await gradeSeven.click();
     await classRoster.getByRole('cell', { name: guardian.fullName, exact: true }).waitFor();
@@ -2056,6 +2082,7 @@ test('Head Teacher retains admissions controls and the old Secretary settings ro
     await page.getByRole('columnheader', { name: 'Grade / Class', exact: true }).waitFor();
     const matched = page.getByRole('row', { name: /Aisha Review/ });
     await matched.getByRole('cell', { name: 'Grade 7', exact: true }).waitFor();
+    await matched.getByRole('button', { name: 'Edit details for Aisha Review' }).waitFor();
     await page.getByRole('button', { name: 'Pending Approvals' }).waitFor();
     await page.getByRole('button', { name: 'Bulk CSV Import' }).waitFor();
   } finally {

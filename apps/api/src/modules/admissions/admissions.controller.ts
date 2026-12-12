@@ -1,6 +1,17 @@
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { z } from 'zod';
+import { logServerError, publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { AdmissionsService, SecretaryAdmissionAccessError } from './admissions.service.js';
+import { getLearnerDetails, learnerDetailsInput, LearnerDetailsError, updateLearnerDetails } from './learnerDetails.js';
+
+function handleLearnerDetailsError(res: Response, error: unknown) {
+  if (error instanceof LearnerDetailsError)
+    return res.status(error.status).json({ success: false, message: error.message });
+  if (error instanceof z.ZodError)
+    return res.status(400).json({ success: false, message: 'Check the learner and guardian details and try again.' });
+  logServerError('Learner details request failed', error);
+  return res.status(500).json({ success: false, message: 'Could not complete the learner details request.' });
+}
 
 export class AdmissionsController {
   static async searchGuardians(req: Request, res: Response) {
@@ -132,6 +143,24 @@ export class AdmissionsController {
       return res.status(200).json({ success: true, data: updated, message: 'Student transfer approved and finalized' });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to process student transfer') });
+    }
+  }
+
+  static async getLearnerDetails(req: Request, res: Response) {
+    try {
+      const data = await getLearnerDetails(z.uuid().parse(req.params.id), req.user!.roleName === 'SECRETARY');
+      return res.json({ success: true, data });
+    } catch (error) {
+      return handleLearnerDetailsError(res, error);
+    }
+  }
+
+  static async updateLearnerDetails(req: Request, res: Response) {
+    try {
+      await updateLearnerDetails(z.uuid().parse(req.params.id), req.user!, learnerDetailsInput.parse(req.body));
+      return res.json({ success: true, message: 'Learner details updated.' });
+    } catch (error) {
+      return handleLearnerDetailsError(res, error);
     }
   }
 

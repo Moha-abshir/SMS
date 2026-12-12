@@ -21,6 +21,11 @@ const reviewAccess: RequestHandler = (req, res, next) => {
   res.status(403).json({ success: false, message: 'Only the Head Teacher can review admissions.' });
 };
 
+const editLearnerAccess: RequestHandler = (req, res, next) => {
+  if (req.user!.roleName === 'SECRETARY' || req.user!.roleName === 'HEAD_TEACHER') return next();
+  res.status(403).json({ success: false, message: 'Learner details can be edited by the Secretary or Head Teacher.' });
+};
+
 router.get('/guardians/search', officeAccess(createAccess), AdmissionsController.searchGuardians);
 router.get('/classes', AdmissionsController.getClasses);
 router.get('/template.csv', templateAccess, AdmissionsController.getImportTemplateCsv);
@@ -30,6 +35,8 @@ router.get('/my-submissions', (req, res, next) => {
   res.status(403).json({ success: false, message: 'This list is available to the Secretary.' });
 }, AdmissionsController.getMySubmissions);
 router.get('/students', officeAccess(readAccess), AdmissionsController.getStudents);
+router.get('/students/:id/details', editLearnerAccess, AdmissionsController.getLearnerDetails);
+router.patch('/students/:id/details', editLearnerAccess, AdmissionsController.updateLearnerDetails);
 router.post('/bulk-import', createAccess, AdmissionsController.bulkImportStudents);
 router.post('/students', officeAccess(createAccess), AdmissionsController.admitStudent);
 router.put('/students/:id/approve', reviewAccess, AdmissionsController.approveAdmission);
