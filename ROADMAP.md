@@ -66,7 +66,7 @@ Milestone 0: Foundational Schema & Role Routing (In Progress)
 | `DH-02` | **Teacher Leave-Out Management** (Issue leave-out permits, track absence reasons, generate printable leave slips) | Fullstack | `role/deputy`, `help wanted` | Ready for Volunteers |
 | `DH-03` | **School Inventory Management** (Track institutional assets, quantities, conditions, allocations, and replenishment alerts) | Fullstack | `role/deputy`, `help wanted` | Ready for Volunteers |
 | `DH-04` | **Whole-School Attendance Oversight** (Real-time view of daily morning/afternoon attendance rates across all classes) | Fullstack | `role/deputy`, `good first issue` | Ready for Volunteers |
-| `DH-05` | **Parent Absentee SMS Dispatch** (Trigger automated SMS via Africa's Talking API to parents of absent students) | Fullstack | `role/deputy`, `help wanted` | Ready for Volunteers |
+| `DH-05` | **Parent Absentee SMS Dispatch** (Trigger automated SMS via HostPinnacle API to parents of absent students) | Fullstack | `role/deputy`, `help wanted` | Ready for Volunteers |
 | `DH-06` | **Examination Mark Review & Correction** (Review teacher score submissions, approve score adjustments with audit trail) | Fullstack | `role/deputy`, `help wanted` | Ready for Volunteers |
 | `DH-07` | **Whole-School Academic Analytics** (Class vs. class performance comparison charts, subject averages, grade distributions) | Frontend | `role/deputy`, `help wanted` | Ready for Volunteers |
 

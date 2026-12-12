@@ -132,7 +132,7 @@ The Deputy oversees these registers across the school.
 5. Parent Absentee Notification
 Class Teacher -> Marks learner absent -> Deputy sees absence -> Clicks "Notify Parent"  -> SMS sent
 Dear Parent, your child [Name] was marked absent from school today. Please contact the school if necessary.
-I have already got the API key from africa's talking.
+The current SMS provider is HostPinnacle. See docs/hostpinnacle-sms.md for setup and testing.
 
 6. Whole-School Academic/Class Analysis (Same as the headteacher)
 

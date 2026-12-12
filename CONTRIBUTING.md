@@ -98,7 +98,7 @@ Review `apps/api/.env`:
   DATABASE_URL=postgres://postgres:postgres@localhost:5432/school_sms?sslmode=disable
   ```
 - If you're using a free [Neon](https://neon.tech) PostgreSQL instance, paste your pooled connection string into `DATABASE_URL`.
-- The `BREVO_API_KEY` and `AFRICAS_TALKING_API_KEY` are optional in local development and fallback safely if left as sandbox placeholders.
+- `BREVO_API_KEY` and the HostPinnacle settings are optional for local development. See the [HostPinnacle setup and testing guide](docs/hostpinnacle-sms.md) for SMS checks and sending.
 
 ### 4. Set Up the Database
 

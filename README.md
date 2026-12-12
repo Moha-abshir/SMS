@@ -26,7 +26,7 @@ Schools in emerging markets and East Africa face administrative overload, paper-
 This project is an **open-source, production-ready, full-stack School Management System** designed with:
 - **Native CBC Support**: Pre-Primary (Playgroup, PP1, PP2), Lower Primary (Grades 1–3), Upper Primary (Grades 4–6), and Junior Secondary (Grades 7–9), KNEC assessment numbers, term-based academic workflows, and KES fee structures.
 - **Role-Based Architecture**: Clear boundaries and purpose-built dashboards for **Head Teachers, Deputy Heads, Directors of Studies, Bursars, Secretaries, and Teachers**.
-- **Real-World Integrations**: Africa's Talking SMS for instant parent absence alerts, Brevo for transactional email & 2FA, and Neon PostgreSQL for serverless database scaling.
+- **Real-World Integrations**: HostPinnacle SMS for instant parent absence alerts, Brevo for transactional email & 2FA, and Neon PostgreSQL for serverless database scaling.
 - **Offline-Ready Progressive Web App (PWA)**: Built for varying network connectivity in school offices and classrooms.
 
 ### We Are Looking For Volunteering Contributors!
@@ -49,7 +49,7 @@ graph TD
 
     subgraph Data & Cloud Services
         DB[("PostgreSQL Database<br/>Neon / Local Docker")]
-        SMS["Africa's Talking SMS Gateway"]
+        SMS["HostPinnacle SMS Gateway"]
         Email["Brevo Email Service"]
         Storage["AWS S3 / Cloud Storage"]
     end
@@ -99,7 +99,7 @@ The platform models the operations of a modern educational institution through 6
 - **Zod** schema validation for all endpoints
 - **Argon2** password hashing & **JWT** token rotation
 - **Pino** structured logging & **Helmet** security headers
-- **Africa's Talking SDK** (SMS notifications) & **Brevo** (Transactional Email)
+- **[HostPinnacle REST API](docs/hostpinnacle-sms.md)** (SMS notifications) & **Brevo** (Transactional Email)
 
 ### Shared Package (`packages/shared`)
 - Database tables and relations definition (Drizzle)
@@ -193,7 +193,7 @@ School-Management-System/
 │   │   │   ├── middleware/     # Auth, session, rate-limit, permissions
 │   │   │   ├── modules/        # Domain modules (auth, staff, subjects, timetable...)
 │   │   │   ├── scripts/        # Database seed scripts
-│   │   │   └── services/       # Email (Brevo), SMS (Africa's Talking), Audit
+│   │   │   └── services/       # Email (Brevo), SMS (HostPinnacle), Audit
 │   │   └── package.json
 │   └── web/                    # React 18 + Vite Frontend (PWA)
 │       ├── src/

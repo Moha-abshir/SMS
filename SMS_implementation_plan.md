@@ -34,7 +34,7 @@
 | **Employment Contract** | A4 printable contract modal, pre-filled from staff/invite data, integrated into invite flow | [EmploymentContractModal.tsx](file:///home/moha/Projects/School-Management-System/apps/web/src/modules/staff/EmploymentContractModal.tsx) |
 | **Subject Management** | Subject CRUD (code, name, levelCategory: PRIMARY/JUNIOR/PPE), teacher-subject qualification mapping via `user_subjects` and `invitation_subjects` | [subjects module](file:///home/moha/Projects/School-Management-System/apps/api/src/modules/subjects/), [SubjectManagementModal.tsx](file:///home/moha/Projects/School-Management-System/apps/web/src/modules/staff/SubjectManagementModal.tsx) |
 | **Middleware** | `authenticate` (JWT + session cache), `authorizePermission` (permission code check, HEAD_TEACHER bypass) | [auth.ts](file:///home/moha/Projects/School-Management-System/apps/api/src/middleware/auth.ts) |
-| **Services** | `email.service.ts` (Brevo), `sms.service.ts` (Africa's Talking), `audit.service.ts` | [services/](file:///home/moha/Projects/School-Management-System/apps/api/src/services/) |
+| **Services** | `email.service.ts` (Brevo), `sms.service.ts` (HostPinnacle), `audit.service.ts` | [services/](file:///home/moha/Projects/School-Management-System/apps/api/src/services/) |
 | **Dashboard** | Single `DashboardPage` with 7 tabs, only `overview` and `staff` render real content; remaining 5 tabs are placeholder skeletons | [DashboardPage.tsx](file:///home/moha/Projects/School-Management-System/apps/web/src/modules/dashboard/DashboardPage.tsx) |
 
 ### 1.2 DB Schema Files — Exist but NOT Pushed to Neon DB
@@ -247,7 +247,7 @@ Audit log
 
 ### 3.7 SMS Integration
 
-The system uses **Africa's Talking** for SMS (API key already obtained per line 135). SMS is used for:
+The system uses **HostPinnacle** for SMS. See the [setup and testing guide](docs/hostpinnacle-sms.md). The planned uses are:
 
 1. **Deputy → Parent**: Absence notification ("Your child [Name] was marked absent today").
 2. **Secretary → Parents**: General announcements, meeting reminders.
@@ -619,7 +619,7 @@ Junior Sec 7–9     | 11,000  | 11,000  | 11,000
 **Requirement** (lines 132–136):
 
 **What to build**:
-- Workflow: Class Teacher marks learner absent → Deputy sees absence list → clicks "Notify Parent" → SMS sent via Africa's Talking
+- Workflow: Class Teacher marks learner absent → Deputy sees absence list → clicks "Notify Parent" → SMS sent via HostPinnacle
 - API: `POST /api/attendance/notify-parent` — takes `studentId`, looks up guardian phone, sends SMS
 - Template: "Dear Parent, your child [Name] was marked absent from school today. Please contact the school if necessary."
 - Log the SMS in `absenceSmsLogs` table (already defined)
