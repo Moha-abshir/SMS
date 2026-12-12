@@ -2038,16 +2038,24 @@ test('Secretary can look up learners, complete an admission, and print a letter 
 test('Head Teacher retains admissions controls and the old Secretary settings route redirects', async () => {
   const { context, page } = await workspace('HEAD_TEACHER', 1366);
   try {
-    for (const path of ['classes', 'students', 'pending']) {
-      await page.route(`**/api/admissions/${path}`, route => route.fulfill({
-        json: { success: true, data: [] },
-      }));
-    }
+    const learners = [{
+      student: { id: 'active-1', firstName: 'Aisha', lastName: 'Review', status: 'ACTIVE' },
+      guardian: { fullName: 'Test Guardian', phoneNumber: '0700000001' },
+      class: cls,
+    }];
+    await page.route('**/api/admissions/classes', route => route.fulfill({ json: { success: true, data: [cls] } }));
+    await page.route('**/api/admissions/students', route => route.fulfill({ json: { success: true, data: learners } }));
+    await page.route('**/api/admissions/pending', route => route.fulfill({ json: { success: true, data: [] } }));
     await page.goto(origin + '/secretary-activities');
     await page.waitForURL('**/overview');
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     assert.equal(await nav.getByRole('link', { name: 'Secretary Activities' }).count(), 0);
     await page.goto(origin + '/admissions');
+    const lookup = page.getByRole('searchbox', { name: 'Search learners across all classes' });
+    await lookup.fill('Aisha Review');
+    await page.getByRole('columnheader', { name: 'Grade / Class', exact: true }).waitFor();
+    const matched = page.getByRole('row', { name: /Aisha Review/ });
+    await matched.getByRole('cell', { name: 'Grade 7', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Pending Approvals' }).waitFor();
     await page.getByRole('button', { name: 'Bulk CSV Import' }).waitFor();
   } finally {

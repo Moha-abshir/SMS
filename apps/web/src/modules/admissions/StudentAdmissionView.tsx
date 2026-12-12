@@ -435,7 +435,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
   const selectedClass = classesList.find((c) => c.id === selectedClassId);
   const rosterQuery = rosterSearchQuery.trim().toLowerCase();
-  const searchingAllClasses = isSecretary && selectedClassId === null && Boolean(rosterQuery);
+  const searchingAllClasses = selectedClassId === null && Boolean(rosterQuery);
+  const showGradeColumn = isSecretary || searchingAllClasses;
   const showRosterTable = Boolean(selectedClass) || searchingAllClasses;
   const classesByLevel = new Map<string, ClassItem[]>();
   for (const schoolClass of classesList) {
@@ -606,19 +607,17 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                   : `${classesList.length} ${classesList.length === 1 ? 'class' : 'classes'} · ${activeStudents.length} active learners`}
               </p>
             </div>
-            {(isSecretary || selectedClass) && (
-              <div className="relative w-full sm:max-w-sm">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
-                <input
-                  type="search"
-                  aria-label={selectedClass ? `Search ${selectedClass.name} roster` : 'Search learners across all classes'}
-                  placeholder="Search learner, assessment no. or parent"
-                  value={rosterSearchQuery}
-                  onChange={(event) => setRosterSearchQuery(event.target.value)}
-                  className="workspace-input w-full pl-9"
-                />
-              </div>
-            )}
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={selectedClass ? `Search ${selectedClass.name} roster` : 'Search learners across all classes'}
+                placeholder="Search learner, assessment no. or parent"
+                value={rosterSearchQuery}
+                onChange={(event) => setRosterSearchQuery(event.target.value)}
+                className="workspace-input w-full pl-9"
+              />
+            </div>
           </header>
 
           {showRosterTable ? (
@@ -628,7 +627,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                   <tr>
                     <th scope="col" className="py-3 px-3 sm:px-4">Assessment No.</th>
                     <th scope="col" className="py-3 px-3 sm:px-4">Learner Name</th>
-                    <th scope="col" className="py-3 px-3 sm:px-4">{isSecretary ? 'Class' : 'Gender'}</th>
+                    <th scope="col" className="py-3 px-3 sm:px-4">{showGradeColumn ? 'Grade / Class' : 'Gender'}</th>
                     <th scope="col" className="py-3 px-3 sm:px-4">Parent / Guardian Name</th>
                     <th scope="col" className="whitespace-nowrap px-3 py-3 sm:px-4">Phone Number</th>
                     <th scope="col" className="py-3 px-3 sm:px-4 text-center">Status</th>
@@ -653,7 +652,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                         <td className="min-w-[8rem] px-3 py-2.5 font-semibold text-slate-900 dark:text-slate-100 sm:px-4">
                           {[row.student.firstName, row.student.middleName, row.student.lastName].filter(Boolean).join(' ')}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-600 dark:text-slate-400 sm:px-4">{isSecretary ? row.class.name : row.student.gender}</td>
+                        <td className="whitespace-nowrap px-3 py-2.5 text-slate-600 dark:text-slate-400 sm:px-4">{showGradeColumn ? row.class.name : row.student.gender}</td>
                         <td className="min-w-[9rem] px-3 py-2.5 font-medium text-slate-800 dark:text-slate-200 sm:px-4">
                           {row.guardian.fullName || '—'}
                         </td>
