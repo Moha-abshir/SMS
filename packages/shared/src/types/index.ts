@@ -122,3 +122,5 @@ export * from './smsLength.js';
 export * from './examResultSms.js';
 export * from './schoolEvents.js';
 export * from './feePaymentIntake.js';
+
+export * from './notifications.js';

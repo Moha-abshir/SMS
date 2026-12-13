@@ -1,6 +1,7 @@
 process.env.TZ = 'Africa/Nairobi';
 
 import app from './app.js';
+import { startNotificationListener } from './modules/notifications/notifications.stream.js';
 import { env } from './config/env.js';
 import { logServerError } from './utils/publicError.js';
 import { initializeDatabaseTables } from './config/initDb.js';
@@ -19,6 +20,7 @@ const PORT = parseInt(env.PORT, 10);
 
 async function start() {
   await initializeDatabaseTables();
+  startNotificationListener();
   startExamResultSmsWorker();
   startSchoolEventSmsWorker();
   app.listen(PORT, () => console.log(`School Management System API running on port ${PORT}`));

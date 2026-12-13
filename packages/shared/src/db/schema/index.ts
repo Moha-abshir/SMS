@@ -11,3 +11,5 @@ export * from './parentCommunication.js';
 export * from './examResultSms.js';
 export * from './schoolEventSms.js';
 export * from './feePaymentIntake.js';
+
+export * from './notifications.js';
