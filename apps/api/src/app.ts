@@ -26,6 +26,7 @@ import reportLocksRoutes from './modules/report-locks/reportLocks.routes.js';
 import dosRoutes from './modules/dos/dos.routes.js';
 import financeRoutes from './modules/finance/finance.routes.js';
 import teacherRoutes from './modules/teacher/teacher.routes.js';
+import schoolEventsRoutes from './modules/school-events/schoolEvents.routes.js';
 import parentCommunicationRoutes from './modules/parent-communication/parentCommunication.routes.js';
 import timetableRoutes from './modules/timetable/timetable.routes.js';
 import catsRoutes from './modules/cats/cats.routes.js';
@@ -118,6 +119,7 @@ app.use('/api/finance', financeRoutes);
 app.use('/api/bursar', bursarRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/parent-communication', parentCommunicationRoutes);
+app.use('/api/school-events', schoolEventsRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/cats', catsRoutes);
 

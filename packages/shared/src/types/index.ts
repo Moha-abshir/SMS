@@ -120,3 +120,4 @@ export * from './examSchedule.js';
 export * from './parentCommunication.js';
 export * from './smsLength.js';
 export * from './examResultSms.js';
+export * from './schoolEvents.js';

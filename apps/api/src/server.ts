@@ -4,6 +4,7 @@ import app from './app.js';
 import { env } from './config/env.js';
 import { logServerError } from './utils/publicError.js';
 import { initializeDatabaseTables } from './config/initDb.js';
+import { startSchoolEventSmsWorker } from './modules/school-events/schoolEventSms.worker.js';
 import { startExamResultSmsWorker } from './modules/exams/examResultSms.service.js';
 
 process.on('unhandledRejection', (reason: any) => {
@@ -19,6 +20,7 @@ const PORT = parseInt(env.PORT, 10);
 async function start() {
   await initializeDatabaseTables();
   startExamResultSmsWorker();
+  startSchoolEventSmsWorker();
   app.listen(PORT, () => console.log(`School Management System API running on port ${PORT}`));
 }
 start().catch(error => {
