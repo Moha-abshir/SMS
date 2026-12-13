@@ -109,6 +109,24 @@ test('new admissions leave past exam participation and marksheets unchanged', {
     assert.deepEqual(new Set((await getExamRoster(next.id, grade.id)).map(({ id }) => id)), new Set([late.id, afterFirstPaper.id]));
     const progress = await ExamsService.getExamProgress(past.id);
     assert.equal(progress.classes.find(({ classId }) => classId === grade.id)?.totalStudents, 1);
+
+    const [primarySubject] = await db.insert(schema.subjects).values({
+      name: 'Primary Mathematics', code: 'PRIMARY-MAT', levelCategory: 'UPPER_PRIMARY',
+    }).returning();
+    const [earlier, draft] = await db.insert(schema.examinations).values([
+      { termId: pastTerm.id, title: 'Earlier assessment', status: 'LOCKED', startDate: '2020-02-05' },
+      { termId: nextTerm.id, title: 'Draft assessment', status: 'DRAFT' },
+    ]).returning();
+    await db.insert(schema.examScores).values([
+      { examId: earlier.id, studentId: enrolled.id, subjectId: primarySubject.id, marksObtained: '15.00', maxMarks: 20, cbcRubricLevel: 'EE', enteredById: secretary.id },
+      { examId: draft.id, studentId: enrolled.id, subjectId: subject.id, marksObtained: '60.00', enteredById: secretary.id },
+      { examId: next.id, studentId: enrolled.id, subjectId: subject.id, marksObtained: '60.00', enteredById: secretary.id, deletedAt: new Date() },
+    ]);
+    const performance = await TeacherService.getLearnerPerformance(enrolled.id, head);
+    assert.deepEqual(performance.examHistory.map(({ examId }) => examId), [past.id, earlier.id]);
+    assert.equal(performance.examHistory[1].averageMark, 75);
+    assert.equal(performance.examHistory[1].isJunior, false);
+    assert.equal(performance.examHistory[1].scores[0].cbcRubricLevel, 'EE');
   } finally {
     methods.forEach((method, index) => Reflect.set(db, method, originals[index]));
     await client.end();

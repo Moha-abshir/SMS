@@ -26,6 +26,7 @@ import {
   isNull,
   desc,
   inArray,
+  sql,
 } from '@school/shared';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 
@@ -530,7 +531,7 @@ export class TeacherService {
     }
 
     await this.assertClassAccess(actor, studentData.student.classId);
-    // Fetch all scores for this student
+    // Only exams with recorded scores appear in the learner's history.
     const scores = await db
       .select({
         score: examScores,
@@ -540,8 +541,14 @@ export class TeacherService {
       .from(examScores)
       .innerJoin(examinations, eq(examScores.examId, examinations.id))
       .innerJoin(subjects, eq(examScores.subjectId, subjects.id))
-      .where(eq(examScores.studentId, studentId))
-      .orderBy(desc(examinations.createdAt));
+      .where(and(
+        eq(examScores.studentId, studentId),
+        isNull(examScores.deletedAt),
+        isNull(examinations.deletedAt),
+        inArray(examinations.status, ['APPROVED', 'LOCKED']),
+      ))
+      .orderBy(desc(sql`coalesce(${examinations.endDate}, ${examinations.startDate}, ${examinations.createdAt}::date)`),
+        desc(examinations.createdAt), examinations.id, subjects.name);
 
     // Group scores by examination
     const examMap = new Map<string, { exam: any; scores: any[]; total: number }>();
@@ -559,17 +566,19 @@ export class TeacherService {
       const entry = examMap.get(item.exam.id)!;
       const markNum = parseFloat(item.score.marksObtained);
       const maxMarks = item.score.maxMarks || 100;
+      const usesPoints = item.score.juniorPoints !== null ||
+        (!item.score.cbcRubricLevel && item.subject.levelCategory === 'JUNIOR');
       entry.scores.push({
         subjectId: item.subject.id,
         subjectName: item.subject.name,
         subjectCode: item.subject.code,
         marksObtained: markNum,
         maxMarks,
-        cbcRubricLevel: isJunior ? null : (item.score.cbcRubricLevel || calculateCbcRubric(markNum, maxMarks).code),
-        juniorPoints: isJunior ? (item.score.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks)) : null,
+        cbcRubricLevel: usesPoints ? null : (item.score.cbcRubricLevel || calculateCbcRubric(markNum, maxMarks).code),
+        juniorPoints: usesPoints ? (item.score.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks)) : null,
         teacherRemarks: item.score.teacherRemarks,
       });
-      entry.total += markNum;
+      entry.total += markNum / maxMarks * 100;
     }
 
     const examHistory = Array.from(examMap.values()).map((e) => {
@@ -578,6 +587,8 @@ export class TeacherService {
         examId: e.exam.id,
         examTitle: e.exam.title,
         createdAt: e.exam.createdAt,
+        examDate: e.exam.endDate || e.exam.startDate,
+        isJunior: e.scores.some((score) => score.juniorPoints !== null),
         subjectCount: e.scores.length,
         averageMark: avg,
         scores: e.scores,

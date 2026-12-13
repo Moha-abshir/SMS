@@ -2,7 +2,7 @@ import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Users, Search, Phone, BookOpen, AlertTriangle, CheckCircle2,
+  Users, Search, Phone, ChevronRight, AlertTriangle, CheckCircle2,
   TrendingUp, Award, Filter, ArrowUpDown
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -28,12 +28,15 @@ export const ClassLearnersView: React.FC = () => {
   // URL-driven slide-over state (?studentId=xxx)
   const [searchParams, setSearchParams] = useSearchParams();
   const activeStudentId = searchParams.get('studentId');
-  const openProfile = (studentId: string) => setSearchParams((previous) => {
-    const next = new URLSearchParams(previous);
-    next.set('studentId', studentId);
-    next.delete('panel');
-    return next;
-  });
+  const openProfile = (event: React.MouseEvent<HTMLElement>, studentId: string) => {
+    event.currentTarget.querySelector('button')?.focus();
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set('studentId', studentId);
+      next.delete('panel');
+      return next;
+    });
+  };
 
   useEffect(() => {
     const fetchLearners = async () => {
@@ -170,10 +173,14 @@ export const ClassLearnersView: React.FC = () => {
           <>
           <div className="divide-y divide-slate-100 dark:divide-slate-800 lg:hidden">
             {filteredLearners.map(learner => (
-              <article key={learner.studentId} className="space-y-3 p-3">
+              <article key={learner.studentId} className="cursor-pointer space-y-3 p-3 hover:bg-sky-50/40 focus-within:bg-sky-50/60 dark:hover:bg-[#0f2042] dark:focus-within:bg-[#0f2042]" onClick={(event) => openProfile(event, learner.studentId)}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{learner.fullName}</h3>
+                    <h3 className="text-sm font-semibold">
+                      <button type="button" aria-haspopup="dialog" className="inline-flex items-center gap-1 rounded text-left text-sky-700 dark:text-sky-300">
+                        {learner.fullName}<ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      </button>
+                    </h3>
                     <p className="mt-0.5 text-xs text-slate-500">{learner.assessmentNumber || learner.admissionNumber || 'No assessment number'}</p>
                   </div>
                   {learner.attendance.isChronicAbsent && <span className="rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">Attendance concern</span>}
@@ -182,7 +189,6 @@ export const ClassLearnersView: React.FC = () => {
                   <div className="min-w-0"><dt className="text-slate-500">Guardian</dt><dd className="mt-1 break-words font-medium text-slate-800 dark:text-slate-200">{learner.guardianName}<span className="mt-0.5 block text-slate-500">{learner.guardianPhone}</span></dd></div>
                   <div><dt className="text-slate-500">Attendance</dt><dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{learner.attendance.attendanceRate == null ? 'Not recorded' : `${learner.attendance.attendanceRate}%`} <span className="font-normal text-slate-500">({learner.attendance.presentDays}/{learner.attendance.totalDays} days)</span></dd><dd className="mt-1 text-slate-500">Academic average: <span className="font-semibold text-slate-800 dark:text-slate-200">{learner.academicAverage !== null ? `${learner.academicAverage}%` : 'Pending'}</span></dd></div>
                 </dl>
-                <button onClick={() => openProfile(learner.studentId)} className="min-h-11 w-full rounded-lg border border-slate-200 px-3 text-xs font-semibold text-sky-700 dark:border-slate-700 dark:text-sky-300">View profile</button>
               </article>
             ))}
           </div>
@@ -196,14 +202,14 @@ export const ClassLearnersView: React.FC = () => {
                   <th className="py-3 px-4">Guardian Contact</th>
                   <th className="py-3 px-3 text-center w-28">Attendance Rate</th>
                   <th className="py-3 px-3 text-center w-24">Academic Avg</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#162b4d] font-medium">
                 {filteredLearners.map((learner, idx) => (
                   <tr
                     key={learner.studentId}
-                    className={`hover:bg-sky-50/40 dark:hover:bg-[#0f2042] transition-colors ${
+                    onClick={(event) => openProfile(event, learner.studentId)}
+                    className={`cursor-pointer hover:bg-sky-50/40 focus-within:bg-sky-50/60 dark:hover:bg-[#0f2042] dark:focus-within:bg-[#0f2042] transition-colors ${
                       learner.attendance.isChronicAbsent ? 'bg-rose-50/20 dark:bg-rose-950/20' : ''
                     } `}
                   >
@@ -212,7 +218,9 @@ export const ClassLearnersView: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-slate-100">{learner.fullName}</div>
+                      <button type="button" aria-haspopup="dialog" className="inline-flex items-center gap-1.5 rounded text-left font-semibold text-sky-700 hover:underline dark:text-sky-300">
+                        {learner.fullName}<ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </button>
                       <div className="text-[10px] text-slate-400 dark:text-slate-500 capitalize">
                         {learner.gender?.toLowerCase()}
                       </div>
@@ -270,18 +278,6 @@ export const ClassLearnersView: React.FC = () => {
                       )}
                     </td>
 
-                    {/* Actions */}
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => openProfile(learner.studentId)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-sky-200 dark:border-slate-700 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-700 text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          <BookOpen className="w-3.5 h-3.5" />
-                          Profile
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -293,6 +289,7 @@ export const ClassLearnersView: React.FC = () => {
 
       {/* URL-Driven Responsive Slide-Over Sheet */}
       <LearnerSlideOver
+        key={activeStudentId ?? 'closed'}
         isOpen={Boolean(activeStudentId)}
         studentId={activeStudentId}
         onClose={() => {

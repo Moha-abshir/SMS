@@ -4666,3 +4666,40 @@ test('Deputy can view concluded results without parent SMS controls', async () =
     await context.close();
   }
 });
+
+test('class learner rows open performance and switch between recorded exams', async () => {
+  const { context, page } = await workspace('TEACHER', 1366);
+  const learner = { studentId: 'learner-1', id: 'learner-1', fullName: 'Aisha Review', className: 'Grade 7',
+    guardianName: 'Guardian Example', guardianPhone: '0712345678', gender: 'FEMALE',
+    attendance: { attendanceRate: 100, presentDays: 1, totalDays: 1 }, academicAverage: 82 };
+  const history = [
+    { examId: 'current', examTitle: 'Term 3 Examination', isJunior: true, averageMark: 82, subjectCount: 1,
+      scores: [{ subjectId: 'math', subjectName: 'Mathematics', subjectCode: 'MAT', marksObtained: 41, maxMarks: 50, juniorPoints: 7 }] },
+    { examId: 'previous', examTitle: 'Term 2 Examination', isJunior: false, averageMark: 68, subjectCount: 1,
+      scores: [{ subjectId: 'english', subjectName: 'English', subjectCode: 'ENG', marksObtained: 68, maxMarks: 100, cbcRubricLevel: 'ME' }] },
+  ];
+  try {
+    await page.route('**/api/teacher/class-learners', route => route.fulfill({ json: { success: true, data: { class: cls, learners: [learner], totalLearners: 1 } } }));
+    await page.route('**/api/teacher/learners/learner-1/performance', route => route.fulfill({ json: { success: true, data: { student: learner, isJunior: true, examHistory: history } } }));
+    await page.goto(origin + '/my-learners');
+    const row = page.getByRole('row', { name: /Aisha Review.*Guardian Example/ });
+    await row.getByRole('cell', { name: /Guardian Example/ }).click();
+    const drawer = page.getByRole('dialog', { name: 'Aisha Review' });
+    await drawer.getByRole('cell', { name: /Mathematics/ }).waitFor();
+    const select = drawer.getByRole('combobox', { name: 'Examination', exact: true });
+    assert.equal(await select.inputValue(), 'current');
+    await select.selectOption('previous');
+    await drawer.getByRole('cell', { name: /English/ }).waitFor();
+    await drawer.getByRole('columnheader', { name: 'CBC Rubric', exact: true }).waitFor();
+    assert.equal(await drawer.getByRole('cell', { name: /Mathematics/ }).count(), 0);
+    assert.equal(await drawer.getByText('68%', { exact: true }).count(), 1);
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+    const learnerButton = row.getByRole('button', { name: 'Aisha Review', exact: true });
+    assert.equal(await learnerButton.evaluate((button) => button === document.activeElement), true);
+    await learnerButton.press('Enter');
+    await drawer.getByRole('cell', { name: /Mathematics/ }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
