@@ -79,7 +79,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions'>(
-    isSecretary && searchParams.get('tab') === 'submissions' ? 'submissions' : 'roster',
+    isSecretary && searchParams.get('tab') === 'submissions' ? 'submissions'
+      : canReview && searchParams.get('tab') === 'pending' ? 'pending' : 'roster',
   );
   const submissions = useApiResource<AdmissionSubmission[]>(
     isSecretary && activeTab === 'submissions' ? '/api/admissions/my-submissions' : null,

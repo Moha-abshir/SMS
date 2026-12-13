@@ -1,0 +1,112 @@
+import { sql } from '@school/shared';
+import type { FinanceTransaction } from '../finance/financeRules.js';
+import { installNotificationTrigger } from './notifications.triggers.js';
+
+export async function installOfficeNotifications(tx: FinanceTransaction) {
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_admission_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    DECLARE
+      cohort text;
+      changed_key text := 'student:' || NEW.id || ':' || txid_current();
+    BEGIN
+      IF NEW.deleted_at IS NOT NULL OR (TG_OP = 'UPDATE' AND NEW.status = OLD.status) THEN RETURN NEW; END IF;
+      SELECT c.name INTO cohort FROM classes c WHERE c.id = NEW.class_id;
+      IF NEW.status = 'PENDING' AND TG_OP = 'INSERT' AND NEW.created_by IS NOT NULL THEN
+        PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), changed_key || ':pending',
+          'admissions', 'Admission awaiting approval', format('An application for %s is ready for review.', cohort), '/admissions?tab=pending');
+      ELSIF NEW.status = 'ACTIVE' THEN
+        IF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' THEN
+          PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':approved', 'admissions',
+            'Admission approved', format('The Head Teacher approved your application for %s.', cohort), '/admissions?tab=submissions');
+        END IF;
+        PERFORM notify_staff(notification_class_teachers(NEW.class_id, current_date), changed_key || ':arrival',
+          'admissions', 'Learner added to your class', format('A learner has joined the %s roster.', cohort), '/my-learners');
+      ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status = 'EXPELLED' THEN
+        PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':declined', 'admissions',
+          'Admission declined', format('The application for %s was declined. Open My Submissions for details.', cohort), '/admissions?tab=submissions');
+      ELSIF TG_OP = 'UPDATE' AND OLD.status = 'ACTIVE' AND NEW.status IN ('EXPELLED','TRANSFERRED') THEN
+        PERFORM notify_staff(notification_class_teachers(NEW.class_id, current_date), changed_key || ':departure',
+          'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/my-learners');
+        PERFORM notify_staff(notification_role_users('SECRETARY'), changed_key || ':office-departure',
+          'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/admissions');
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+  `);
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_fee_intake_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    DECLARE receipt text;
+    BEGIN
+      IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
+        PERFORM notify_staff(notification_role_users('BURSAR'), 'fee-intake:' || NEW.id || ':pending',
+          'finance', 'Payment intake awaiting review', 'The secretary submitted payment details for verification.', '/fee-intake-review');
+      ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('POSTED','DECLINED') THEN
+        SELECT p.receipt_number INTO receipt FROM fee_payments p WHERE p.id = NEW.receipt_id;
+        PERFORM notify_staff(ARRAY[NEW.submitted_by], 'fee-intake:' || NEW.id || ':' || NEW.status, 'finance',
+          CASE WHEN NEW.status = 'POSTED' THEN 'Payment posted' ELSE 'Payment intake declined' END,
+          CASE WHEN NEW.status = 'POSTED' THEN format('The bursar posted your submission%s.', coalesce(' as receipt ' || receipt, ''))
+            ELSE 'The bursar declined your submission. Open My Submissions to see the reason.' END, '/fee-intake?tab=submissions');
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+  `);
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_carry_forward_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
+        PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'carry-forward:' || NEW.id || ':pending',
+          'finance', 'Fee carry-forward awaiting approval', 'A fee carry-forward request is ready for review.', '/finance');
+      ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED') THEN
+        PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'carry-forward:' || NEW.id || ':' || NEW.status, 'finance',
+          CASE WHEN NEW.status = 'APPROVED' THEN 'Fee carry-forward approved' ELSE 'Fee carry-forward declined' END,
+          'The Head Teacher reviewed your carry-forward request.', '/fee-payments');
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+  `);
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_academic_period_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    DECLARE detail text;
+    BEGIN
+      IF TG_TABLE_NAME = 'academic_terms' THEN
+        IF NOT NEW.is_current OR NEW.deleted_at IS NOT NULL OR
+          (OLD.is_current AND OLD.start_date = NEW.start_date AND OLD.end_date = NEW.end_date) THEN RETURN NEW; END IF;
+        IF NOT EXISTS (SELECT 1 FROM system_settings s WHERE s.current_academic_year = NEW.year AND s.deleted_at IS NULL) THEN RETURN NEW; END IF;
+        detail := format('The current academic period is Term %s, %s.', NEW.term_number, NEW.year);
+      ELSE
+        IF OLD.current_academic_year IS NOT DISTINCT FROM NEW.current_academic_year THEN RETURN NEW; END IF;
+        detail := format('The current academic year changed to %s.', NEW.current_academic_year);
+      END IF;
+      PERFORM notify_staff(notification_role_users('BURSAR'), 'period:' || txid_current(), 'finance',
+        'Academic period updated', detail, '/finance');
+      PERFORM notify_staff(notification_role_users('SECRETARY'), 'period:' || txid_current(), 'finance',
+        'Academic period updated', detail, '/fee-intake');
+      RETURN NEW;
+    END
+    $fn$
+  `);
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_fee_structure_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF TG_OP = 'UPDATE' AND (to_jsonb(NEW) - 'updated_at') = (to_jsonb(OLD) - 'updated_at') THEN RETURN NEW; END IF;
+      IF NOT EXISTS (SELECT 1 FROM academic_terms t JOIN system_settings s ON s.current_academic_year = t.year
+        WHERE t.id = NEW.term_id AND t.is_current AND t.deleted_at IS NULL AND s.deleted_at IS NULL) THEN RETURN NEW; END IF;
+      PERFORM notify_staff(notification_role_users('BURSAR'), 'fee-structure:' || txid_current(), 'finance',
+        'Fee structures updated', 'The Head Teacher changed fees for the current academic term.', '/fee-structures');
+      PERFORM notify_staff(notification_role_users('SECRETARY'), 'fee-structure:' || txid_current(), 'finance',
+        'Fee structures updated', 'Current learner balances reflect the latest fee structures.', '/fee-intake');
+      RETURN NEW;
+    END
+    $fn$
+  `);
+
+  await installNotificationTrigger(tx, 'students', 'INSERT OR UPDATE OF status', 'notify_admission_change');
+  await installNotificationTrigger(tx, 'fee_payment_intakes', 'INSERT OR UPDATE OF status', 'notify_fee_intake_change');
+  await installNotificationTrigger(tx, 'fee_deferrals', 'INSERT OR UPDATE OF status', 'notify_carry_forward_change');
+  await installNotificationTrigger(tx, 'academic_terms', 'UPDATE OF is_current, start_date, end_date', 'notify_academic_period_change');
+  await installNotificationTrigger(tx, 'system_settings', 'UPDATE OF current_academic_year', 'notify_academic_period_change');
+  await installNotificationTrigger(tx, 'fee_structures', 'INSERT OR UPDATE', 'notify_fee_structure_change');
+}

@@ -98,6 +98,7 @@ export class AllocationsService {
     return db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`allocation:${classId}:${year}`}, 0))`);
 
+      await tx.execute(sql`SELECT set_config('school.class_teacher_allocation', 'on', true)`);
       const normalizedTeacherId = teacherId && teacherId.trim() !== '' ? teacherId.trim() : null;
       if (normalizedTeacherId) {
         const [candidate] = await tx.select({ id: users.id }).from(users)
@@ -186,7 +187,7 @@ export class AllocationsService {
       }
 
       await tx.update(teacherSubjectAllocations).set({ deletedAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(teacherSubjectAllocations.classId, classId), eq(teacherSubjectAllocations.subjectId, subjectId), eq(teacherSubjectAllocations.academicYear, year), isNull(teacherSubjectAllocations.deletedAt)));
+        .where(and(eq(teacherSubjectAllocations.classId, classId), eq(teacherSubjectAllocations.subjectId, subjectId), eq(teacherSubjectAllocations.academicYear, year), isNull(teacherSubjectAllocations.deletedAt), sql`${teacherSubjectAllocations.teacherId} <> ${teacherId}::uuid`));
       const [created] = await tx.insert(teacherSubjectAllocations).values({ classId, subjectId, teacherId, academicYear: year })
         .onConflictDoUpdate({ target: [teacherSubjectAllocations.academicYear, teacherSubjectAllocations.classId, teacherSubjectAllocations.subjectId, teacherSubjectAllocations.teacherId], set: { deletedAt: null, updatedAt: new Date() } }).returning();
 
