@@ -17,6 +17,20 @@ export interface FeeIntakeBalance {
   currentBalance: string;
   balanceComplete: boolean;
   recordsConsistent: boolean;
+  openingBalance: string;
+  expectedAmount: string | null;
+  paidAmount: string;
+  advanceForNextTerm: string | null;
+  carryForwards: FeeIntakeCarryForward[];
+}
+
+export interface FeeIntakeCarryForward {
+  id: string;
+  amount: string;
+  sourceYear: number;
+  sourceTerm: number;
+  destinationYear: number | null;
+  destinationTerm: number | null;
 }
 
 export interface LearnerPaymentHistoryEntry {
@@ -27,6 +41,7 @@ export interface LearnerPaymentHistoryEntry {
   paymentDate: string;
   academicYear: number;
   termNumber: number;
+  allocations: { year: number; termNumber: number; amount: string }[];
 }
 
 export interface FeeIntakeEntry {

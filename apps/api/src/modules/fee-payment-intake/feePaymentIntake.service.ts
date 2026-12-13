@@ -39,10 +39,23 @@ export class FeePaymentIntakeService {
 
   static async balance(studentId: string): Promise<FeeIntakeBalance> {
     const term = await currentFinanceTerm();
+    const termOrder = term.year * 3 + term.termNumber;
     const { base } = await feeAccountProjection({ academicYear: term.year, termNumber: term.termNumber });
     const [row] = await db.execute<LearnerRow & Omit<FeeIntakeBalance, 'learner' | 'term'>>(sql`
-      ${base} SELECT id,"learnerName","className","assessmentNumber",outstanding,"previousBalance","currentBalance","balanceComplete","recordsConsistent"
-      FROM accounts WHERE id=${studentId}::uuid AND "activeLearner"
+      ${base} SELECT account.id,"learnerName","className","assessmentNumber",outstanding,"previousBalance","currentBalance",
+        "balanceComplete","recordsConsistent","openingBalance","expectedAmount","paidAmount","advanceForNextTerm",
+        coalesce((
+          SELECT json_agg(json_build_object(
+            'id', d.id, 'amount', d.approved_amount::text, 'sourceYear', source.year, 'sourceTerm', source.term_number,
+            'destinationYear', d.until_year, 'destinationTerm', d.until_term
+          ) ORDER BY source.year, source.term_number, d.id)
+          FROM fee_deferrals d
+          JOIN academic_terms source ON source.id = d.term_id
+          WHERE d.student_id = account.id AND d.status = 'APPROVED' AND d.approved_amount IS NOT NULL
+            AND source.year * 3 + source.term_number <= ${termOrder}
+            AND (d.term_id = ${term.id}::uuid OR d.until_year * 3 + d.until_term >= ${termOrder})
+        ), '[]'::json) AS "carryForwards"
+      FROM accounts account WHERE account.id=${studentId}::uuid AND "activeLearner"
     `);
     if (!row) throw new FeeIntakeError('Active learner not found.', 404);
     const { id, learnerName, className, assessmentNumber, ...balances } = row;
@@ -53,7 +66,23 @@ export class FeePaymentIntakeService {
     return db.execute(sql`
       SELECT p.id, p.receipt_number AS "receiptNumber", p.amount_paid::text AS "amountPaid",
         p.payment_method AS "paymentMethod", p.payment_date AS "paymentDate",
-        p.academic_year AS "academicYear", p.term_number AS "termNumber"
+        p.academic_year AS "academicYear", p.term_number AS "termNumber",
+        coalesce((
+          SELECT json_agg(json_build_object('year', totals.year, 'termNumber', totals.term_number, 'amount', totals.amount::text)
+            ORDER BY totals.year, totals.term_number)
+          FROM (
+            SELECT t.year, t.term_number, sum(applied.amount) AS amount
+            FROM (
+              SELECT a.bill_id, a.amount FROM fee_payment_allocations a WHERE a.payment_id = p.id
+              UNION ALL
+              SELECT p.bill_id, p.amount_paid
+              WHERE NOT EXISTS (SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id = p.id)
+            ) applied
+            JOIN student_bills b ON b.id = applied.bill_id AND b.student_id = p.student_id
+            JOIN academic_terms t ON t.id = b.term_id
+            GROUP BY t.year, t.term_number
+          ) totals
+        ), '[]'::json) AS allocations
       FROM fee_payments p
       JOIN students s ON s.id = p.student_id
       JOIN classes c ON c.id = s.class_id

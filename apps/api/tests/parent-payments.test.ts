@@ -864,9 +864,13 @@ test(
           }
           const balancePath = `/learners/${learner.id}/balance`;
           const paymentsPath = `/learners/${learner.id}/payments`;
+          await db.insert(s.studentBills).values({
+            studentId: learner.id, termId: terms[0].id, title: "Term 1 fees",
+            billedAmount: "1200.00", netAmount: "1200.00", balance: "1200.00",
+          });
           const before = await call(officeToken, balancePath);
           assert.equal(before.code, 200, JSON.stringify(before.body));
-          assert.equal(before.body.data.outstanding, "7000.00");
+          assert.equal(before.body.data.outstanding, "8200.00");
           assert.equal((await call(officeToken, "/learners?q=Payment%20Intake")).body.data[0].className, cls.name);
           assert.equal((await call(token(head, "HEAD_TEACHER"), balancePath)).code, 403);
           assert.equal((await call(token(head, "HEAD_TEACHER"), paymentsPath)).code, 403);
@@ -876,9 +880,16 @@ test(
           assert.equal(beforeIntake.body.data.length, 1);
           assert.equal(beforeIntake.body.data[0].receiptNumber, directlyPosted.receipts[0].receiptNumber);
           assert.equal(beforeIntake.body.data[0].amountPaid, "200.00");
+          assert.deepEqual(beforeIntake.body.data[0].allocations, [{ year: 2026, termNumber: 1, amount: "200.00" }]);
           assert.equal("paidBy" in beforeIntake.body.data[0], false);
           assert.equal("mpesaRefCode" in beforeIntake.body.data[0], false);
+          const carryForward = await D.request(learner.id, terms[0].id, undefined, bursar.id, "BURSAR");
+          await D.decide(String(carryForward.id), true, "1000.00", undefined, head.id, "HEAD_TEACHER");
           const balanceBeforeIntake = await call(officeToken, balancePath);
+          assert.equal(balanceBeforeIntake.body.data.outstanding, "8000.00");
+          assert.deepEqual(balanceBeforeIntake.body.data.carryForwards, [{
+            id: carryForward.id, amount: "1000.00", sourceYear: 2026, sourceTerm: 1, destinationYear: 2026, destinationTerm: 3,
+          }]);
           const payload = {
             requestId: randomUUID(),
             studentId: learner.id,
@@ -908,7 +919,11 @@ test(
           assert.equal(results[0].code, 200, JSON.stringify(results[0].body));
           assert.deepEqual(results[0], results[1]);
           assert.ok(results[0].body.data.receiptId);
-          assert.equal((await call(officeToken, balancePath)).body.data.outstanding, "4300.00");
+          const balanceAfterIntake = (await call(officeToken, balancePath)).body.data;
+          assert.equal(balanceAfterIntake.outstanding, "5500.00");
+          assert.equal(balanceAfterIntake.openingBalance, "1200.00");
+          assert.equal(balanceAfterIntake.expectedAmount, "7000.00");
+          assert.equal(balanceAfterIntake.paidAmount, "2700.00");
           const history = await call(officeToken, "/submissions/mine");
           assert.equal(history.body.data[0].status, "POSTED");
           assert.ok(history.body.data[0].receiptNumber);
@@ -917,9 +932,13 @@ test(
             directlyPosted.receipts[0].receiptNumber,
             history.body.data[0].receiptNumber,
           ]);
+          assert.deepEqual(payments.body.data[1].allocations, [
+            { year: 2026, termNumber: 1, amount: "1000.00" },
+            { year: 2026, termNumber: 2, amount: "1500.00" },
+          ]);
           assert.deepEqual((await call(officeToken, paymentsPath + "?offset=1")).body.data, [payments.body.data[1]]);
           assert.deepEqual((await call(officeToken, `/learners/${children[0].id}/payments`)).body.data, []);
-          const cash = { ...payload, requestId: randomUUID(), amount: "5000", paymentMethod: "CASH", reference: undefined, proofDetails: "Cash handover note" };
+          const cash = { ...payload, requestId: randomUUID(), amount: "6000", paymentMethod: "CASH", reference: undefined, proofDetails: "Cash handover note" };
           assert.equal((await call(officeToken, "/submissions", cash, "POST")).code, 201);
           const cashReviewPath = `/review/${cash.requestId}`;
           assert.equal((await call(bursarToken, cashReviewPath, approve, "PUT")).code, 400);
