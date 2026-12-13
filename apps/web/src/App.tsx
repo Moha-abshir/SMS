@@ -29,6 +29,8 @@ const ParentCommunicationView = lazy(() => import('./modules/parent-communicatio
 const OfficialLetterView = lazy(() => import('./modules/letters/OfficialLetterView').then(module => ({ default: module.OfficialLetterView })));
 const FeeStructureView = lazy(() => import('./modules/finance/FeeStructureView').then(module => ({ default: module.FeeStructureView })));
 const BursarWorkspace = lazy(() => import('./modules/finance/BursarWorkspace').then(module => ({ default: module.BursarWorkspace })));
+const FeePaymentIntakeView = lazy(() => import('./modules/finance/FeePaymentIntakeView').then(module => ({ default: module.FeePaymentIntakeView })));
+const FeeIntakeReviewView = lazy(() => import('./modules/finance/FeePaymentIntakeView').then(module => ({ default: module.FeeIntakeReviewView })));
 const FeePaymentView = lazy(() => import('./modules/finance/FeePaymentView').then(module => ({ default: module.FeePaymentView })));
 const FinancialManagementView = lazy(() => import('./modules/finance/FinancialManagementView').then(module => ({ default: module.FinancialManagementView })));
 const AllocationView = lazy(() => import('./modules/allocations/AllocationView').then(module => ({ default: module.AllocationView })));
@@ -285,6 +287,8 @@ const AppContent: React.FC = () => {
               </RoleGuard>
             }
           />
+          <Route path="/fee-intake" element={<RoleGuard allowedRoles={['SECRETARY']} user={currentUser}><FeePaymentIntakeView /></RoleGuard>} />
+          <Route path="/fee-intake-review" element={<RoleGuard allowedRoles={['BURSAR']} user={currentUser}><FeeIntakeReviewView /></RoleGuard>} />
           <Route path="/fee-payments" element={<RoleGuard allowedRoles={['HEAD_TEACHER','BURSAR']} user={currentUser}><FeePaymentView/></RoleGuard>}/>
           <Route
             path="/finance"

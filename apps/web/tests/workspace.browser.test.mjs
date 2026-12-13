@@ -4786,3 +4786,81 @@ test('Secretary creates an event and reviews a personalized SMS for staff, paren
     await context.close();
   }
 });
+
+test('fee intake lets the secretary look up fees and submit for review', async () => {
+  const { context, page } = await workspace('SECRETARY', 1366);
+  const learner = { id: 'intake-learner', learnerName: 'Aisha Intake', className: 'Grade 7', assessmentNumber: 'ASSESS-7' };
+  const balance = { learner, term: { id: 'term-1', year: 2026, termNumber: 1 }, outstanding: '5000.00',
+    previousBalance: '1000.00', currentBalance: '4000.00', recordsConsistent: true, balanceComplete: true };
+  let submitted;
+  await page.route('**/api/fee-intake/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    let data = [];
+    if (path.endsWith('/learners')) data = [learner];
+    if (path.endsWith('/balance')) data = balance;
+    if (path.endsWith('/submissions')) {
+      submitted = route.request().postDataJSON();
+      data = { id: submitted.requestId, status: 'PENDING' };
+    }
+    if (path.endsWith('/mine') && submitted) data = [{
+      ...learner, ...submitted, id: submitted.requestId, status: 'PENDING', termYear: 2026, termNumber: 1,
+    }];
+    await route.fulfill({ json: { success: true, data } });
+  });
+  try {
+    await page.goto(origin + '/fee-intake');
+    await page.getByLabel('Find a learner').fill('Aisha');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('button', { name: /Aisha Intake · Grade 7/ }).click();
+    await page.getByText('Outstanding balance', { exact: true }).waitFor();
+    await page.getByLabel('Amount (KES)').fill('1250');
+    await page.getByLabel('M-Pesa reference').fill('TEST123');
+    await page.getByRole('button', { name: 'Submit for bursar review' }).click();
+    await page.getByText('Awaiting bursar review', { exact: true }).waitFor();
+    assert.equal(submitted.studentId, learner.id);
+    assert.equal(submitted.reference, 'TEST123');
+    assert.equal(await page.getByRole('button', { name: 'Open official receipt' }).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('fee intake requires bursar verification before posting', async () => {
+  const { context, page } = await workspace('BURSAR', 1366);
+  const learner = { id: 'intake-learner', learnerName: 'Aisha Intake', className: 'Grade 7', assessmentNumber: null };
+  const pending = { ...learner, id: 'intake-1', studentId: learner.id, amount: '1250.00', paymentMethod: 'CASH',
+    paymentDate: '2026-03-05', termYear: 2026, termNumber: 1, proofDetails: 'Cash handover verified in office', status: 'PENDING' };
+  let decision;
+  await page.route('**/api/fee-intake/**', async (route) => {
+    const url = new URL(route.request().url());
+    let data = [];
+    if (url.pathname.endsWith('/balance')) data = { learner, term: { id: 'term-1', year: 2026, termNumber: 1 },
+      outstanding: '5000.00', previousBalance: '0.00', currentBalance: '5000.00', recordsConsistent: true, balanceComplete: true };
+    if (url.pathname.endsWith('/review')) {
+      if (!decision) data = [pending];
+      else if (url.searchParams.get('status') === 'POSTED') data = [
+        { ...pending, status: 'POSTED', receiptId: 'receipt-1', receiptNumber: 'R-1' },
+      ];
+    }
+    if (url.pathname.endsWith('/intake-1')) {
+      decision = route.request().postDataJSON();
+      data = { id: pending.id, status: 'POSTED', receiptId: 'receipt-1' };
+    }
+    await route.fulfill({ json: { success: true, data } });
+  });
+  try {
+    await page.goto(origin + '/fee-intake-review');
+    await page.getByRole('button', { name: 'Verify and post', exact: true }).click();
+    await page.getByText('Outstanding balance', { exact: true }).waitFor();
+    const post = page.getByRole('button', { name: 'Post payment', exact: true });
+    assert.equal(await post.isDisabled(), true);
+    await page.getByRole('checkbox', { name: /I verified the payment/ }).check();
+    await post.click();
+    await page.getByText('Payment posted. The official receipt is available under Posted.').waitFor();
+    assert.deepEqual(decision, { decision: 'POST', verified: true });
+    await page.getByLabel('Filter intake status').selectOption('POSTED');
+    await page.getByRole('button', { name: 'Open official receipt' }).waitFor();
+  } finally {
+    await context.close();
+  }
+});

@@ -368,6 +368,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       roles: ['DOS', 'TEACHER', 'BURSAR', 'SECRETARY'],
     },
     {
+      path: '/fee-intake',
+      label: 'Fee Enquiries & Payment Intake',
+      group: 'Fees & Payments',
+      roles: ['SECRETARY'],
+    },
+    {
+      path: '/fee-intake-review',
+      label: 'Fee Intake Review',
+      group: 'Fees & Payments',
+      roles: ['BURSAR'],
+    },
+    {
       path: '/fee-payments',
       label: 'Record Fee Payment',
       group: 'Fees & Payments',
