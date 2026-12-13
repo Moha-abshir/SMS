@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { WorkspaceErrorBoundary } from './WorkspaceErrorBoundary';
 import { RouteLoading } from './RouteLoading';
 import { Sidebar } from './Sidebar';
+import { NotificationsButton, NotificationsProvider } from './Notifications';
 
 interface AppLayoutProps {
   user: any;
@@ -13,12 +14,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ user, onLogout }) => {
   const location = useLocation();
 
   return (
+    <NotificationsProvider key={user?.id}>
     <div className="min-h-dvh lg:h-dvh w-full lg:overflow-hidden bg-slate-50 text-slate-800 dark:bg-[#081020] dark:text-slate-100 flex flex-col lg:flex-row font-['Plus_Jakarta_Sans',sans-serif] transition-colors duration-200">
       {/* Dynamic Route-Aware Sidebar */}
       <Sidebar user={user} onLogout={onLogout} />
 
       {/* Main Routed Content Area */}
       <main className="flex-1 flex flex-col min-w-0 lg:overflow-y-auto lg:h-full">
+        <div className="sticky top-0 z-30 hidden justify-end border-b border-slate-200 bg-white/95 px-5 py-1.5 dark:border-slate-800 dark:bg-[#081020] lg:flex">
+          <NotificationsButton />
+        </div>
         <div className="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 max-w-7xl w-full mx-auto space-y-4">
           <WorkspaceErrorBoundary key={location.pathname}>
             <Suspense fallback={<RouteLoading />}>
@@ -28,5 +33,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ user, onLogout }) => {
         </div>
       </main>
     </div>
+    </NotificationsProvider>
   );
 };

@@ -1,3 +1,4 @@
+import { NotificationsButton } from './Notifications';
 import { getPublicSettings } from '../lib/publicSettings';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -558,6 +559,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <NotificationsButton />
           <ThemeToggle variant="icon" />
         </div>
       </div>
