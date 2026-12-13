@@ -339,6 +339,12 @@ test(
           .filter((row) => classes.some((cls) => cls.id === row.class.id))
           .every((row) => row.isReceived),
       );
+      const classProgress = await MarkSubmissionsService.getClassesReviewOverview(
+        exam.id,
+        { id: user.id, roleName: 'HEAD_TEACHER' } as any,
+        classes[0].id,
+      );
+      assert.deepEqual(classProgress.map((row) => row.class.id), [classes[0].id]);
       const generation = {
         examId: exam.id,
         startDate: '2026-11-23',

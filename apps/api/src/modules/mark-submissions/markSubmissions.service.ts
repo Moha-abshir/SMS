@@ -91,7 +91,7 @@ export class MarkSubmissionsService {
    * Generates a hierarchical class-by-class review summary for the Deputy Head.
    * Lists each class stream, assigned Class Teacher, and submission status of all subject papers.
    */
-  static async getClassesReviewOverview(examId: string | undefined, actor: AuthenticatedUser) {
+  static async getClassesReviewOverview(examId: string | undefined, actor: AuthenticatedUser, classId?: string) {
     if (!examId) {
       const [latest] = await db.select({ id: examinations.id }).from(examinations)
         .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
@@ -106,6 +106,8 @@ export class MarkSubmissionsService {
     const delegation = leadership ? null : await LeaveRequestsService.getActiveStandInDelegationForTeacher(actor.id);
     const allowedClassIds = assigned.map(c => c.id);
     if (delegation) allowedClassIds.push(delegation.assignedClass.id);
+    if (classId && !leadership && !allowedClassIds.includes(classId)) return [];
+    const classScope = classId ? [classId] : leadership ? undefined : allowedClassIds;
     // 1. Fetch all classes ordered by numericOrder
     const allClasses = await db
       .select({
@@ -120,7 +122,7 @@ export class MarkSubmissionsService {
       })
       .from(classes)
       .leftJoin(users, eq(classes.classTeacherId, users.id))
-      .where(and(isNull(classes.deletedAt), leadership ? undefined : inArray(classes.id, allowedClassIds)))
+      .where(and(isNull(classes.deletedAt), classScope && inArray(classes.id, classScope)))
       .orderBy(classes.numericOrder);
 
     // 2. Fetch all subjects
@@ -132,7 +134,7 @@ export class MarkSubmissionsService {
 
     // 3. Fetch submissions matching examId (or all if not specified)
     const baseConditions = [isNull(markSubmissions.deletedAt)];
-    if (!leadership) baseConditions.push(inArray(markSubmissions.classId, allowedClassIds));
+    if (classScope) baseConditions.push(inArray(markSubmissions.classId, classScope));
     if (examId) {
       baseConditions.push(eq(markSubmissions.examId, examId));
     }
@@ -180,7 +182,7 @@ export class MarkSubmissionsService {
         })
         .from(teacherSubjectAllocations)
         .innerJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
-        .where(isNull(teacherSubjectAllocations.deletedAt)),
+        .where(and(isNull(teacherSubjectAllocations.deletedAt), classScope && inArray(teacherSubjectAllocations.classId, classScope))),
       examId
         ? db
             .select({
@@ -199,7 +201,8 @@ export class MarkSubmissionsService {
             .where(
               and(
                 eq(markingAllocations.examId, examId),
-                isNull(markingAllocations.deletedAt)
+                isNull(markingAllocations.deletedAt),
+                classScope && inArray(markingAllocations.classId, classScope)
               )
             )
         : Promise.resolve([]),
@@ -214,7 +217,7 @@ export class MarkSubmissionsService {
     }
 
     const scheduled = await db.select({ classId: examSessions.classId, subjectId: examSessions.subjectId })
-      .from(examSessions).where(and(eq(examSessions.examId, examId), isNull(examSessions.deletedAt)));
+      .from(examSessions).where(and(eq(examSessions.examId, examId), isNull(examSessions.deletedAt), classScope && inArray(examSessions.classId, classScope)));
     const expectedPairs = new Set(scheduled.map(row => `${row.classId}:${row.subjectId}`));
     // Combine into class overview
     return allClasses.map(({ class: cls, classTeacher }) => {

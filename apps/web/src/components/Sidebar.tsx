@@ -295,7 +295,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/class-exam-progress',
       label: 'Class Exam Progress',
       group: 'Exams',
-      isClassTeacherFeature: userRole !== 'HEAD_TEACHER',
+      isClassTeacherFeature: true,
       roles: [
         'TEACHER',
         'HEAD_TEACHER',

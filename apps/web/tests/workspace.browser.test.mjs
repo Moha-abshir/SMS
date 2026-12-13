@@ -287,32 +287,31 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
   }
 });
 
-test('head teacher can find and track exam progress for any class from the mobile sidebar', async () => {
+test('head teacher sees only their assigned class in exam progress from the mobile sidebar', async () => {
   const { context, page } = await workspace('HEAD_TEACHER');
   const otherClass = { ...cls, id: 'class-2', name: 'Grade 8' };
   try {
-    await page.route('**/api/teacher/workstation', route => route.fulfill({
-      json: { success: true, data: { classTeacher: null, subjectAllocations: [] } },
-    }));
-    await page.route('**/api/mark-submissions/classes-overview?*', route => route.fulfill({
-      json: { success: true, data: [
-        { class: cls, papers: [{ ...paper, status: 'SUBMITTED' }] },
-        { class: otherClass, papers: [{ ...paper, subjectName: 'Science' }] },
-      ] },
-    }));
+    await page.route('**/api/mark-submissions/classes-overview?*', route => {
+      assert.equal(new URL(route.request().url()).searchParams.get('classId'), cls.id);
+      return route.fulfill({
+        json: { success: true, data: [
+          { class: cls, papers: [{ ...paper, status: 'SUBMITTED' }] },
+          { class: otherClass, papers: [{ ...paper, subjectName: 'Science' }] },
+        ] },
+      });
+    });
     await page.goto(origin + '/marks-entry');
     await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     const exams = await sidebarGroup(nav, 'Exams');
-    assert.deepEqual(await exams.getByRole('link').allTextContents(), [
-      'Marksheet Entry', 'Class Exam Progress', 'Subject Results', 'Schoolwide Results',
-    ]);
-    await exams.getByRole('link', { name: 'Class Exam Progress', exact: true }).click();
+    await exams.getByRole('link', { name: /^Class Exam Progress/ }).click();
+    const overview = page.getByRole('region', { name: 'Class submission overview' });
+    await overview.getByRole('heading', { name: cls.name, exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Mathematics' }).waitFor();
-    await page.getByRole('combobox', { name: 'Class', exact: true }).selectOption(otherClass.id);
-    await page.getByRole('heading', { name: 'Science' }).waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Forward to Deputy Head', exact: true }).count(), 0);
-    assert.equal(await page.getByRole('button', { name: 'Review marks', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('combobox', { name: 'Class', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('heading', { name: 'Science', exact: true }).count(), 0);
+    await overview.getByRole('combobox', { name: 'Examination', exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally {
     await context.close();
   }
@@ -1334,7 +1333,7 @@ test('self-contained class teachers can explicitly forward their completed class
       .click();
     await page.getByText('Class marksheet locked', { exact: true }).waitFor();
     assert(forwarded);
-    assert(await forward.isDisabled());
+    await forward.waitFor({ state: 'detached' });
   } finally {
     await context.close();
   }

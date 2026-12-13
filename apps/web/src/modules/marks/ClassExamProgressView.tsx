@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Lock,
   Phone,
-  CheckCircle2,
   Clock,
   AlertCircle,
 } from 'lucide-react';
@@ -85,10 +84,9 @@ const submittedStatuses = new Set([
   'LOCKED',
 ]);
 
-export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ schoolwide = false }) => {
+export const ClassExamProgressView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selection, setSelection] = useState(searchParams.get('examId') || '');
-  const [selectedClassId, setSelectedClassId] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -111,26 +109,16 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
     exams.find((exam) => exam.status === 'APPROVED') ||
     exams[0];
   const examId = activeExam?.id || '';
-  const assignedClassId = assignedClass?.classId;
+  const classId = assignedClass?.classId;
   const overview = useApiResource<ClassOverview[]>(
-    (schoolwide || assignedClassId) && examId
-      ? `/api/mark-submissions/classes-overview?examId=${examId}`
+    classId && examId
+      ? `/api/mark-submissions/classes-overview?${new URLSearchParams({ examId, classId })}`
       : null,
     Array.isArray,
   );
-  const classes = overview.data ?? [];
-  const assignedOverview = classes.find((row) => row.class.id === assignedClassId);
-  const classOverview = schoolwide
-    ? classes.find((row) => row.class.id === selectedClassId) ??
-      assignedOverview ?? classes.find((row) => row.papers.length > 0) ?? classes[0]
-    : assignedOverview;
-  const classId = classOverview?.class.id ?? assignedClassId;
-  const managesClass = Boolean(assignedClassId && assignedClassId === classId);
-  const papers: Paper[] = Array.isArray(classOverview?.papers)
-    ? classOverview.papers
-    : [];
-  const error = (schoolwide ? null : ws.error) || examResource.error || overview.error;
-  const loading = (!schoolwide && ws.loading) || examResource.loading;
+  const papers = overview.data?.find((row) => row.class.id === classId)?.papers ?? [];
+  const error = ws.error || examResource.error || overview.error;
+  const loading = ws.loading || examResource.loading;
   const submitted = papers.filter((paper) =>
     submittedStatuses.has(paper.status),
   ).length;
@@ -153,7 +141,8 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
     !forwarded &&
     !error &&
     !overview.loading;
-  const canSubmit = managesClass && readyToForward;
+  const canSubmit = Boolean(classId) && readyToForward;
+  const showForward = activeExam?.status === 'APPROVED' && papers.length > 0 && !forwarded;
   const percent = papers.length
     ? Math.round((submitted / papers.length) * 100)
     : 0;
@@ -163,13 +152,10 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
       `${paper.subjectName} ${paper.subjectCode || ''} ${teacher?.firstName || ''} ${teacher?.lastName || ''}`
         .toLowerCase()
         .includes(search.toLowerCase());
-    return (
-      matches &&
-      (filter === 'ALL' ||
-        (filter === 'PENDING'
-          ? !submittedStatuses.has(paper.status)
-          : paper.status === filter))
-    );
+    const hasSubmitted = submittedStatuses.has(paper.status);
+    const matchesStatus = filter === 'ALL' || paper.status === filter ||
+      (filter === 'PENDING' && !hasSubmitted) || (filter === 'SUBMITTED' && hasSubmitted);
+    return matches && matchesStatus;
   });
   const closeSheet = () => {
     const params = new URLSearchParams(searchParams);
@@ -208,15 +194,8 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
       <WorkspaceHeader
         icon={Layers}
         title="Class Exam Progress"
-        description={schoolwide
-          ? 'Track exam marksheet submissions by class.'
-          : 'Check each learning area, review marks, and forward your class marksheet.'}
+        description="Review learning-area submissions and forward your class marksheet."
       >
-        {!schoolwide && assignedClass && (
-          <span className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
-            {assignedClass.className}
-          </span>
-        )}
         <button
           className="workspace-button-secondary"
           onClick={() => {
@@ -246,7 +225,7 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
         title="Class Exam Progress"
         icon={Layers}
       >
-        {!error && !schoolwide && !assignedClass ? (
+        {!error && !assignedClass ? (
           <div className="workspace-panel p-6 text-sm text-slate-500 dark:text-slate-400">
             <BookOpen className="mb-3 h-6 w-6 text-sky-600" />
             You need an active class teacher assignment to review class
@@ -259,136 +238,81 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
         ) : (
           !error && (
             <div className="space-y-4">
-              <div className="workspace-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-end sm:justify-between">
-                <label className="block w-full space-y-1.5 sm:max-w-sm">
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Examination
-                  </span>
-                  <select
-                    aria-label="Examination"
-                    className="workspace-input w-full"
-                    value={examId}
-                    onChange={(event) => {
-                      setSelection(event.target.value);
-                      setSearchParams({}, { replace: true });
-                    }}
-                  >
-                    {exams.map((exam) => (
-                      <option key={exam.id} value={exam.id}>
-                        {exam.title} · {exam.term?.year} / Term{' '}
-                        {exam.term?.termNumber}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {schoolwide && (
-                  <label className="block w-full space-y-1.5 sm:max-w-xs">
-                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      Class
-                    </span>
-                    <select
-                      className="workspace-input w-full"
-                      disabled={!classes.length}
-                      value={classOverview?.class.id ?? ''}
-                      onChange={(event) => {
-                        setSelectedClassId(event.target.value);
-                        setSearchParams({}, { replace: true });
-                      }}
-                    >
-                      {!classes.length && (
-                        <option value="">{overview.loading ? 'Loading classes…' : 'No classes available'}</option>
-                      )}
-                      {classes.map(({ class: examClass }) => (
-                        <option key={examClass.id} value={examClass.id}>{examClass.name}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {activeExam?.term?.year} · Term {activeExam?.term?.termNumber}{' '}
-                  · {papers.length} learning areas
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {[
-                  {
-                    label: 'Learning areas',
-                    value: papers.length,
-                    icon: BookOpen,
-                  },
-                  { label: 'Submitted', value: submitted, icon: CheckCircle2 },
-                  {
-                    label: 'Awaiting submission',
-                    value: papers.length - submitted,
-                    icon: Clock,
-                  },
-                  {
-                    label: 'Unlock requests',
-                    value: corrections,
-                    icon: AlertCircle,
-                  },
-                ].map((item) => (
-                  <div key={item.label} className="workspace-panel p-3 sm:p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        {item.label}
-                      </span>
-                      <item.icon className="h-4 w-4 shrink-0 text-slate-400" />
+              <section className="workspace-panel p-4 sm:p-5" aria-label="Class submission overview" aria-busy={overview.loading}>
+                <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+                  <div className="min-w-0 space-y-4">
+                    <div>
+                      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{assignedClass?.className}</h2>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">Assigned class</p>
                     </div>
-                    <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100">
-                      {overview.loading ? '—' : item.value}
-                    </p>
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Examination</span>
+                      <select
+                        className="workspace-input w-full"
+                        value={examId}
+                        onChange={(event) => {
+                          setSelection(event.target.value);
+                          setFilter('ALL');
+                          setSearchParams({}, { replace: true });
+                        }}
+                      >
+                        {exams.map((exam) => (
+                          <option key={exam.id} value={exam.id}>
+                            {exam.title} · {exam.term?.year} / Term {exam.term?.termNumber}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
-                ))}
-              </div>
-              <section className="workspace-panel p-4 sm:p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {locked
-                        ? 'Class marksheet locked'
-                        : forwarded
-                          ? 'Forwarded for review'
-                          : readyToForward
-                            ? 'Ready to forward'
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900/60">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {locked && <Lock className="h-4 w-4 text-slate-500" aria-hidden="true" />}
+                          {locked ? 'Class marksheet locked'
+                            : forwarded ? 'Forwarded for review'
+                            : readyToForward ? 'Ready to forward'
+                            : overview.loading ? 'Loading submissions…'
                             : 'Submission progress'}
-                    </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                      {locked
-                        ? 'Scores are locked. Further changes require an explicit unlock.'
-                        : forwarded
-                          ? 'The Deputy Head can now review this class marksheet.'
-                          : 'Follow up on learning areas awaiting submission.'}
-                    </p>
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                          {locked ? 'Submitted marks are available to review.'
+                            : forwarded ? 'The Deputy Head can review this marksheet.'
+                            : readyToForward ? 'All learning areas have submitted their marks.'
+                            : overview.loading ? 'Checking the selected examination.'
+                            : papers.length ? 'Review the learning areas awaiting submission.' : 'No learning areas are allocated for this examination.'}
+                        </p>
+                      </div>
+                      {showForward && (
+                        <button
+                          className="workspace-button-primary"
+                          disabled={!canSubmit || submitting}
+                          onClick={() => setConfirmOpen(true)}
+                        >
+                          <Send className="h-4 w-4" /> Forward to Deputy Head
+                        </button>
+                      )}
+                    </div>
+                    {!overview.loading && papers.length > 0 && (
+                      <div className="mt-4">
+                        <div className="flex justify-between gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                          <span>{submitted} of {papers.length} submitted</span>
+                          <span>{percent}%</span>
+                        </div>
+                        <progress className="mt-2 block h-2 w-full accent-sky-600" aria-label="Subjects submitted" value={submitted} max={papers.length} />
+                        <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-200 pt-3 text-xs dark:border-slate-800">
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                            <div><dt className="text-slate-600 dark:text-slate-400">Awaiting submission</dt><dd className="mt-1 font-semibold">{papers.length - submitted}</dd></div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <AlertCircle className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                            <div><dt className="text-slate-600 dark:text-slate-400">Unlock requests</dt><dd className="mt-1 font-semibold">{corrections}</dd></div>
+                          </div>
+                        </dl>
+                      </div>
+                    )}
                   </div>
-                  {managesClass && (
-                    <button
-                      className="workspace-button-primary w-full sm:w-auto"
-                      disabled={!canSubmit || submitting}
-                      onClick={() => setConfirmOpen(true)}
-                    >
-                      <Send className="h-4 w-4" /> Forward to Deputy Head
-                    </button>
-                  )}
-                </div>
-                <div className="mt-4 flex justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>
-                    {submitted} of {papers.length} submitted
-                  </span>
-                  <span>{percent}%</span>
-                </div>
-                <div
-                  role="progressbar"
-                  aria-label="Subjects submitted"
-                  aria-valuenow={percent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
-                >
-                  <div
-                    style={{ width: `${percent}%` }}
-                    className="h-full rounded-full bg-sky-500 transition-all"
-                  />
                 </div>
               </section>
               <section
@@ -490,17 +414,15 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
                               </p>
                             )}
                           </div>
-                          {managesClass && (
-                            <button
-                              className="workspace-button-secondary w-full md:w-auto"
-                              onClick={() => openSheet(paper)}
-                            >
-                              <Eye className="h-4 w-4" />
-                              {paper.status === 'CORRECTION_REQUESTED'
-                                ? 'Review & unlock'
-                                : 'Review marks'}
-                            </button>
-                          )}
+                          <button
+                            className="workspace-button-secondary w-full md:w-auto"
+                            onClick={() => openSheet(paper)}
+                          >
+                            <Eye className="h-4 w-4" />
+                            {paper.status === 'CORRECTION_REQUESTED'
+                              ? 'Review & unlock'
+                              : 'Review marks'}
+                          </button>
                         </article>
                       );
                     })}
@@ -514,7 +436,7 @@ export const ClassExamProgressView: React.FC<{ schoolwide?: boolean }> = ({ scho
       <MarksheetEntrySlideOver
         key={`${examId}_${classId}_${searchParams.get('subjectId')}`}
         isOpen={Boolean(
-          managesClass && searchParams.get('subjectId') &&
+          classId && searchParams.get('subjectId') &&
           searchParams.get('examId') === examId &&
           searchParams.get('classId') === classId,
         )}

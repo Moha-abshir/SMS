@@ -1,5 +1,6 @@
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
+import { z } from 'zod';
 import { MarkSubmissionsService } from './markSubmissions.service.js';
 
 export class MarkSubmissionsController {
@@ -16,7 +17,9 @@ export class MarkSubmissionsController {
   static async getClassesReviewOverview(req: Request, res: Response) {
     try {
       const examId = req.query.examId as string;
-      const data = await MarkSubmissionsService.getClassesReviewOverview(examId, req.user!);
+      const classId = z.uuid().optional().safeParse(req.query.classId);
+      if (!classId.success) return res.status(400).json({ success: false, message: 'Invalid class ID.' });
+      const data = await MarkSubmissionsService.getClassesReviewOverview(examId, req.user!, classId.data);
       return res.status(200).json({ success: true, data });
     } catch (error: any) {
       return res.status(error.status || 500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch classes review overview') });
