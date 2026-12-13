@@ -923,14 +923,9 @@ Overall Average   67.5%
 
 **Requirement** (lines 859–886):
 
-**What to build**:
-- API: `POST /api/communication/announcement` — send general SMS to parents
-- Types: meeting reminders, school event notifications, general announcements
-- Template: "Reminder: Parents' meeting will be held on [date] at [time]."
-- Secretary handles GENERAL communication only
-- Deputy handles absence-related SMS
-- Bursar handles fee-related SMS
-- UI: Compose announcement → select recipients (all parents, specific grade, specific class) → send
+The Headteacher, Deputy Headteacher, and Secretary can send an SMS to one primary guardian at a time from **School Administration → Parent Communication**. The reasons are academic performance, fees, attendance, meetings or callbacks, and admissions or documents. The workspace shows recent messages and checks delivery through HostPinnacle.
+
+Class-wide and school-wide announcements are planned separately.
 
 ### 9.8 Student Transfer Preparation
 
@@ -1064,8 +1059,7 @@ All examination subjects across all grades are scored out of 100 marks. The grad
 
 **What to build**:
 - Class Teacher can view guardian name, phone, emergency contact for their class's learners
-- Controlled contact: "Contact Parent" button → sends a pre-defined template SMS (not free-form bulk SMS)
-- Do NOT give teachers unrestricted bulk SMS capability
+- The Headteacher, Deputy Headteacher, or Secretary handles SMS through the Parent Communication workspace.
 
 ---
 

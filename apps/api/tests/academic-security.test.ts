@@ -99,7 +99,6 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     await assert.rejects(() => MarkSubmissionsService.getSubmissionScores(sub.id, other), /access denied/);
     await assert.rejects(() => TeacherService.getClassLearners(outsider.id, cls.id, other), /access denied/);
     await assert.rejects(() => TeacherService.getLearnerPerformance(learner.id, other), /access denied/);
-    await assert.rejects(() => TeacherService.sendLearnerControlledSms(learner.id, 'ACADEMIC_PROGRESS', undefined, other), /access denied/);
     const importRow = { assessmentNumber: `IM${suffix}`, firstName: 'Imported', lastName: 'Learner', gender: 'MALE', className: cls.name,
       admissionDate: '2080-01-01', guardianFullName: 'Imported Parent', guardianPhoneNumber: '0700000000', guardianIdNumber: `P${suffix}` };
     const imported = await AdmissionsService.bulkImportStudents([importRow, { ...importRow, assessmentNumber: `IM2${suffix}` }], teacher.id);
