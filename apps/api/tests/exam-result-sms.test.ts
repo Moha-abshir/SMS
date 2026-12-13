@@ -75,9 +75,9 @@ test('exam SMS uses the concluded roster and dispatches each grade once in order
     nationalId: suffix, phoneNumber: suffix, roleId: role.id,
   }).returning();
   const [term] = await local.insert(academicTerms).values({
-    year: 2098, termNumber: 2, startDate: '2098-05-01', endDate: '2098-08-01',
+    year: 2068, termNumber: 2, startDate: '2068-05-01', endDate: '2068-08-01',
   }).onConflictDoNothing().returning();
-  const termId = term?.id ?? (await local.select().from(academicTerms).where(eq(academicTerms.year, 2098)))[0].id;
+  const termId = term?.id ?? (await local.select().from(academicTerms).where(eq(academicTerms.year, 2068)))[0].id;
   const [closed, open] = await local.insert(examinations).values([
     { title: 'Fixture concluded', termId, status: 'LOCKED' }, { title: 'Fixture open', termId, status: 'APPROVED' },
   ]).returning();
@@ -92,7 +92,7 @@ test('exam SMS uses the concluded roster and dispatches each grade once in order
   const [first, second, interrupted, absent, overpriced, late] = await local.insert(students).values(
     ['First', 'Second', 'Interrupted', 'Absent', 'Overpriced', 'Late'].map((name, i) => ({
       firstName: name, lastName: 'Learner', gender: 'MALE' as const, classId: pp2.id, status: 'ACTIVE' as const,
-      primaryGuardianId: people[i % people.length].id, admissionDate: i === 5 ? '2098-06-01' : '2098-05-01',
+      primaryGuardianId: people[i % people.length].id, admissionDate: i === 5 ? '2068-06-01' : '2068-05-01',
     })),
   ).returning();
   await local.insert(examCandidateRosters).values({ examId: closed.id, candidates: [
