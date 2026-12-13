@@ -14,10 +14,7 @@ import {
   catAssessments,
   catScores,
   reportCardLocks,
-  reportUnlockRequests,
-  reportCardRemarks,
   classExamTargets,
-  teacherLeaveRequests,
   isNationalExamClass,
   eq,
   and,
@@ -408,23 +405,6 @@ export class ClassWorkspaceService {
 
     const isLocked = reportLocks.length > 0 ? reportLocks[0].isLocked : false;
     const lockedAt = reportLocks.length > 0 && reportLocks[0].lockedAt ? reportLocks[0].lockedAt.toISOString() : null;
-
-    // 12. Fetch Report Card Remarks count
-    const studentRemarks = await db
-      .select({
-        studentId: reportCardRemarks.studentId,
-        classTeacherRemark: reportCardRemarks.classTeacherRemark,
-      })
-      .from(reportCardRemarks)
-      .where(
-        and(
-          eq(reportCardRemarks.termId, selectedExam.termId),
-          eq(reportCardRemarks.classId, classId),
-          isNull(reportCardRemarks.deletedAt)
-        )
-      );
-
-    const remarksCompletedCount = studentRemarks.filter((r) => r.classTeacherRemark && r.classTeacherRemark.trim().length > 0).length;
 
     // -------------------------------------------------------------
     // CALCULATIONS & AGGREGATIONS
@@ -1017,8 +997,6 @@ export class ClassWorkspaceService {
       reportLockStatus: {
         isLocked,
         lockedAt,
-        remarksCompletedCount,
-        totalLearnersCount: enrolledStudents.length,
       },
       learners,
       subjects: subjectAnalysisList,
@@ -1250,28 +1228,6 @@ export class ClassWorkspaceService {
       attendancePct: attendanceStats.attendanceRate,
     };
 
-    // 6. Report Card Remark State
-    let classTeacherRemark = '';
-    if (termId) {
-      const remarkRow = await db
-        .select({
-          classTeacherRemark: reportCardRemarks.classTeacherRemark,
-        })
-        .from(reportCardRemarks)
-        .where(
-          and(
-            eq(reportCardRemarks.termId, termId),
-            eq(reportCardRemarks.studentId, studentId),
-            isNull(reportCardRemarks.deletedAt)
-          )
-        )
-        .limit(1);
-
-      if (remarkRow.length > 0) {
-        classTeacherRemark = remarkRow[0].classTeacherRemark;
-      }
-    }
-
     return {
       studentProfile: {
         id: learner.studentId,
@@ -1288,130 +1244,6 @@ export class ClassWorkspaceService {
       examHistory,
       subjectComparison,
       attendanceSummary,
-      reportCardState: {
-        classTeacherRemark,
-        isLocked: workspace.reportLockStatus.isLocked,
-        canRequestUnlock: workspace.reportLockStatus.isLocked,
-      },
-    };
-  }
-
-  /**
-   * Saves Class Teacher's Report Card remark or submits an unlock request
-   */
-  static async saveLearnerRemark(
-    classId: string,
-    studentId: string,
-    body: {
-      examId?: string;
-      remark?: string;
-      action?: 'save' | 'request_unlock';
-      reason?: string;
-    },
-    user?: AuthenticatedUser
-  ) {
-    if (!user) {
-      const err: any = new Error('Authentication required');
-      err.statusCode = 401;
-      throw err;
-    }
-
-    // 1. Authorization check
-    const userScope = await this.resolveUserScope(user, classId);
-    if (!userScope.isLeadership && !userScope.isAssignedClassTeacher) {
-      const err: any = new Error('Access denied: Only assigned Class Teachers or leadership can submit remarks.');
-      err.statusCode = 403;
-      throw err;
-    }
-
-    // 2. Resolve target term from examId
-    let termId: string | null = null;
-    if (body.examId) {
-      const ex = await db
-        .select({ termId: examinations.termId })
-        .from(examinations)
-        .where(eq(examinations.id, body.examId))
-        .limit(1);
-      if (ex.length > 0) termId = ex[0].termId;
-    }
-
-    if (!termId) {
-      const currentTerm = await db
-        .select({ id: academicTerms.id })
-        .from(academicTerms)
-        .where(eq(academicTerms.isCurrent, true))
-        .limit(1);
-      if (currentTerm.length > 0) termId = currentTerm[0].id;
-    }
-
-    if (!termId) {
-      const err: any = new Error('Could not resolve active academic term.');
-      err.statusCode = 400;
-      throw err;
-    }
-
-    // 3. Check report card lock status
-    const lockRows = await db
-      .select({ isLocked: reportCardLocks.isLocked })
-      .from(reportCardLocks)
-      .where(and(eq(reportCardLocks.termId, termId), eq(reportCardLocks.classId, classId)))
-      .limit(1);
-
-    const isLocked = lockRows.length > 0 ? lockRows[0].isLocked : false;
-
-    // 4. Handle unlock request if locked
-    if (isLocked) {
-      if (body.action === 'request_unlock') {
-        await db.insert(reportUnlockRequests).values({
-          classId,
-          termId,
-          requestedById: user.id,
-          reason: body.reason || 'Class Teacher requesting unlock to update learner remark.',
-          status: 'PENDING',
-        });
-        return {
-          success: true,
-          message: 'Unlock request submitted successfully to administration.',
-          isLocked: true,
-        };
-      }
-
-      if (!userScope.isLeadership) {
-        const err: any = new Error(
-          'Report cards for this class and term are locked. Please submit an unlock request to make updates.'
-        );
-        err.statusCode = 403;
-        throw err;
-      }
-    }
-
-    // 5. Upsert remark
-    const remarkText = (body.remark || '').trim();
-
-    await db
-      .insert(reportCardRemarks)
-      .values({
-        termId,
-        classId,
-        studentId,
-        examId: body.examId || null,
-        classTeacherRemark: remarkText,
-        enteredById: user.id,
-      })
-      .onConflictDoUpdate({
-        target: [reportCardRemarks.termId, reportCardRemarks.studentId],
-        set: {
-          classTeacherRemark: remarkText,
-          examId: body.examId || null,
-          enteredById: user.id,
-          updatedAt: new Date(),
-        },
-      });
-
-    return {
-      success: true,
-      message: 'Remark saved successfully.',
-      remark: remarkText,
     };
   }
 

@@ -56,32 +56,6 @@ export class ClassWorkspaceController {
     }
   }
 
-  static async saveLearnerRemark(req: Request, res: Response) {
-    try {
-      const { classId, studentId } = req.params;
-      const body = req.body;
-
-      if (!classId || !studentId) {
-        return res.status(400).json({ success: false, message: 'Class ID and Student ID are required.' });
-      }
-
-      const result = await ClassWorkspaceService.saveLearnerRemark(
-        classId,
-        studentId,
-        body,
-        req.user
-      );
-
-      return res.status(200).json(result);
-    } catch (error: any) {
-      const statusCode = error.statusCode || 500;
-      return res.status(statusCode).json({
-        success: false,
-        message: publicErrorMessage(error, 'Failed to save report card remark'),
-      });
-    }
-  }
-
   static async setTargetMean(req: Request, res: Response) {
     try {
       const { classId } = req.params;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import {
   X,
   ChevronUp,
@@ -9,16 +9,7 @@ import {
   AlertTriangle,
   Award,
   BookOpen,
-  Lock,
-  Unlock,
-  Save,
-  Loader2,
-  Sparkles,
-  ArrowRight,
-  ShieldAlert,
 } from 'lucide-react';
-import { toast } from 'react-toastify';
-import { apiClient } from '../../../lib/apiClient';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { RequestError } from '../../../components/RequestError';
 import { isNationalExamClass } from '@school/shared/types';
@@ -40,7 +31,6 @@ export interface Learner360DrawerProps {
   }>;
   classInfo?: any;
   onSelectStudent: (newStudentId: string) => void;
-  onRemarkSaved?: (studentId: string, remark: string) => void;
 }
 
 export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
@@ -52,18 +42,11 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
   allLearners,
   classInfo,
   onSelectStudent,
-  onRemarkSaved,
 }) => {
   const { data, loading, error, refresh } = useApiResource<any>(
     isOpen && classId && studentId ? `/api/examinations/class-workspace/${classId}/learners/${studentId}?${new URLSearchParams(examId ? { examId } : {})}` : null,
     (value: any) => value?.studentProfile?.id === studentId && Array.isArray(value?.subjectComparison)
   );
-  const [remarkText, setRemarkText] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [isRequestingUnlock, setIsRequestingUnlock] = useState(false);
-  const [unlockReason, setUnlockReason] = useState('');
-  const [showUnlockModal, setShowUnlockModal] = useState(false);
-
   const isNationalTransition = isNationalExamClass(data?.classInfo || classInfo);
 
   // Find index of current student for Next/Prev navigation
@@ -86,9 +69,8 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen) return;
-      // Don't intercept if typing in textarea or input
       const target = e.target as HTMLElement;
-      if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT') return;
+      if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
 
       if (e.key === 'ArrowUp') {
         e.preventDefault();
@@ -105,74 +87,12 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, handlePrev, handleNext, onClose]);
 
-  useEffect(() => {
-    setRemarkText(data?.reportCardState?.classTeacherRemark || '');
-    setShowUnlockModal(false);
-    setUnlockReason('');
-  }, [data, studentId]);
-
-  const handleSaveRemark = async (advanceToNext: boolean = false) => {
-    if (!classId || !studentId) return;
-    setIsSaving(true);
-    try {
-      const res = await apiClient.post(
-        `/api/examinations/class-workspace/${classId}/learners/${studentId}/remark`,
-        {
-          examId,
-          remark: remarkText,
-          action: 'save',
-        }
-      );
-      if (res.data?.success) {
-        toast.success('Report card remark saved!');
-        onRemarkSaved?.(studentId, remarkText);
-        if (advanceToNext && currentIndex < allLearners.length - 1) {
-          handleNext();
-        }
-      }
-    } catch (err: any) {
-      if (err.response?.status === 403) {
-        setShowUnlockModal(true);
-      } else {
-        toast.error(err.response?.data?.message || 'Failed to save remark');
-      }
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleUnlockRequest = async () => {
-    if (!classId || !studentId) return;
-    setIsRequestingUnlock(true);
-    try {
-      const res = await apiClient.post(
-        `/api/examinations/class-workspace/${classId}/learners/${studentId}/remark`,
-        {
-          examId,
-          action: 'request_unlock',
-          reason: unlockReason || 'Class Teacher requesting unlock to update learner remark.',
-        }
-      );
-      if (res.data?.success) {
-        toast.success(res.data.message || 'Unlock request submitted successfully!');
-        setShowUnlockModal(false);
-        setUnlockReason('');
-      }
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to submit unlock request');
-    } finally {
-      setIsRequestingUnlock(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   const profile = data?.studentProfile || currentStudentMeta;
   const attendance = data?.attendanceSummary;
   const subjects = data?.subjectComparison || [];
   const history = data?.examHistory || [];
-  const reportState = data?.reportCardState;
-  const isLocked = reportState?.isLocked ?? false;
 
   // Compute strongest and primary intervention area from subjectComparison
   let strongestArea: any = null;
@@ -184,13 +104,6 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
       weakestArea = [...validScores].sort((a, b) => a.learnerExamMarks - b.learnerExamMarks)[0];
     }
   }
-
-  const quickRemarks = [
-    'Demonstrates exemplary concept mastery and active participation.',
-    'Shows steady academic progress with consistent application.',
-    'Has potential to excel; needs closer supervision in homework.',
-    'Requires targeted remedial support in foundational competencies.',
-  ];
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-200">
@@ -464,129 +377,7 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
           )}
         </div>
 
-        {/* 5. Inline Report Card Remark & Lock Footer (Sticky bottom) */}
-        <div className="p-4 sm:p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-900/90 space-y-3 shrink-0">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-              <label htmlFor="remark-textarea" className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                Class Teacher's Report Remark
-              </label>
-            </div>
-            {isLocked && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-amber-700 dark:text-amber-300 bg-amber-100 dark:bg-amber-950/80 px-2 py-0.5 rounded-full">
-                <Lock className="w-3 h-3" /> Locked
-              </span>
-            )}
-          </div>
-
-          {/* Quick-insert phrase chips */}
-          {!isLocked && (
-            <div className="flex flex-wrap gap-1.5">
-              {quickRemarks.map((phrase, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setRemarkText((prev) => (prev ? `${prev} ${phrase}` : phrase))}
-                  className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-sky-500 hover:text-sky-600 dark:hover:text-sky-400 transition-colors"
-                >
-                  + {phrase.substring(0, 32)}...
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="relative">
-            <textarea
-              id="remark-textarea"
-              rows={2}
-              value={remarkText}
-              disabled={isLocked || isSaving}
-              onChange={(e) => setRemarkText(e.target.value)}
-              placeholder={isLocked ? 'Report cards for this term are locked. Request unlock to edit remarks.' : 'Enter official report card remarks for this learner...'}
-              className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1120] text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:ring-2 focus:ring-sky-500 focus:outline-hidden disabled:opacity-60 disabled:cursor-not-allowed resize-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            {isLocked ? (
-              <button
-                type="button"
-                onClick={() => setShowUnlockModal(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                <span>Request Report Unlock</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleSaveRemark(false)}
-                disabled={isSaving}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
-              >
-                {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>Save Remark</span>
-              </button>
-            )}
-
-            {!isLocked && currentIndex < allLearners.length - 1 && (
-              <button
-                type="button"
-                onClick={() => handleSaveRemark(true)}
-                disabled={isSaving}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
-              >
-                <span>Save & Next Learner</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
       </div>
-
-      {/* Unlock Request Modal */}
-      {showUnlockModal && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <ShieldAlert className="w-5 h-5 text-amber-500" />
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Submit Report Card Unlock Request
-              </h3>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Report cards for this class and academic term are currently locked by administration. Please provide a reason to request unlock.
-            </p>
-            <textarea
-              rows={3}
-              value={unlockReason}
-              onChange={(e) => setUnlockReason(e.target.value)}
-              placeholder="e.g. Need to update learner remark following parent consultation..."
-              className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1120] text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-hidden"
-            />
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowUnlockModal(false)}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleUnlockRequest}
-                disabled={isRequestingUnlock}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all disabled:opacity-50"
-              >
-                {isRequestingUnlock && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Submit Request</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

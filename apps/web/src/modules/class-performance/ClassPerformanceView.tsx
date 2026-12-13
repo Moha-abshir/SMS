@@ -592,21 +592,6 @@ export const ClassPerformanceView: React.FC = () => {
         allLearners={filteredLearners}
         classInfo={workspace.classInfo}
         onSelectStudent={(newStudentId) => setSelectedDrawerStudentId(newStudentId)}
-        onRemarkSaved={(savedStudentId, remark) => {
-          setWorkspace((prev: any) => {
-            if (!prev) return prev;
-            return {
-              ...prev,
-              reportLockStatus: {
-                ...prev.reportLockStatus,
-                remarksCompletedCount: Math.min(
-                  prev.reportLockStatus.totalLearnersCount,
-                  prev.reportLockStatus.remarksCompletedCount + 1
-                ),
-              },
-            };
-          });
-        }}
       />
 
       {/* 5. Target Mean Expectation Modal */}

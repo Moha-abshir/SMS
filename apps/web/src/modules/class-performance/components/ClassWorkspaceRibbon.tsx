@@ -80,8 +80,6 @@ export interface ClassWorkspaceRibbonProps {
   reportLockStatus: {
     isLocked: boolean;
     lockedAt: string | null;
-    remarksCompletedCount: number;
-    totalLearnersCount: number;
   };
   availableExams: Array<{ id: string; title: string; termNumber: number; year: number; label: string; startDate?: string | null; status?: string }>;
   selectedExamId: string;
@@ -130,7 +128,7 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
   const { meanPct, deltaPct, modeRubric, meanPoints, deltaPoints, masteryRatePct, beLearnerCount } = academicSummary;
   const { submittedSubjectsCount, totalSubjectsCount, pendingSubjects } = submissionStatus;
   const { improvedCount, stableCount, droppedCount } = trajectoryCounts;
-  const { isLocked, remarksCompletedCount, totalLearnersCount } = reportLockStatus;
+  const { isLocked } = reportLockStatus;
 
   const isAllSubmitted = totalSubjectsCount > 0 && submittedSubjectsCount >= totalSubjectsCount;
   const hasPriorExam = compareExamId !== 'none' && deltaPct !== null && (improvedCount > 0 || stableCount > 0 || droppedCount > 0);
