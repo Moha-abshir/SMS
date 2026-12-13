@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
@@ -97,6 +98,7 @@ interface ScoreItem {
 }
 
 export const MarkReviewView: React.FC = () => {
+  const [initialParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const [exams, setExams] = useState<any[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
@@ -170,7 +172,8 @@ export const MarkReviewView: React.FC = () => {
 
         let defaultId = '';
         if (list.length > 0) {
-          const active = list.find((e: any) => e.exam?.status === 'APPROVED' || e.status === 'APPROVED');
+          const active = list.find((e: any) => (e.exam?.id || e.id) === initialParams.get('examId'))
+            || list.find((e: any) => e.exam?.status === 'APPROVED' || e.status === 'APPROVED');
           defaultId = active ? (active.exam?.id || active.id) : (list[0].exam?.id || list[0].id);
           setSelectedExamId(defaultId);
         }
@@ -179,7 +182,12 @@ export const MarkReviewView: React.FC = () => {
           const overviewRes = await apiClient.get('/api/mark-submissions/classes-overview', {
             params: { examId: defaultId },
           });
-          setClassesOverview(overviewRes.data.data || []);
+          const rows: ClassOverviewItem[] = overviewRes.data.data || [];
+          setClassesOverview(rows);
+          const linkedClass = rows.find((row) => row.class.id === initialParams.get('classId'));
+          if (linkedClass && (linkedClass.overallStatus === 'RECEIVED' || linkedClass.isPermanentlyLocked || linkedClass.isSubmittedToDeputy)) {
+            handleOpenDrawer(linkedClass);
+          }
         }
       } catch (error: any) {
         toast.error(error.response?.data?.message || 'Failed to load examination review data');

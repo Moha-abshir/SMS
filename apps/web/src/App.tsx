@@ -380,7 +380,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/mark-review"
             element={
-              <RoleGuard allowedRoles={['DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER']} user={currentUser}>
                 <MarkReviewView />
               </RoleGuard>
             }

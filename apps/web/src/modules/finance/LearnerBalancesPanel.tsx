@@ -50,7 +50,7 @@ export function Balances({
     [min, setMin] = useState(""),
     [max, setMax] = useState(""),
     [expanded, setExpanded] = useState(false),
-    [section, setSection] = useState<"accounts" | "carry" | "history">("accounts"),
+    [section, setSection] = useState<"accounts" | "carry" | "history">(paramsFromLink.get("tab") === "carry" ? "carry" : "accounts"),
     [student, setStudent] = useState<string | null>(null),
     [carry, setCarry] = useState<any>(null),
     [revision, setRevision] = useState(0);

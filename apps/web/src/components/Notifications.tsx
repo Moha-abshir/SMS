@@ -147,7 +147,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     if (!item.readAt) void markRead(item.id);
     if (item.href?.startsWith('/') && !item.href.startsWith('//') && !item.href.includes('\\')) {
       setOpen(false);
-      navigate(item.href);
+      navigate(item.href, { state: { notificationId: item.id } });
     }
   }
 

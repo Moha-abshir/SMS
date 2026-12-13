@@ -268,7 +268,7 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     await exams.getByRole('link', { name: 'Marksheet Entry', exact: true }).waitFor();
     const hrefs = group => group.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
     assert.deepEqual(await hrefs(exams), [
-      '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
+      '/exam-timetables', '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
       '/mark-review', '/class-performance', '/subject-performance', '/school-results',
     ]);
     assert.deepEqual(await hrefs(await sidebarGroup(nav, 'Classes & Teaching')), [
@@ -4638,6 +4638,7 @@ test('Head Teacher queues concluded exam results and follows sequential grade pr
     await grades.nth(0).getByText('Sending', { exact: true }).waitFor();
     await grades.nth(1).getByText('Waiting', { exact: true }).waitFor();
     nextGrade = true;
+    await page.evaluate((id) => window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail: id })), exam.id);
     await grades.nth(0).getByText('Complete', { exact: true }).waitFor();
     await grades.nth(1).getByText('Sending', { exact: true }).waitFor();
     assert.equal(queued, 1);
@@ -4884,3 +4885,46 @@ test('fee intake requires bursar verification before posting', async () => {
     await context.close();
   }
 });
+
+for (const width of [390, 1366]) {
+  test(`notification bell opens the inbox and marks a notification read at ${width}px`, async () => {
+    const { context, page } = await workspace('TEACHER', width);
+    const fixture = {
+      id: 'notice-1', category: 'teaching', title: 'Class teacher assigned',
+      message: 'You have been assigned as the Grade 7 class teacher.', href: '/my-learners',
+      createdAt: '2026-12-14T06:00:00Z', readAt: null,
+    };
+    let loads = 0;
+    let marksRead = 0;
+    try {
+      await page.route('**/api/notifications', (route) => {
+        loads++;
+        return route.fulfill({ json: { success: true, data: { items: [fixture], unread: fixture.readAt ? 0 : 1, nextBefore: null } } });
+      });
+      await page.route('**/api/notifications/notice-1/read', (route) => {
+        assert.equal(route.request().method(), 'PATCH');
+        marksRead++;
+        fixture.readAt = fixture.createdAt;
+        return route.fulfill({ status: 204 });
+      });
+      await page.goto(origin + '/overview');
+      const bell = page.getByRole('button', { name: 'Notifications, 1 unread', exact: true });
+      await bell.waitFor();
+      assert.equal(loads, 1);
+      await bell.click();
+      const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
+      await inbox.getByText(fixture.message, { exact: true }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.keyboard.press('Escape');
+      await inbox.waitFor({ state: 'hidden' });
+      assert.equal(await bell.evaluate((element) => document.activeElement === element), true);
+      await bell.click();
+      await inbox.getByRole('button', { name: /Class teacher assigned/ }).click();
+      await page.waitForURL('**/my-learners');
+      await page.getByRole('button', { name: 'Notifications', exact: true }).waitFor();
+      assert.equal(marksRead, 1);
+    } finally {
+      await context.close();
+    }
+  });
+}

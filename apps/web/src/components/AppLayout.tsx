@@ -25,7 +25,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ user, onLogout }) => {
           <NotificationsButton />
         </div>
         <div className="flex-1 min-w-0 p-3 sm:p-4 lg:p-5 max-w-7xl w-full mx-auto space-y-4">
-          <WorkspaceErrorBoundary key={location.pathname}>
+          <WorkspaceErrorBoundary key={location.state?.notificationId ? location.key : location.pathname}>
             <Suspense fallback={<RouteLoading />}>
               <Outlet />
             </Suspense>

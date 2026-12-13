@@ -174,7 +174,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         }
       })
       .catch(() => {});
-  }, [user?.id]);
+  }, [user?.id, location.state?.notificationId]);
 
   // Strict Navigation Items defined per system role according to blueprint & requirements
   const allNavItems: NavItem[] = [
@@ -324,7 +324,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/mark-review',
       label: 'Exam Mark Review',
       group: 'Exams',
-      roles: ['DOS'],
+      roles: ['DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'],
     },
     {
       path: '/class-performance',
