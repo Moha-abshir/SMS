@@ -60,20 +60,25 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       refresh = setTimeout(() => { if (!disposed) void load(); }, 100);
     }
 
-    async function connect(canReconnect: boolean) {
+    async function connect(failures = 0) {
       if (controller || disposed || navigator.onLine === false) return;
       const token = localStorage.getItem('auth_token');
       if (!token) return;
+      if (reconnect) clearTimeout(reconnect);
       controller = new AbortController();
       const signal = controller.signal;
-      let connectedThisTime = false;
+      let establishedAt: number | undefined;
+      let retry = true;
       try {
         const res = await fetch(apiClient.getUri({ url: inboxPath + '/stream' }), {
           headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
           signal,
         });
-        if (!res.ok || !res.body || !res.headers.get('content-type')?.startsWith('text/event-stream')) return;
-        connectedThisTime = true;
+        if (!res.ok || !res.body || !res.headers.get('content-type')?.startsWith('text/event-stream')) {
+          retry = res.status >= 500;
+          return;
+        }
+        establishedAt = Date.now();
         if (connectedBefore) {
           invalidate();
           window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail: null }));
@@ -105,13 +110,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         // The inbox can still be opened on demand during a network outage.
       } finally {
         controller = undefined;
-        if (!disposed && connectedThisTime && canReconnect) reconnect = setTimeout(() => void connect(false), 1200);
+        const wasStable = establishedAt != null && Date.now() - establishedAt >= 15_000;
+        if (!disposed && retry && (wasStable || failures < 3)) {
+          const next = wasStable ? 0 : failures + 1;
+          reconnect = setTimeout(() => void connect(next), next === 0 ? 1200 : 1000 * 2 ** next);
+        }
       }
     }
 
-    const resume = () => { if (document.visibilityState === 'visible') void connect(true); };
+    const resume = () => { if (document.visibilityState === 'visible') void connect(); };
     void load();
-    void connect(true);
+    void connect();
     window.addEventListener('online', resume);
     document.addEventListener('visibilitychange', resume);
     return () => {
