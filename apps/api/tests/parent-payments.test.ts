@@ -2,9 +2,14 @@ import { seedReversedReceipt } from "./helpers/legacyFeeHistory.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import express from "express";
+import jwt from "jsonwebtoken";
 import postgres from "postgres";
 import * as s from "@school/shared";
 import { db } from "../src/config/db.js";
+import { env } from "../src/config/env.js";
+import { initializeFeePaymentIntakeSchema } from "../src/config/feePaymentIntakeMigration.js";
+import feeIntakeRoutes from "../src/modules/fee-payment-intake/feePaymentIntake.routes.js";
 import { ParentPaymentsService as P } from "../src/modules/finance/parentPayments.service.js";
 import { FeeDeferralsService as D } from "../src/modules/finance/feeDeferrals.service.js";
 import { FinanceService as F } from "../src/modules/finance/finance.service.js";
@@ -820,6 +825,96 @@ test(
           assert.deepEqual(finalPayment.carryForwardOptions, []);
         },
       );
+      await t.test("secretary intake keeps payments pending until verified by the bursar", async () => {
+        await initializeFeePaymentIntakeSchema();
+        await initializeFeePaymentIntakeSchema();
+        const secretary = await makeUser("Secretary");
+        const otherSecretary = await makeUser("OtherOffice");
+        const [learner] = await db.insert(s.students).values({
+          firstName: "Payment Intake",
+          lastName: "Fixture",
+          gender: "FEMALE",
+          classId: cls.id,
+          primaryGuardianId: parents[0].id,
+          admissionDate: "2026-05-01",
+          status: "ACTIVE",
+        }).returning();
+        const app = express();
+        app.use(express.json());
+        app.use(feeIntakeRoutes);
+        const server = app.listen(0, "127.0.0.1");
+        try {
+          await new Promise<void>((resolve, reject) => {
+            server.once("listening", resolve);
+            server.once("error", reject);
+          });
+          const address = server.address();
+          assert.ok(address && typeof address === "object");
+          const token = (user: typeof secretary, roleName: string) =>
+            jwt.sign({ id: user.id, roleName, tokenVersion: user.tokenVersion }, env.JWT_SECRET);
+          const officeToken = token(secretary, "SECRETARY");
+          const bursarToken = token(bursar, "BURSAR");
+          async function call(auth: string, path: string, payload?: unknown, method = "GET") {
+            const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
+              method,
+              headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" },
+              body: payload === undefined ? undefined : JSON.stringify(payload),
+            });
+            return { code: response.status, body: await response.json() };
+          }
+          const balancePath = `/learners/${learner.id}/balance`;
+          const before = await call(officeToken, balancePath);
+          assert.equal(before.code, 200, JSON.stringify(before.body));
+          assert.equal(before.body.data.outstanding, "7000.00");
+          assert.equal((await call(officeToken, "/learners?q=Payment%20Intake")).body.data[0].className, cls.name);
+          assert.equal((await call(token(head, "HEAD_TEACHER"), balancePath)).code, 403);
+          const payload = {
+            requestId: randomUUID(),
+            studentId: learner.id,
+            termId: terms[1].id,
+            paymentDate: "2026-05-02",
+            paymentMethod: "MANUAL_MPESA",
+            reference: "test" + suffix,
+            amount: "2500",
+          };
+          const submitted = await call(officeToken, "/submissions", payload, "POST");
+          assert.equal(submitted.code, 201, JSON.stringify(submitted.body));
+          assert.equal(submitted.body.data.status, "PENDING");
+          assert.deepEqual((await call(officeToken, "/submissions", payload, "POST")).body, submitted.body);
+          assert.equal((await call(officeToken, "/submissions", { ...payload, requestId: randomUUID() }, "POST")).code, 409);
+          assert.deepEqual((await call(officeToken, balancePath)).body, before.body);
+          assert.deepEqual((await call(token(otherSecretary, "SECRETARY"), "/submissions/mine")).body.data, []);
+          assert.equal((await call(officeToken, "/review")).code, 403);
+          const reviewPath = `/review/${payload.requestId}`;
+          const approve = { decision: "POST", verified: true };
+          assert.equal((await call(officeToken, reviewPath, approve, "PUT")).code, 403);
+          assert.equal((await call(bursarToken, reviewPath, { ...approve, verified: false }, "PUT")).code, 400);
+          const results = await Promise.all([
+            call(bursarToken, reviewPath, approve, "PUT"),
+            call(bursarToken, reviewPath, approve, "PUT"),
+          ]);
+          assert.equal(results[0].code, 200, JSON.stringify(results[0].body));
+          assert.deepEqual(results[0], results[1]);
+          assert.ok(results[0].body.data.receiptId);
+          assert.equal((await call(officeToken, balancePath)).body.data.outstanding, "4500.00");
+          const history = await call(officeToken, "/submissions/mine");
+          assert.equal(history.body.data[0].status, "POSTED");
+          assert.ok(history.body.data[0].receiptNumber);
+          const cash = { ...payload, requestId: randomUUID(), amount: "5000", paymentMethod: "CASH", reference: undefined, proofDetails: "Cash handover note" };
+          assert.equal((await call(officeToken, "/submissions", cash, "POST")).code, 201);
+          const cashReviewPath = `/review/${cash.requestId}`;
+          assert.equal((await call(bursarToken, cashReviewPath, approve, "PUT")).code, 400);
+          const pending = await call(bursarToken, "/review?status=PENDING");
+          assert.deepEqual(pending.body.data.map((row: { id: string }) => row.id), [cash.requestId]);
+          const declined = await call(bursarToken, cashReviewPath, { decision: "DECLINE", reason: "Could not verify the cash handover." }, "PUT");
+          assert.equal(declined.body.data.status, "DECLINED");
+          assert.equal(declined.body.data.receiptId, null);
+          const receipts = await db.select().from(s.feePayments).where(s.eq(s.feePayments.studentId, learner.id));
+          assert.equal(receipts.length, 1);
+        } finally {
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      });
       await t.test(
         "Head Teacher permission expires after the following term",
         async () => {

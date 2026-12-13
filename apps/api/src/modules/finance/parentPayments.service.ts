@@ -160,7 +160,7 @@ export class ParentPaymentsService {
       }));
     return { ...group, receipts, alreadyRecorded, carryForwardOptions };
   }
-  static async record(raw: unknown, actorId: string) {
+  static async record(raw: unknown, actorId: string, intakeTransaction?: FinanceTransaction) {
     const input = parentPaymentInput.parse(raw);
     const entries = input.entries
       .map((e) => ({ ...e, minor: cents(e.amountPaid) }))
@@ -188,7 +188,7 @@ export class ParentPaymentsService {
         ]),
       )
       .digest("hex");
-    return db.transaction(async (tx) => {
+    const postPayment = async (tx: FinanceTransaction) => {
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`payment-key:${input.requestKey}`},0))`,
       );
@@ -253,11 +253,14 @@ export class ParentPaymentsService {
         sql`SELECT id FROM students WHERE id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
           sql`,`,
-        )}) AND primary_guardian_id=${input.parentId}::uuid FOR SHARE`,
+        )}) AND primary_guardian_id=${input.parentId}::uuid
+        ${intakeTransaction ? sql`AND status='ACTIVE' AND deleted_at IS NULL` : sql``} FOR SHARE`,
       );
       if (children.length !== entries.length)
         throw new FinanceValidationError(
-          "A selected learner is not linked to this parent. Refresh the parent record.",
+          intakeTransaction
+            ? "The learner is no longer active or linked to the same parent. Review this payment separately."
+            : "A selected learner is not linked to this parent. Refresh the parent record.",
         );
       await CurrentFeesService.apply(tx, actorId, false, ids);
       const bills = await tx.execute(
@@ -411,6 +414,7 @@ export class ParentPaymentsService {
         },
       );
       return this.result(tx, String(group.id), false);
-    });
+    };
+    return intakeTransaction ? postPayment(intakeTransaction) : db.transaction(postPayment);
   }
 }

@@ -1,5 +1,6 @@
 import { CurrentFeesService } from '../modules/finance/currentFees.service.js';
 import { initializeBursarSchema } from './bursarMigration.js';
+import { initializeFeePaymentIntakeSchema } from './feePaymentIntakeMigration.js';
 import { initializeFinanceSchema } from './financeMigration.js';
 import { initializeSecretarySchema } from './secretaryMigration.js';
 import { initializeParentCommunicationSchema } from './parentCommunicationMigration.js';
@@ -22,6 +23,7 @@ export async function initializeDatabaseTables() {
   await db.execute(sql`ALTER TABLE "mark_submissions" ADD COLUMN IF NOT EXISTS "forwarded_to_deputy_at" timestamptz`);
   await db.execute(sql`ALTER TABLE "invitations" ADD COLUMN IF NOT EXISTS "email_delivery_status" varchar(20)`);
   await initializeFinanceSchema();
+  await initializeFeePaymentIntakeSchema();
   await initializeBursarSchema();
   await initializeSecretarySchema();
   await initializeParentCommunicationSchema();
