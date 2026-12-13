@@ -61,7 +61,7 @@ test('parent SMS role limits, recipient validation, delivery and duplicate prote
     return ['DELIVERED'];
   });
 
-  for (const blocked of ['TEACHER', 'BURSAR', 'DOS']) {
+  for (const blocked of ['TEACHER', 'BURSAR', 'DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER']) {
     assert.equal((await request(blocked, search + 'FEES')).status, 403);
     assert.equal((await request(blocked, history)).status, 403);
     assert.equal((await request(blocked, send, input)).status, 403);
@@ -70,7 +70,7 @@ test('parent SMS role limits, recipient validation, delivery and duplicate prote
     assert.equal((await request(blocked, `/attendance/notify-all-absent`, {})).status, 403);
   }
   assert.equal((await request('TEACHER', '/teacher/send-learner-sms', { studentId: learner.id })).status, 404);
-  for (const allowed of ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'SECRETARY']) {
+  for (const allowed of ['HEAD_TEACHER', 'SECRETARY']) {
     const response = await request(allowed, search + 'FEES');
     assert.equal(response.status, 200);
     const { data } = await response.json();
@@ -92,7 +92,7 @@ test('parent SMS role limits, recipient validation, delivery and duplicate prote
   assert.equal(stored.transactionId, transactionId);
   assert.equal(stored.status, 'SENT');
   assert.equal((await request('HEAD_TEACHER', `${send}/${input.requestId}/check-delivery`, {})).status, 200);
-  const messages = await (await request('DEPUTY_HEAD', history)).json();
+  const messages = await (await request('HEAD_TEACHER', history)).json();
   assert.equal(messages.data[0].deliveryStatus, 'DELIVERED');
   assert.equal(messages.data[0].reason, 'FEES');
   assert.equal(messages.data[0].sentByName, 'Office Staff');

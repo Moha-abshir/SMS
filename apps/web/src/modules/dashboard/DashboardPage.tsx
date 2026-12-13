@@ -165,7 +165,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onLogout }) 
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.2 }}
               >
-                <AttendanceOversightView />
+                <AttendanceOversightView canNotifyParents={userRole === 'HEAD_TEACHER'} />
               </motion.div>
             )}
 

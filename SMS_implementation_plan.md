@@ -619,7 +619,7 @@ Junior Sec 7–9     | 11,000  | 11,000  | 11,000
 **Requirement** (lines 132–136):
 
 **What to build**:
-- Workflow: Class Teacher marks learner absent → Deputy sees absence list → clicks "Notify Parent" → SMS sent via HostPinnacle
+- Workflow: Class Teacher marks learner absent → Headteacher sees absence list → clicks "Notify Parent" → SMS sent via HostPinnacle
 - API: `POST /api/attendance/notify-parent` — takes `studentId`, looks up guardian phone, sends SMS
 - Template: "Dear Parent, your child [Name] was marked absent from school today. Please contact the school if necessary."
 - Log the SMS in `absenceSmsLogs` table (already defined)
@@ -923,7 +923,7 @@ Overall Average   67.5%
 
 **Requirement** (lines 859–886):
 
-The Headteacher, Deputy Headteacher, and Secretary can send an SMS to one primary guardian at a time from **School Administration → Parent Communication**. The reasons are academic performance, fees, attendance, meetings or callbacks, and admissions or documents. The workspace shows recent messages and checks delivery through HostPinnacle.
+The Headteacher and Secretary can send an SMS to one primary guardian at a time from **School Administration → Parent Communication**. The reasons are academic performance, fees, attendance, meetings or callbacks, and admissions or documents. The workspace shows recent messages and checks delivery through HostPinnacle.
 
 Class-wide and school-wide announcements are planned separately.
 
@@ -1059,7 +1059,7 @@ All examination subjects across all grades are scored out of 100 marks. The grad
 
 **What to build**:
 - Class Teacher can view guardian name, phone, emergency contact for their class's learners
-- The Headteacher, Deputy Headteacher, or Secretary handles SMS through the Parent Communication workspace.
+- The Headteacher or Secretary handles SMS through the Parent Communication workspace.
 
 ---
 

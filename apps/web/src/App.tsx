@@ -224,7 +224,7 @@ const AppContent: React.FC = () => {
             path="/attendance"
             element={
               <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD']} user={currentUser}>
-                <AttendanceOversightView />
+                <AttendanceOversightView canNotifyParents={(currentUser?.roleName || currentUser?.role) === 'HEAD_TEACHER'} />
               </RoleGuard>
             }
           />

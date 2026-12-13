@@ -90,7 +90,7 @@ const parseDdMmYyToIso = (val: string): string | null => {
   return iso;
 };
 
-export const AttendanceOversightView: React.FC = () => {
+export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = ({ canNotifyParents }) => {
   const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
   const [initialLoading, setInitialLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
@@ -457,7 +457,7 @@ export const AttendanceOversightView: React.FC = () => {
           </div>
 
           {/* Bulk SMS Action Button */}
-          <button
+          {canNotifyParents && <button
             onClick={handleNotifyAllAbsent}
             disabled={bulkSendingSms || unnotifiedCount === 0}
             className={`px-4 py-2 font-bold text-xs rounded-xl sm:rounded-lg shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -479,7 +479,7 @@ export const AttendanceOversightView: React.FC = () => {
                 ? 'All SMS Sent'
                 : `Notify All Absent (${unnotifiedCount})`}
             </span>
-          </button>
+          </button>}
         </div>
       </WorkspaceHeader>
 
@@ -698,13 +698,13 @@ export const AttendanceOversightView: React.FC = () => {
                   <th className="py-2.5 px-4">Parent / Guardian</th>
                   <th className="py-2.5 px-4">Parent Phone Number</th>
                   <th className="py-2.5 px-4 text-center">SMS Status</th>
-                  <th className="py-2.5 px-4 text-center">Action</th>
+                  {canNotifyParents && <th className="py-2.5 px-4 text-center">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {filteredAbsentStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400 dark:text-slate-500 italic">
+                    <td colSpan={canNotifyParents ? 7 : 6} className="py-8 text-center text-slate-400 dark:text-slate-500 italic">
                       No absent learners match the selected filter.
                     </td>
                   </tr>
@@ -752,7 +752,7 @@ export const AttendanceOversightView: React.FC = () => {
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-4 text-center">
+                      {canNotifyParents && <td className="py-2.5 px-4 text-center">
                         <button
                           onClick={() => handleSendSms(row)}
                           disabled={sendingSmsId === row.studentId || !row.guardianPhone}
@@ -770,7 +770,7 @@ export const AttendanceOversightView: React.FC = () => {
                           )}
                           {sendingSmsId === row.studentId ? 'Sending...' : (row.smsSentStatus === 'SENT' ? 'Resend SMS' : 'Send SMS')}
                         </button>
-                      </td>
+                      </td>}
                     </tr>
                   ))
                 )}

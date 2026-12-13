@@ -1,6 +1,6 @@
 # HostPinnacle SMS setup and testing
 
-HostPinnacle handles attendance alerts and parent messages from the Headteacher, Deputy Headteacher, and Secretary. Configure the variables on the Railway **backend API service** in the environment you want to test. For local development, use `apps/api/.env`.
+HostPinnacle handles attendance alerts and parent messages from the Headteacher and Secretary. Configure the variables on the Railway **backend API service** in the environment you want to test. For local development, use `apps/api/.env`.
 
 | Variable | Purpose |
 | --- | --- |
