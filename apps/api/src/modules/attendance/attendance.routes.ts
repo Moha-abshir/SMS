@@ -2,6 +2,7 @@ import { isAssignedTeachingRole } from '@school/shared';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 import { Router } from 'express';
 import { authenticate, authorizePermission } from '../../middleware/auth.js';
+import { requireParentSmsAccess } from '../../middleware/parentSmsAccess.js';
 import { AttendanceController } from './attendance.controller.js';
 
 const router = Router();
@@ -20,7 +21,7 @@ router.get('/school-wide', leadershipOnly, AttendanceController.getSchoolWideAtt
 router.get('/classes/:classId/register', AttendanceController.getClassRegister);
 router.get('/classes/:classId/history', AttendanceController.getClassAttendanceHistory);
 router.post('/classes/:classId/register', AttendanceController.saveClassRegister);
-router.post('/notify-parent', authorizePermission('attendance:manage'), AttendanceController.notifyParentOfAbsence);
-router.post('/notify-all-absent', leadershipOnly, authorizePermission('attendance:manage'), AttendanceController.notifyAllUnnotifiedAbsent);
+router.post('/notify-parent', requireParentSmsAccess, authorizePermission('attendance:manage'), AttendanceController.notifyParentOfAbsence);
+router.post('/notify-all-absent', requireParentSmsAccess, authorizePermission('attendance:manage'), AttendanceController.notifyAllUnnotifiedAbsent);
 
 export default router;

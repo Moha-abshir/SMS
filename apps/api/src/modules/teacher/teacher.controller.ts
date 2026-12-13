@@ -42,32 +42,4 @@ export class TeacherController {
       });
     }
   }
-
-  static async sendLearnerControlledSms(req: Request, res: Response) {
-    try {
-      const { studentId, templateType, customNote } = req.body;
-      if (!studentId || !templateType) {
-        return res.status(400).json({
-          success: false,
-          message: 'studentId and templateType are required',
-        });
-      }
-      const data = await TeacherService.sendLearnerControlledSms(
-        studentId,
-        templateType,
-        customNote,
-        req.user!
-      );
-      return res.status(200).json({
-        success: true,
-        data,
-        message: 'Guardian SMS notification dispatched successfully',
-      });
-    } catch (error: any) {
-      return res.status(error.status || 400).json({
-        success: false,
-        message: publicErrorMessage(error, 'Failed to send controlled SMS to guardian'),
-      });
-    }
-  }
 }

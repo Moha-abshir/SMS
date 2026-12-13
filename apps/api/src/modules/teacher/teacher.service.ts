@@ -17,7 +17,6 @@ import {
   attendanceRecords,
   academicTerms,
   users,
-  systemSettings,
   calculateCbcRubric,
   calculateJuniorPoints,
   isJuniorSecondaryClass,
@@ -28,7 +27,6 @@ import {
   desc,
   inArray,
 } from '@school/shared';
-import { SmsService } from '../../services/sms.service.js';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 
 export class TeacherService {
@@ -616,75 +614,6 @@ export class TeacherService {
       gradingType,
       examHistory,
       trend,
-    };
-  }
-
-  /**
-   * Controlled SMS dispatch to guardian using approved message templates
-   */
-  static async sendLearnerControlledSms(
-    studentId: string,
-    templateType: 'ACADEMIC_PROGRESS' | 'ATTENDANCE_CONCERN' | 'COMMENDATION' | 'CUSTOM_CONTROLLED',
-    customNote: string | undefined,
-    actor: AuthenticatedUser
-  ) {
-    const [studentData] = await db
-      .select({
-        student: students,
-        guardian: guardians,
-        class: classes,
-      })
-      .from(students)
-      .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
-      .innerJoin(classes, eq(students.classId, classes.id))
-      .where(and(eq(students.id, studentId), ne(students.status, 'PENDING'), isNull(students.deletedAt)));
-
-    if (!studentData) {
-      throw new Error('Student or guardian record not found');
-    }
-
-    await this.assertClassAccess(actor, studentData.student.classId);
-    const { student, guardian, class: studentClass } = studentData;
-
-    // Fetch school name from settings
-    const settings = await db.select().from(systemSettings).limit(1);
-    const schoolName = settings[0]?.schoolName || 'Eldoret Muslim Academy';
-
-    let message = '';
-    const studentName = `${student.firstName} ${student.lastName}`;
-
-    switch (templateType) {
-      case 'ACADEMIC_PROGRESS':
-        message = `${schoolName} Academic Notice: Dear ${guardian.fullName}, this is an academic update for ${studentName} (${studentClass.name}). Regular assessments are ongoing. Please review their progress and encourage consistent study habits at home.`;
-        break;
-      case 'ATTENDANCE_CONCERN':
-        message = `${schoolName} Attendance Notice: Dear ${guardian.fullName}, ${studentName} has accumulated repeated unexcused absences in ${studentClass.name}. Consistent class attendance is vital for learning. Please contact the class teacher urgently.`;
-        break;
-      case 'COMMENDATION':
-        message = `${schoolName} Commendation: Dear ${guardian.fullName}, we are pleased to commend ${studentName} (${studentClass.name}) for commendable effort, diligence, and positive character in class. Keep up the great work!`;
-        break;
-      case 'CUSTOM_CONTROLLED':
-        if (!customNote || customNote.trim().length === 0) {
-          throw new Error('A brief message note is required for custom controlled contact');
-        }
-        message = `${schoolName} Class Teacher Note: Dear ${guardian.fullName} (re: ${studentName}), ${customNote.trim()}`;
-        break;
-      default:
-        throw new Error('Invalid template type specified');
-    }
-
-    const smsLog = await SmsService.sendSms(
-      guardian.phoneNumber,
-      message,
-      student.id,
-      guardian.id
-    );
-
-    return {
-      success: true,
-      smsLog,
-      messagePreview: message,
-      recipientPhone: guardian.phoneNumber,
     };
   }
 }

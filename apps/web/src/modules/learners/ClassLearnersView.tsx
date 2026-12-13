@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Users, Search, Phone, BookOpen, AlertTriangle, CheckCircle2,
-  TrendingUp, MessageSquare, Award, Filter, ArrowUpDown
+  TrendingUp, Award, Filter, ArrowUpDown
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -25,10 +25,15 @@ export const ClassLearnersView: React.FC = () => {
   });
   const [notAssignedMessage, setNotAssignedMessage] = useState<string | null>(null);
 
-  // URL-driven slide-over state (?studentId=xxx&panel=profile|contact)
+  // URL-driven slide-over state (?studentId=xxx)
   const [searchParams, setSearchParams] = useSearchParams();
   const activeStudentId = searchParams.get('studentId');
-  const activePanel = (searchParams.get('panel') as 'profile' | 'contact') || 'profile';
+  const openProfile = (studentId: string) => setSearchParams((previous) => {
+    const next = new URLSearchParams(previous);
+    next.set('studentId', studentId);
+    next.delete('panel');
+    return next;
+  });
 
   useEffect(() => {
     const fetchLearners = async () => {
@@ -177,11 +182,7 @@ export const ClassLearnersView: React.FC = () => {
                   <div className="min-w-0"><dt className="text-slate-500">Guardian</dt><dd className="mt-1 break-words font-medium text-slate-800 dark:text-slate-200">{learner.guardianName}<span className="mt-0.5 block text-slate-500">{learner.guardianPhone}</span></dd></div>
                   <div><dt className="text-slate-500">Attendance</dt><dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{learner.attendance.attendanceRate == null ? 'Not recorded' : `${learner.attendance.attendanceRate}%`} <span className="font-normal text-slate-500">({learner.attendance.presentDays}/{learner.attendance.totalDays} days)</span></dd><dd className="mt-1 text-slate-500">Academic average: <span className="font-semibold text-slate-800 dark:text-slate-200">{learner.academicAverage !== null ? `${learner.academicAverage}%` : 'Pending'}</span></dd></div>
                 </dl>
-                <div className="flex gap-2">
-                  {(['profile', 'contact'] as const).map(panel => (
-                    <button key={panel} onClick={() => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('studentId', learner.studentId); next.set('panel', panel); return next; })} className="min-h-11 flex-1 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-sky-700 dark:border-slate-700 dark:text-sky-300">{panel === 'profile' ? 'View profile' : 'Contact guardian'}</button>
-                  ))}
-                </div>
+                <button onClick={() => openProfile(learner.studentId)} className="min-h-11 w-full rounded-lg border border-slate-200 px-3 text-xs font-semibold text-sky-700 dark:border-slate-700 dark:text-sky-300">View profile</button>
               </article>
             ))}
           </div>
@@ -273,33 +274,11 @@ export const ClassLearnersView: React.FC = () => {
                     <td className="py-3 px-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
-                          onClick={() => {
-                            setSearchParams((prev) => {
-                              const next = new URLSearchParams(prev);
-                              next.set('studentId', learner.studentId);
-                              next.set('panel', 'profile');
-                              return next;
-                            });
-                          }}
+                          onClick={() => openProfile(learner.studentId)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-sky-200 dark:border-slate-700 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-slate-700 text-xs font-bold transition-colors cursor-pointer"
                         >
                           <BookOpen className="w-3.5 h-3.5" />
                           Profile
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            setSearchParams((prev) => {
-                              const next = new URLSearchParams(prev);
-                              next.set('studentId', learner.studentId);
-                              next.set('panel', 'contact');
-                              return next;
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900 text-xs font-bold transition-colors cursor-pointer"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                          Contact
                         </button>
                       </div>
                     </td>
@@ -316,14 +295,6 @@ export const ClassLearnersView: React.FC = () => {
       <LearnerSlideOver
         isOpen={Boolean(activeStudentId)}
         studentId={activeStudentId}
-        activePanel={activePanel}
-        onPanelChange={(panel) => {
-          setSearchParams((prev) => {
-            const next = new URLSearchParams(prev);
-            next.set('panel', panel);
-            return next;
-          });
-        }}
         onClose={() => {
           setSearchParams((prev) => {
             const next = new URLSearchParams(prev);
