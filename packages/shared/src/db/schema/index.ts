@@ -8,3 +8,4 @@ export * from './operations.js';
 export * from './timetable.js';
 export * from './secretary.js';
 export * from './parentCommunication.js';
+export * from './examResultSms.js';
