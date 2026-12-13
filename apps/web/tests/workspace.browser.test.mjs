@@ -4703,3 +4703,84 @@ test('class learner rows open performance and switch between recorded exams', as
     await context.close();
   }
 });
+
+test('Secretary creates an event and reviews a personalized SMS for staff, parents and external staff', async () => {
+  const { context, page } = await workspace('SECRETARY', 390);
+  const contacts = {
+    STAFF: { id: 'staff-1', kind: 'STAFF', name: 'Staff Review', phone: '+254712398761', context: 'TEACHER' },
+    PARENT: { id: 'parent-1', kind: 'PARENT', name: 'Parent Review', phone: '+254712398762' },
+    EXTERNAL_STAFF: { id: 'external-1', kind: 'EXTERNAL_STAFF', name: 'External Review', phone: '+254712398763' },
+  };
+  let events = [];
+  let queued = null;
+  try {
+    await page.route('**/api/school-events', route => {
+      if (route.request().method() === 'POST') {
+        const event = route.request().postDataJSON();
+        assert.equal(event.title, 'School meeting');
+        assert.equal(event.eventDate, '2026-12-18');
+        events = [event];
+        return route.fulfill({ status: 201, json: { success: true, data: event } });
+      }
+      return route.fulfill({ json: { success: true, data: events } });
+    });
+    await page.route('**/api/school-events/contacts?*', route => {
+      const type = new URL(route.request().url()).searchParams.get('kind');
+      return route.fulfill({ json: { success: true, data: [contacts[type]] } });
+    });
+    await page.route('**/api/school-events/external-staff', route => {
+      assert.deepEqual(route.request().postDataJSON(), { name: 'External Review', phone: '0712398763' });
+      return route.fulfill({ status: 201, json: { success: true, data: contacts.EXTERNAL_STAFF } });
+    });
+    await page.route('**/api/school-events/*/notices', route => {
+      if (route.request().method() === 'POST') {
+        queued = route.request().postDataJSON();
+        assert.deepEqual(queued.contacts.map(({ kind }) => kind), ['STAFF', 'PARENT', 'EXTERNAL_STAFF']);
+        assert.equal(queued.template, 'Hello {name}, see you at the school meeting.');
+        return route.fulfill({ status: 202, json: { success: true, data: { id: 'notice-1' } } });
+      }
+      return route.fulfill({ json: { success: true, data: queued ? [{ id: 'notice-1', total: 3, pending: 0, submitted: 3, issues: 0, createdAt: '2026-12-13T09:00:00Z' }] : [] } });
+    });
+    await page.route('**/api/school-events/notices/notice-1/messages', route => route.fulfill({
+      json: { success: true, data: Object.values(contacts).map(contact => ({ ...contact, message: queued.template.replace('{name}', contact.name), state: 'SUBMITTED', deliveryStatus: null })) },
+    }));
+
+    await page.goto(origin + '/overview');
+    await page.getByRole('region', { name: 'Office shortcuts' }).getByRole('link', { name: /^School Events/ }).click();
+    await page.getByRole('button', { name: 'Create event', exact: true }).click();
+    const eventForm = page.getByRole('dialog', { name: 'Create school event' });
+    await eventForm.getByLabel('Event title').fill('School meeting');
+    await eventForm.getByLabel('Event date').fill('2026-12-18');
+    await eventForm.getByLabel('Start time (EAT)').fill('09:30');
+    await eventForm.getByLabel('Venue').fill('School hall');
+    await eventForm.getByRole('button', { name: 'Save event' }).click();
+    const composer = page.getByRole('region', { name: 'Announce event' });
+    for (const [type, name] of [['STAFF', 'Staff Review'], ['PARENT', 'Parent Review']]) {
+      await composer.getByLabel('Recipient type').selectOption(type);
+      await composer.getByRole('searchbox', { name: 'Find recipients' }).fill(name);
+      await composer.getByRole('button', { name: 'Search', exact: true }).click();
+      await composer.getByRole('button', { name: new RegExp(name) }).click();
+    }
+    await composer.getByRole('button', { name: 'Add external staff' }).click();
+    const external = page.getByRole('dialog', { name: 'Add external staff' });
+    await external.getByLabel('Full name').fill('External Review');
+    await external.getByLabel('Mobile number').fill('0712398763');
+    await external.getByRole('button', { name: 'Save and select' }).click();
+    await external.waitFor({ state: 'hidden' });
+    const message = composer.getByRole('textbox', { name: 'SMS message' });
+    await message.fill('A'.repeat(161));
+    assert.ok(await composer.getByRole('button', { name: 'Review announcement' }).isDisabled());
+    await message.fill('Hello {name}, see you at the school meeting.');
+    await composer.getByRole('button', { name: 'Review announcement' }).click();
+    const review = page.getByRole('dialog', { name: 'Confirm event announcement' });
+    await review.getByText('Hello External Review, see you at the school meeting.', { exact: true }).waitFor();
+    assert.equal(queued, null);
+    await review.getByRole('button', { name: 'Send SMS announcement' }).click();
+    await composer.getByText('Announcement queued for 3 recipients.', { exact: true }).waitFor();
+    const log = page.getByRole('region', { name: 'Announcements', exact: true });
+    await log.getByText('External Review', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally {
+    await context.close();
+  }
+});
