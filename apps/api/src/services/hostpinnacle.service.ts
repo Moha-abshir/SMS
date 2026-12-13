@@ -1,3 +1,4 @@
+import { measureSms } from '@school/shared/types';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 
@@ -25,6 +26,11 @@ const reportResponse = z.object({
     status: z.object({ Status: z.string().regex(/^[a-z_ -]{1,40}$/i) }),
   })).optional(),
 });
+
+const costResponse = z.object({ response: z.object({
+  status: z.literal('success'), code: gatewayCode,
+  msgList: z.object({ credit: z.union([z.number(), z.string().regex(/^\d+$/)]) }),
+}) });
 
 async function post(path: string, fields: Record<string, string>) {
   if (!env.HOSTPINNACLE_API_KEY) throw new Error('Set HOSTPINNACLE_API_KEY on the backend to use SMS.');
@@ -56,6 +62,13 @@ export function formatKenyanSmsNumber(phone: string): string {
 }
 
 export class HostPinnacleService {
+  static async estimateMessageCredits(message: string) {
+    const result = costResponse.safeParse(await post('info/msg', { msg: message }));
+    const credits = result.success && String(result.data.response.code) === '200' ? Number(result.data.response.msgList.credit) : 0;
+    if (!Number.isSafeInteger(credits) || credits < 1) throw new Error('HostPinnacle could not estimate SMS credits.');
+    return credits;
+  }
+
   static async checkConnection() {
     const result = z.object({ response: accountResponse }).safeParse(await post('account/readstatus', {}));
     if (!result.success || String(result.data.response.code) !== '200') {
@@ -73,7 +86,7 @@ export class HostPinnacleService {
       sendMethod: 'quick',
       mobile: mobile.slice(1),
       msg: message,
-      msgType: /[^\x20-\x7e\n\r]/.test(message) ? 'unicode' : 'text',
+      msgType: measureSms(message).encoding,
       senderid: env.HOSTPINNACLE_SENDER_ID,
       testMessage: String(testMessage),
     }));

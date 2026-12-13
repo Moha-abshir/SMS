@@ -83,6 +83,7 @@ test('parent SMS role limits, recipient validation, delivery and duplicate prote
   assert.equal((await request('SECRETARY', send, { ...input, studentId: pending.id })).status, 404);
   assert.equal((await request('SECRETARY', send, { ...input, guardianId: randomUUID() })).status, 409);
   assert.equal((await request('SECRETARY', send, { ...input, phoneNumber: '0712345679' })).status, 409);
+  assert.equal((await request('SECRETARY', send, { ...input, message: 'A'.repeat(161) })).status, 400);
   assert.equal(dispatch.mock.callCount(), 0);
   const results = await Promise.all([request('SECRETARY', send, input), request('SECRETARY', send, input)]);
   assert.deepEqual(results.map((response) => response.status), [200, 200]);

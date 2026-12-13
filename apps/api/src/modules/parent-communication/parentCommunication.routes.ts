@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { parentSmsMaxLength, parentSmsReasons } from '@school/shared/types';
+import { measureSms, parentSmsReasons } from '@school/shared/types';
 import { authenticate } from '../../middleware/auth.js';
 import { requireParentSmsAccess } from '../../middleware/parentSmsAccess.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
@@ -17,7 +17,7 @@ const sms = z.object({
   guardianId: id,
   phoneNumber: z.string().trim().min(1).max(20),
   reason,
-  message: z.string().trim().min(1).max(parentSmsMaxLength),
+  message: z.string().trim().min(1).max(480).refine((value) => measureSms(value).segments === 1, 'Keep the message within one SMS segment.'),
 });
 
 function respond(action: (req: Request) => Promise<unknown>, fallback: string) {
@@ -27,7 +27,7 @@ function respond(action: (req: Request) => Promise<unknown>, fallback: string) {
       res.json({ success: true, data });
     } catch (error) {
       if (error instanceof z.ZodError) {
-        res.status(400).json({ success: false, message: 'Check the recipient, reason and message, then try again.' });
+        res.status(400).json({ success: false, message: error.issues.some((issue) => issue.path[0] === 'message') ? 'Enter a message that fits within one SMS segment.' : 'Check the recipient and reason, then try again.' });
         return;
       }
       res.status(error instanceof ParentCommunicationError ? error.status : 500)

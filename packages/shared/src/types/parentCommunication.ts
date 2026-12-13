@@ -6,4 +6,3 @@ export function canSendParentSms(role: string | undefined) {
 
 export const parentSmsReasons = ['ACADEMIC', 'FEES', 'ATTENDANCE', 'MEETING', 'ADMISSIONS'] as const;
 export type ParentSmsReason = typeof parentSmsReasons[number];
-export const parentSmsMaxLength = 480;

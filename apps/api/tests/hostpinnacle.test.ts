@@ -17,6 +17,9 @@ test('HostPinnacle authentication, submissions and recipient delivery reports', 
       case '/SMSApi/account/readstatus':
         assert.deepEqual([...fields.keys()], ['output']);
         return Response.json({ response: { status: 'success', code: '200', account: { smsBalance: '0' } } });
+      case '/SMSApi/info/msg':
+        assert.equal(fields.get('msg'), 'Live test');
+        return Response.json({ response: { status: 'success', code: '200', msgList: { credit: '1' } } });
       case '/SMSApi/send':
         assert.equal(fields.get('mobile'), '254712345678');
         assert.equal(fields.get('senderid'), 'SCHOOL');
@@ -51,6 +54,7 @@ test('HostPinnacle authentication, submissions and recipient delivery reports', 
     assert.deepEqual(await HostPinnacleService.checkConnection(), { smsBalance: '0' });
     await assert.rejects(HostPinnacleService.send('0712345678', 'Test'), /approved HostPinnacle Sender ID/);
     env.HOSTPINNACLE_SENDER_ID = 'SCHOOL';
+    assert.equal(await HostPinnacleService.estimateMessageCredits('Live test'), 1);
     await assert.rejects(HostPinnacleService.send('071234567x', 'Test'), /valid Kenyan mobile number/);
     assert.deepEqual(await HostPinnacleService.send('(0712) 345-678', 'Message – dry run', true), { transactionId });
     assert.deepEqual(await HostPinnacleService.send('+254712345678', 'Live test'), { transactionId });

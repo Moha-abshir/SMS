@@ -118,3 +118,4 @@ export function isNationalExamClass(classInfo?: { levelCategory?: string | null;
 
 export * from './examSchedule.js';
 export * from './parentCommunication.js';
+export * from './smsLength.js';

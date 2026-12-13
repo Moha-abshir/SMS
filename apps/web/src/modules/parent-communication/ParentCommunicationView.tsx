@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { MessageSquare, Search } from 'lucide-react';
-import { parentSmsMaxLength, parentSmsReasons, type ParentSmsReason } from '@school/shared/types';
+import { measureSms, parentSmsReasons, type ParentSmsReason } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -55,7 +55,7 @@ function starterMessage(reason: ParentSmsReason, schoolName: string, learnerName
     MEETING: `Please call the school office to arrange a meeting regarding ${learnerName}.`,
     ADMISSIONS: `Please contact the school office regarding ${learnerName}'s admission documents.`,
   };
-  return `${schoolName}: ${followUp[reason]}`.slice(0, parentSmsMaxLength);
+  return `${schoolName}: ${followUp[reason]}`;
 }
 
 function messageStatus(entry: Message) {
@@ -78,6 +78,7 @@ export function ParentCommunicationView() {
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const request = useRef<{ key: string; id: string } | null>(null);
   const sendInProgress = useRef(false);
+  const smsLength = measureSms(draft.trim());
 
   const search = useApiResource<SearchResult>(submittedQuery
     ? `/api/parent-communication/learners?q=${encodeURIComponent(submittedQuery)}&reason=${reason}` : null,
@@ -92,7 +93,7 @@ export function ParentCommunicationView() {
   };
 
   async function sendMessage() {
-    if (sendInProgress.current || !recipient || !draft.trim()) return;
+    if (sendInProgress.current || !recipient || smsLength.segments !== 1) return;
     const payload = {
       studentId: recipient.studentId,
       guardianId: recipient.guardianId,
@@ -190,16 +191,18 @@ export function ParentCommunicationView() {
           {recipient && (
             <form className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700" onSubmit={(event) => {
               event.preventDefault();
-              if (draft.trim()) setConfirming(true);
+              if (smsLength.segments === 1) setConfirming(true);
             }}>
               <p className="text-sm"><strong>To</strong> {recipient.guardianName} · {recipient.phoneNumber}</p>
               <div className="space-y-1.5">
                 <label className="block text-sm font-semibold" htmlFor="parent-sms-message">Message</label>
-                <textarea id="parent-sms-message" className={inputClass} rows={5} maxLength={parentSmsMaxLength} value={draft} disabled={sending}
+                <textarea id="parent-sms-message" className={inputClass} rows={5} maxLength={480} value={draft} disabled={sending}
                   onChange={(event) => setDraft(event.target.value)} aria-describedby="parent-sms-length" />
-                <p id="parent-sms-length" className="text-xs tabular-nums text-slate-600 dark:text-slate-400">{draft.length} / {parentSmsMaxLength} characters</p>
+                <p id="parent-sms-length" aria-live="polite" className={`text-xs tabular-nums ${smsLength.segments > 1 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`}>
+                  {smsLength.units} / {smsLength.singleLimit} SMS units{smsLength.segments > 1 ? ' · Shorten this message to fit one SMS.' : ''}
+                </p>
               </div>
-              <button type="submit" className={primaryButton} disabled={sending || !draft.trim()}>Review SMS</button>
+              <button type="submit" className={primaryButton} disabled={sending || smsLength.segments !== 1}>Review SMS</button>
             </form>
           )}
           {feedback && <p role={feedback.error ? 'alert' : 'status'} className={`text-sm ${feedback.error ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{feedback.text}</p>}
