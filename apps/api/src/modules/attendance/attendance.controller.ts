@@ -79,7 +79,7 @@ export class AttendanceController {
       const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(req.user!.roleName);
       if (!leadership && (req.user!.roleName !== 'TEACHER' || !await LeaveRequestsService.isEffectiveClassTeacher(req.user!.id, record.student.classId)))
         return res.status(403).json({ success: false, message: 'Attendance access requires your assigned class' });
-      const log = await AttendanceService.notifyParentOfAbsence(studentId, record.guardian.id, record.guardian.phoneNumber, `${record.student.firstName} ${record.student.lastName}`);
+      const log = await AttendanceService.notifyParentOfAbsence(studentId, record.guardian.id, record.guardian.phoneNumber, `${record.student.firstName} ${record.student.lastName}`, req.user!.id);
       return res.status(200).json({ success: true, data: log, message: 'Absentee SMS accepted for delivery' });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to send SMS') });
@@ -88,8 +88,8 @@ export class AttendanceController {
 
   static async notifyAllUnnotifiedAbsent(req: Request, res: Response) {
     try {
-      const targetDate = req.query.date as string;
-      const result = await AttendanceService.notifyAllUnnotifiedAbsent(targetDate);
+      const targetDate = typeof req.query.date === 'string' ? req.query.date : req.body?.date;
+      const result = await AttendanceService.notifyAllUnnotifiedAbsent(targetDate, req.user!.id);
       return res.status(200).json({
         success: true,
         data: result,

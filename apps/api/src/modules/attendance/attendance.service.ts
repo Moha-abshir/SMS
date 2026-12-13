@@ -1,3 +1,4 @@
+import { enqueueStaffNotification } from '../notifications/notifications.triggers.js';
 import { db } from '../../config/db.js';
 import { attendanceRegisters, attendanceRecords, students, guardians, classes, users, absenceSmsLogs, systemSettings, sql, eq, inArray, isNull, and, desc, lte } from '@school/shared';
 import { recordedAttendance, summarizeAttendance } from './recordedAttendance.js';
@@ -358,7 +359,7 @@ export class AttendanceService {
     });
   }
 
-  static async notifyAllUnnotifiedAbsent(targetDate?: string) {
+  static async notifyAllUnnotifiedAbsent(targetDate?: string, actorId?: string) {
     const data = await this.getSchoolWideAttendance(targetDate);
     const unnotified = data.absentStudents.filter((s) => !s.smsSentStatus || s.smsSentStatus === 'FAILED');
 
@@ -379,6 +380,14 @@ export class AttendanceService {
       }
     }
 
+    if (actorId && errors.length) {
+      await db.transaction((tx) => enqueueStaffNotification(tx, [actorId], {
+        key: `attendance-sms-batch:${data.date}`, category: 'communication', title: 'Attendance messages need attention',
+        message: `${errors.length} absence SMS ${errors.length === 1 ? 'attempt needs' : 'attempts need'} review.`,
+        href: `/attendance?date=${data.date}`,
+      }));
+    }
+
     return {
       totalAbsent: data.absentStudents.length,
       unnotifiedCount: unnotified.length,
@@ -387,13 +396,13 @@ export class AttendanceService {
     };
   }
 
-  static async notifyParentOfAbsence(studentId: string, guardianId: string, guardianPhone: string, studentName: string) {
+  static async notifyParentOfAbsence(studentId: string, guardianId: string, guardianPhone: string, studentName: string, actorId?: string) {
     const [settings] = await db.select().from(systemSettings).limit(1);
     const schoolName = settings?.schoolName || 'Eldoret Muslim Academy';
 
     const message = `Dear Parent, your child ${studentName} was marked ABSENT at ${schoolName} today (${new Date().toLocaleDateString('en-KE', { timeZone: 'Africa/Nairobi' })}). Please contact the school if you have any questions.`;
 
-    const smsLog = await SmsService.sendSms(guardianPhone, message, studentId, guardianId);
+    const smsLog = await SmsService.sendSms(guardianPhone, message, studentId, guardianId, actorId);
     return smsLog;
   }
 

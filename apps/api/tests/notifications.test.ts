@@ -17,6 +17,8 @@ import { processNotificationDeadlines } from '../src/modules/notifications/deadl
 import routes from '../src/modules/notifications/notifications.routes.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
 import { startNotificationListener } from '../src/modules/notifications/notifications.stream.js';
+import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
+import { SmsService } from '../src/services/sms.service.js';
 
 const fixtureUrl = process.env.NOTIFICATIONS_TEST_DATABASE_URL;
 
@@ -225,4 +227,15 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   }).returning();
   await db.update(s.parentSmsMessages).set({ status: 'FAILED' }).where(s.eq(s.parentSmsMessages.id, parentMessage.id));
   assert.ok((await titles(secretary.id)).includes('Parent message needs attention'));
+  const send = HostPinnacleService.send;
+  HostPinnacleService.send = async () => { throw new Error('Fixture provider failure'); };
+  try {
+    await assert.rejects(
+      SmsService.sendSms('0712345679', 'Fixture attendance SMS', learner.id, guardian.id, head.id),
+      /Fixture provider failure/,
+    );
+    assert.ok((await titles(head.id)).includes('Attendance message needs attention'));
+  } finally {
+    HostPinnacleService.send = send;
+  }
 });
