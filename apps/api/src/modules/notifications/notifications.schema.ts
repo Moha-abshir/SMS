@@ -1,3 +1,4 @@
+import { installExamNotifications } from './exams.triggers.js';
 import { installTeachingNotifications } from './teaching.triggers.js';
 import { installOfficeNotifications } from './office.triggers.js';
 import { sql } from '@school/shared';
@@ -52,5 +53,6 @@ export async function initializeNotificationSchema() {
       FOR EACH ROW EXECUTE FUNCTION broadcast_staff_notification()`);
     await installTeachingNotifications(tx);
     await installOfficeNotifications(tx);
+    await installExamNotifications(tx);
   });
 }

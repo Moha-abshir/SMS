@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -60,7 +61,8 @@ export const ExamTimetableView: React.FC = () => {
     Array.isArray,
   );
   const settings = useApiResource<any>('/api/settings/public');
-  const [examSelection, setExamSelection] = useState('');
+  const [searchParams] = useSearchParams();
+  const [examSelection, setExamSelection] = useState(searchParams.get('examId') || '');
   const [classSelection, setClassSelection] = useState('');
   const [wizardOpen, setWizardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);

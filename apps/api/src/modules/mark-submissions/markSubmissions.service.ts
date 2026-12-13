@@ -278,6 +278,7 @@ export class MarkSubmissionsService {
   static async submitClassToDeputy(classId: string, examId: string, userId: string, userRole?: string) {
     return db.transaction(async tx => {
       await writableExam(tx, examId);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`notification-exam-forward:${examId}`}, 0))`);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
 
@@ -1065,6 +1066,7 @@ export class MarkSubmissionsService {
       }
 
       const note = reason?.trim() || `Correction requested by subject teacher (${new Date().toLocaleDateString('en-KE', { timeZone: 'Africa/Nairobi' })})`;
+      await tx.execute(sql`SELECT set_config('school.teacher_requested_correction', 'on', true)`);
       const [updated] = await tx
         .update(markSubmissions)
         .set({

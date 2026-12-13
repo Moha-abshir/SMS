@@ -45,6 +45,7 @@ const SubjectPerformanceView = lazy(() => import('./modules/dos/SubjectPerforman
 const SchoolResultsView = lazy(() => import('./modules/dos/SchoolResultsView').then(module => ({ default: module.SchoolResultsView })));
 const ClassPerformanceView = lazy(() => import('./modules/class-performance/ClassPerformanceView').then(module => ({ default: module.ClassPerformanceView })));
 const CatPerformanceView = lazy(() => import('./modules/cats/CatPerformanceView').then(module => ({ default: module.CatPerformanceView })));
+const PublishedExamTimetableView = lazy(() => import('./modules/exams/PublishedExamTimetableView').then(module => ({ default: module.PublishedExamTimetableView })));
 const ExamTimetableView = lazy(() => import('./modules/exams/ExamTimetableView').then(module => ({ default: module.ExamTimetableView })));
 const MarkingAllocationView = lazy(() => import('./modules/exams/MarkingAllocationView').then(module => ({ default: module.MarkingAllocationView })));
 const TimetableManagementView = lazy(() => import('./modules/timetable/TimetableManagementView').then(module => ({ default: module.TimetableManagementView })));
@@ -359,6 +360,7 @@ const AppContent: React.FC = () => {
           />
 
           {/* BATCH 3: Director of Studies Routes */}
+          <Route path="/exam-timetables" element={<PublishedExamTimetableView userId={currentUser?.id} />} />
           <Route
             path="/exams"
             element={

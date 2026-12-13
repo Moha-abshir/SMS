@@ -282,6 +282,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       ],
     },
     {
+      path: '/exam-timetables',
+      label: 'Published Exam Timetables',
+      group: 'Exams',
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY'],
+    },
+    {
       path: '/exams',
       label: 'Exam Timetabling',
       group: 'Exams',

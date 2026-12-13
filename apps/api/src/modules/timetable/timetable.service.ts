@@ -1,3 +1,4 @@
+import { enqueueStaffNotification } from '../notifications/notifications.triggers.js';
 import { sql } from '@school/shared';
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
@@ -567,6 +568,25 @@ export class TimetableService {
 
     // 8. Atomic commit: clear existing slots and insert generated ones
     await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`timetable:${year}:${t}`}, 0))`);
+      const previous = await tx.select().from(timetableSlots).where(and(
+        eq(timetableSlots.academicYear, year), eq(timetableSlots.term, t), isNull(timetableSlots.deletedAt),
+      ));
+      type Lesson = Pick<typeof timetableSlots.$inferSelect, 'classId' | 'teacherId' | 'subjectId' | 'dayOfWeek' | 'periodIndex' | 'startTime' | 'endTime'>;
+      const byTeacher = (lessons: Lesson[]) => {
+        const result = new Map<string, string[]>();
+        for (const lesson of lessons) {
+          const signatures = result.get(lesson.teacherId) ?? [];
+          signatures.push(JSON.stringify([lesson.classId, lesson.subjectId, lesson.dayOfWeek, lesson.periodIndex, lesson.startTime, lesson.endTime]));
+          result.set(lesson.teacherId, signatures);
+        }
+        return result;
+      };
+      const before = byTeacher(previous);
+      const after = byTeacher(generatedSlots);
+      const changed = [...new Set([...before.keys(), ...after.keys()])].filter(id =>
+        JSON.stringify(before.get(id)?.sort()) !== JSON.stringify(after.get(id)?.sort()));
+
       await tx
         .delete(timetableSlots)
         .where(and(eq(timetableSlots.academicYear, year), eq(timetableSlots.term, t)));
@@ -590,6 +610,10 @@ export class TimetableService {
           await tx.insert(timetableSlots).values(batch);
         }
       }
+      await enqueueStaffNotification(tx, changed, {
+        key: `timetable:${year}:${t}`, category: 'teaching', title: 'Your timetable was updated',
+        message: `The Deputy Head updated your lessons for Term ${t}, ${year}.`, href: '/timetable',
+      });
     });
 
     return {
@@ -886,6 +910,8 @@ export class TimetableService {
       );
     }
 
+    if (slotAId === slotBId) return { success: true, hasConflict: false, message: 'The timetable is unchanged.' };
+
     // Verify teacher collision for slot A moving to slot B's time (ignoring slot B itself)
     const validationA = await this.validateMovement(slotAId, slotB.dayOfWeek, slotB.periodIndex, slotBId);
     if (validationA.hasConflict && !force) {
@@ -899,6 +925,7 @@ export class TimetableService {
     }
 
     await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`timetable:${slotA.academicYear}:${slotA.term}`}, 0))`);
       // Step 1: Temporarily park slot A at periodIndex = -999 to free its slot for slot B
       await tx
         .update(timetableSlots)
@@ -931,6 +958,10 @@ export class TimetableService {
           updatedAt: new Date(),
         })
         .where(eq(timetableSlots.id, slotA.id));
+      await enqueueStaffNotification(tx, [...new Set([slotA.teacherId, slotB.teacherId])], {
+        key: `timetable-swap:${slotA.id}:${slotB.id}`, category: 'teaching', title: 'Lesson times changed',
+        message: `A lesson swap changed your timetable for Term ${slotA.term}, ${slotA.academicYear}.`, href: '/timetable',
+      });
     });
 
     return {
