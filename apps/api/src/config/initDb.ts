@@ -2,6 +2,7 @@ import { CurrentFeesService } from '../modules/finance/currentFees.service.js';
 import { initializeBursarSchema } from './bursarMigration.js';
 import { initializeFinanceSchema } from './financeMigration.js';
 import { initializeSecretarySchema } from './secretaryMigration.js';
+import { initializeParentCommunicationSchema } from './parentCommunicationMigration.js';
 import { db } from './db.js';
 import { sql } from '@school/shared';
 
@@ -21,6 +22,7 @@ export async function initializeDatabaseTables() {
   await initializeFinanceSchema();
   await initializeBursarSchema();
   await initializeSecretarySchema();
+  await initializeParentCommunicationSchema();
   await CurrentFeesService.synchronize();
   try {
     await db.execute(sql`
