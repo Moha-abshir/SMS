@@ -17,7 +17,7 @@ export async function installCommunicationNotifications(tx: FinanceTransaction) 
       IF TG_OP='INSERT' THEN
         IF NEW.kind='STAFF' THEN
           PERFORM notify_staff(ARRAY[NEW.contact_id], 'school-event:' || NEW.notice_id, 'communication', event_record.title,
-            concat_ws(' · ', to_char(event_record.event_date,'DD Mon YYYY'), nullif(event_record.start_time,''), nullif(event_record.location,'')),
+            concat_ws(' · ', to_char(event_record.event_date,'DD Mon YYYY'), nullif(event_record.start_time,''), nullif(event_record.location,''), NEW.message),
             NULL);
         END IF;
         IF NEW.state='PENDING' THEN PERFORM wake_notification_work('event-sms'); END IF;

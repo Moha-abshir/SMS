@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import postgres from 'postgres';
+import * as s from '@school/shared';
+import { db } from '../src/config/db.js';
+import { env } from '../src/config/env.js';
+import { initializeExamResultSmsSchema } from '../src/config/examResultSmsMigration.js';
+import { initializeFeePaymentIntakeSchema } from '../src/config/feePaymentIntakeMigration.js';
+import { initializeParentCommunicationSchema } from '../src/config/parentCommunicationMigration.js';
+import { initializeSchoolEventSchema } from '../src/config/schoolEventSmsMigration.js';
+import { InventoryService } from '../src/modules/inventory/inventory.service.js';
+import { processNotificationDeadlines } from '../src/modules/notifications/deadlines.worker.js';
+import routes from '../src/modules/notifications/notifications.routes.js';
+import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
+import { startNotificationListener } from '../src/modules/notifications/notifications.stream.js';
+
+const fixtureUrl = process.env.NOTIFICATIONS_TEST_DATABASE_URL;
+
+test('staff notifications follow committed workflows, enforce inbox ownership and wake only scheduled reminders', {
+  skip: !fixtureUrl, timeout: 55_000,
+}, async (t) => {
+  const client = postgres(fixtureUrl!);
+  const local = s.drizzle(client);
+  const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
+  const restore = methods.map((method) => [method, db[method]] as const);
+  for (const method of methods) Reflect.set(db, method, local[method].bind(local));
+  const savedUrl = process.env.NOTIFICATIONS_DATABASE_URL;
+  process.env.NOTIFICATIONS_DATABASE_URL = fixtureUrl;
+
+  const app = express();
+  app.use(express.json());
+  app.use('/notifications', routes);
+  const server = app.listen(0, '127.0.0.1');
+  const streams = new AbortController();
+  let stopListener: (() => Promise<void>) | undefined;
+  t.after(async () => {
+    streams.abort();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await stopListener?.();
+    for (const [method, original] of restore) Reflect.set(db, method, original);
+    if (savedUrl === undefined) delete process.env.NOTIFICATIONS_DATABASE_URL;
+    else process.env.NOTIFICATIONS_DATABASE_URL = savedUrl;
+    await client.end();
+  });
+  await once(server, 'listening');
+  await initializeSchoolEventSchema();
+  await initializeExamResultSmsSchema();
+  await initializeParentCommunicationSchema();
+  await initializeFeePaymentIntakeSchema();
+  await initializeNotificationSchema();
+  await initializeNotificationSchema();
+
+  const tag = randomUUID().slice(0, 8);
+  let phone = 0;
+  const createUser = async (roleName: string) => {
+    await db.insert(s.roles).values({ name: roleName }).onConflictDoNothing();
+    const [role] = await db.select().from(s.roles).where(s.eq(s.roles.name, roleName));
+    const name = `${roleName}-${tag}-${++phone}`;
+    const [user] = await db.insert(s.users).values({
+      roleId: role.id, firstName: roleName, lastName: tag, email: `${name}@example.test`,
+      nationalId: name, phoneNumber: `${tag}-${phone}`, passwordHash: 'fixture-only',
+    }).returning();
+    return { ...user, roleName };
+  };
+  const [head, deputy, dos, teacher, cover, secretary, bursar] = await Promise.all([
+    createUser('HEAD_TEACHER'), createUser('DEPUTY_HEAD'), createUser('DOS'), createUser('TEACHER'),
+    createUser('TEACHER'), createUser('SECRETARY'), createUser('BURSAR'),
+  ]);
+  const [cohort] = await db.insert(s.classes).values({ name: `Grade 5 ${tag}`, numericOrder: 8, levelCategory: 'UPPER_PRIMARY' }).returning();
+  const [subject] = await db.insert(s.subjects).values({ name: `Math ${tag}`, code: tag, levelCategory: 'UPPER_PRIMARY' }).returning();
+  const [guardian] = await db.insert(s.guardians).values({ fullName: 'Fixture Parent', phoneNumber: `p-${tag}`, idNumber: tag }).returning();
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Nairobi' }).format(new Date());
+  const year = Number(today.slice(0, 4));
+  await db.insert(s.systemSettings).values({ currentAcademicYear: year });
+  const [term] = await db.insert(s.academicTerms).values({
+    year, termNumber: 3, startDate: `${year}-01-01`, endDate: `${year}-12-31`, isCurrent: true,
+  }).returning();
+
+  const owns = (recipientId: string) => s.eq(s.staffNotifications.recipientId, recipientId);
+  async function titles(recipientId: string) {
+    const rows = await db.select().from(s.staffNotifications).where(owns(recipientId));
+    return rows.map((row) => row.title);
+  }
+  const sign = (user: typeof teacher) => jwt.sign({ id: user.id, tokenVersion: user.tokenVersion, roleName: user.roleName }, env.JWT_SECRET);
+  const { port } = server.address() as { port: number };
+  const endpoint = `http://127.0.0.1:${port}/notifications`;
+  const authenticated = (user: typeof teacher, path = '', method = 'GET') => fetch(endpoint + path, {
+    headers: { authorization: `Bearer ${sign(user)}` }, method,
+  });
+
+  await new Promise<void>((resolve) => { stopListener = startNotificationListener((kind) => { if (kind === 'initialize') resolve(); }); });
+  const response = await fetch(endpoint + '/stream', {
+    headers: { authorization: `Bearer ${sign(teacher)}` }, signal: streams.signal,
+  });
+  assert.equal(response.status, 200);
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  assert.match((await reader.read()).value!, /event: ready/);
+  await assert.rejects(db.transaction(async (tx) => {
+    await tx.update(s.classes).set({ classTeacherId: teacher.id }).where(s.eq(s.classes.id, cohort.id));
+    throw new Error('fixture rollback');
+  }), /fixture rollback/);
+  assert.deepEqual(await titles(teacher.id), []);
+  await db.update(s.classes).set({ classTeacherId: teacher.id }).where(s.eq(s.classes.id, cohort.id));
+  assert.match((await reader.read()).value!, /event: inbox/);
+  await reader.cancel();
+  await db.update(s.classes).set({ classTeacherId: teacher.id }).where(s.eq(s.classes.id, cohort.id));
+  assert.deepEqual(await titles(teacher.id), ['Class teacher assigned']);
+  assert.deepEqual(await titles(cover.id), []);
+  const teacherInbox = (await (await authenticated(teacher)).json()).data;
+  assert.equal(teacherInbox.unread, 1);
+  assert.equal(teacherInbox.items[0].href, '/my-learners');
+  await authenticated(cover, '/' + teacherInbox.items[0].id + '/read', 'PATCH');
+  assert.equal((await (await authenticated(teacher)).json()).data.unread, 1);
+  await authenticated(teacher, '/all/read', 'PATCH');
+  assert.equal((await (await authenticated(teacher)).json()).data.unread, 0);
+  const [allocation] = await db.insert(s.teacherSubjectAllocations).values({
+    academicYear: year, teacherId: cover.id, classId: cohort.id, subjectId: subject.id,
+  }).returning();
+  assert.ok((await titles(cover.id)).includes('Subject allocated'));
+  await db.update(s.teacherSubjectAllocations).set({ deletedAt: new Date() }).where(s.eq(s.teacherSubjectAllocations.id, allocation.id));
+  assert.ok((await titles(cover.id)).includes('Subject allocation ended'));
+
+  const [learner] = await db.insert(s.students).values({
+    firstName: 'Fixture', lastName: tag, middleName: '', gender: 'FEMALE', status: 'PENDING',
+    assessmentNumber: tag, classId: cohort.id, primaryGuardianId: guardian.id, admissionDate: today, createdBy: secretary.id,
+  }).returning();
+  assert.ok((await titles(head.id)).includes('Admission awaiting approval'));
+  assert.ok(!(await titles(teacher.id)).includes('Learner added to your class'));
+  await db.update(s.students).set({ status: 'ACTIVE', approvedById: head.id }).where(s.eq(s.students.id, learner.id));
+  assert.ok((await titles(secretary.id)).includes('Admission approved'));
+  assert.ok((await titles(teacher.id)).includes('Learner added to your class'));
+
+  const [intake] = await db.insert(s.feePaymentIntakes).values({
+    id: randomUUID(), studentId: learner.id, guardianId: guardian.id, submittedBy: secretary.id, termId: term.id,
+    amount: '1200', paymentDate: today, paymentMethod: 'CASH', fingerprint: 'fixture',
+  }).returning();
+  assert.ok((await titles(bursar.id)).includes('Payment intake awaiting review'));
+  await db.update(s.feePaymentIntakes).set({ status: 'DECLINED', decidedBy: bursar.id }).where(s.eq(s.feePaymentIntakes.id, intake.id));
+  assert.ok((await titles(secretary.id)).includes('Payment intake declined'));
+  const [carry] = await db.insert(s.feeDeferrals).values({
+    studentId: learner.id, termId: term.id, amount: '1200', requestedById: bursar.id,
+  }).returning();
+  assert.ok((await titles(head.id)).includes('Fee carry-forward awaiting approval'));
+  await db.update(s.feeDeferrals).set({ status: 'APPROVED', approvedAmount: '1200', decidedById: head.id })
+    .where(s.eq(s.feeDeferrals.id, carry.id));
+  assert.ok((await titles(bursar.id)).includes('Fee carry-forward approved'));
+  await db.insert(s.feeStructures).values({
+    termId: term.id, classId: cohort.id, levelCategory: 'UPPER_PRIMARY', totalAmount: '3400', approvedById: head.id,
+  });
+  assert.ok((await titles(bursar.id)).includes('Fee structures updated'));
+  assert.ok((await titles(secretary.id)).includes('Fee structures updated'));
+
+  const [leave] = await db.insert(s.teacherLeaveRequests).values({
+    teacherId: teacher.id, startDate: today, endDate: today, leaveType: 'PERSONAL', status: 'APPROVED',
+    reason: 'Fixture only', notes: JSON.stringify({ standingInTeacherId: cover.id }),
+  }).returning();
+  assert.ok((await titles(cover.id)).includes('Class cover assigned'));
+  await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
+    VALUES (${'attendance-test:' + tag},'attendance-teacher',now()-interval '5 seconds',${today})`;
+  await processNotificationDeadlines();
+  assert.ok((await titles(cover.id)).includes('Class register overdue'));
+  assert.ok(!(await titles(deputy.id)).includes('Class register overdue'));
+  await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
+    VALUES (${'attendance-escalate-test:' + tag},'attendance-deputy',now()-interval '5 seconds',${today})`;
+  await processNotificationDeadlines();
+  assert.ok((await titles(deputy.id)).includes('Class register overdue'));
+  await db.insert(s.attendanceRegisters).values({ classId: cohort.id, takenById: cover.id, date: today, isSubmitted: true });
+  assert.ok((await titles(deputy.id)).includes('Overdue register submitted'));
+  await db.update(s.teacherLeaveRequests).set({ notes: JSON.stringify({ standingInTeacherId: cover.id, isReturned: true }) }).where(s.eq(s.teacherLeaveRequests.id, leave.id));
+  assert.ok((await titles(teacher.id)).includes('Class cover ended'));
+
+  const [exam] = await db.insert(s.examinations).values({ title: 'Fixture exam', termId: term.id, status: 'DRAFT' }).returning();
+  const [paper] = await db.insert(s.examSessions).values({
+    examId: exam.id, classId: cohort.id, subjectId: subject.id, sessionDate: today, sessionTime: '08:00 - 09:00',
+  }).returning();
+  await db.insert(s.invigilatorAllocations).values({ examSessionId: paper.id, classId: cohort.id, teacherId: cover.id });
+  assert.ok((await titles(cover.id)).includes('Invigilation assigned'));
+  await db.update(s.examinations).set({ status: 'APPROVED' }).where(s.eq(s.examinations.id, exam.id));
+  assert.ok((await titles(teacher.id)).includes('Exam timetable published'));
+  const [marksheet] = await db.insert(s.markSubmissions).values({
+    examId: exam.id, classId: cohort.id, teacherId: cover.id, subjectId: subject.id, status: 'SUBMITTED',
+  }).returning();
+  assert.ok((await titles(teacher.id)).includes('Class marks ready to forward'));
+  await db.update(s.markSubmissions).set({ status: 'LOCKED', forwardedToDeputyAt: new Date() }).where(s.eq(s.markSubmissions.id, marksheet.id));
+  assert.ok((await titles(deputy.id)).includes('Class marks ready for deputy review'));
+  assert.ok((await titles(dos.id)).includes('Examination ready to conclude'));
+  await db.update(s.markSubmissions).set({ status: 'DRAFT', forwardedToDeputyAt: null }).where(s.eq(s.markSubmissions.id, marksheet.id));
+  assert.ok((await titles(cover.id)).includes('Marksheet reopened'));
+  assert.ok((await titles(teacher.id)).includes('Class marks need to be forwarded again'));
+  await db.update(s.examinations).set({ status: 'LOCKED' }).where(s.eq(s.examinations.id, exam.id));
+  assert.ok((await titles(head.id)).includes('Examination concluded'));
+  await db.insert(s.reportCardLocks).values({ termId: term.id, classId: cohort.id, isLocked: true, lockedById: dos.id });
+  assert.ok((await titles(teacher.id)).includes('Class reports locked'));
+  await db.insert(s.examResultSmsJobs).values({ examId: exam.id, requestedBy: head.id });
+  await db.update(s.examResultSmsJobs).set({ state: 'COMPLETED' }).where(s.eq(s.examResultSmsJobs.examId, exam.id));
+  assert.ok((await titles(head.id)).includes('Exam result SMS dispatch complete'));
+
+  const [item] = await db.insert(s.inventoryItems).values({ name: 'Fixture projector', category: 'Equipment' }).returning();
+  const checkout = await InventoryService.checkoutItem({ itemId: item.id, recipientId: cover.id, quantity: 1, expectedReturnDate: today }, deputy.id);
+  assert.ok((await titles(cover.id)).includes('Equipment issued'));
+  await client`UPDATE inventory_checkouts SET checkout_date=current_date-2, expected_return_date=current_date-1 WHERE id=${checkout.id}`;
+  await processNotificationDeadlines();
+  assert.ok((await titles(cover.id)).includes('Equipment overdue'));
+  assert.ok((await titles(deputy.id)).includes('Equipment return overdue'));
+  await InventoryService.returnItem(checkout.id);
+  assert.ok((await titles(cover.id)).includes('Equipment return recorded'));
+
+  const [event] = await db.insert(s.schoolEvents).values({ title: 'Fixture staff meeting', eventType: 'STAFF_MEETING', eventDate: today, createdById: secretary.id }).returning();
+  const [notice] = await db.insert(s.schoolEventNotices).values({ id: randomUUID(), eventId: event.id, createdBy: secretary.id, requestHash: 'fixture' }).returning();
+  const [message] = await db.insert(s.schoolEventMessages).values({
+    noticeId: notice.id, contactId: teacher.id, kind: 'STAFF', name: 'Teacher', phone: '0712345678', message: 'Fixture meeting reminder',
+  }).returning();
+  assert.ok((await titles(teacher.id)).includes(event.title));
+  assert.ok(!(await titles(cover.id)).includes(event.title));
+  await db.update(s.schoolEventMessages).set({ state: 'UNCONFIRMED' }).where(s.eq(s.schoolEventMessages.id, message.id));
+  assert.ok((await titles(secretary.id)).includes('Event announcement needs attention'));
+  const [parentMessage] = await db.insert(s.parentSmsMessages).values({
+    id: randomUUID(), studentId: learner.id, guardianId: guardian.id, guardianName: 'Fixture Parent',
+    phoneNumber: '0712345679', sentBy: secretary.id, reason: 'FEES', message: 'Fixture parent message',
+  }).returning();
+  await db.update(s.parentSmsMessages).set({ status: 'FAILED' }).where(s.eq(s.parentSmsMessages.id, parentMessage.id));
+  assert.ok((await titles(secretary.id)).includes('Parent message needs attention'));
+});

@@ -19,8 +19,8 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
           PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':approved', 'admissions',
             'Admission approved', format('The Head Teacher approved your application for %s.', cohort), '/admissions?tab=submissions');
         END IF;
-        PERFORM notify_staff(notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date), changed_key || ':arrival',
-          'admissions', 'Learner added to your class', format('A learner has joined the %s roster.', cohort), '/my-learners');
+        PERFORM notify_staff(notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date), 'admission-arrival:' || NEW.class_id || ':' || txid_current(),
+          'admissions', 'Learner added to your class', format('Admissions updated the %s roster.', cohort), '/my-learners');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status = 'EXPELLED' THEN
         PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':declined', 'admissions',
           'Admission declined', format('The application for %s was declined. Open My Submissions for details.', cohort), '/admissions?tab=submissions');
@@ -57,11 +57,11 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
     BEGIN
       IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
         PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'carry-forward:' || NEW.id || ':pending',
-          'finance', 'Fee carry-forward awaiting approval', 'A fee carry-forward request is ready for review.', '/finance');
+          'finance', 'Fee carry-forward awaiting approval', 'A fee carry-forward request is ready for review.', '/learner-balances?tab=carry');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED') THEN
         PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'carry-forward:' || NEW.id || ':' || NEW.status, 'finance',
           CASE WHEN NEW.status = 'APPROVED' THEN 'Fee carry-forward approved' ELSE 'Fee carry-forward declined' END,
-          'The Head Teacher reviewed your carry-forward request.', '/fee-payments');
+          'The Head Teacher reviewed your carry-forward request.', '/learner-balances?tab=carry');
       END IF;
       RETURN NEW;
     END

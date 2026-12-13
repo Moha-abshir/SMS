@@ -31,6 +31,10 @@ export async function installExamNotifications(tx: FinanceTransaction) {
       IF NEW.status='APPROVED' THEN
         PERFORM notify_staff(notification_exam_teachers(NEW.id, false), event, 'exams', 'Exam timetable published',
           format('%s is available under Published Exam Timetables.', NEW.title), '/exam-timetables?examId=' || NEW.id);
+      ELSIF OLD.status='APPROVED' AND NEW.status='DRAFT' THEN
+        PERFORM notify_staff(notification_exam_teachers(NEW.id, false), event, 'exams', 'Exam timetable is being revised',
+          format('%s was withdrawn for scheduling changes. Check Published Exam Timetables after it is republished.', NEW.title),
+          '/exam-timetables?examId=' || NEW.id);
       ELSIF NEW.status='LOCKED' THEN
         PERFORM notify_staff(notification_role_users('HEAD_TEACHER','DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'),
           event, 'exams', 'Examination concluded', format('%s has concluded. The submitted results are ready to view.', NEW.title), '/school-results?examId=' || NEW.id);
@@ -81,7 +85,7 @@ export async function installExamNotifications(tx: FinanceTransaction) {
       IF exam_title IS NULL THEN RETURN NEW; END IF;
       IF forwarded THEN
         PERFORM notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), class_event || ':forwarded',
-          'exams', 'Class marks ready for deputy review', format('%s forwarded its marks for %s.', class_name, exam_title), '/class-exam-progress' || target);
+          'exams', 'Class marks ready for deputy review', format('%s forwarded its marks for %s.', class_name, exam_title), '/mark-review' || target);
         IF NOT EXISTS (SELECT 1 FROM exam_sessions p LEFT JOIN mark_submissions m
           ON m.exam_id=p.exam_id AND m.class_id=p.class_id AND m.subject_id=p.subject_id AND m.deleted_at IS NULL
           WHERE p.exam_id=NEW.exam_id AND p.deleted_at IS NULL AND p.class_id IS NOT NULL
@@ -102,8 +106,13 @@ export async function installExamNotifications(tx: FinanceTransaction) {
         END IF;
       ELSIF NEW.status='CORRECTION_REQUESTED' THEN
         IF current_setting('school.teacher_requested_correction', true)='on' THEN
-          PERFORM notify_staff(array_remove(class_teachers, NEW.teacher_id), sheet_event || ':teacher-correction', 'exams',
-            'Marksheet correction requested', format('A teacher requested a correction to %s marks for %s.', subject_name, class_name), '/class-exam-progress' || source);
+          IF cardinality(array_remove(array_remove(class_teachers, NULL), NEW.teacher_id)) > 0 THEN
+            PERFORM notify_staff(array_remove(class_teachers, NEW.teacher_id), sheet_event || ':teacher-correction', 'exams',
+              'Marksheet correction requested', format('A teacher requested a correction to %s marks for %s.', subject_name, class_name), '/class-exam-progress' || source);
+          ELSE
+            PERFORM notify_staff(notification_role_users('DOS'), sheet_event || ':teacher-correction', 'exams',
+              'Marksheet correction requested', format('A teacher requested a correction to %s marks for %s.', subject_name, class_name), '/mark-review' || source);
+          END IF;
         ELSE
           PERFORM notify_staff(ARRAY[NEW.teacher_id], sheet_event || ':returned', 'exams', 'Marksheet returned for correction',
             format('Review the requested corrections to %s for %s.', subject_name, class_name), '/marks-entry' || source);
@@ -116,8 +125,10 @@ export async function installExamNotifications(tx: FinanceTransaction) {
             format('A marksheet for %s was reopened.', class_name), '/class-exam-progress' || target);
         END IF;
       ELSIF NEW.status='APPROVED' THEN
-        PERFORM notify_staff(ARRAY[NEW.teacher_id] || class_teachers, sheet_event || ':approved', 'exams',
-          'Marksheet approved', format('%s marks for %s have been approved.', subject_name, class_name), '/class-exam-progress' || target);
+        PERFORM notify_staff(CASE WHEN NEW.teacher_id = ANY(class_teachers) THEN ARRAY[]::uuid[] ELSE ARRAY[NEW.teacher_id] END, sheet_event || ':approved', 'exams',
+          'Marksheet approved', format('%s marks for %s have been approved.', subject_name, class_name), '/marks-entry' || source);
+        PERFORM notify_staff(class_teachers, class_event || ':approved', 'exams',
+          'Class marks approved', format('Marks for %s in %s have been approved.', class_name, exam_title), '/class-exam-progress' || target);
       END IF;
       RETURN NEW;
     END

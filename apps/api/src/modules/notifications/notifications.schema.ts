@@ -37,7 +37,7 @@ export async function initializeNotificationSchema() {
       RETURNS uuid[] LANGUAGE sql STABLE AS $fn$
         SELECT coalesce(array_agg(u.id), ARRAY[]::uuid[])
         FROM users u JOIN roles r ON r.id = u.role_id
-        WHERE r.name = ANY(role_names) AND u.is_active AND u.deleted_at IS NULL
+        WHERE r.name = ANY(role_names) AND r.deleted_at IS NULL AND u.is_active AND u.deleted_at IS NULL
       $fn$
     `);
     await tx.execute(sql`

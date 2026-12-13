@@ -17,6 +17,7 @@ export async function processNotificationDeadlines() {
 
     for (const job of due) {
       if (job.kind === 'equipment') {
+        await tx.execute(sql`SELECT id FROM inventory_checkouts WHERE id=${job.checkout_id}::uuid FOR SHARE`);
         await tx.execute(sql`
           SELECT notify_staff(ARRAY[i.recipient_id], ${job.key + ':overdue'}, 'inventory', 'Equipment overdue',
             format('%s × %s was due back on %s.', i.quantity, item.name, to_char(i.expected_return_date,'DD Mon YYYY')), NULL),
@@ -32,12 +33,14 @@ export async function processNotificationDeadlines() {
         const deputy = job.kind === 'attendance-deputy';
         await tx.execute(sql`
           SELECT notify_staff(
-            ${deputy ? sql`notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER')` : sql`notification_class_teachers(c.id, ${job.school_date}::date)`},
+            ${deputy ? sql`notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER')` : sql`ARRAY[coalesce(teachers.responsible[2],teachers.responsible[1])]`},
             ${job.kind} || ':' || c.id || ':' || ${job.school_date}::text, 'attendance', 'Class register overdue',
             format('The %s register for %s has not been submitted.', c.name, to_char(${job.school_date}::date,'DD Mon YYYY')),
             ${deputy ? '/attendance?date=' + job.school_date : '/class-register?date=' + job.school_date}
           )
-          FROM classes c WHERE c.deleted_at IS NULL
+          FROM classes c
+          CROSS JOIN LATERAL (SELECT notification_class_teachers(c.id, ${job.school_date}::date) AS responsible) teachers
+          WHERE c.deleted_at IS NULL
           AND (c.class_teacher_id IS NOT NULL OR ${deputy})
           AND EXISTS (SELECT 1 FROM students s WHERE s.class_id=c.id AND s.status='ACTIVE' AND s.deleted_at IS NULL AND s.admission_date<=${job.school_date}::date)
           AND NOT EXISTS (SELECT 1 FROM attendance_registers r WHERE r.class_id=c.id AND r.date=${job.school_date}::date AND r.is_submitted AND r.deleted_at IS NULL)

@@ -35,6 +35,7 @@ jobs:
       AUTOMATIC_FEE_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_automatic_fees
       PARENT_PAYMENT_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_parent_payments
       FEE_ACCOUNT_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_fee_accounts
+      NOTIFICATIONS_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_notifications
       EXAM_ROSTER_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_exam_roster
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -74,6 +75,7 @@ jobs:
             await client.unsafe('CREATE DATABASE sms_parent_payments');
             await client.unsafe('CREATE DATABASE sms_automatic_fees');
             await client.unsafe('CREATE DATABASE sms_exam_roster');
+            await client.unsafe('CREATE DATABASE sms_notifications');
           } finally { await client.end(); }
           JS
       - name: Initialize integration test schemas
@@ -83,4 +85,5 @@ jobs:
           DATABASE_URL="$PARENT_PAYMENT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$AUTOMATIC_FEE_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$EXAM_ROSTER_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$NOTIFICATIONS_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
       - run: npm --workspace=@school/api test

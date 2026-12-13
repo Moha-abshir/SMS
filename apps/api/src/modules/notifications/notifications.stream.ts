@@ -36,6 +36,7 @@ export function startNotificationListener(onWork: (kind: string) => void) {
       for (const response of subscriptions) response.write('event: inbox\ndata: {}\n\nevent: sms-progress\ndata: null\n\n');
     }
   }).catch((error) => logServerError('Staff notification listener unavailable', error));
+  return () => listener.end({ timeout: 1 });
 }
 
 export function streamNotifications(userId: string, response: Response) {

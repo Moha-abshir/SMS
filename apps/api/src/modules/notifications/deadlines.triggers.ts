@@ -17,7 +17,8 @@ export async function installNotificationDeadlines(tx: FinanceTransaction) {
     CREATE OR REPLACE FUNCTION plan_attendance_notifications() RETURNS void LANGUAGE plpgsql AS $fn$
     BEGIN
       PERFORM pg_advisory_xact_lock(hashtextextended('staff-notification-deadlines',0));
-      DELETE FROM staff_notification_deadlines WHERE kind IN ('attendance-teacher','attendance-deputy') AND processed_at IS NULL;
+      DELETE FROM staff_notification_deadlines WHERE kind IN ('attendance-teacher','attendance-deputy') AND processed_at IS NULL
+        AND school_date >= (now() AT TIME ZONE 'Africa/Nairobi')::date;
       INSERT INTO staff_notification_deadlines(key, kind, due_at, school_date)
       SELECT stage.kind || ':' || dates.school_date, stage.kind,
         (dates.school_date + calendar.dismissal + stage.delay) AT TIME ZONE 'Africa/Nairobi', dates.school_date
