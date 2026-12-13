@@ -7,6 +7,7 @@ import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { ThemeProvider } from './context/ThemeContext';
 import { PullToRefresh } from './components/PullToRefresh';
+import { parentSmsRoles } from '@school/shared/types';
 const LoginPage = lazy(() => import('./modules/auth/LoginPage').then(module => ({ default: module.LoginPage })));
 const AcceptInvitationPage = lazy(() => import('./modules/auth/AcceptInvitationPage').then(module => ({ default: module.AcceptInvitationPage })));
 const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').then(module => ({ default: module.ResetPasswordPage })));
@@ -23,6 +24,7 @@ const ClassLearnersView = lazy(() => import('./modules/learners/ClassLearnersVie
 const SettingsView = lazy(() => import('./modules/settings/SettingsView').then(module => ({ default: module.SettingsView })));
 const StaffManagementView = lazy(() => import('./modules/staff/StaffManagementView').then(module => ({ default: module.StaffManagementView })));
 const StudentAdmissionView = lazy(() => import('./modules/admissions/StudentAdmissionView').then(module => ({ default: module.StudentAdmissionView })));
+const ParentCommunicationView = lazy(() => import('./modules/parent-communication/ParentCommunicationView').then(module => ({ default: module.ParentCommunicationView })));
 const OfficialLetterView = lazy(() => import('./modules/letters/OfficialLetterView').then(module => ({ default: module.OfficialLetterView })));
 const FeeStructureView = lazy(() => import('./modules/finance/FeeStructureView').then(module => ({ default: module.FeeStructureView })));
 const BursarWorkspace = lazy(() => import('./modules/finance/BursarWorkspace').then(module => ({ default: module.BursarWorkspace })));
@@ -191,6 +193,14 @@ const AppContent: React.FC = () => {
             element={
               <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
                 <StudentAdmissionView isSecretary={isSecretary} />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/parent-communication"
+            element={
+              <RoleGuard allowedRoles={[...parentSmsRoles]} user={currentUser}>
+                <ParentCommunicationView />
               </RoleGuard>
             }
           />

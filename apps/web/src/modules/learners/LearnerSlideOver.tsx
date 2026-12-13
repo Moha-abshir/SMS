@@ -18,7 +18,6 @@ interface LearnerSlideOverProps {
     className?: string;
     guardianName: string;
     guardianPhone: string;
-    academicAverage?: number | null;
     assessmentNumber?: string;
     admissionNumber?: string;
     gender?: string;
@@ -69,7 +68,6 @@ export const LearnerSlideOver: React.FC<LearnerSlideOverProps> = ({
   const admNo = student?.admissionNumber || preloadedLearner?.admissionNumber || '—';
   const guardianName = student?.guardianName || preloadedLearner?.guardianName || 'Parent / Guardian';
   const guardianPhone = student?.guardianPhone || preloadedLearner?.guardianPhone || '';
-  const academicAverage = student?.academicAverage ?? preloadedLearner?.academicAverage ?? null;
 
   const isJunior = profile?.isJunior ?? isJuniorSecondaryClass({ name: className });
 
@@ -136,7 +134,6 @@ export const LearnerSlideOver: React.FC<LearnerSlideOverProps> = ({
                   <X className="w-5 h-5" />
                 </button>
               </div>
-
             </div>
 
             {/* Scrollable Slide-Over Body */}

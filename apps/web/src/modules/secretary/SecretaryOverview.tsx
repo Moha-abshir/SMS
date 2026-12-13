@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarCheck, CheckCircle2, ClipboardList, Clock, FileText, Users, XCircle } from 'lucide-react';
+import { ArrowRight, CalendarCheck, CheckCircle2, ClipboardList, Clock, FileText, MessageSquare, Users, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
@@ -9,6 +9,7 @@ import type { AdmissionSubmission } from '../admissions/StudentAdmissionView';
 const officeLinks = [
   { path: '/admissions', label: 'Admissions & Learners', description: 'Find learners and submit applications', icon: Users },
   { path: '/admissions?tab=submissions', label: 'My Submissions', description: 'Review your admission history', icon: ClipboardList },
+  { path: '/parent-communication', label: 'Parent Communication', description: 'Send SMS and check delivery', icon: MessageSquare },
 ];
 
 const admissionStatuses = [
@@ -64,7 +65,7 @@ export function SecretaryOverview() {
           <ClipboardList className="size-4 text-sky-500" aria-hidden="true" />
           Office shortcuts
         </h2>
-        <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="grid gap-2.5 sm:grid-cols-3">
           {officeLinks.map(({ path, label, description, icon: Icon }) => (
             <Link key={path} to={path} className="group flex min-w-0 items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 transition-colors hover:border-sky-300 hover:bg-sky-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-sky-700 dark:hover:bg-[#122444]">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-950/80 dark:text-sky-400" aria-hidden="true">

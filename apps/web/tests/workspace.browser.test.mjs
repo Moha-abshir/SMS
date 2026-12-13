@@ -4533,3 +4533,74 @@ test('a fully paid learner goes straight to the receipt', async () => {
     await context.close();
   }
 });
+
+test('Secretary reviews, submits and checks delivery of a parent SMS', async () => {
+  const { context, page } = await workspace('SECRETARY', 390);
+  const recipient = {
+    studentId: 'learner-1', studentName: 'Aisha Review', studentStatus: 'ACTIVE', className: 'Grade 7',
+    guardianId: 'guardian-1', guardianName: 'Guardian Review', phoneNumber: '0712345678',
+  };
+  const messages = [];
+  try {
+    await page.route('**/api/parent-communication/learners?*', route => {
+      const query = new URL(route.request().url()).searchParams;
+      assert.equal(query.get('q'), 'Aisha');
+      assert.equal(query.get('reason'), 'FEES');
+      return route.fulfill({ json: { success: true, data: { learners: [recipient], schoolName: 'Review school' } } });
+    });
+    await page.route('**/api/parent-communication/learners/learner-1/messages', route => route.fulfill({ json: { success: true, data: messages } }));
+    await page.route('**/api/parent-communication/messages', route => {
+      const input = route.request().postDataJSON();
+      assert.equal(input.studentId, recipient.studentId);
+      assert.equal(input.guardianId, recipient.guardianId);
+      assert.equal(input.phoneNumber, recipient.phoneNumber);
+      assert.equal(input.reason, 'FEES');
+      assert.equal(input.message, 'Please contact the bursar about term fees.');
+      assert.match(input.requestId, /^[0-9a-f-]{36}$/);
+      messages.push({ id: 'message-1', ...input, guardianName: recipient.guardianName, status: 'SENT', deliveryStatus: null, createdAt: '2026-12-13T10:00:00Z', sentByName: 'Office Staff' });
+      return route.fulfill({ json: { success: true, data: { id: 'message-1', status: 'SENT' } } });
+    });
+    await page.route('**/api/parent-communication/messages/message-1/check-delivery', route => {
+      messages[0].deliveryStatus = 'DELIVERED';
+      return route.fulfill({ json: { success: true, data: null } });
+    });
+    await page.goto(origin + '/overview');
+    await page.getByRole('region', { name: 'Office shortcuts' }).getByRole('link', { name: /^Parent Communication/ }).click();
+    const reason = page.getByLabel('Reason for contacting');
+    await reason.waitFor();
+    assert.equal(await reason.locator('option').count(), 5);
+    await reason.selectOption('FEES');
+    await page.getByRole('searchbox', { name: 'Find a learner or guardian' }).fill('Aisha');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('button', { name: /Aisha Review.*Grade 7.*Guardian Review/ }).click();
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Please contact the bursar about term fees.');
+    await page.getByRole('button', { name: 'Review SMS' }).click();
+    const review = page.getByRole('dialog', { name: 'Confirm parent SMS' });
+    await review.getByText('Guardian Review', { exact: true }).waitFor();
+    assert.equal(messages.length, 0);
+    await review.getByRole('button', { name: 'Send SMS', exact: true }).click();
+    const history = page.getByRole('region', { name: 'Recent messages' });
+    await history.getByText('Submitted for delivery', { exact: true }).waitFor();
+    await history.getByRole('button', { name: 'Check delivery', exact: true }).click();
+    await history.getByText('Delivered', { exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally {
+    await context.close();
+  }
+});
+
+test('Class teacher keeps the learner profile and cannot open parent communication', async () => {
+  const { context, page } = await workspace('TEACHER', 390);
+  const learner = { studentId: 'learner-1', id: 'learner-1', fullName: 'Aisha Review', guardianName: 'Guardian Review', guardianPhone: '0712345678', gender: 'FEMALE', attendance: { attendanceRate: 100, presentDays: 1, totalDays: 1 }, academicAverage: null };
+  try {
+    await page.route('**/api/teacher/class-learners', route => route.fulfill({ json: { success: true, data: { class: cls, learners: [learner], totalLearners: 1 } } }));
+    await page.route('**/api/teacher/learners/learner-1/performance', route => route.fulfill({ json: { success: true, data: { student: learner, examHistory: [] } } }));
+    await page.goto(origin + '/my-learners?studentId=learner-1&panel=contact');
+    await page.getByRole('region', { name: 'Academic profile' }).getByText('Guardian Review', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /contact guardian|send sms/i }).count(), 0);
+    await page.goto(origin + '/parent-communication');
+    await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
+  } finally {
+    await context.close();
+  }
+});

@@ -312,7 +312,6 @@ export const ClassLearnersView: React.FC = () => {
             className: classInfo?.name,
             guardianName: found.guardianName,
             guardianPhone: found.guardianPhone,
-            academicAverage: found.academicAverage,
             assessmentNumber: found.assessmentNumber,
             admissionNumber: found.admissionNumber,
             gender: found.gender,

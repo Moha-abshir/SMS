@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
-import { isSelfContainedClass } from '@school/shared/types';
+import { isSelfContainedClass, parentSmsRoles } from '@school/shared/types';
 
 const navigationGroups = [
   'Students',
@@ -194,6 +194,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       label: userRole === 'SECRETARY' ? 'Admissions' : 'Admissions & Students',
       group: userRole === 'SECRETARY' ? 'School Administration' : 'Students',
       roles: ['HEAD_TEACHER', 'SECRETARY'],
+    },
+    {
+      path: '/parent-communication',
+      label: 'Parent Communication',
+      group: 'School Administration',
+      roles: [...parentSmsRoles],
     },
     {
       path: '/letters',
