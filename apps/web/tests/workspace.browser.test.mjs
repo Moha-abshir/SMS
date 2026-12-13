@@ -4573,7 +4573,11 @@ test('Secretary reviews, submits and checks delivery of a parent SMS', async () 
     await page.getByRole('searchbox', { name: 'Find a learner or guardian' }).fill('Aisha');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await page.getByRole('button', { name: /Aisha Review.*Grade 7.*Guardian Review/ }).click();
-    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Please contact the bursar about term fees.');
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('A'.repeat(161));
+    await page.getByText('Shorten this message to fit one SMS.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Review SMS' }).isDisabled(), true);
+    await message.fill('Please contact the bursar about term fees.');
     await page.getByRole('button', { name: 'Review SMS' }).click();
     const review = page.getByRole('dialog', { name: 'Confirm parent SMS' });
     await review.getByText('Guardian Review', { exact: true }).waitFor();
@@ -4598,6 +4602,65 @@ test('Class teacher keeps the learner profile and cannot open parent communicati
     await page.goto(origin + '/my-learners?studentId=learner-1&panel=contact');
     await page.getByRole('region', { name: 'Academic profile' }).getByText('Guardian Review', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /contact guardian|send sms/i }).count(), 0);
+    await page.goto(origin + '/parent-communication');
+    await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Head Teacher queues concluded exam results and follows sequential grade progress', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 390);
+  const pp1 = { classId: 'pp1', className: 'PP1', total: 2, submitted: 1, skipped: 0, unconfirmed: 0 };
+  const pp2 = { classId: 'pp2', className: 'PP2', total: 1, submitted: 0, skipped: 0, unconfirmed: 0 };
+  let queued = 0;
+  let nextGrade = false;
+  try {
+    await page.route('**/api/examinations/schoolwide-overview?*', route => route.fulfill({
+      json: { success: true, data: { selectedExam: { ...exam, status: 'LOCKED' }, availableExams: [{ id: exam.id, label: exam.title }] } },
+    }));
+    await page.route(`**/api/examinations/schoolwide-overview/exams/${exam.id}/result-sms`, route => {
+      if (route.request().method() === 'POST') queued++;
+      const progress = !queued ? null : nextGrade
+        ? { state: 'RUNNING', activeClassId: pp2.classId, issues: [], grades: [{ ...pp1, submitted: 2 }, pp2] }
+        : { state: 'RUNNING', activeClassId: pp1.classId, issues: [], grades: [pp1, pp2] };
+      return route.fulfill({ json: { success: true, data: progress } });
+    });
+    await page.goto(origin + '/school-results');
+    const panel = page.getByRole('region', { name: 'Exam results SMS' });
+    await panel.getByRole('button', { name: 'Send results to guardians' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Send exam results by SMS' });
+    assert.equal(queued, 0);
+    await confirm.getByRole('button', { name: 'Start dispatch' }).click();
+    const grades = panel.getByRole('list', { name: 'Progress by grade' }).getByRole('listitem');
+    await grades.nth(0).getByText('Dispatched 1/2 messages', { exact: true }).waitFor();
+    await grades.nth(0).getByText('Sending', { exact: true }).waitFor();
+    await grades.nth(1).getByText('Waiting', { exact: true }).waitFor();
+    nextGrade = true;
+    await grades.nth(0).getByText('Complete', { exact: true }).waitFor();
+    await grades.nth(1).getByText('Sending', { exact: true }).waitFor();
+    assert.equal(queued, 1);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  } finally {
+    await context.close();
+  }
+});
+
+test('Deputy can view concluded results without parent SMS controls', async () => {
+  const { context, page } = await workspace('DEPUTY_HEAD', 1366);
+  const examSmsRequests = [];
+  try {
+    page.on('request', request => {
+      if (request.url().includes('/result-sms')) examSmsRequests.push(request.url());
+    });
+    await page.route('**/api/examinations/schoolwide-overview?*', route => route.fulfill({
+      json: { success: true, data: { selectedExam: { ...exam, status: 'LOCKED' }, availableExams: [{ id: exam.id, label: exam.title }] } },
+    }));
+    await page.goto(origin + '/school-results');
+    await page.getByRole('heading', { name: 'Schoolwide Performance' }).waitFor();
+    await page.getByRole('option', { name: `Exam: ${exam.title}`, exact: true }).waitFor({ state: 'attached' });
+    assert.equal(await page.getByRole('region', { name: 'Exam results SMS' }).count(), 0);
+    assert.deepEqual(examSmsRequests, []);
     await page.goto(origin + '/parent-communication');
     await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
   } finally {

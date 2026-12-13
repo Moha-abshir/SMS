@@ -37,3 +37,9 @@ npm --workspace=@school/api run sms:check -- --status <transaction-id> <YYYY-MM-
 - `--status` checks the delivery report. Look for `DELIVERED`. If the report is still pending, repeat the status check. Checking again does not send another SMS. [HostPinnacle transaction status](https://smsportal.hostpinnacle.co.ke/docs/api/?action=check-mis-by-transaction-id&apiType=rest&codeType=sample)
 
 Attendance shows **SMS Submitted** when HostPinnacle accepts the alert. The command above checks actual delivery for the test message.
+
+## Parent messages and exam results
+
+The parent message composer allows one SMS segment. Its counter accounts for the encoding and any characters that take two units. A single segment carries up to 160 GSM-7 units or 70 Unicode units. Longer messages use smaller segments because each segment carries a joining header. [SMS technical standard](https://www.etsi.org/deliver/etsi_ts/123000_123099/123040/17.03.00_60/ts_123040v170300p.pdf#page=78)
+
+After an exam is concluded, the Headteacher can select **Send results to guardians** on **Schoolwide Performance**. One background queue per exam uses the exam roster and processes grades in school order. It tries to fit each result in one segment, then verifies the message costs no more than two credits with HostPinnacle before sending. Skipped or unconfirmed entries appear in the progress panel for review. [HostPinnacle SMS length and cost](https://smsportal.hostpinnacle.co.ke/docs/api/?action=get-sms-length-cost&apiType=rest&codeType=sample)

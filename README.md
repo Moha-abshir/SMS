@@ -71,7 +71,7 @@ The platform models the operations of a modern educational institution through 6
 | Role | Key Capabilities |
 |------|------------------|
 | **Head Teacher** | High-level school oversight, staff invitations & directory, printable employment contracts, school fees approval, academic term management, student transfer approvals, official document generator. |
-| **Deputy Head Teacher** | Teacher-class and subject allocations, teacher leave-out management & slips, inventory/asset tracking, school-wide attendance oversight, instant parent absentee SMS alerts. |
+| **Deputy Head Teacher** | Teacher-class and subject allocations, teacher leave-out management & slips, inventory/asset tracking, and school-wide attendance oversight. |
 | **Director of Studies (DoS)** | Timetable generation wizard, exam & CAT assessment coordination, invigilation and marking allocation, score audits, report card generation & locking. |
 | **Bursar / Finance** | Term billing & student fee ledgers, payment recording (M-Pesa / Bank / Cash), receipt generation, expense tracking & categorization, financial reporting. |
 | **Secretary** | Student admissions & guardian directory, multi-sibling linking, visitor logs, school calendar & events, meeting minutes archive. |
@@ -245,7 +245,7 @@ We are actively executing the phased roadmap outlined in [ROADMAP.md](ROADMAP.md
 - [x] **Subject & Teacher Allocation** (CBC subject codes, qualification mapping, interactive wizard)
 - [x] **Timetable Engine Core** (Constraint validation, period grids, clash detection)
 - [ ] **Phase 1: Head Teacher Module** (Fee structures, academic terms, official letter generator)
-- [ ] **Phase 2: Deputy Head Teacher Module** (Leave-out management, inventory, parent absentee SMS)
+- [ ] **Phase 2: Deputy Head Teacher Module** (Leave-out management, inventory, attendance oversight)
 - [ ] **Phase 3: Director of Studies (DoS)** (Exam score entry & verification, report card lock workflow)
 - [ ] **Phase 4: Bursar Module** (Fee invoicing, payment tracking, M-Pesa receipts, expense ledger)
 - [ ] **Phase 5: Secretary Module** (Student admissions, guardian sibling linking, visitor records)

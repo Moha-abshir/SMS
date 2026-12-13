@@ -249,7 +249,7 @@ Audit log
 
 The system uses **HostPinnacle** for SMS. See the [setup and testing guide](docs/hostpinnacle-sms.md). The planned uses are:
 
-1. **Deputy → Parent**: Absence notification ("Your child [Name] was marked absent today").
+1. **Headteacher → Parent**: Absence notification ("Your child [Name] was marked absent today").
 2. **Secretary → Parents**: General announcements, meeting reminders.
 3. **Bursar → Parents**: Fee balance notifications (potentially).
 
@@ -1164,7 +1164,7 @@ Wire into [DashboardPage.tsx](file:///home/moha/Projects/School-Management-Syste
 | Flow | Steps |
 |------|-------|
 | **Admission** | Secretary enters student + guardian → Head Teacher approves → student appears in class roster |
-| **Attendance** | Class teacher takes register → Deputy sees school-wide view → Deputy sends SMS to absent learner's parent |
+| **Attendance** | Class teacher takes register → Deputy reviews school-wide attendance → Headteacher can send an absence SMS |
 | **Exam Marks** | Subject teacher enters marks → submits → Deputy reviews → approves OR requests correction → teacher fixes → Deputy locks |
 | **Fee Payment** | Bursar records payment → receipt generated → student balance updated → shows in financial dashboard |
 | **Payment Reversal** | Bursar initiates reversal with reason → Head Teacher approves → balance adjusted → audit log created |

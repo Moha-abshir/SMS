@@ -16,6 +16,7 @@ import { RequestError } from '../../components/RequestError';
 import { SchoolwideSummaryRibbon, SummaryRibbonData } from './components/SchoolwideSummaryRibbon';
 import { GradePerformanceMatrix, GradeRowData } from './components/GradePerformanceMatrix';
 import { GradeDrilldownDrawer } from './components/GradeDrilldownDrawer';
+import { ExamResultSmsPanel } from './components/ExamResultSmsPanel';
 
 export const SchoolResultsView: React.FC = () => {
 
@@ -249,6 +250,10 @@ export const SchoolResultsView: React.FC = () => {
           }
         }}
       />
+
+      {currentUserRole === 'HEAD_TEACHER' && selectedExam?.status === 'LOCKED' && (
+        <ExamResultSmsPanel key={selectedExam.id} examId={selectedExam.id} examTitle={selectedExam.title} />
+      )}
 
       {/* 3. Unified Grade Performance Table (Section A: Primary, Section B: Junior Secondary) */}
       <GradePerformanceMatrix
