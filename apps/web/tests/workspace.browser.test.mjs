@@ -2037,10 +2037,12 @@ test('Secretary can manage admissions and cannot view official letters', async (
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
-    const administration = nav.getByRole('button', { name: 'School Administration', exact: true });
-    const administrationLinks = nav.locator(`#${await administration.getAttribute('aria-controls')}`);
-    await administration.click();
-    assert.equal(await administrationLinks.getByRole('link', { name: 'Official Letters', exact: true }).count(), 0);
+    const communicationLinks = await sidebarGroup(nav, 'Communication');
+    await communicationLinks.getByRole('link', { name: 'School Events', exact: true }).waitFor();
+    assert.deepEqual(await communicationLinks.getByRole('link').allTextContents(), ['School Events', 'Parent Communication']);
+    const administrationLinks = await sidebarGroup(nav, 'School Administration');
+    await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).waitFor();
+    assert.deepEqual(await administrationLinks.getByRole('link').allTextContents(), ['Admissions']);
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).click();
     await page.getByRole('heading', { name: 'Class directory', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Lower Primary (1–3)', exact: true }).waitFor();

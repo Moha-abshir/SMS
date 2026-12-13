@@ -21,6 +21,7 @@ const navigationGroups = [
   'Fees & Payments',
   'Finance & Reporting',
   'School Administration',
+  'Communication',
 ] as const;
 
 interface NavItem {
@@ -198,13 +199,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     {
       path: '/school-events',
       label: 'School Events',
-      group: 'School Administration',
+      group: 'Communication',
       roles: ['SECRETARY'],
     },
     {
       path: '/parent-communication',
       label: 'Parent Communication',
-      group: 'School Administration',
+      group: userRole === 'SECRETARY' ? 'Communication' : 'School Administration',
       roles: [...parentSmsRoles],
     },
     {
