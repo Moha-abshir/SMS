@@ -14,23 +14,26 @@ export function notificationListenerUrl() {
   return url.toString();
 }
 
-export function startNotificationListener(onDeadlineChange?: () => void) {
+export function startNotificationListener(onWork: (kind: string) => void) {
   // LISTEN must use a dedicated session rather than a transaction pool.
   const listener = postgres(notificationListenerUrl(), { max: 1, idle_timeout: 0, max_lifetime: null, prepare: false });
   void listener.listen(channel, (payload) => {
-    const update = JSON.parse(payload) as { recipientId?: string; kind?: string };
-    if (update.kind === 'deadline') {
-      onDeadlineChange?.();
+    const update = JSON.parse(payload) as { recipientId?: string; kind?: string; resourceId?: string };
+    if (update.kind && !update.recipientId) {
+      onWork(update.kind);
       return;
     }
     if (!update.recipientId) return;
     for (const response of streams.get(update.recipientId) ?? []) {
-      if (!response.write('event: inbox\ndata: {}\n\n')) response.end();
+      const message = update.kind === 'sms-progress' && update.resourceId
+        ? 'event: sms-progress\ndata: ' + JSON.stringify(update.resourceId) + '\n\n'
+        : 'event: inbox\ndata: {}\n\n';
+      if (!response.write(message)) response.end();
     }
   }, () => {
-    onDeadlineChange?.();
+    onWork('initialize');
     for (const subscriptions of streams.values()) {
-      for (const response of subscriptions) response.write('event: inbox\ndata: {}\n\n');
+      for (const response of subscriptions) response.write('event: inbox\ndata: {}\n\nevent: sms-progress\ndata: null\n\n');
     }
   }).catch((error) => logServerError('Staff notification listener unavailable', error));
 }

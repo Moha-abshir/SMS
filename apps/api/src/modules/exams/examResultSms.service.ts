@@ -1,10 +1,10 @@
+import { createNotificationWorker } from '../notifications/notificationWorker.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq, examResultSmsItems as items, examResultSmsJobs as jobs, examinations, guardians, isNull, sql, students } from '@school/shared';
 import { measureSms, type ExamSmsProgress } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { formatKenyanSmsNumber, HostPinnacleService } from '../../services/hostpinnacle.service.js';
-import { logServerError } from '../../utils/publicError.js';
 import { prepareExamSmsRecipients } from './examResultSmsRecipients.js';
 
 export class ExamResultSmsError extends Error {
@@ -136,16 +136,13 @@ export async function processExamResultSms() {
   }
 }
 
-export function startExamResultSmsWorker() {
-  async function tick() {
-    let active = false;
-    try {
-      active = await processExamResultSms();
-    } catch (error) {
-      logServerError('Exam results SMS worker failed', error);
-    } finally {
-      setTimeout(() => void tick(), active ? 1000 : 5000).unref();
-    }
-  }
-  setTimeout(() => void tick(), 1000).unref();
-}
+export const wakeExamResultSmsWorker = createNotificationWorker(
+  processExamResultSms,
+  async () => {
+    if (!configured()) return null;
+    const [lease] = await db.execute<{ due: Date | null }>(sql`SELECT lease_until AS due FROM exam_result_sms_jobs
+      WHERE state IN ('QUEUED','RUNNING') ORDER BY created_at, exam_id LIMIT 1`);
+    return lease?.due ?? null;
+  },
+  'Exam results SMS worker failed',
+);

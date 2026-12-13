@@ -22,6 +22,7 @@ export const inventoryCheckouts = pgTable('inventory_checkouts', {
   id: uuid('id').defaultRandom().primaryKey(),
   itemId: uuid('item_id').notNull().references(() => inventoryItems.id, { onDelete: 'cascade' }),
   checkedOutTo: varchar('checked_out_to', { length: 150 }).notNull(), // Teacher name, class, or department
+  recipientId: uuid('recipient_id').references(() => users.id, { onDelete: 'set null' }),
   quantity: integer('quantity').default(1).notNull(),
   checkoutDate: date('checkout_date').notNull(),
   expectedReturnDate: date('expected_return_date'),

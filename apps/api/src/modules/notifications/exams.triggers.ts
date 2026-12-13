@@ -12,7 +12,7 @@ export async function installExamNotifications(tx: FinanceTransaction) {
         WHERE e.exam_id=$1 AND e.deleted_at IS NULL
       )
       SELECT coalesce(array_agg(DISTINCT teacher), ARRAY[]::uuid[]) FROM (
-        SELECT unnest(notification_class_teachers(p.class_id, current_date)) AS teacher FROM papers p
+        SELECT unnest(notification_class_teachers(p.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date)) AS teacher FROM papers p
         UNION ALL SELECT a.teacher_id FROM papers p JOIN teacher_subject_allocations a
           ON a.class_id=p.class_id AND a.subject_id=p.subject_id AND a.academic_year=p.year AND a.deleted_at IS NULL
           WHERE NOT $2
@@ -71,7 +71,7 @@ export async function installExamNotifications(tx: FinanceTransaction) {
     DECLARE source text := target || '&subjectId=' || NEW.subject_id;
     DECLARE class_event text := 'marks:' || NEW.exam_id || ':' || NEW.class_id || ':' || txid_current();
     DECLARE sheet_event text := 'marks:' || NEW.id || ':' || txid_current();
-    DECLARE class_teachers uuid[] := notification_class_teachers(NEW.class_id, current_date);
+    DECLARE class_teachers uuid[] := notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date);
     DECLARE forwarded boolean := NEW.forwarded_to_deputy_at IS NOT NULL AND (TG_OP='INSERT' OR OLD.forwarded_to_deputy_at IS NULL);
     BEGIN
       IF NEW.deleted_at IS NOT NULL OR (NEW.status='DRAFT' AND (TG_OP='INSERT' OR OLD.status='DRAFT')) THEN RETURN NEW; END IF;
@@ -132,7 +132,7 @@ export async function installExamNotifications(tx: FinanceTransaction) {
       SELECT array_agg(DISTINCT a.teacher_id) INTO allocated FROM teacher_subject_allocations a
         JOIN academic_terms t ON t.id=NEW.term_id AND t.year=a.academic_year
         WHERE a.class_id=NEW.class_id AND a.deleted_at IS NULL;
-      PERFORM notify_staff(notification_class_teachers(NEW.class_id,current_date) || allocated,
+      PERFORM notify_staff(notification_class_teachers(NEW.class_id,(now() AT TIME ZONE 'Africa/Nairobi')::date) || allocated,
         'report-lock:' || NEW.id || ':' || txid_current(), 'exams', CASE WHEN NEW.is_locked THEN 'Class reports locked' ELSE 'Class reports unlocked' END,
         format('Report editing for %s has been %s.', cohort, CASE WHEN NEW.is_locked THEN 'closed' ELSE 'reopened' END), '/class-performance');
       RETURN NEW;

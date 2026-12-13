@@ -74,7 +74,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         });
         if (!res.ok || !res.body || !res.headers.get('content-type')?.startsWith('text/event-stream')) return;
         connectedThisTime = true;
-        if (connectedBefore) invalidate();
+        if (connectedBefore) {
+          invalidate();
+          window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail: null }));
+        }
         connectedBefore = true;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         try {
@@ -85,7 +88,12 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
             buffer += value;
             let end = buffer.indexOf('\n\n');
             while (end !== -1) {
-              if (buffer.slice(0, end).startsWith('event: inbox\n')) invalidate();
+              const frame = buffer.slice(0, end);
+              if (frame.startsWith('event: inbox\n')) invalidate();
+              if (frame.startsWith('event: sms-progress\ndata: ')) {
+                const detail: unknown = JSON.parse(frame.slice('event: sms-progress\ndata: '.length));
+                if (detail === null || typeof detail === 'string') window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail }));
+              }
               buffer = buffer.slice(end + 2);
               end = buffer.indexOf('\n\n');
             }

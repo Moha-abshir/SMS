@@ -51,7 +51,7 @@ export const InventoryView: React.FC = () => {
 
   const [checkoutForm, setCheckoutForm] = useState({
     itemId: '',
-    checkedOutTo: '',
+    recipientId: '',
     quantity: 1,
     expectedReturnDate: '',
     notes: '',
@@ -232,7 +232,7 @@ export const InventoryView: React.FC = () => {
       toast.error('Please select an inventory item');
       return;
     }
-    if (!checkoutForm.checkedOutTo) {
+    if (!checkoutForm.recipientId) {
       toast.error('Please select a teacher');
       return;
     }
@@ -241,7 +241,7 @@ export const InventoryView: React.FC = () => {
       await apiClient.post('/api/inventory/checkouts', checkoutForm);
       toast.success('Asset checkout recorded');
       setShowCheckoutModal(false);
-      setCheckoutForm({ itemId: '', checkedOutTo: '', quantity: 1, expectedReturnDate: '', notes: '' });
+      setCheckoutForm({ itemId: '', recipientId: '', quantity: 1, expectedReturnDate: '', notes: '' });
       fetchData();
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to checkout item');
@@ -281,7 +281,7 @@ export const InventoryView: React.FC = () => {
     }
     setCheckoutForm({
       itemId: preselectedItemId || '',
-      checkedOutTo: '',
+      recipientId: '',
       quantity: 1,
       expectedReturnDate: '',
       notes: '',
@@ -695,12 +695,12 @@ export const InventoryView: React.FC = () => {
               </label>
               <SearchableSelect
                 required
-                value={checkoutForm.checkedOutTo}
-                onChange={(val) => setCheckoutForm({ ...checkoutForm, checkedOutTo: val })}
+                value={checkoutForm.recipientId}
+                onChange={(val) => setCheckoutForm({ ...checkoutForm, recipientId: val })}
                 placeholder="-- Select Teacher --"
                 searchPlaceholder="Search teacher by name or phone..."
                 options={teachers.map((t) => ({
-                  value: `${t.firstName} ${t.lastName}`,
+                  value: t.id,
                   label: `${t.firstName} ${t.lastName}`,
                   badge: 'Teacher',
                   sublabel: t.phoneNumber ? `Phone: ${t.phoneNumber}` : (t.email || undefined),

@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
 import {
   Award,
@@ -22,7 +23,8 @@ export const SchoolResultsView: React.FC = () => {
 
 
   // Exam Selection & Baseline Selection
-  const [selectedExamId, setSelectedExamId] = useState<string>('');
+  const [searchParams] = useSearchParams();
+  const [selectedExamId, setSelectedExamId] = useState<string>(searchParams.get('examId') || '');
   const [compareExamId, setCompareExamId] = useState<string>('auto');
 
   // Level Filter Pills: ALL | PRIMARY | JUNIOR

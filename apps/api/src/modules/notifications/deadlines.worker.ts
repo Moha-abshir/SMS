@@ -1,0 +1,91 @@
+import { sql } from '@school/shared';
+import { db } from '../../config/db.js';
+import { logServerError } from '../../utils/publicError.js';
+
+interface Deadline {
+  key: string;
+  kind: 'attendance-teacher' | 'attendance-deputy' | 'equipment';
+  school_date: string | null;
+  checkout_id: string | null;
+}
+
+export async function processNotificationDeadlines() {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('staff-notification-deadlines',0))`);
+    const due = await tx.execute<Pick<Deadline, keyof Deadline>>(sql`SELECT key,kind,school_date,checkout_id
+      FROM staff_notification_deadlines WHERE processed_at IS NULL AND due_at <= now() ORDER BY due_at, key LIMIT 50`);
+
+    for (const job of due) {
+      if (job.kind === 'equipment') {
+        await tx.execute(sql`
+          SELECT notify_staff(ARRAY[i.recipient_id], ${job.key + ':overdue'}, 'inventory', 'Equipment overdue',
+            format('%s × %s was due back on %s.', i.quantity, item.name, to_char(i.expected_return_date,'DD Mon YYYY')), NULL),
+          notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), ${job.key + ':oversight'}, 'inventory',
+            'Equipment return overdue', format('%s checked out to %s is overdue.', item.name, i.checked_out_to), '/inventory')
+          FROM inventory_checkouts i JOIN inventory_items item ON item.id=i.item_id
+          WHERE i.id=${job.checkout_id}::uuid AND i.status IN ('CHECKED_OUT','OVERDUE') AND i.deleted_at IS NULL
+            AND i.expected_return_date < (now() AT TIME ZONE 'Africa/Nairobi')::date
+        `);
+      } else {
+        // Serialize with the existing register submit path so a committed register suppresses its alert.
+        await tx.execute(sql`SELECT c.id FROM classes c WHERE c.deleted_at IS NULL AND c.class_teacher_id IS NOT NULL ORDER BY c.id FOR SHARE`);
+        const deputy = job.kind === 'attendance-deputy';
+        await tx.execute(sql`
+          SELECT notify_staff(
+            ${deputy ? sql`notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER')` : sql`notification_class_teachers(c.id, ${job.school_date}::date)`},
+            ${job.kind} || ':' || c.id || ':' || ${job.school_date}::text, 'attendance', 'Class register overdue',
+            format('The %s register for %s has not been submitted.', c.name, to_char(${job.school_date}::date,'DD Mon YYYY')),
+            ${deputy ? '/attendance?date=' + job.school_date : '/class-register?date=' + job.school_date}
+          )
+          FROM classes c WHERE c.deleted_at IS NULL
+          AND (c.class_teacher_id IS NOT NULL OR ${deputy})
+          AND EXISTS (SELECT 1 FROM students s WHERE s.class_id=c.id AND s.status='ACTIVE' AND s.deleted_at IS NULL AND s.admission_date<=${job.school_date}::date)
+          AND NOT EXISTS (SELECT 1 FROM attendance_registers r WHERE r.class_id=c.id AND r.date=${job.school_date}::date AND r.is_submitted AND r.deleted_at IS NULL)
+        `);
+      }
+      await tx.execute(sql`UPDATE staff_notification_deadlines SET processed_at=now() WHERE key=${job.key}`);
+    }
+    const [next] = await tx.execute<{ due: Date | null }>(sql`SELECT min(due_at) AS due FROM staff_notification_deadlines WHERE processed_at IS NULL`);
+    return next?.due ?? null;
+  });
+}
+
+let timer: NodeJS.Timeout | undefined;
+let busy = false;
+let reschedule = false;
+
+export function wakeNotificationDeadlines() {
+  if (timer) clearTimeout(timer);
+  if (busy) { reschedule = true; return; }
+  busy = true;
+  void processNotificationDeadlines().then((next) => {
+    if (next) {
+      const delay = Math.min(2_147_483_647, Math.max(50, next.getTime() - Date.now()));
+      if (delay === 2_147_483_647) {
+        timer = setTimeout(() => scheduleKnownDeadline(next), delay);
+      } else {
+        timer = setTimeout(wakeNotificationDeadlines, delay);
+      }
+      timer.unref();
+    }
+  }).catch((error) => {
+    logServerError('Could not process notification deadlines', error);
+    timer = setTimeout(wakeNotificationDeadlines, 30_000);
+    timer.unref();
+  }).finally(() => {
+    busy = false;
+    if (reschedule) {
+      reschedule = false;
+      wakeNotificationDeadlines();
+    }
+  });
+}
+
+function scheduleKnownDeadline(due: Date) {
+  const delay = due.getTime() - Date.now();
+  if (delay <= 0) wakeNotificationDeadlines();
+  else {
+    timer = setTimeout(() => scheduleKnownDeadline(due), Math.min(2_147_483_647, delay));
+    timer.unref();
+  }
+}

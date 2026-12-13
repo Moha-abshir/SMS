@@ -1,3 +1,5 @@
+import { installNotificationDeadlines } from './deadlines.triggers.js';
+import { installCommunicationNotifications } from './communications.triggers.js';
 import { installExamNotifications } from './exams.triggers.js';
 import { installTeachingNotifications } from './teaching.triggers.js';
 import { installOfficeNotifications } from './office.triggers.js';
@@ -54,5 +56,7 @@ export async function initializeNotificationSchema() {
     await installTeachingNotifications(tx);
     await installOfficeNotifications(tx);
     await installExamNotifications(tx);
+    await installCommunicationNotifications(tx);
+    await installNotificationDeadlines(tx);
   });
 }

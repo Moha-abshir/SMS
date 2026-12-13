@@ -16,28 +16,33 @@ export function ExamResultSmsPanel({ examId, examTitle }: { examId: string; exam
 
   useEffect(() => {
     const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    let active = false;
-    async function poll() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function loadProgress() {
       try {
         const { data } = await apiClient.get(url, { signal: abort.signal });
         if (abort.signal.aborted) return;
         const next: ExamSmsProgress | null = data.data;
         setProgress(next);
         setError('');
-        active = next?.state === 'QUEUED' || next?.state === 'RUNNING';
       } catch (error: any) {
         if (abort.signal.aborted) return;
         setError(error.response?.data?.message || 'Could not load SMS progress.');
       }
-      if (active) timer = setTimeout(() => void poll(), 2000);
     }
-    void poll();
+    const handleProgress = (event: Event) => {
+      const target = (event as CustomEvent<string | null>).detail;
+      if (target && target !== examId) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => void loadProgress(), 300);
+    };
+    window.addEventListener('staff-sms-progress', handleProgress);
+    void loadProgress();
     return () => {
       abort.abort();
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('staff-sms-progress', handleProgress);
     };
-  }, [url, revision]);
+  }, [url, examId, revision]);
 
   async function start() {
     if (starting) return;
@@ -73,6 +78,7 @@ export function ExamResultSmsPanel({ examId, examTitle }: { examId: string; exam
               : `Dispatched ${dispatched}/${total} messages${issueCount ? ` · ${issueCount} need review` : ''}${progress.state === 'COMPLETED' ? ' · Finished' : ''}`}
           </p>}
         </div>
+        {progress && <button type="button" className="workspace-button-secondary" onClick={() => setRevision((value) => value + 1)}>Refresh progress</button>}
         {progress === null && <button type="button" className={buttonClass} onClick={() => setConfirming(true)}>
           <Send size={14} aria-hidden="true" /> Send results to guardians
         </button>}

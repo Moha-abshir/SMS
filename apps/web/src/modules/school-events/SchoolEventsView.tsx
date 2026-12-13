@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
 import { CalendarDays, Clock, MapPin, Plus } from 'lucide-react';
 import { schoolEventTypes, type SchoolEvent, type SchoolEventType } from '@school/shared/types';
@@ -37,7 +38,8 @@ function SelectedEvent({ event }: { event: SchoolEvent }) {
 
 export function SchoolEventsView() {
   const events = useApiResource<SchoolEvent[]>('/api/school-events', Array.isArray);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('eventId'));
   const [draft, setDraft] = useState(emptyEvent);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);

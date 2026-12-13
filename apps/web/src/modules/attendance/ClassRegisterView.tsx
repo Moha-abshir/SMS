@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -48,16 +49,19 @@ export const ClassRegisterView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Fixed today's date in Africa/Nairobi timezone (locked, cannot be edited)
+  // A missed-register notification can open its original school date.
   const todayDateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
-  const todayDisplayStr = new Date().toLocaleDateString('en-KE', {
+  const [searchParams] = useSearchParams();
+  const requestedDate = searchParams.get('date');
+  const selectedDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
+    requestedDate <= todayDateStr && Number.isFinite(Date.parse(requestedDate)) ? requestedDate : todayDateStr;
+  const todayDisplayStr = new Date(selectedDate + 'T12:00:00+03:00').toLocaleDateString('en-KE', {
     weekday: 'short',
     day: '2-digit',
     month: 'short',
     year: 'numeric',
     timeZone: 'Africa/Nairobi',
   });
-  const selectedDate = todayDateStr;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE'>('ALL');

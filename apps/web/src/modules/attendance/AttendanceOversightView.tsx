@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { WorkspaceStats } from '../../components/WorkspaceStats';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -92,10 +93,14 @@ const parseDdMmYyToIso = (val: string): string | null => {
 
 export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = ({ canNotifyParents }) => {
   const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
+  const [searchParams] = useSearchParams();
+  const linkedDate = searchParams.get('date');
+  const initialDate = linkedDate && /^\d{4}-\d{2}-\d{2}$/.test(linkedDate) && linkedDate <= todayIso &&
+    Number.isFinite(Date.parse(linkedDate)) ? linkedDate : todayIso;
   const [initialLoading, setInitialLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
-  const [targetDate, setTargetDate] = useState(todayIso);
-  const [dateInputValue, setDateInputValue] = useState(formatToDdMmYy(todayIso));
+  const [targetDate, setTargetDate] = useState(initialDate);
+  const [dateInputValue, setDateInputValue] = useState(formatToDdMmYy(initialDate));
   const datePickerRef = useRef<HTMLInputElement>(null);
 
   const [activeTab, setActiveTab] = useState<'registers' | 'absentees'>('registers');

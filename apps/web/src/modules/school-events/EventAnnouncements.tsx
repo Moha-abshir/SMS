@@ -24,14 +24,22 @@ export function EventAnnouncements({ eventId, newNoticeId }: { eventId: string; 
   const [feedback, setFeedback] = useState<{ message: string; failed?: boolean } | null>(null);
   const noticeId = selectedNotice ?? newNoticeId ?? notices.data?.[0]?.id;
   const messages = useApiResource<Message[]>(noticeId ? `/api/school-events/notices/${noticeId}/messages` : null, Array.isArray);
-  const pending = Boolean(notices.data?.some((notice) => notice.pending) || messages.data?.some((message) => ['PENDING', 'SENDING'].includes(message.state)));
   const refreshNotices = notices.refresh;
   const refreshMessages = messages.refresh;
   useEffect(() => {
-    if (!pending) return;
-    const timer = setTimeout(() => { refreshNotices(); refreshMessages(); }, 5000);
-    return () => clearTimeout(timer);
-  }, [pending, refreshNotices, refreshMessages]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const handleProgress = (event: Event) => {
+      const target = (event as CustomEvent<string | null>).detail;
+      if (target && target !== eventId) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { refreshNotices(); refreshMessages(); }, 300);
+    };
+    window.addEventListener('staff-sms-progress', handleProgress);
+    return () => {
+      window.removeEventListener('staff-sms-progress', handleProgress);
+      if (timer) clearTimeout(timer);
+    };
+  }, [eventId, refreshNotices, refreshMessages]);
   useEffect(() => {
     if (!newNoticeId) return;
     setSelectedNotice(undefined);

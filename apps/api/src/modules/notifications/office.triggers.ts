@@ -19,13 +19,13 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
           PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':approved', 'admissions',
             'Admission approved', format('The Head Teacher approved your application for %s.', cohort), '/admissions?tab=submissions');
         END IF;
-        PERFORM notify_staff(notification_class_teachers(NEW.class_id, current_date), changed_key || ':arrival',
+        PERFORM notify_staff(notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date), changed_key || ':arrival',
           'admissions', 'Learner added to your class', format('A learner has joined the %s roster.', cohort), '/my-learners');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status = 'EXPELLED' THEN
         PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':declined', 'admissions',
           'Admission declined', format('The application for %s was declined. Open My Submissions for details.', cohort), '/admissions?tab=submissions');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'ACTIVE' AND NEW.status IN ('EXPELLED','TRANSFERRED') THEN
-        PERFORM notify_staff(notification_class_teachers(NEW.class_id, current_date), changed_key || ':departure',
+        PERFORM notify_staff(notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date), changed_key || ':departure',
           'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/my-learners');
         PERFORM notify_staff(notification_role_users('SECRETARY'), changed_key || ':office-departure',
           'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/admissions');

@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { db } from '../../config/db.js';
 import { inventoryItems, inventoryCheckouts, users, eq, isNull, desc, and, or, ilike, count } from '@school/shared';
 
@@ -150,79 +151,68 @@ export class InventoryService {
     });
   }
 
-  static async checkoutItem(data: {
-    itemId: string;
-    checkedOutTo: string;
-    quantity: number;
-    checkoutDate: string;
-    expectedReturnDate?: string;
-    notes?: string;
-  }, checkedOutById: string) {
-    const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, data.itemId));
-    if (!item) throw new Error('Inventory item not found');
-    if (item.availableQuantity < data.quantity) {
-      throw new Error(`Insufficient available quantity. Only ${item.availableQuantity} items available.`);
-    }
+  static async checkoutItem(raw: unknown, checkedOutById: string) {
+    const data = z.object({
+      itemId: z.uuid(),
+      recipientId: z.uuid().optional(),
+      checkedOutTo: z.string().trim().min(1).max(150).optional(),
+      quantity: z.number().int().positive(),
+      checkoutDate: z.iso.date().optional(),
+      expectedReturnDate: z.union([z.iso.date(), z.literal('')]).optional(),
+      notes: z.string().optional(),
+    }).parse(raw);
 
-    // 1. Create checkout record
-    const [checkout] = await db
-      .insert(inventoryCheckouts)
-      .values({
-        itemId: data.itemId,
-        checkedOutTo: data.checkedOutTo,
-        quantity: data.quantity,
-        checkoutDate: data.checkoutDate || new Date().toISOString().split('T')[0],
-        expectedReturnDate: data.expectedReturnDate,
-        status: 'CHECKED_OUT',
-        notes: data.notes,
-        checkedOutById,
-      })
-      .returning();
+    return db.transaction(async (tx) => {
+      const [item] = await tx.select().from(inventoryItems)
+        .where(and(eq(inventoryItems.id, data.itemId), isNull(inventoryItems.deletedAt))).for('update');
+      if (!item) throw new Error('Inventory item not found');
+      if (item.availableQuantity < data.quantity) {
+        throw new Error(`Insufficient available quantity. Only ${item.availableQuantity} items available.`);
+      }
+      let checkedOutTo = data.checkedOutTo;
+      if (data.recipientId) {
+        const [staff] = await tx.select({ firstName: users.firstName, lastName: users.lastName }).from(users)
+          .where(and(eq(users.id, data.recipientId), eq(users.isActive, true), isNull(users.deletedAt)));
+        if (!staff) throw new Error('Select an active staff member.');
+        checkedOutTo = `${staff.firstName} ${staff.lastName}`;
+      }
+      if (!checkedOutTo) throw new Error('Select a checkout recipient.');
 
-    // 2. Decrement available quantity
-    await db
-      .update(inventoryItems)
-      .set({
-        availableQuantity: item.availableQuantity - data.quantity,
-        updatedAt: new Date(),
-      })
-      .where(eq(inventoryItems.id, data.itemId));
+      const checkoutDate = data.checkoutDate || new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Nairobi' }).format(new Date());
+      if (data.expectedReturnDate && data.expectedReturnDate < checkoutDate) {
+        throw new Error('The return date cannot be before the checkout date.');
+      }
+      const [checkout] = await tx.insert(inventoryCheckouts).values({
+        itemId: data.itemId, checkedOutTo, recipientId: data.recipientId, quantity: data.quantity,
+        checkoutDate, expectedReturnDate: data.expectedReturnDate || null,
+        status: 'CHECKED_OUT', notes: data.notes, checkedOutById,
+      }).returning();
 
-    return checkout;
+      await tx.update(inventoryItems).set({
+        availableQuantity: item.availableQuantity - data.quantity, updatedAt: new Date(),
+      }).where(eq(inventoryItems.id, data.itemId));
+      return checkout;
+    });
   }
 
   static async returnItem(checkoutId: string) {
-    const [checkout] = await db
-      .select()
-      .from(inventoryCheckouts)
-      .where(eq(inventoryCheckouts.id, checkoutId));
-
-    if (!checkout) throw new Error('Checkout record not found');
-    if (checkout.status === 'RETURNED') throw new Error('Item is already returned');
-
-    // 1. Update checkout record to RETURNED
-    const [updatedCheckout] = await db
-      .update(inventoryCheckouts)
-      .set({
+    return db.transaction(async (tx) => {
+      const [checkout] = await tx.select().from(inventoryCheckouts)
+        .where(and(eq(inventoryCheckouts.id, checkoutId), isNull(inventoryCheckouts.deletedAt))).for('update');
+      if (!checkout) throw new Error('Checkout record not found');
+      if (checkout.status === 'RETURNED') throw new Error('Item is already returned');
+      const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, checkout.itemId)).for('update');
+      const [updated] = await tx.update(inventoryCheckouts).set({
         status: 'RETURNED',
-        actualReturnDate: new Date().toISOString().split('T')[0],
+        actualReturnDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Nairobi' }).format(new Date()),
         updatedAt: new Date(),
-      })
-      .where(eq(inventoryCheckouts.id, checkoutId))
-      .returning();
-
-    // 2. Increment item available quantity
-    const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, checkout.itemId));
-    if (item) {
-      await db
-        .update(inventoryItems)
-        .set({
-          availableQuantity: Math.min(item.totalQuantity, item.availableQuantity + checkout.quantity),
-          updatedAt: new Date(),
-        })
-        .where(eq(inventoryItems.id, checkout.itemId));
-    }
-
-    return updatedCheckout;
+      }).where(eq(inventoryCheckouts.id, checkoutId)).returning();
+      if (item) {
+        await tx.update(inventoryItems).set({
+          availableQuantity: Math.min(item.availableQuantity + checkout.quantity, item.totalQuantity), updatedAt: new Date(),
+        }).where(eq(inventoryItems.id, item.id));
+      }
+      return updated;
+    });
   }
 }

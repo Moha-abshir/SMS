@@ -1,7 +1,7 @@
+import { createNotificationWorker } from '../notifications/notificationWorker.js';
 import { and, eq, isNull, schoolEventMessages as messages, schoolEventNotices as notices, schoolEvents, sql } from '@school/shared';
 import { db } from '../../config/db.js';
 import { HostPinnacleService } from '../../services/hostpinnacle.service.js';
-import { logServerError } from '../../utils/publicError.js';
 import { eventContacts } from './schoolEventContacts.js';
 import { eventSmsConfigured } from './schoolEvents.service.js';
 
@@ -54,16 +54,12 @@ export async function processSchoolEventSms() {
   return true;
 }
 
-export function startSchoolEventSmsWorker() {
-  async function tick() {
-    let active = false;
-    try {
-      active = await processSchoolEventSms();
-    } catch (error) {
-      logServerError('School event SMS worker failed', error);
-    } finally {
-      setTimeout(() => void tick(), active ? 1000 : 5000).unref();
-    }
-  }
-  setTimeout(() => void tick(), 1000).unref();
-}
+export const wakeSchoolEventSmsWorker = createNotificationWorker(
+  processSchoolEventSms,
+  async () => {
+    if (!eventSmsConfigured()) return null;
+    const [lease] = await db.execute<{ due: Date | null }>(sql`SELECT min(lease_until) AS due FROM school_event_messages WHERE state='SENDING'`);
+    return lease?.due ?? null;
+  },
+  'School event SMS worker failed',
+);
