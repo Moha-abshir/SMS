@@ -162,7 +162,6 @@ function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; on
                 <th scope="col" className="px-3 py-2.5">Method</th>
                 <th scope="col" className="px-3 py-2.5">Term</th>
                 <th scope="col" className="px-3 py-2.5 text-right">Amount</th>
-                <th scope="col" className="px-3 py-2.5">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -173,13 +172,6 @@ function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; on
                   <td className="whitespace-nowrap px-3 py-3">{historyMethods[payment.paymentMethod] ?? payment.paymentMethod}</td>
                   <td className="whitespace-nowrap px-3 py-3">{payment.academicYear} · Term {payment.termNumber}</td>
                   <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{formatMoney(payment.amountPaid)}</td>
-                  <td className="px-3 py-3">
-                    <span className={`rounded-md px-2 py-1 text-xs font-medium ${payment.isReversed
-                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
-                      : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'}`}>
-                      {payment.isReversed ? 'Reversed' : 'Posted'}
-                    </span>
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -323,7 +315,7 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
         {entries.data.slice(0, pageSize).map((row) => <li key={row.id} className="space-y-2 py-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className="text-sm font-semibold">{row.learnerName} · {row.className}</h3>
-            <span className="rounded bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{row.receiptReversed ? 'Receipt reversed or archived' : statusLabel[row.status]}</span>
+            <span className="rounded bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{row.receiptReversed ? 'Receipt inactive' : statusLabel[row.status]}</span>
           </div>
           <p className="text-sm"><strong>{formatMoney(row.amount)}</strong> · {methodLabel[row.paymentMethod]} · {displayDate(row.paymentDate)}</p>
           <p className="text-xs text-slate-600 dark:text-slate-400">{row.termYear} · Term {row.termNumber}{review ? ` · Submitted by ${row.submittedByName}` : ''}</p>

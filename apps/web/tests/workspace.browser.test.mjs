@@ -4800,9 +4800,7 @@ test('fee intake shows learner payment history and tracks new submissions separa
     if (path.endsWith('/balance')) data = balance;
     if (path.endsWith('/payments')) data = [
       { id: 'posted-1', receiptNumber: 'RCT-123', amountPaid: '1500.00', paymentMethod: 'BANK_DEPOSIT',
-        paymentDate: '2026-03-05', academicYear: 2026, termNumber: 1, isReversed: false },
-      { id: 'reversed-1', receiptNumber: 'RCT-122', amountPaid: '300.00', paymentMethod: 'CASH',
-        paymentDate: '2026-03-04', academicYear: 2026, termNumber: 1, isReversed: true },
+        paymentDate: '2026-03-05', academicYear: 2026, termNumber: 1 },
     ];
     if (path.endsWith('/submissions')) {
       submitted = route.request().postDataJSON();
@@ -4820,8 +4818,8 @@ test('fee intake shows learner payment history and tracks new submissions separa
     await page.getByRole('button', { name: /Aisha Intake · Grade 7/ }).click();
     await page.getByText('Outstanding balance', { exact: true }).waitFor();
     const history = page.getByRole('region', { name: 'Scrollable payment history' });
-    await history.getByRole('row', { name: /RCT-123.*Bank deposit.*Posted/ }).waitFor();
-    await history.getByRole('row', { name: /RCT-122.*Cash.*Reversed/ }).waitFor();
+    await history.getByRole('row', { name: /RCT-123.*Bank deposit/ }).waitFor();
+    assert.equal(await history.getByRole('columnheader', { name: 'Status' }).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.getByRole('button', { name: 'Submit payment details', exact: true }).click();
     await page.getByLabel('Amount (KES)').fill('1250');

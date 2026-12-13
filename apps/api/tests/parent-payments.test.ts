@@ -876,7 +876,6 @@ test(
           assert.equal(beforeIntake.body.data.length, 1);
           assert.equal(beforeIntake.body.data[0].receiptNumber, directlyPosted.receipts[0].receiptNumber);
           assert.equal(beforeIntake.body.data[0].amountPaid, "200.00");
-          assert.equal(beforeIntake.body.data[0].isReversed, false);
           assert.equal("paidBy" in beforeIntake.body.data[0], false);
           assert.equal("mpesaRefCode" in beforeIntake.body.data[0], false);
           const balanceBeforeIntake = await call(officeToken, balancePath);
@@ -932,7 +931,7 @@ test(
           const receipts = await db.select().from(s.feePayments).where(s.eq(s.feePayments.studentId, learner.id));
           assert.equal(receipts.length, 2);
           await db.update(s.feePayments).set({ isReversed: true }).where(s.eq(s.feePayments.id, String(directlyPosted.receipts[0].id)));
-          assert.equal((await call(officeToken, paymentsPath)).body.data[0].isReversed, true);
+          assert.deepEqual((await call(officeToken, paymentsPath)).body.data, [payments.body.data[1]]);
         } finally {
           await new Promise<void>((resolve) => server.close(() => resolve()));
         }

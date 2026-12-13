@@ -27,7 +27,6 @@ export interface LearnerPaymentHistoryEntry {
   paymentDate: string;
   academicYear: number;
   termNumber: number;
-  isReversed: boolean;
 }
 
 export interface FeeIntakeEntry {
