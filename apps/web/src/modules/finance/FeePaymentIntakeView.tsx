@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
-import { ClipboardCheck, Search, Wallet } from 'lucide-react';
-import type { FeeIntakeBalance, FeeIntakeEntry, FeeIntakeLearner, FeeIntakeStatus, IntakePaymentMethod } from '@school/shared/types';
+import { ChevronRight, ClipboardCheck, History, Plus, Search, Wallet } from 'lucide-react';
+import type { FeeIntakeBalance, FeeIntakeEntry, FeeIntakeLearner, FeeIntakeStatus, IntakePaymentMethod, LearnerPaymentHistoryEntry } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -17,16 +17,16 @@ const displayDate = (date: string) => dateFormat.format(new Date(date));
 const methodLabel = { CASH: 'Cash', MANUAL_MPESA: 'M-Pesa' };
 const statusLabel = { PENDING: 'Awaiting bursar review', POSTED: 'Posted', DECLINED: 'Declined' };
 
-function BalanceDetails({ balance }: { balance: FeeIntakeBalance }) {
+function BalanceDetails({ balance, prominent = false }: { balance: FeeIntakeBalance; prominent?: boolean }) {
   if (!balance.recordsConsistent) {
     return <p className="text-sm text-amber-700 dark:text-amber-300">This account needs reconciliation. Ask the bursar to confirm the balance.</p>;
   }
   return (
     <div className="space-y-2">
-      <dl className="grid gap-2 text-sm sm:grid-cols-3">
-        <div><dt className="text-xs text-slate-600 dark:text-slate-400">Outstanding balance</dt><dd className="font-semibold">{balance.balanceComplete ? formatMoney(balance.outstanding) : 'Unavailable'}</dd></div>
-        <div><dt className="text-xs text-slate-600 dark:text-slate-400">Previous balance</dt><dd className="font-semibold">{formatMoney(balance.previousBalance)}</dd></div>
-        <div><dt className="text-xs text-slate-600 dark:text-slate-400">Current term balance</dt><dd className="font-semibold">{balance.balanceComplete ? formatMoney(balance.currentBalance) : 'Unavailable'}</dd></div>
+      <dl className={prominent ? "grid gap-2 sm:grid-cols-3 [&>div]:rounded-lg [&>div]:border [&>div]:border-slate-200 [&>div]:bg-slate-50 [&>div]:p-3 dark:[&>div]:border-slate-800 dark:[&>div]:bg-slate-950/35" : "grid gap-2 text-sm sm:grid-cols-3"}>
+        <div><dt className="text-xs text-slate-600 dark:text-slate-400">Outstanding balance</dt><dd className={prominent ? "mt-1 text-xl font-semibold tabular-nums text-sky-700 dark:text-sky-300" : "font-semibold"}>{balance.balanceComplete ? formatMoney(balance.outstanding) : 'Unavailable'}</dd></div>
+        <div><dt className="text-xs text-slate-600 dark:text-slate-400">Previous balance</dt><dd className={prominent ? "mt-1 text-xl font-semibold tabular-nums" : "font-semibold"}>{formatMoney(balance.previousBalance)}</dd></div>
+        <div><dt className="text-xs text-slate-600 dark:text-slate-400">Current term balance</dt><dd className={prominent ? "mt-1 text-xl font-semibold tabular-nums" : "font-semibold"}>{balance.balanceComplete ? formatMoney(balance.currentBalance) : 'Unavailable'}</dd></div>
       </dl>
       <p className="text-xs text-slate-600 dark:text-slate-400">{balance.term.year} · Term {balance.term.termNumber}</p>
       {!balance.balanceComplete && <p className="text-xs text-amber-700 dark:text-amber-300">The school has yet to configure current fees for this learner.</p>}
@@ -34,26 +34,44 @@ function BalanceDetails({ balance }: { balance: FeeIntakeBalance }) {
   );
 }
 
+const officeSections = [
+  { id: 'account', label: 'Learner Account', icon: Wallet },
+  { id: 'submissions', label: 'My Submissions', icon: ClipboardCheck },
+] as const;
+
 export function FeePaymentIntakeView() {
+  const [section, setSection] = useState<(typeof officeSections)[number]['id']>('account');
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [learner, setLearner] = useState<FeeIntakeLearner | null>(null);
-  const [historyVersion, setHistoryVersion] = useState(0);
+  const [showIntake, setShowIntake] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const learners = useApiResource<FeeIntakeLearner[]>(search ? `/api/fee-intake/learners?q=${encodeURIComponent(search)}` : null, Array.isArray);
   const balance = useApiResource<FeeIntakeBalance>(learner ? `/api/fee-intake/learners/${learner.id}/balance` : null);
 
   return (
     <div className="workspace-page">
-      <WorkspaceHeader icon={Wallet} title="Fee Enquiries & Payment Intake" description="Look up a learner’s fees and submit payment details for bursar review." />
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <section aria-label="Fee enquiry" className="workspace-panel min-w-0 space-y-4">
+      <WorkspaceHeader icon={Wallet} title="Fee Enquiries & Payment Intake" description="Check learner balances and payment history, or submit a payment for bursar review." />
+      <nav aria-label="Fee intake sections" className="flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-950/35">
+        {officeSections.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-pressed={section === id}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 aria-pressed:bg-sky-100 aria-pressed:text-sky-800 dark:text-slate-300 dark:hover:bg-slate-800 dark:aria-pressed:bg-sky-950 dark:aria-pressed:text-sky-300"
+            onClick={() => setSection(id)}>
+            <Icon size={16} aria-hidden="true" /> {label}
+          </button>
+        ))}
+      </nav>
+
+      {section === 'submissions' ? <IntakeHistory mode="office" /> : <>
+        <section aria-label="Learner lookup" className="workspace-panel space-y-3">
           <form onSubmit={(event) => {
             event.preventDefault();
+            if (query.trim().length < 2) return;
             if (query.trim() === search) learners.refresh();
             else setSearch(query.trim());
           }} className="space-y-1.5">
             <label htmlFor="fee-intake-search" className="block text-sm font-semibold">Find a learner</label>
-            <div className="flex gap-2">
+            <div className="flex max-w-xl gap-2">
               <input className="workspace-input min-w-0 flex-1" type="search" id="fee-intake-search" value={query}
                 onChange={(event) => { setQuery(event.target.value); setSearch(''); }} placeholder="Name, admission or assessment number" maxLength={100} />
               <button type="submit" className="workspace-button-secondary" disabled={query.trim().length < 2}><Search size={16} aria-hidden="true" /> Search</button>
@@ -62,44 +80,138 @@ export function FeePaymentIntakeView() {
           {learners.loading && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Searching…</p>}
           {learners.error && <RequestError message={learners.error} onRetry={learners.refresh} />}
           {learners.data?.length === 0 && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">No matching learners found.</p>}
-          {!!learners.data?.length && <ul className="max-h-60 divide-y divide-slate-200 overflow-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800" aria-label="Matching learners">
+          {!!learners.data?.length && <ul className="max-h-56 max-w-xl divide-y divide-slate-200 overflow-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800" aria-label="Matching learners">
             {learners.data.map((item) => <li key={item.id}>
-              <button type="button" className="block w-full px-3 py-2.5 text-left text-sm hover:bg-sky-50 aria-pressed:bg-sky-100 dark:hover:bg-slate-800 dark:aria-pressed:bg-sky-950"
-                aria-pressed={learner?.id === item.id} onClick={() => setLearner(item)}>
-                <span className="block font-semibold">{item.learnerName} · {item.className}</span>
-                {item.assessmentNumber && <span className="block text-xs text-slate-600 dark:text-slate-400">{item.assessmentNumber}</span>}
+              <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-sky-50 dark:hover:bg-slate-800"
+                onClick={() => {
+                  setLearner(item);
+                  setSearch('');
+                  setQuery('');
+                  setSubmitted(false);
+                }}>
+                <span>
+                  <span className="block font-semibold">{item.learnerName} · {item.className}</span>
+                  {item.assessmentNumber && <span className="block text-xs text-slate-600 dark:text-slate-400">{item.assessmentNumber}</span>}
+                </span>
+                <ChevronRight size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
               </button>
             </li>)}
           </ul>}
-          {balance.loading && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading fees…</p>}
-          {balance.error && <RequestError message={balance.error} onRetry={balance.refresh} />}
-          {balance.data && <div className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800">
-            <h2 className="font-semibold">{balance.data.learner.learnerName} · {balance.data.learner.className}</h2>
-            <BalanceDetails balance={balance.data} />
-            <IntakeForm key={balance.data.learner.id + balance.data.term.id} balance={balance.data} onSubmitted={() => setHistoryVersion((v) => v + 1)} />
-          </div>}
         </section>
-        <IntakeHistory key={historyVersion} mode="office" />
-      </div>
+
+        {learner && <>
+          <section className="workspace-panel space-y-4" aria-labelledby="fee-account-heading">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 id="fee-account-heading" className="text-lg font-semibold">{learner.learnerName}</h2>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                  {learner.className}{learner.assessmentNumber && ` · Assessment no. ${learner.assessmentNumber}`}
+                </p>
+              </div>
+              <button type="button" className="workspace-button-primary" disabled={!balance.data} onClick={() => setShowIntake(true)}>
+                <Plus size={16} aria-hidden="true" /> Submit payment details
+              </button>
+            </div>
+            {submitted && <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/45 dark:text-emerald-300">
+              Submitted to the bursar for verification. <button type="button" className="font-semibold underline underline-offset-2" onClick={() => setSection('submissions')}>View my submissions</button>
+            </p>}
+            {balance.loading && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading fees…</p>}
+            {balance.error && <RequestError message={balance.error} onRetry={balance.refresh} />}
+            {balance.data && <BalanceDetails balance={balance.data} prominent />}
+          </section>
+          <LearnerPaymentHistory key={learner.id} studentId={learner.id} onRefresh={balance.refresh} />
+          {showIntake && balance.data && <IntakeForm balance={balance.data} onClose={() => setShowIntake(false)} onSubmitted={() => {
+            setShowIntake(false);
+            setSubmitted(true);
+          }} />}
+        </>}
+      </>}
     </div>
   );
 }
 
-function IntakeForm({ balance, onSubmitted }: { balance: FeeIntakeBalance; onSubmitted: () => void }) {
+const historyMethods: Record<string, string> = {
+  ...methodLabel, MPESA_STK_PUSH: 'M-Pesa', BANK_DEPOSIT: 'Bank deposit', CHEQUE: 'Cheque', OTHER: 'Other',
+};
+
+function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; onRefresh: () => void }) {
+  const [page, setPage] = useState(0);
+  const history = useApiResource<LearnerPaymentHistoryEntry[]>(`/api/fee-intake/learners/${studentId}/payments?offset=${page * pageSize}`, Array.isArray);
+
+  return (
+    <section className="workspace-panel min-w-0 space-y-3" aria-labelledby="fee-history-heading" aria-busy={history.loading}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <History size={17} className="text-sky-600 dark:text-sky-400" aria-hidden="true" />
+          <h2 id="fee-history-heading" className="font-semibold">Payment History</h2>
+        </div>
+        <button type="button" className="workspace-button-secondary" onClick={() => { history.refresh(); onRefresh(); }}>Refresh account</button>
+      </div>
+      {history.loading && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading payments…</p>}
+      {history.error && <RequestError message={history.error} onRetry={history.refresh} />}
+      {history.data?.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
+        {page === 0 ? 'No payments have been recorded for this learner.' : 'No payments on this page.'}
+      </p>}
+      {!!history.data?.length && (
+        <div className="workspace-table-scroll overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800" role="region" aria-label="Scrollable payment history" tabIndex={0}>
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+              <tr>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5">Payment date</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5">Receipt no.</th>
+                <th scope="col" className="px-3 py-2.5">Method</th>
+                <th scope="col" className="px-3 py-2.5">Term</th>
+                <th scope="col" className="px-3 py-2.5 text-right">Amount</th>
+                <th scope="col" className="px-3 py-2.5">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {history.data.slice(0, pageSize).map((payment) => (
+                <tr key={payment.id} className="border-t border-slate-200 dark:border-slate-800">
+                  <td className="whitespace-nowrap px-3 py-3">{displayDate(payment.paymentDate)}</td>
+                  <td className="whitespace-nowrap px-3 py-3 font-medium">{payment.receiptNumber}</td>
+                  <td className="whitespace-nowrap px-3 py-3">{historyMethods[payment.paymentMethod] ?? payment.paymentMethod}</td>
+                  <td className="whitespace-nowrap px-3 py-3">{payment.academicYear} · Term {payment.termNumber}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{formatMoney(payment.amountPaid)}</td>
+                  <td className="px-3 py-3">
+                    <span className={`rounded-md px-2 py-1 text-xs font-medium ${payment.isReversed
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                      : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'}`}>
+                      {payment.isReversed ? 'Reversed' : 'Posted'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {(page > 0 || (history.data?.length ?? 0) > pageSize) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" className="workspace-button-secondary" disabled={page === 0 || history.loading} onClick={() => setPage(page - 1)}>Previous</button>
+          <span className="px-1 text-xs text-slate-600 dark:text-slate-400">Page {page + 1}</span>
+          <button type="button" className="workspace-button-secondary" disabled={(history.data?.length ?? 0) <= pageSize} onClick={() => setPage(page + 1)}>Next</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalance; onClose: () => void; onSubmitted: () => void }) {
   const [method, setMethod] = useState<IntakePaymentMethod>('MANUAL_MPESA');
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(schoolDate);
   const [reference, setReference] = useState('');
   const [proof, setProof] = useState('');
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [error, setError] = useState('');
   const request = useRef<{ key: string; id: string } | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
     setSaving(true);
-    setNotice(null);
+    setError('');
     const payload = {
       studentId: balance.learner.id, termId: balance.term.id, amount: amount.trim(), paymentDate: date,
       paymentMethod: method, reference: reference.trim(), proofDetails: proof.trim(),
@@ -108,47 +220,47 @@ function IntakeForm({ balance, onSubmitted }: { balance: FeeIntakeBalance; onSub
     try {
       if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() };
       await apiClient.post('/api/fee-intake/submissions', { ...payload, requestId: request.current.id });
-      setNotice({ text: 'Submitted to the bursar for verification.' });
-      setAmount('');
-      setReference('');
-      setProof('');
-      request.current = null;
       onSubmitted();
     } catch (error: any) {
-      setNotice({ text: error.response?.data?.message || 'Could not confirm submission. Check your history before trying again.', error: true });
+      setError(error.response?.data?.message || 'Could not confirm submission. Check your submissions before trying again.');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-      <h3 className="text-sm font-semibold">Submit payment details</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 text-xs font-semibold"><span>Payment method</span>
-          <select value={method} onChange={(event) => { setMethod(event.target.value as IntakePaymentMethod); setReference(''); }} className="workspace-input w-full" disabled={saving}>
-            <option value="MANUAL_MPESA">M-Pesa</option><option value="CASH">Cash</option>
-          </select>
+    <Modal isOpen title="Submit payment details" maxWidth="max-w-lg" onClose={() => { if (!saving) onClose(); }}>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm font-medium">{balance.learner.learnerName} · {balance.learner.className}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-xs font-semibold"><span>Payment method</span>
+            <select value={method} onChange={(event) => { setMethod(event.target.value as IntakePaymentMethod); setReference(''); }} className="workspace-input w-full" disabled={saving}>
+              <option value="MANUAL_MPESA">M-Pesa</option><option value="CASH">Cash</option>
+            </select>
+          </label>
+          <label className="space-y-1 text-xs font-semibold"><span>Amount (KES)</span>
+            <input className="workspace-input w-full" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" maxLength={11} required disabled={saving} />
+          </label>
+          <label className="space-y-1 text-xs font-semibold"><span>Payment date</span>
+            <input className="workspace-input w-full" type="date" max={schoolDate()} value={date} onChange={(event) => setDate(event.target.value)} required disabled={saving} />
+          </label>
+          <label className="space-y-1 text-xs font-semibold"><span>{method === 'MANUAL_MPESA' ? 'M-Pesa reference' : 'Cash handover reference'}</span>
+            <input className="workspace-input w-full" value={reference} onChange={(event) => setReference(event.target.value)} maxLength={50} required={method === 'MANUAL_MPESA'} disabled={saving} />
+          </label>
+        </div>
+        <label className="block space-y-1 text-xs font-semibold"><span>Proof details</span>
+          <textarea className="workspace-input w-full" rows={2} value={proof} onChange={(event) => setProof(event.target.value)}
+            placeholder={method === 'CASH' ? 'Describe the cash handover or provide its receipt reference.' : 'Add any details the bursar needs to verify the reference.'} maxLength={1000} disabled={saving} />
         </label>
-        <label className="space-y-1 text-xs font-semibold"><span>Amount (KES)</span>
-          <input className="workspace-input w-full" value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" maxLength={11} required disabled={saving} />
-        </label>
-        <label className="space-y-1 text-xs font-semibold"><span>Payment date</span>
-          <input className="workspace-input w-full" type="date" max={schoolDate()} value={date} onChange={(event) => setDate(event.target.value)} required disabled={saving} />
-        </label>
-        <label className="space-y-1 text-xs font-semibold"><span>{method === 'MANUAL_MPESA' ? 'M-Pesa reference' : 'Cash handover reference'}</span>
-          <input className="workspace-input w-full" value={reference} onChange={(event) => setReference(event.target.value)} maxLength={50} required={method === 'MANUAL_MPESA'} disabled={saving} />
-        </label>
-      </div>
-      <label className="block space-y-1 text-xs font-semibold"><span>Proof details</span>
-        <textarea className="workspace-input w-full" rows={2} value={proof} onChange={(event) => setProof(event.target.value)}
-          placeholder={method === 'CASH' ? 'Describe the cash handover or provide its receipt reference.' : 'Add any details the bursar needs to verify the reference.'} maxLength={1000} disabled={saving} />
-      </label>
-      <button type="submit" className="workspace-button-primary" disabled={saving || (method === 'CASH' && !reference.trim() && !proof.trim())}>
-        {saving ? 'Submitting…' : 'Submit for bursar review'}
-      </button>
-      {notice && <p role={notice.error ? 'alert' : 'status'} className={`text-sm ${notice.error ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{notice.text}</p>}
-    </form>
+        {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="workspace-button-secondary" disabled={saving} onClick={onClose}>Cancel</button>
+          <button type="submit" className="workspace-button-primary" disabled={saving || (method === 'CASH' && !reference.trim() && !proof.trim())}>
+            {saving ? 'Submitting…' : 'Submit for bursar review'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

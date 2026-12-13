@@ -4787,8 +4787,8 @@ test('Secretary creates an event and reviews a personalized SMS for staff, paren
   }
 });
 
-test('fee intake lets the secretary look up fees and submit for review', async () => {
-  const { context, page } = await workspace('SECRETARY', 1366);
+test('fee intake shows learner payment history and tracks new submissions separately', async () => {
+  const { context, page } = await workspace('SECRETARY', 390);
   const learner = { id: 'intake-learner', learnerName: 'Aisha Intake', className: 'Grade 7', assessmentNumber: 'ASSESS-7' };
   const balance = { learner, term: { id: 'term-1', year: 2026, termNumber: 1 }, outstanding: '5000.00',
     previousBalance: '1000.00', currentBalance: '4000.00', recordsConsistent: true, balanceComplete: true };
@@ -4798,6 +4798,12 @@ test('fee intake lets the secretary look up fees and submit for review', async (
     let data = [];
     if (path.endsWith('/learners')) data = [learner];
     if (path.endsWith('/balance')) data = balance;
+    if (path.endsWith('/payments')) data = [
+      { id: 'posted-1', receiptNumber: 'RCT-123', amountPaid: '1500.00', paymentMethod: 'BANK_DEPOSIT',
+        paymentDate: '2026-03-05', academicYear: 2026, termNumber: 1, isReversed: false },
+      { id: 'reversed-1', receiptNumber: 'RCT-122', amountPaid: '300.00', paymentMethod: 'CASH',
+        paymentDate: '2026-03-04', academicYear: 2026, termNumber: 1, isReversed: true },
+    ];
     if (path.endsWith('/submissions')) {
       submitted = route.request().postDataJSON();
       data = { id: submitted.requestId, status: 'PENDING' };
@@ -4813,13 +4819,22 @@ test('fee intake lets the secretary look up fees and submit for review', async (
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await page.getByRole('button', { name: /Aisha Intake · Grade 7/ }).click();
     await page.getByText('Outstanding balance', { exact: true }).waitFor();
+    const history = page.getByRole('region', { name: 'Scrollable payment history' });
+    await history.getByRole('row', { name: /RCT-123.*Bank deposit.*Posted/ }).waitFor();
+    await history.getByRole('row', { name: /RCT-122.*Cash.*Reversed/ }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.getByRole('button', { name: 'Submit payment details', exact: true }).click();
     await page.getByLabel('Amount (KES)').fill('1250');
     await page.getByLabel('M-Pesa reference').fill('TEST123');
     await page.getByRole('button', { name: 'Submit for bursar review' }).click();
+    await page.getByRole('button', { name: 'View my submissions' }).click();
     await page.getByText('Awaiting bursar review', { exact: true }).waitFor();
     assert.equal(submitted.studentId, learner.id);
     assert.equal(submitted.reference, 'TEST123');
     assert.equal(await page.getByRole('button', { name: 'Open official receipt' }).count(), 0);
+    await page.getByRole('button', { name: 'Learner Account' }).click();
+    await history.getByRole('row', { name: /RCT-123/ }).waitFor();
+    assert.equal(await history.getByText('TEST123').count(), 0);
   } finally {
     await context.close();
   }
