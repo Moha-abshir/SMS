@@ -4791,7 +4791,9 @@ test('fee intake shows learner payment history and tracks new submissions separa
   const { context, page } = await workspace('SECRETARY', 390);
   const learner = { id: 'intake-learner', learnerName: 'Aisha Intake', className: 'Grade 7', assessmentNumber: 'ASSESS-7' };
   const balance = { learner, term: { id: 'term-1', year: 2026, termNumber: 1 }, outstanding: '5000.00',
-    previousBalance: '1000.00', currentBalance: '4000.00', recordsConsistent: true, balanceComplete: true };
+    previousBalance: '1000.00', currentBalance: '4000.00', recordsConsistent: true, balanceComplete: true,
+    openingBalance: '2000.00', expectedAmount: '4500.00', paidAmount: '1500.00', advanceForNextTerm: '0.00',
+    carryForwards: [{ id: 'approved-1', amount: '2000.00', sourceYear: 2025, sourceTerm: 3, destinationYear: 2026, destinationTerm: 1 }] };
   let submitted;
   await page.route('**/api/fee-intake/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -4800,7 +4802,8 @@ test('fee intake shows learner payment history and tracks new submissions separa
     if (path.endsWith('/balance')) data = balance;
     if (path.endsWith('/payments')) data = [
       { id: 'posted-1', receiptNumber: 'RCT-123', amountPaid: '1500.00', paymentMethod: 'BANK_DEPOSIT',
-        paymentDate: '2026-03-05', academicYear: 2026, termNumber: 1 },
+        paymentDate: '2026-03-05', academicYear: 2026, termNumber: 1,
+        allocations: [{ year: 2025, termNumber: 3, amount: '1000.00' }, { year: 2026, termNumber: 1, amount: '500.00' }] },
     ];
     if (path.endsWith('/submissions')) {
       submitted = route.request().postDataJSON();
@@ -4816,9 +4819,13 @@ test('fee intake shows learner payment history and tracks new submissions separa
     await page.getByLabel('Find a learner').fill('Aisha');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await page.getByRole('button', { name: /Aisha Intake · Grade 7/ }).click();
-    await page.getByText('Outstanding balance', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: learner.learnerName, exact: true }).waitFor();
     const history = page.getByRole('region', { name: 'Scrollable payment history' });
-    await history.getByRole('row', { name: /RCT-123.*Bank deposit/ }).waitFor();
+    await history.getByRole('row', { name: /RCT-123.*Bank deposit.*Term 3, 2025.*1,000.*Term 1, 2026.*500/ }).waitFor();
+    await page.getByRole('region', { name: 'Approved carry-forwards' }).getByText(/Term 3, 2025 to Term 1, 2026/).waitFor();
+    await page.getByText('How this balance was calculated').click();
+    await page.getByText('Opening arrears', { exact: true }).waitFor();
+    await page.getByText('Payments recorded this term', { exact: true }).waitFor();
     assert.equal(await history.getByRole('columnheader', { name: 'Status' }).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await page.getByRole('button', { name: 'Submit payment details', exact: true }).click();

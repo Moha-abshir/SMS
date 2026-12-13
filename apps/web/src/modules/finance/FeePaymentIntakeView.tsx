@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { ChevronRight, ClipboardCheck, History, Plus, Search, Wallet } from 'lucide-react';
-import type { FeeIntakeBalance, FeeIntakeEntry, FeeIntakeLearner, FeeIntakeStatus, IntakePaymentMethod, LearnerPaymentHistoryEntry } from '@school/shared/types';
+import type { FeeIntakeBalance, FeeIntakeCarryForward, FeeIntakeEntry, FeeIntakeLearner, FeeIntakeStatus, IntakePaymentMethod, LearnerPaymentHistoryEntry } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -21,6 +21,8 @@ function BalanceDetails({ balance, prominent = false }: { balance: FeeIntakeBala
   if (!balance.recordsConsistent) {
     return <p className="text-sm text-amber-700 dark:text-amber-300">This account needs reconciliation. Ask the bursar to confirm the balance.</p>;
   }
+  const openingCredit = Number(balance.openingBalance) < 0;
+  const hasAdvance = Number(balance.advanceForNextTerm) > 0;
   return (
     <div className="space-y-2">
       <dl className={prominent ? "grid gap-2 sm:grid-cols-3 [&>div]:rounded-lg [&>div]:border [&>div]:border-slate-200 [&>div]:bg-slate-50 [&>div]:p-3 dark:[&>div]:border-slate-800 dark:[&>div]:bg-slate-950/35" : "grid gap-2 text-sm sm:grid-cols-3"}>
@@ -30,6 +32,29 @@ function BalanceDetails({ balance, prominent = false }: { balance: FeeIntakeBala
       </dl>
       <p className="text-xs text-slate-600 dark:text-slate-400">{balance.term.year} · Term {balance.term.termNumber}</p>
       {!balance.balanceComplete && <p className="text-xs text-amber-700 dark:text-amber-300">The school has yet to configure current fees for this learner.</p>}
+      {prominent && balance.expectedAmount != null && (
+        <details className="rounded-lg border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
+          <summary className="cursor-pointer font-medium">How this balance was calculated</summary>
+          <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-4">
+            <div>
+              <dt className="text-slate-600 dark:text-slate-400">{openingCredit ? 'Opening credit' : 'Opening arrears'}</dt>
+              <dd className="font-semibold tabular-nums">{formatMoney(balance.openingBalance)}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-600 dark:text-slate-400">Current term fees</dt>
+              <dd className="font-semibold tabular-nums">+ {formatMoney(balance.expectedAmount)}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-600 dark:text-slate-400">Payments recorded this term</dt>
+              <dd className="font-semibold tabular-nums">− {formatMoney(balance.paidAmount)}</dd>
+            </div>
+            <div>
+              <dt className="text-slate-600 dark:text-slate-400">{hasAdvance ? 'Credit for next term' : 'Outstanding balance'}</dt>
+              <dd className="font-semibold tabular-nums">= {formatMoney(hasAdvance ? `-${balance.advanceForNextTerm}` : balance.outstanding)}</dd>
+            </div>
+          </dl>
+        </details>
+      )}
     </div>
   );
 }
@@ -119,7 +144,7 @@ export function FeePaymentIntakeView() {
             {balance.error && <RequestError message={balance.error} onRetry={balance.refresh} />}
             {balance.data && <BalanceDetails balance={balance.data} prominent />}
           </section>
-          <LearnerPaymentHistory key={learner.id} studentId={learner.id} onRefresh={balance.refresh} />
+          <LearnerPaymentHistory key={learner.id} studentId={learner.id} carryForwards={balance.data?.carryForwards ?? []} onRefresh={balance.refresh} />
           {showIntake && balance.data && <IntakeForm balance={balance.data} onClose={() => setShowIntake(false)} onSubmitted={() => {
             setShowIntake(false);
             setSubmitted(true);
@@ -134,7 +159,11 @@ const historyMethods: Record<string, string> = {
   ...methodLabel, MPESA_STK_PUSH: 'M-Pesa', BANK_DEPOSIT: 'Bank deposit', CHEQUE: 'Cheque', OTHER: 'Other',
 };
 
-function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; onRefresh: () => void }) {
+function LearnerPaymentHistory({ studentId, carryForwards, onRefresh }: {
+  studentId: string;
+  carryForwards: FeeIntakeCarryForward[];
+  onRefresh: () => void;
+}) {
   const [page, setPage] = useState(0);
   const history = useApiResource<LearnerPaymentHistoryEntry[]>(`/api/fee-intake/learners/${studentId}/payments?offset=${page * pageSize}`, Array.isArray);
 
@@ -147,6 +176,24 @@ function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; on
         </div>
         <button type="button" className="workspace-button-secondary" onClick={() => { history.refresh(); onRefresh(); }}>Refresh account</button>
       </div>
+      {carryForwards.length > 0 && (
+        <section aria-label="Approved carry-forwards" className="rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/35">
+          <h3 className="text-sm font-semibold">Approved carry-forwards</h3>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">These approvals defer fees. Any unpaid amount is already included in the balance.</p>
+          <ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-800">
+            {carryForwards.map((approval) => (
+              <li key={approval.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+                <span>Term {approval.sourceTerm}, {approval.sourceYear}
+                  {approval.destinationYear != null && approval.destinationTerm != null && (
+                    <> to Term {approval.destinationTerm}, {approval.destinationYear}</>
+                  )}
+                </span>
+                <strong className="tabular-nums">{formatMoney(approval.amount)}</strong>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {history.loading && <p role="status" className="text-sm text-slate-600 dark:text-slate-400">Loading payments…</p>}
       {history.error && <RequestError message={history.error} onRetry={history.refresh} />}
       {history.data?.length === 0 && <p className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
@@ -160,7 +207,8 @@ function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; on
                 <th scope="col" className="whitespace-nowrap px-3 py-2.5">Payment date</th>
                 <th scope="col" className="whitespace-nowrap px-3 py-2.5">Receipt no.</th>
                 <th scope="col" className="px-3 py-2.5">Method</th>
-                <th scope="col" className="px-3 py-2.5">Term</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5">Receipt term</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2.5">Applied to</th>
                 <th scope="col" className="px-3 py-2.5 text-right">Amount</th>
               </tr>
             </thead>
@@ -171,6 +219,17 @@ function LearnerPaymentHistory({ studentId, onRefresh }: { studentId: string; on
                   <td className="whitespace-nowrap px-3 py-3 font-medium">{payment.receiptNumber}</td>
                   <td className="whitespace-nowrap px-3 py-3">{historyMethods[payment.paymentMethod] ?? payment.paymentMethod}</td>
                   <td className="whitespace-nowrap px-3 py-3">{payment.academicYear} · Term {payment.termNumber}</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-600 dark:text-slate-400">
+                    {payment.allocations?.length ? (
+                      <ul className="space-y-1">
+                        {payment.allocations.map((allocation) => (
+                          <li key={`${allocation.year}-${allocation.termNumber}`}>
+                            Term {allocation.termNumber}, {allocation.year} · <span className="font-medium tabular-nums">{formatMoney(allocation.amount)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : 'Allocation unavailable'}
+                  </td>
                   <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{formatMoney(payment.amountPaid)}</td>
                 </tr>
               ))}
