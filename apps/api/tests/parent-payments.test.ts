@@ -863,11 +863,23 @@ test(
             return { code: response.status, body: await response.json() };
           }
           const balancePath = `/learners/${learner.id}/balance`;
+          const paymentsPath = `/learners/${learner.id}/payments`;
           const before = await call(officeToken, balancePath);
           assert.equal(before.code, 200, JSON.stringify(before.body));
           assert.equal(before.body.data.outstanding, "7000.00");
           assert.equal((await call(officeToken, "/learners?q=Payment%20Intake")).body.data[0].className, cls.name);
           assert.equal((await call(token(head, "HEAD_TEACHER"), balancePath)).code, 403);
+          assert.equal((await call(token(head, "HEAD_TEACHER"), paymentsPath)).code, 403);
+          const directlyPosted = await P.record(input([{ studentId: learner.id, amountPaid: "200.00" }]), bursar.id);
+          const beforeIntake = await call(officeToken, paymentsPath);
+          assert.equal(beforeIntake.code, 200, JSON.stringify(beforeIntake.body));
+          assert.equal(beforeIntake.body.data.length, 1);
+          assert.equal(beforeIntake.body.data[0].receiptNumber, directlyPosted.receipts[0].receiptNumber);
+          assert.equal(beforeIntake.body.data[0].amountPaid, "200.00");
+          assert.equal(beforeIntake.body.data[0].isReversed, false);
+          assert.equal("paidBy" in beforeIntake.body.data[0], false);
+          assert.equal("mpesaRefCode" in beforeIntake.body.data[0], false);
+          const balanceBeforeIntake = await call(officeToken, balancePath);
           const payload = {
             requestId: randomUUID(),
             studentId: learner.id,
@@ -882,7 +894,8 @@ test(
           assert.equal(submitted.body.data.status, "PENDING");
           assert.deepEqual((await call(officeToken, "/submissions", payload, "POST")).body, submitted.body);
           assert.equal((await call(officeToken, "/submissions", { ...payload, requestId: randomUUID() }, "POST")).code, 409);
-          assert.deepEqual((await call(officeToken, balancePath)).body, before.body);
+          assert.deepEqual((await call(officeToken, balancePath)).body, balanceBeforeIntake.body);
+          assert.deepEqual((await call(officeToken, paymentsPath)).body, beforeIntake.body);
           assert.deepEqual((await call(token(otherSecretary, "SECRETARY"), "/submissions/mine")).body.data, []);
           assert.equal((await call(officeToken, "/review")).code, 403);
           const reviewPath = `/review/${payload.requestId}`;
@@ -896,10 +909,17 @@ test(
           assert.equal(results[0].code, 200, JSON.stringify(results[0].body));
           assert.deepEqual(results[0], results[1]);
           assert.ok(results[0].body.data.receiptId);
-          assert.equal((await call(officeToken, balancePath)).body.data.outstanding, "4500.00");
+          assert.equal((await call(officeToken, balancePath)).body.data.outstanding, "4300.00");
           const history = await call(officeToken, "/submissions/mine");
           assert.equal(history.body.data[0].status, "POSTED");
           assert.ok(history.body.data[0].receiptNumber);
+          const payments = await call(officeToken, paymentsPath);
+          assert.deepEqual(payments.body.data.map((row: { receiptNumber: string }) => row.receiptNumber), [
+            directlyPosted.receipts[0].receiptNumber,
+            history.body.data[0].receiptNumber,
+          ]);
+          assert.deepEqual((await call(officeToken, paymentsPath + "?offset=1")).body.data, [payments.body.data[1]]);
+          assert.deepEqual((await call(officeToken, `/learners/${children[0].id}/payments`)).body.data, []);
           const cash = { ...payload, requestId: randomUUID(), amount: "5000", paymentMethod: "CASH", reference: undefined, proofDetails: "Cash handover note" };
           assert.equal((await call(officeToken, "/submissions", cash, "POST")).code, 201);
           const cashReviewPath = `/review/${cash.requestId}`;
@@ -910,7 +930,9 @@ test(
           assert.equal(declined.body.data.status, "DECLINED");
           assert.equal(declined.body.data.receiptId, null);
           const receipts = await db.select().from(s.feePayments).where(s.eq(s.feePayments.studentId, learner.id));
-          assert.equal(receipts.length, 1);
+          assert.equal(receipts.length, 2);
+          await db.update(s.feePayments).set({ isReversed: true }).where(s.eq(s.feePayments.id, String(directlyPosted.receipts[0].id)));
+          assert.equal((await call(officeToken, paymentsPath)).body.data[0].isReversed, true);
         } finally {
           await new Promise<void>((resolve) => server.close(() => resolve()));
         }

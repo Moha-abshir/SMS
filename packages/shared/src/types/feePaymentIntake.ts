@@ -19,6 +19,17 @@ export interface FeeIntakeBalance {
   recordsConsistent: boolean;
 }
 
+export interface LearnerPaymentHistoryEntry {
+  id: string;
+  receiptNumber: string;
+  amountPaid: string;
+  paymentMethod: string;
+  paymentDate: string;
+  academicYear: number;
+  termNumber: number;
+  isReversed: boolean;
+}
+
 export interface FeeIntakeEntry {
   id: string;
   studentId: string;

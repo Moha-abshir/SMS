@@ -45,6 +45,10 @@ router.get('/learners', only('SECRETARY'), respond((req) =>
   FeePaymentIntakeService.search(z.string().trim().min(2).max(100).parse(req.query.q)), 'Could not find learners.'));
 router.get('/learners/:id/balance', only('SECRETARY', 'BURSAR'), respond((req) =>
   FeePaymentIntakeService.balance(z.uuid().parse(req.params.id)), 'Could not load the learner’s balance.'));
+router.get('/learners/:id/payments', only('SECRETARY'), respond((req) => {
+  const { offset } = listQuery.parse(req.query);
+  return FeePaymentIntakeService.paymentHistory(z.uuid().parse(req.params.id), offset);
+}, 'Could not load the learner’s payment history.'));
 router.post('/submissions', only('SECRETARY'), respond((req) =>
   FeePaymentIntakeService.submit(submission.parse(req.body), req.user!.id), 'Could not confirm submission. Check your submission history or retry.', 201));
 router.get('/submissions/mine', only('SECRETARY'), respond((req) => {

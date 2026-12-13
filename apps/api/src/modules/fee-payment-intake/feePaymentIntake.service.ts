@@ -49,6 +49,20 @@ export class FeePaymentIntakeService {
     return { learner: { id, learnerName, className, assessmentNumber }, term: { id: term.id, year: term.year, termNumber: term.termNumber }, ...balances };
   }
 
+  static paymentHistory(studentId: string, offset: number) {
+    return db.execute(sql`
+      SELECT p.id, p.receipt_number AS "receiptNumber", p.amount_paid::text AS "amountPaid",
+        p.payment_method AS "paymentMethod", p.payment_date AS "paymentDate",
+        p.academic_year AS "academicYear", p.term_number AS "termNumber", p.is_reversed AS "isReversed"
+      FROM fee_payments p
+      JOIN students s ON s.id = p.student_id
+      JOIN classes c ON c.id = s.class_id
+      WHERE s.id = ${studentId}::uuid AND ${activeFeeLearner()} AND p.deleted_at IS NULL
+      ORDER BY p.payment_date DESC, p.id DESC
+      LIMIT 26 OFFSET ${offset}
+    `);
+  }
+
   static async submit(input: IntakeInput, actorId: string) {
     const amount = money(cents(input.amount));
     const reference = input.reference?.trim().toUpperCase() || null;
