@@ -58,8 +58,8 @@ export const wakeSchoolEventSmsWorker = createNotificationWorker(
   processSchoolEventSms,
   async () => {
     if (!eventSmsConfigured()) return null;
-    const [lease] = await db.execute<{ due: Date | null }>(sql`SELECT min(lease_until) AS due FROM school_event_messages WHERE state='SENDING'`);
-    return lease?.due ?? null;
+    const [lease] = await db.execute<{ due: number | null }>(sql`SELECT (extract(epoch FROM min(lease_until)) * 1000)::double precision AS due FROM school_event_messages WHERE state='SENDING'`);
+    return lease?.due == null ? null : new Date(lease.due);
   },
   'School event SMS worker failed',
 );

@@ -178,6 +178,11 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   assert.ok((await titles(deputy.id)).includes('Overdue register submitted'));
   await db.update(s.teacherLeaveRequests).set({ notes: JSON.stringify({ standingInTeacherId: cover.id, isReturned: true }) }).where(s.eq(s.teacherLeaveRequests.id, leave.id));
   assert.ok((await titles(teacher.id)).includes('Class cover ended'));
+  await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
+    VALUES (${'future-attendance-test:' + tag},'attendance-teacher',now()+interval '1 hour',${today})`;
+  const nextDeadline = await processNotificationDeadlines();
+  assert.ok(nextDeadline instanceof Date && nextDeadline.getTime() > Date.now());
+
 
   const [exam] = await db.insert(s.examinations).values({ title: 'Fixture exam', termId: term.id, status: 'DRAFT' }).returning();
   const [paper] = await db.insert(s.examSessions).values({

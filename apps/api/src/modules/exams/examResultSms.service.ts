@@ -140,9 +140,9 @@ export const wakeExamResultSmsWorker = createNotificationWorker(
   processExamResultSms,
   async () => {
     if (!configured()) return null;
-    const [lease] = await db.execute<{ due: Date | null }>(sql`SELECT lease_until AS due FROM exam_result_sms_jobs
+    const [lease] = await db.execute<{ due: number | null }>(sql`SELECT (extract(epoch FROM lease_until) * 1000)::double precision AS due FROM exam_result_sms_jobs
       WHERE state IN ('QUEUED','RUNNING') ORDER BY created_at, exam_id LIMIT 1`);
-    return lease?.due ?? null;
+    return lease?.due == null ? null : new Date(lease.due);
   },
   'Exam results SMS worker failed',
 );

@@ -48,8 +48,8 @@ export async function processNotificationDeadlines() {
       }
       await tx.execute(sql`UPDATE staff_notification_deadlines SET processed_at=now() WHERE key=${job.key}`);
     }
-    const [next] = await tx.execute<{ due: Date | null }>(sql`SELECT min(due_at) AS due FROM staff_notification_deadlines WHERE processed_at IS NULL`);
-    return next?.due ?? null;
+    const [next] = await tx.execute<{ due: number | null }>(sql`SELECT (extract(epoch FROM min(due_at)) * 1000)::double precision AS due FROM staff_notification_deadlines WHERE processed_at IS NULL`);
+    return next?.due == null ? null : new Date(next.due);
   });
 }
 
