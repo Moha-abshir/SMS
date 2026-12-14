@@ -55,7 +55,35 @@ jobs:
           NODE_ENV: production
       - name: Install browser system libraries (Ubuntu packages)
         timeout-minutes: 5
-        run: npx playwright install-deps chromium
+        run: |
+          # Playwright refreshes every configured apt source. Chromium's
+          # Ubuntu packages do not need the runner's Microsoft product feed.
+          sudo python3 - <<'PYTHON'
+          import re
+          from pathlib import Path
+
+          feed = "https://packages.microsoft.com/ubuntu/24.04/prod"
+          sources = Path("/etc/apt/sources.list.d")
+          for path in [Path("/etc/apt/sources.list"), *sources.glob("*.list")]:
+              if path.exists():
+                  original = path.read_text()
+                  filtered = "".join(
+                      line for line in original.splitlines(keepends=True)
+                      if not (re.match(r"^\s*deb(?:-src)?\s", line) and feed in line)
+                  )
+                  if filtered != original:
+                      path.write_text(filtered)
+          for path in sources.glob("*.sources"):
+              original = path.read_text()
+              stanzas = re.split(r"\n[ \t]*\n", original)
+              filtered = "\n\n".join(
+                  stanza for stanza in stanzas
+                  if not any(line.startswith("URIs:") and feed in line for line in stanza.splitlines())
+              )
+              if filtered != original:
+                  path.write_text(filtered)
+          PYTHON
+          npx playwright install-deps chromium
       - name: Download Chromium headless shell
         timeout-minutes: 3
         run: npx playwright install --only-shell chromium
