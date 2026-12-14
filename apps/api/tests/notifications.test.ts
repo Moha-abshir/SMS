@@ -17,6 +17,8 @@ import { processNotificationDeadlines } from '../src/modules/notifications/deadl
 import routes from '../src/modules/notifications/notifications.routes.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
 import { startNotificationListener } from '../src/modules/notifications/notifications.stream.js';
+import staffChatRoutes from '../src/modules/staff-chat/staffChat.routes.js';
+import { initializeStaffChatSchema } from '../src/modules/staff-chat/staffChat.schema.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
 import { SmsService } from '../src/services/sms.service.js';
 
@@ -36,6 +38,7 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   const app = express();
   app.use(express.json());
   app.use('/notifications', routes);
+  app.use('/staff-chat', staffChatRoutes);
   const server = app.listen(0, '127.0.0.1');
   const streams = new AbortController();
   let stopListener: (() => Promise<void>) | undefined;
@@ -238,4 +241,49 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   } finally {
     HostPinnacleService.send = send;
   }
+
+  await t.test('office chat delivers live messages privately and handles retries', async () => {
+    await initializeStaffChatSchema();
+    await initializeStaffChatSchema();
+    const chat = (user: typeof teacher, path: string, method = 'GET', body?: unknown) =>
+      fetch(`http://127.0.0.1:${port}/staff-chat${path}`, {
+        method, body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { authorization: `Bearer ${sign(user)}`, 'content-type': 'application/json' },
+      });
+    const staleOfficeToken = { ...teacher, roleName: 'SECRETARY' };
+    assert.equal((await chat(staleOfficeToken, '/contacts')).status, 403);
+    const contacts = (await (await chat(secretary, '/contacts')).json()).data;
+    assert.deepEqual(contacts.map((contact: { id: string }) => contact.id).sort(), [head.id, deputy.id, bursar.id].sort());
+    assert.equal((await chat(secretary, '/threads/' + teacher.id)).status, 404);
+    assert.equal((await chat(secretary, '/threads/' + secretary.id)).status, 404);
+
+    const stream = await fetch(endpoint + '/stream', {
+      headers: { authorization: `Bearer ${sign(head)}` }, signal: streams.signal,
+    });
+    const live = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      assert.match((await live.read()).value!, /event: ready/);
+      const payload = { requestId: randomUUID(), body: 'Please review the admissions queue.' };
+      const secretThread = '/threads/' + head.id;
+      const sent = await chat(secretary, secretThread, 'POST', payload);
+      assert.equal(sent.status, 200);
+      const message = (await sent.json()).data;
+      assert.match((await live.read()).value!, new RegExp(`event: staff-chat\ndata: "${secretary.id}"`));
+      const retried = (await (await chat(secretary, secretThread, 'POST', payload)).json()).data;
+      assert.equal(retried.id, message.id);
+      assert.equal((await chat(secretary, secretThread, 'POST', { ...payload, body: 'Different text' })).status, 409);
+      assert.equal((await chat(secretary, secretThread, 'POST', { requestId: randomUUID(), body: '  ' })).status, 400);
+
+      const incoming = '/threads/' + secretary.id;
+      assert.deepEqual((await (await chat(bursar, incoming)).json()).data.items, []);
+      assert.equal((await (await chat(bursar, incoming + '/read', 'PATCH', { ids: [message.id] })).json()).data.read, 0);
+      const fromHead = (await (await chat(head, incoming)).json()).data.items;
+      assert.deepEqual(fromHead.map((item: { body: string }) => item.body), [payload.body]);
+      assert.equal((await (await chat(head, '/contacts')).json()).data.find((row: { id: string }) => row.id === secretary.id).unread, 1);
+      assert.equal((await (await chat(head, incoming + '/read', 'PATCH', { ids: [message.id] })).json()).data.read, 1);
+      assert.equal((await (await chat(head, '/contacts')).json()).data.find((row: { id: string }) => row.id === secretary.id).unread, 0);
+    } finally {
+      await live.cancel();
+    }
+  });
 });
