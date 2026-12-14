@@ -5,6 +5,7 @@ import { apiClient } from '../lib/apiClient';
 export function useApiResource<T>(
   url: string | null,
   validate?: (value: unknown) => boolean,
+  retainOnRefresh = false,
 ) {
   const validator = useRef(validate);
   validator.current = validate;
@@ -19,7 +20,12 @@ export function useApiResource<T>(
   useEffect(() => {
     if (!url) return;
     const controller = new AbortController();
-    setState({ key: url, data: null, error: null, loading: true });
+    setState((previous) => ({
+      key: url,
+      data: retainOnRefresh && previous.key === url ? previous.data : null,
+      error: null,
+      loading: true,
+    }));
     apiClient
       .get(url, { signal: controller.signal })
       .then((response) => {
@@ -52,7 +58,7 @@ export function useApiResource<T>(
         });
       });
     return () => controller.abort();
-  }, [url, revision]);
+  }, [url, revision, retainOnRefresh]);
   // Effects run after render: don't display the preceding selection even for one frame.
   if (!url || state.key !== url)
     return { data: null, error: null, loading: Boolean(url), refresh };

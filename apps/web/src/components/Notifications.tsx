@@ -82,6 +82,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         if (connectedBefore) {
           invalidate();
           window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail: null }));
+          window.dispatchEvent(new CustomEvent('staff-chat', { detail: null }));
         }
         connectedBefore = true;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -95,9 +96,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
             while (end !== -1) {
               const frame = buffer.slice(0, end);
               if (frame.startsWith('event: inbox\n')) invalidate();
-              if (frame.startsWith('event: sms-progress\ndata: ')) {
-                const detail: unknown = JSON.parse(frame.slice('event: sms-progress\ndata: '.length));
-                if (detail === null || typeof detail === 'string') window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail }));
+              for (const [eventName, domEvent] of [['sms-progress', 'staff-sms-progress'], ['staff-chat', 'staff-chat']]) {
+                const prefix = `event: ${eventName}\ndata: `;
+                if (!frame.startsWith(prefix)) continue;
+                const detail: unknown = JSON.parse(frame.slice(prefix.length));
+                if (detail === null || typeof detail === 'string') window.dispatchEvent(new CustomEvent(domEvent, { detail }));
               }
               buffer = buffer.slice(end + 2);
               end = buffer.indexOf('\n\n');

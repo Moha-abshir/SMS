@@ -1,3 +1,4 @@
+import { StaffChatButton } from './StaffChat';
 import { NotificationsButton } from './Notifications';
 import { getPublicSettings } from '../lib/publicSettings';
 import React, { useState, useEffect } from 'react';
@@ -565,6 +566,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <StaffChatButton />
           <NotificationsButton />
           <ThemeToggle variant="icon" />
         </div>

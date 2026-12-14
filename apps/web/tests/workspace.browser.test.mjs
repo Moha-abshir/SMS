@@ -4928,3 +4928,62 @@ for (const width of [390, 1366]) {
     }
   });
 }
+
+for (const width of [390, 1366]) {
+  test(`staff chat opens an office conversation and sends a message at ${width}px`, async () => {
+    const { context, page } = await workspace('SECRETARY', width);
+    const contacts = [
+      { id: 'head', name: 'Aisha Review', role: 'HEAD_TEACHER', unread: 1, lastMessage: 'Can we talk?' },
+      { id: 'deputy', name: 'Sam Review', role: 'DEPUTY_HEAD', unread: 0, lastMessage: null },
+      { id: 'bursar', name: 'Alex Review', role: 'BURSAR', unread: 0, lastMessage: null },
+    ];
+    const items = [{ id: 'incoming', senderId: 'head', body: 'Can we talk?', createdAt: '2026-12-14T07:15:00Z', readAt: null }];
+    let sends = 0;
+    try {
+      await page.route('**/api/staff-chat/contacts', (route) => route.fulfill({ json: { success: true, data: contacts } }));
+      await page.route('**/api/staff-chat/threads/head', (route) => {
+        if (route.request().method() === 'POST') {
+          sends++;
+          const { body } = route.request().postDataJSON();
+          const outgoing = { id: 'sent', senderId: 'test-user', body, createdAt: '2026-12-14T07:17:00Z', readAt: null };
+          items.unshift(outgoing);
+          return route.fulfill({ json: { success: true, data: outgoing } });
+        }
+        return route.fulfill({ json: { success: true, data: { items, nextBefore: null } } });
+      });
+      await page.route('**/api/staff-chat/threads/head/read', (route) => {
+        contacts[0].unread = 0;
+        items[0].readAt = '2026-12-14T07:16:00Z';
+        return route.fulfill({ json: { success: true, data: { read: 1 } } });
+      });
+      await page.goto(origin + '/overview');
+      await page.getByRole('button', { name: 'Staff Messages, 1 unread' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Staff Messages' });
+      await dialog.getByRole('button', { name: /Head Teacher.*Aisha Review/ }).click();
+      await dialog.getByRole('log').getByText('Can we talk?').waitFor();
+      await dialog.getByRole('textbox', { name: 'Message' }).fill('A parent has arrived.');
+      await dialog.getByRole('button', { name: 'Send message' }).click();
+      await dialog.getByRole('log').getByText('A parent has arrived.').waitFor();
+      assert.equal(sends, 1);
+      items.unshift({ id: 'reply', senderId: 'head', body: 'I will be there shortly.', createdAt: '2026-12-14T07:18:00Z', readAt: null });
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('staff-chat', { detail: 'head' })));
+      await dialog.getByRole('log').getByText('I will be there shortly.').waitFor();
+      await dialog.getByRole('button', { name: 'Back to contacts' }).click();
+      await dialog.getByRole('button', { name: /Bursar.*Alex Review/ }).waitFor();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+test('staff chat is hidden from a teacher workspace', async () => {
+  const { context, page } = await workspace('TEACHER');
+  try {
+    await page.goto(origin + '/overview');
+    await page.getByRole('button', { name: 'Notifications', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: /Staff Messages/ }).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
