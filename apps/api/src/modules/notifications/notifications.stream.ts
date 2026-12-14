@@ -25,15 +25,15 @@ export function startNotificationListener(onWork: (kind: string) => void) {
     }
     if (!update.recipientId) return;
     for (const response of streams.get(update.recipientId) ?? []) {
-      const message = update.kind === 'sms-progress' && update.resourceId
-        ? 'event: sms-progress\ndata: ' + JSON.stringify(update.resourceId) + '\n\n'
+      const message = (update.kind === 'sms-progress' || update.kind === 'staff-chat') && update.resourceId
+        ? 'event: ' + update.kind + '\ndata: ' + JSON.stringify(update.resourceId) + '\n\n'
         : 'event: inbox\ndata: {}\n\n';
       if (!response.write(message)) response.end();
     }
   }, () => {
     onWork('initialize');
     for (const subscriptions of streams.values()) {
-      for (const response of subscriptions) response.write('event: inbox\ndata: {}\n\nevent: sms-progress\ndata: null\n\n');
+      for (const response of subscriptions) response.write('event: inbox\ndata: {}\n\nevent: sms-progress\ndata: null\n\nevent: staff-chat\ndata: null\n\n');
     }
   }).catch((error) => logServerError('Staff notification listener unavailable', error));
   return () => listener.end({ timeout: 1 });

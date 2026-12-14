@@ -1,3 +1,4 @@
+import staffChatRoutes from './modules/staff-chat/staffChat.routes.js';
 import notificationsRoutes from './modules/notifications/notifications.routes.js';
 import bursarRoutes from './modules/bursar/bursar.routes.js';
 import express from 'express';
@@ -120,6 +121,7 @@ app.use('/api/dos', dosRoutes);
 app.use('/api/finance', financeRoutes);
 app.use('/api/fee-intake', feePaymentIntakeRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/staff-chat', staffChatRoutes);
 app.use('/api/bursar', bursarRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/parent-communication', parentCommunicationRoutes);

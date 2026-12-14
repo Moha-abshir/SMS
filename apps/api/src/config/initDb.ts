@@ -1,3 +1,4 @@
+import { initializeStaffChatSchema } from '../modules/staff-chat/staffChat.schema.js';
 import { initializeNotificationSchema } from '../modules/notifications/notifications.schema.js';
 import { CurrentFeesService } from '../modules/finance/currentFees.service.js';
 import { initializeBursarSchema } from './bursarMigration.js';
@@ -31,6 +32,7 @@ export async function initializeDatabaseTables() {
   await initializeExamResultSmsSchema();
   await initializeSchoolEventSchema();
   await initializeNotificationSchema();
+  await initializeStaffChatSchema();
   await CurrentFeesService.synchronize();
   try {
     await db.execute(sql`

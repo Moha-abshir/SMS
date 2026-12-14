@@ -1,0 +1,130 @@
+import { Router, type Request, type Response } from 'express';
+import { and, eq, inArray, isNull, roles, sql, staffChatMessages as messages, users } from '@school/shared';
+import { staffChatOffice, staffChatRoles } from '@school/shared/types';
+import { db } from '../../config/db.js';
+import { authenticate } from '../../middleware/auth.js';
+import { logServerError } from '../../utils/publicError.js';
+import { z } from 'zod';
+
+const router = Router();
+router.use(authenticate);
+const pageSize = 40;
+const fields = {
+  id: messages.id, senderId: messages.senderId, body: messages.body,
+  createdAt: messages.createdAt, readAt: messages.readAt,
+};
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+class ChatError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+const eligibleStaff = and(eq(users.isActive, true), isNull(users.deletedAt), isNull(roles.deletedAt), inArray(roles.name, staffChatRoles));
+
+async function participants(tx: Transaction, actorId: string, peerId?: string) {
+  const staff = await tx.select({
+    id: users.id, role: roles.name, name: sql<string>`concat_ws(' ', ${users.firstName}, ${users.lastName})`,
+  }).from(users).innerJoin(roles, eq(roles.id, users.roleId))
+    .where(and(eligibleStaff, peerId ? inArray(users.id, [actorId, peerId]) : undefined))
+    .orderBy(users.id).for('share', { of: [users, roles] });
+  const actor = staff.find((row) => row.id === actorId);
+  if (!actor) throw new ChatError(403, 'Staff Messages is available to the four school offices.');
+  const contacts = staff.filter((row) => staffChatOffice(row.role) !== staffChatOffice(actor.role));
+  if (peerId && !contacts.some((row) => row.id === peerId)) throw new ChatError(404, 'This contact is unavailable.');
+  return contacts;
+}
+
+function respond(action: (req: Request) => Promise<unknown>) {
+  return async (req: Request, res: Response) => {
+    try {
+      res.json({ success: true, data: await action(req) });
+    } catch (error) {
+      if (error instanceof ChatError) {
+        res.status(error.status).json({ success: false, message: error.message });
+      } else if (error instanceof z.ZodError) {
+        res.status(400).json({ success: false, message: 'Check your message or conversation details.' });
+      } else {
+        logServerError('Staff chat request failed', error);
+        res.status(500).json({ success: false, message: 'Staff Messages is temporarily unavailable.' });
+      }
+    }
+  };
+}
+
+router.get('/contacts', respond(async (req) => {
+  const actor = req.user!.id;
+  return db.transaction(async (tx) => {
+    const contacts = await participants(tx, actor);
+    if (!contacts.length) return [];
+    const ids = sql.join(contacts.map(({ id }) => sql`${id}::uuid`), sql`,`);
+    const rows = await tx.execute<{ id: string; unread: number; lastMessage: string | null }>(sql`
+      SELECT peer.id, (
+        SELECT count(*)::int FROM staff_chat_messages m
+        WHERE m.sender_id=peer.id AND m.recipient_id=${actor}::uuid AND m.read_at IS NULL
+      ) AS unread, (
+        SELECT m.body FROM staff_chat_messages m WHERE
+          (m.sender_id=peer.id AND m.recipient_id=${actor}::uuid)
+          OR (m.recipient_id=peer.id AND m.sender_id=${actor}::uuid)
+        ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+      ) AS "lastMessage" FROM unnest(ARRAY[${ids}]) peer(id)
+    `);
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return contacts.map((row) => ({ ...row, ...byId.get(row.id) }));
+  });
+}));
+
+router.get('/threads/:peer', respond(async (req) => {
+  const peer = z.uuid().parse(req.params.peer);
+  const before = z.uuid().optional().parse(req.query.before);
+  const actor = req.user!.id;
+  return db.transaction(async (tx) => {
+    await participants(tx, actor, peer);
+    const rows = await tx.execute<{ id: string; senderId: string; body: string; createdAt: Date; readAt: Date | null }>(sql`
+      SELECT m.id, m.sender_id AS "senderId", m.body, m.created_at AS "createdAt", m.read_at AS "readAt"
+      FROM staff_chat_messages m
+      WHERE ((m.sender_id=${actor}::uuid AND m.recipient_id=${peer}::uuid)
+        OR (m.sender_id=${peer}::uuid AND m.recipient_id=${actor}::uuid))
+      ${before ? sql`AND (m.created_at,m.id) < (
+        SELECT c.created_at,c.id FROM staff_chat_messages c WHERE c.id=${before}::uuid AND
+          ((c.sender_id=${actor}::uuid AND c.recipient_id=${peer}::uuid)
+            OR (c.sender_id=${peer}::uuid AND c.recipient_id=${actor}::uuid))
+      )` : sql``}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ${pageSize + 1}
+    `);
+    return { items: rows.slice(0, pageSize), nextBefore: rows.length > pageSize ? rows[pageSize - 1].id : null };
+  });
+}));
+
+router.post('/threads/:peer', respond(async (req) => {
+  const peer = z.uuid().parse(req.params.peer);
+  const { requestId, body } = z.object({ requestId: z.uuid(), body: z.string().trim().min(1).max(2000) }).parse(req.body);
+  const actor = req.user!.id;
+  return db.transaction(async (tx) => {
+    await participants(tx, actor, peer);
+    const [entry] = await tx.insert(messages).values({ requestId, senderId: actor, recipientId: peer, body })
+      .onConflictDoNothing({ target: [messages.senderId, messages.requestId] }).returning(fields);
+    if (entry) return entry;
+    const [previous] = await tx.select({ ...fields, recipientId: messages.recipientId }).from(messages)
+      .where(and(eq(messages.senderId, actor), eq(messages.requestId, requestId)));
+    if (!previous || previous.recipientId !== peer || previous.body !== body) {
+      throw new ChatError(409, 'This send request was already used for a different message.');
+    }
+    const { recipientId: _, ...result } = previous;
+    return result;
+  });
+}));
+
+router.patch('/threads/:peer/read', respond(async (req) => {
+  const peer = z.uuid().parse(req.params.peer);
+  const { ids } = z.object({ ids: z.array(z.uuid()).min(1).max(pageSize) }).parse(req.body);
+  const actor = req.user!.id;
+  return db.transaction(async (tx) => {
+    await participants(tx, actor, peer);
+    const updated = await tx.update(messages).set({ readAt: new Date() }).where(and(
+      eq(messages.recipientId, actor), eq(messages.senderId, peer), isNull(messages.readAt), inArray(messages.id, ids),
+    )).returning({ id: messages.id });
+    return { read: updated.length };
+  });
+}));
+
+export default router;
