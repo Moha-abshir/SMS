@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { and, eq, inArray, isNull, roles, sql, staffChatMessages as messages, staffNotifications, users } from '@school/shared';
+import { and, desc, eq, inArray, isNull, or, roles, sql, staffChatMessages as messages, staffNotifications, users } from '@school/shared';
 import { canMessageTeachingStaff, notificationMessageRoles, staffChatOffice, staffChatRoles } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { authenticate } from '../../middleware/auth.js';
@@ -86,18 +86,17 @@ router.get('/threads/:peer', respond(async (req) => {
   const actor = req.user!.id;
   return db.transaction(async (tx) => {
     await participants(tx, actor, peer);
-    const rows = await tx.execute<{ id: string; senderId: string; body: string; createdAt: Date; readAt: Date | null }>(sql`
-      SELECT m.id, m.sender_id AS "senderId", m.body, m.created_at AS "createdAt", m.read_at AS "readAt"
-      FROM staff_chat_messages m
-      WHERE ((m.sender_id=${actor}::uuid AND m.recipient_id=${peer}::uuid)
-        OR (m.sender_id=${peer}::uuid AND m.recipient_id=${actor}::uuid))
-      ${before ? sql`AND (m.created_at,m.id) < (
-        SELECT c.created_at,c.id FROM staff_chat_messages c WHERE c.id=${before}::uuid AND
+    const rows = await tx.select(fields).from(messages).where(and(
+      or(
+        and(eq(messages.senderId, actor), eq(messages.recipientId, peer)),
+        and(eq(messages.senderId, peer), eq(messages.recipientId, actor)),
+      ),
+      before ? sql`(${messages.createdAt}, ${messages.id}) < (
+        SELECT c.created_at, c.id FROM staff_chat_messages c WHERE c.id=${before}::uuid AND
           ((c.sender_id=${actor}::uuid AND c.recipient_id=${peer}::uuid)
             OR (c.sender_id=${peer}::uuid AND c.recipient_id=${actor}::uuid))
-      )` : sql``}
-      ORDER BY m.created_at DESC, m.id DESC LIMIT ${pageSize + 1}
-    `);
+      )` : undefined,
+    )).orderBy(desc(messages.createdAt), desc(messages.id)).limit(pageSize + 1);
     return { items: rows.slice(0, pageSize), nextBefore: rows.length > pageSize ? rows[pageSize - 1].id : null };
   });
 }));
