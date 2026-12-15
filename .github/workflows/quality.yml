@@ -88,6 +88,8 @@ jobs:
           pg_dump --no-owner --no-privileges "$DATABASE_URL" | psql -X -v ON_ERROR_STOP=1 "$UPGRADE_DATABASE_URL"
           psql -X -v ON_ERROR_STOP=1 "$UPGRADE_DATABASE_URL" <<'SQL'
           ALTER TABLE invitations DROP COLUMN email_delivery_status;
+          ALTER TABLE staff_chat_messages DROP COLUMN edited_at;
+          DROP TABLE staff_chat_consumed_requests, school_event_parent_group_members, school_event_parent_groups;
           INSERT INTO subjects (name, code, level_category) VALUES ('Upgrade fixture', 'UPGRADE-CI', 'JUNIOR');
           SQL
           DATABASE_URL="$UPGRADE_DATABASE_URL" npm --workspace=@school/api run db:migrate
@@ -98,7 +100,12 @@ jobs:
             IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                 WHERE table_schema = 'public' AND table_name = 'invitations' AND column_name = 'email_delivery_status')
               OR NOT EXISTS (SELECT 1 FROM subjects WHERE code = 'UPGRADE-CI')
-              OR (SELECT count(*) FROM school_schema_migrations WHERE version = '001-runtime-schema') <> 1
+              OR NOT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'staff_chat_messages' AND column_name = 'edited_at')
+              OR to_regclass('public.staff_chat_consumed_requests') IS NULL
+              OR to_regclass('public.school_event_parent_group_members') IS NULL
+              OR (SELECT count(*) FROM school_schema_migrations
+                WHERE version IN ('001-runtime-schema', '002-staff-chat-mutations', '003-school-event-parent-groups')) <> 3
             THEN RAISE EXCEPTION 'Database restore/upgrade verification failed';
             END IF;
           END
