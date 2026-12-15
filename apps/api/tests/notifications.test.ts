@@ -313,8 +313,13 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
       assert.equal(edited.body, revised.body);
       assert.ok(edited.editedAt);
       assert.equal(edited.readAt, officeReceipt.readAt);
-      const editedEvent = await live.read();
-      assert.match(editedEvent.value!, new RegExp(`"messageId":"${message.id}","deleted":false`));
+      const editFrame = `"messageId":"${message.id}","deleted":false`;
+      let received = '';
+      while (!received.includes(editFrame)) {
+        const frame = await live.read();
+        assert.equal(frame.done, false);
+        received += frame.value;
+      }
       assert.equal((await (await chat(head, receiverPath)).json()).data.body, revised.body);
       assert.equal((await chat(secretary, authorPath, 'DELETE')).status, 200);
       assert.match((await live.read()).value!, new RegExp(`"messageId":"${message.id}","deleted":true`));
