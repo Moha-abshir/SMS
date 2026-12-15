@@ -1153,6 +1153,52 @@ test('the marksheet closed warning follows the selected examination', async () =
   }
 });
 
+test('the exam timetable print preview uses white paper in dark mode', async () => {
+  const { context, page } = await workspace('DOS', 1366);
+  try {
+    await context.addInitScript(() => localStorage.setItem('sms_theme', 'dark'));
+    await page.route('**/api/exams/exam-1/sessions?*', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: [{
+            session: {
+              id: 'session-1',
+              examId: exam.id,
+              classId: cls.id,
+              sessionDate: exam.startDate,
+              sessionTime: '08:00 - 09:00',
+              durationMinutes: 60,
+            },
+            subject: { name: paper.subjectName, code: paper.subjectCode },
+          }],
+        },
+      }),
+    );
+    await page.goto(origin + '/exams');
+    await page.getByRole('button', { name: 'Print', exact: true }).click();
+
+    assert.equal(await page.locator('html.dark').count(), 1);
+    const preview = page.locator('#printable-exam-timetable-sheet');
+    await preview.getByRole('cell', { name: /Mathematics/ }).waitFor();
+    assert.equal(
+      await preview.evaluate((el) => getComputedStyle(el).backgroundColor),
+      'rgb(255, 255, 255)',
+    );
+    assert.equal(
+      await preview.getByRole('heading').evaluate((el) => getComputedStyle(el).color),
+      'rgb(0, 0, 0)',
+    );
+    assert.equal(
+      await preview.getByText('Class Invigilator:', { exact: true })
+        .evaluate((el) => getComputedStyle(el).color),
+      'rgb(64, 64, 64)',
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test('conclusion waits for publication and class forwarding', async () => {
   const { context, page } = await workspace('DOS', 768);
   let allowed = false;

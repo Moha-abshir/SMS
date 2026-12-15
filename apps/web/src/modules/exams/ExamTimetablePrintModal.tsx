@@ -107,10 +107,8 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
         <div className="p-6 overflow-y-auto flex-1 bg-slate-100 dark:bg-slate-900/50">
           <div
             id={printDocumentId}
-            className="p-8 bg-white border border-slate-300 rounded-xl text-black shadow-sm space-y-4 max-w-3xl mx-auto"
+            className="physical-paper-document p-8 bg-white border border-slate-300 rounded-xl text-black shadow-sm space-y-4 max-w-3xl mx-auto"
             style={{
-              backgroundColor: '#ffffff',
-              color: '#000000',
               fontFamily: "'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif",
             }}
           >
@@ -142,7 +140,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
               <h1 className="text-xl font-black uppercase tracking-wider text-black">
                 {schoolSettings?.schoolName || 'ELDORET MUSLIM ACADEMY'}
               </h1>
-              <p className="text-xs font-bold uppercase tracking-widest text-slate-700 mt-0.5">
+              <p className="text-xs font-bold uppercase tracking-widest text-neutral-700 mt-0.5">
                 Office of the Director of Studies · Examination Board
               </p>
               <div className="mt-2 inline-block px-3 py-1 bg-slate-100 border border-black rounded text-xs font-black uppercase tracking-wider text-black">
@@ -166,7 +164,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                 </span>
               </div>
               <div className="text-right text-black">
-                <span className="text-slate-600 font-semibold">Class Invigilator: </span>
+                <span className="text-neutral-700 font-semibold">Class Invigilator: </span>
                 <span className="font-black text-black underline decoration-black decoration-1 underline-offset-2">
                   {invigilatorName}
                 </span>
