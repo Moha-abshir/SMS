@@ -23,7 +23,7 @@ export async function initializeStaffChatSchema() {
         PERFORM pg_notify('staff_notification_events', json_build_object(
           'kind', 'staff-chat', 'recipientId', NEW.recipient_id, 'resourceId', NEW.sender_id
         )::text);
-        IF TG_OP = 'INSERT' THEN
+        IF TG_OP = 'INSERT' OR OLD.read_at IS DISTINCT FROM NEW.read_at THEN
           PERFORM pg_notify('staff_notification_events', json_build_object(
             'kind', 'staff-chat', 'recipientId', NEW.sender_id, 'resourceId', NEW.recipient_id
           )::text);

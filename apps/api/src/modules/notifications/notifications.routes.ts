@@ -43,9 +43,23 @@ router.patch('/:id/read', async (req, res) => {
     return;
   }
   try {
-    await db.update(inbox).set({ readAt: new Date() }).where(and(
-      eq(inbox.recipientId, req.user!.id), isNull(inbox.readAt), id.data === 'all' ? undefined : eq(inbox.id, id.data),
-    ));
+    const recipient = req.user!.id;
+    await db.execute(sql`
+      WITH marked AS (
+        UPDATE staff_notifications
+        SET read_at = now()
+        WHERE recipient_id = ${recipient}::uuid AND read_at IS NULL
+        ${id.data === 'all' ? sql`` : sql`AND id = ${id.data}::uuid`}
+        RETURNING event_key, category, read_at
+      )
+      UPDATE staff_chat_messages AS message
+      SET read_at = marked.read_at
+      FROM marked
+      WHERE message.recipient_id = ${recipient}::uuid
+        AND message.read_at IS NULL
+        AND marked.category = 'staff-message'
+        AND marked.event_key = 'staff-chat:' || message.id::text
+    `);
     res.status(204).end();
   } catch (error) {
     logServerError('Could not mark notifications read', error);

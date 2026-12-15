@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
-import { and, eq, inArray, isNull, roles, sql, staffChatMessages as messages, users } from '@school/shared';
-import { staffChatOffice, staffChatRoles } from '@school/shared/types';
+import { and, eq, inArray, isNull, roles, sql, staffChatMessages as messages, staffNotifications, users } from '@school/shared';
+import { canMessageTeachingStaff, notificationMessageRoles, staffChatOffice, staffChatRoles } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { authenticate } from '../../middleware/auth.js';
 import { logServerError } from '../../utils/publicError.js';
@@ -19,7 +19,7 @@ class ChatError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-const eligibleStaff = and(eq(users.isActive, true), isNull(users.deletedAt), isNull(roles.deletedAt), inArray(roles.name, staffChatRoles));
+const eligibleStaff = and(eq(users.isActive, true), isNull(users.deletedAt), isNull(roles.deletedAt), inArray(roles.name, [...staffChatRoles, ...notificationMessageRoles]));
 
 async function participants(tx: Transaction, actorId: string, peerId?: string) {
   const staff = await tx.select({
@@ -28,10 +28,17 @@ async function participants(tx: Transaction, actorId: string, peerId?: string) {
     .where(and(eligibleStaff, peerId ? inArray(users.id, [actorId, peerId]) : undefined))
     .orderBy(users.id).for('share', { of: [users, roles] });
   const actor = staff.find((row) => row.id === actorId);
-  if (!actor) throw new ChatError(403, 'Staff Messages is available to the four school offices.');
-  const contacts = staff.filter((row) => staffChatOffice(row.role) !== staffChatOffice(actor.role));
-  if (peerId && !contacts.some((row) => row.id === peerId)) throw new ChatError(404, 'This contact is unavailable.');
-  return contacts;
+  if (!actor || !staffChatRoles.some((role) => role === actor.role)) throw new ChatError(403, 'Staff Messages is available to the four school offices.');
+  const contacts = staff
+    .filter((row) => staffChatOffice(row.role) !== staffChatOffice(actor.role))
+    .map((row) => ({ ...row, notificationOnly: notificationMessageRoles.some((role) => role === row.role) }))
+    .filter((row) => !row.notificationOnly || canMessageTeachingStaff(actor.role));
+  if (peerId) return { actor, contacts, contact: contacts.find((row) => row.id === peerId) ?? unavailable() };
+  return { actor, contacts, contact: undefined };
+}
+
+function unavailable(): never {
+  throw new ChatError(404, 'This contact is unavailable.');
 }
 
 function respond(action: (req: Request) => Promise<unknown>) {
@@ -54,7 +61,7 @@ function respond(action: (req: Request) => Promise<unknown>) {
 router.get('/contacts', respond(async (req) => {
   const actor = req.user!.id;
   return db.transaction(async (tx) => {
-    const contacts = await participants(tx, actor);
+    const { contacts } = await participants(tx, actor);
     if (!contacts.length) return [];
     const ids = sql.join(contacts.map(({ id }) => sql`${id}::uuid`), sql`,`);
     const rows = await tx.execute<{ id: string; unread: number; lastMessage: string | null }>(sql`
@@ -100,10 +107,21 @@ router.post('/threads/:peer', respond(async (req) => {
   const { requestId, body } = z.object({ requestId: z.uuid(), body: z.string().trim().min(1).max(2000) }).parse(req.body);
   const actor = req.user!.id;
   return db.transaction(async (tx) => {
-    await participants(tx, actor, peer);
+    const { actor: sender, contact } = await participants(tx, actor, peer);
     const [entry] = await tx.insert(messages).values({ requestId, senderId: actor, recipientId: peer, body })
       .onConflictDoNothing({ target: [messages.senderId, messages.requestId] }).returning(fields);
-    if (entry) return entry;
+    if (entry) {
+      if (contact?.notificationOnly) {
+        await tx.insert(staffNotifications).values({
+          recipientId: peer,
+          eventKey: 'staff-chat:' + entry.id,
+          category: 'staff-message',
+          title: 'Message from ' + sender.name,
+          message: entry.body,
+        });
+      }
+      return entry;
+    }
     const [previous] = await tx.select({ ...fields, recipientId: messages.recipientId }).from(messages)
       .where(and(eq(messages.senderId, actor), eq(messages.requestId, requestId)));
     if (!previous || previous.recipientId !== peer || previous.body !== body) {
@@ -119,7 +137,8 @@ router.patch('/threads/:peer/read', respond(async (req) => {
   const { ids } = z.object({ ids: z.array(z.uuid()).min(1).max(pageSize) }).parse(req.body);
   const actor = req.user!.id;
   return db.transaction(async (tx) => {
-    await participants(tx, actor, peer);
+    const { contact } = await participants(tx, actor, peer);
+    if (contact?.notificationOnly) return { read: 0 };
     const updated = await tx.update(messages).set({ readAt: new Date() }).where(and(
       eq(messages.recipientId, actor), eq(messages.senderId, peer), isNull(messages.readAt), inArray(messages.id, ids),
     )).returning({ id: messages.id });

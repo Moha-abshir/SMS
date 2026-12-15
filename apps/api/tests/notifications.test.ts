@@ -287,6 +287,39 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
       assert.equal((await (await chat(head, '/contacts')).json()).data.find((row: { id: string }) => row.id === secretary.id).unread, 1);
       assert.equal((await (await chat(head, incoming + '/read', 'PATCH', { ids: [message.id] })).json()).data.read, 1);
       assert.equal((await (await chat(head, '/contacts')).json()).data.find((row: { id: string }) => row.id === secretary.id).unread, 0);
+      const officeReceipt = (await (await chat(secretary, secretThread)).json()).data.items[0];
+      assert.ok(officeReceipt.readAt);
+
+      const teacherThread = '/threads/' + teacher.id;
+      assert.equal((await chat(bursar, teacherThread, 'POST', payload)).status, 404);
+      const teacherContact = (await (await chat(head, '/contacts')).json()).data.find((row: { id: string }) => row.id === teacher.id);
+      assert.equal(teacherContact.notificationOnly, true);
+      assert.equal((await chat(teacher, '/threads/' + head.id)).status, 403);
+      const note = { requestId: randomUUID(), body: 'Staff notice. '.repeat(70).trim() };
+      const pushed = (await (await chat(head, teacherThread, 'POST', note)).json()).data;
+      assert.equal((await (await chat(head, teacherThread, 'POST', note)).json()).data.id, pushed.id);
+      const deputyMessage = (await (await chat(deputy, teacherThread, 'POST', { ...note, requestId: randomUUID() })).json()).data;
+      const list = async (recipient: typeof teacher) =>
+        (await (await fetch(endpoint, { headers: { authorization: `Bearer ${sign(recipient)}` } })).json()).data.items;
+      const notes = (await list(teacher)).filter((item: { category: string }) => item.category === 'staff-message');
+      assert.equal(notes.length, 2);
+      assert.equal(notes[0].message, note.body);
+      assert.ok(notes.every((item: { readAt: string | null }) => !item.readAt));
+      assert.ok(!(await list(cover)).some((item: { category: string }) => item.category === 'staff-message'));
+      const mark = (recipient: typeof teacher, id: string) =>
+        fetch(endpoint + '/' + id + '/read', { method: 'PATCH', headers: { authorization: `Bearer ${sign(recipient)}` } });
+      await mark(cover, notes[1].id);
+      const receipt = async (sender: typeof teacher, id: string) =>
+        (await (await chat(sender, teacherThread)).json()).data.items.find((item: { id: string }) => item.id === id).readAt;
+      assert.equal(await receipt(head, pushed.id), null);
+      await mark(teacher, notes[1].id);
+      const seen = await receipt(head, pushed.id);
+      assert.ok(seen);
+      assert.equal(await receipt(deputy, deputyMessage.id), null);
+      await mark(teacher, 'all');
+      assert.ok(await receipt(deputy, deputyMessage.id));
+      assert.equal(await receipt(head, pushed.id), seen);
+
     } finally {
       await live.cancel();
     }
