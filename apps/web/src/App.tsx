@@ -13,6 +13,7 @@ const AcceptInvitationPage = lazy(() => import('./modules/auth/AcceptInvitationP
 const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').then(module => ({ default: module.ResetPasswordPage })));
 const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
 import { AppLayout } from './components/AppLayout';
+import { Forbidden403Page } from './components/Forbidden403Page';
 import { RoleGuard } from './components/RoleGuard';
 const SecretaryOverview = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
 const StaffAttendancePlaceholder = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.StaffAttendancePlaceholder })));
@@ -360,11 +361,9 @@ const AppContent: React.FC = () => {
           />
 
           {/* BATCH 3: Director of Studies Routes */}
-          <Route path="/exam-timetables" element={
-            <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR']} user={currentUser}>
-              <PublishedExamTimetableView userId={currentUser?.id} />
-            </RoleGuard>
-          } />
+          <Route path="/exam-timetables" element={isSecretary
+            ? <Forbidden403Page requestedPath="/exam-timetables" userRole="SECRETARY" />
+            : <PublishedExamTimetableView userId={currentUser?.id} />} />
           <Route
             path="/exams"
             element={
