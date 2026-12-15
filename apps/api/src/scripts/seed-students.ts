@@ -118,7 +118,6 @@ async function seedStudentsAndGuardians() {
       relationship: string;
     }> = [];
 
-    const usedPhoneNumbers = new Set<string>();
     const usedIdNumbers = new Set<string>();
 
     for (let i = 0; i < totalGuardiansNeeded; i++) {
@@ -129,12 +128,8 @@ async function seedStudentsAndGuardians() {
       const lastName = LAST_NAMES[Math.floor(Math.random() * LAST_NAMES.length)];
       const fullName = `${firstName} ${lastName}`;
 
-      let phoneNumber = '';
-      do {
-        const rand7 = Math.floor(1000000 + Math.random() * 9000000);
-        phoneNumber = `+2547${rand7}`;
-      } while (usedPhoneNumbers.has(phoneNumber));
-      usedPhoneNumbers.add(phoneNumber);
+      // Demo contacts stay visibly unroutable until verified numbers are entered.
+      const phoneNumber = `DEMO-PARENT-${String(i + 1).padStart(3, '0')}`;
 
       let idNumber = '';
       do {
