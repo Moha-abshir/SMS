@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Save,
-  Printer,
   Sparkles,
   Trash2,
   Search,
@@ -16,7 +15,6 @@ import {
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { RequestError } from '../../components/RequestError';
-import { printElement } from '../../lib/printElement';
 import { PageLoadingProgress } from '../../components/PageLoadingProgress';
 import { calculateCbcRubric, calculateJuniorPoints } from '@school/shared/types';
 
@@ -90,7 +88,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
   const activeCat = useRef<string | null>(null);
   activeCat.current = isOpen ? catId : null;
   const [loadError, setLoadError] = useState<string | null>(null);
-  const printRef = useRef<HTMLDivElement>(null);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const fetchMarksheet = async (id: string) => {
@@ -309,25 +306,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (printRef.current && data) {
-                    const { cat } = data;
-                    const heading = `${cat.className} – ${cat.subjectName} CAT ${cat.catNumber} Marksheet`;
-                    printElement(printRef.current, heading, {
-                      heading,
-                      details: `Term ${cat.termNumber}, ${cat.academicYear}`,
-                      table: true,
-                    });
-                  }
-                }}
-                className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-[#162b4d] transition-colors"
-                disabled={loading || Boolean(loadError) || !data}
-                title="Print Marksheet"
-              >
-                <Printer className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
                 onClick={() => setShowDeleteConfirm(true)}
                 className="p-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200 dark:border-rose-900/40 transition-colors"
                 title="Delete CAT Assessment"
@@ -425,13 +403,13 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
         </div>
 
         {/* Learner Scores Table Body */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4" ref={printRef}>
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
           {loadError ? <RequestError message={loadError} onRetry={() => catId && fetchMarksheet(catId)} /> : loading ? (
             <div className="p-12 text-center">
               <PageLoadingProgress isLoading={true} />
             </div>
           ) : (
-            <div className="border border-slate-200 dark:border-[#162b4d] rounded-xl overflow-hidden shadow-xs">
+            <div className="border border-slate-200 dark:border-[#162b4d] rounded-xl overflow-x-auto shadow-xs">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 dark:border-[#162b4d] bg-slate-50 dark:bg-[#0c1830] text-[11px] font-bold text-slate-600 dark:text-slate-400">
@@ -440,7 +418,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                     <th className="px-3 py-2 w-32 text-center">
                       SCORE (/{data?.cat.maxMarks || 100})
                     </th>
-                    <th className="px-3 py-2 w-28 text-center">NORMALIZED %</th>
                     <th className="px-3 py-2 w-28 text-center">CBC RUBRIC</th>
                     <th className="px-3 py-2 min-w-[180px]">TEACHER REMARKS</th>
                   </tr>
@@ -449,7 +426,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                 <tbody className="divide-y divide-slate-100 dark:divide-[#162b4d]/60 font-medium">
                   {filteredLearners.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                         No learners match your search criteria.
                       </td>
                     </tr>
@@ -504,18 +481,12 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                                 }
                               }}
                               placeholder="—"
-                              className={`print:hidden w-20 h-8 px-2 text-center text-xs font-bold rounded-lg border transition-all ${
+                              className={`w-20 h-8 px-2 text-center text-xs font-bold rounded-lg border transition-all ${
                                 hasVal
                                   ? 'border-sky-300 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-950/30 text-sky-900 dark:text-sky-100'
                                   : 'border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200'
                               } focus:outline-hidden focus:ring-1 focus:ring-sky-500`}
                             />
-                            <span className="hidden print:inline">{rawVal || '—'}</span>
-                          </td>
-
-                          {/* Normalized % */}
-                          <td className="px-3 py-1.5 text-center font-bold text-xs text-slate-700 dark:text-slate-300">
-                            {pct !== null ? `${pct}%` : '—'}
                           </td>
 
                           {/* CBC Rubric or Junior Scale */}
@@ -546,9 +517,8 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                               value={entry.remarks}
                               onChange={(e) => handleRemarkChange(learner.studentId, e.target.value)}
                               placeholder="Add optional remarks..."
-                              className="print:hidden w-full h-7 px-2.5 text-xs rounded-md border border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
+                              className="w-full h-7 px-2.5 text-xs rounded-md border border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
                             />
-                            <span className="hidden whitespace-pre-wrap print:inline">{entry.remarks}</span>
                           </td>
                         </tr>
                       );

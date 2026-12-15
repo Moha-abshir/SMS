@@ -2,7 +2,7 @@ import { RouteLoading } from './components/RouteLoading';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import { getPublicSettings } from './lib/publicSettings';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { ThemeProvider } from './context/ThemeContext';
@@ -45,6 +45,7 @@ const ClassExamProgressView = lazy(() => import('./modules/marks/ClassExamProgre
 const SubjectPerformanceView = lazy(() => import('./modules/dos/SubjectPerformanceView').then(module => ({ default: module.SubjectPerformanceView })));
 const SchoolResultsView = lazy(() => import('./modules/dos/SchoolResultsView').then(module => ({ default: module.SchoolResultsView })));
 const ClassPerformanceView = lazy(() => import('./modules/class-performance/ClassPerformanceView').then(module => ({ default: module.ClassPerformanceView })));
+const CatEntryView = lazy(() => import('./modules/cats/CatEntryView').then(module => ({ default: module.CatEntryView })));
 const CatPerformanceView = lazy(() => import('./modules/cats/CatPerformanceView').then(module => ({ default: module.CatPerformanceView })));
 const PublishedExamTimetableView = lazy(() => import('./modules/exams/PublishedExamTimetableView').then(module => ({ default: module.PublishedExamTimetableView })));
 const ExamTimetableView = lazy(() => import('./modules/exams/ExamTimetableView').then(module => ({ default: module.ExamTimetableView })));
@@ -68,6 +69,11 @@ const OverviewDispatcher: React.FC<{ user: any }> = ({ user }) => {
   }
   return <OverviewView />;
 };
+
+function ExamMarksheetRoute({ secretary }: { secretary: boolean }) {
+  const [query] = useSearchParams();
+  return secretary || query.get('assessment') === 'cat' ? <Navigate to="/cat-entry" replace /> : <MarksheetEntryView />;
+}
 
 const AppContent: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<any>(() => {
@@ -338,7 +344,7 @@ const AppContent: React.FC = () => {
             path="/marks-entry"
             element={
               <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
-                <MarksheetEntryView catOnly={isSecretary} />
+                <ExamMarksheetRoute secretary={isSecretary} />
               </RoleGuard>
             }
           />
@@ -351,10 +357,15 @@ const AppContent: React.FC = () => {
             }
           />
 
+          <Route path="/cat-entry" element={
+            <RoleGuard allowedRoles={['DOS', 'TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'BURSAR', 'SECRETARY', 'CLASS_TEACHER', 'SUBJECT_TEACHER']} user={currentUser}>
+              <CatEntryView />
+            </RoleGuard>
+          } />
           <Route
             path="/cat-performance"
             element={
-              <RoleGuard allowedRoles={['DOS', 'TEACHER', 'BURSAR', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['DOS', 'TEACHER', 'BURSAR', 'SECRETARY', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'CLASS_TEACHER', 'SUBJECT_TEACHER']} user={currentUser}>
                 <CatPerformanceView />
               </RoleGuard>
             }

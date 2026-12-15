@@ -7,6 +7,7 @@ interface CreateCatModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (createdCat: any) => void;
+  termId?: string;
   preselectedAllocation?: {
     classId: string;
     className: string;
@@ -27,11 +28,16 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
   isOpen,
   onClose,
   onCreated,
+  termId,
   preselectedAllocation,
   allocations,
 }) => {
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [catNumber, setCatNumber] = useState<number>(1);
+  const numbers = Array.from({ length: 10 }, (_, index) => index + 1);
+  const currentAllocation = allocations.find((row) => `${row.classId}::${row.subjectId}` === selectedKey);
+  const usedNumbers = new Set(currentAllocation?.cats.map((cat) => cat.catNumber));
+  const numberAvailable = numbers.some((number) => number === catNumber && !usedNumbers.has(number));
   const [maxMarks, setMaxMarks] = useState<number>(100);
   const [loading, setLoading] = useState(false);
 
@@ -40,14 +46,14 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
       setSelectedKey(`${preselectedAllocation.classId}::${preselectedAllocation.subjectId}`);
       // Find highest cat number + 1
       const existingNums = preselectedAllocation.cats.map((c) => c.catNumber);
-      const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : 1;
+      const nextNum = numbers.find((number) => !existingNums.includes(number)) ?? 0;
       setCatNumber(nextNum);
     } else if (allocations.length > 0) {
       const match = allocations.find((a) => `${a.classId}::${a.subjectId}` === selectedKey);
       const target = match || allocations[0];
       setSelectedKey(`${target.classId}::${target.subjectId}`);
       const existingNums = target.cats.map((c) => c.catNumber);
-      const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : 1;
+      const nextNum = numbers.find((number) => !existingNums.includes(number)) ?? 0;
       setCatNumber(nextNum);
     }
   }, [preselectedAllocation, allocations, isOpen]);
@@ -57,7 +63,7 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
     const target = allocations.find((a) => `${a.classId}::${a.subjectId}` === key);
     if (target) {
       const existingNums = target.cats.map((c) => c.catNumber);
-      const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : 1;
+      const nextNum = numbers.find((number) => !existingNums.includes(number)) ?? 0;
       setCatNumber(nextNum);
     }
   };
@@ -66,8 +72,8 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedKey) {
-      toast.error('Please select an allocated learning area');
+    if (!selectedKey || !numberAvailable) {
+      toast.error('Choose a learning area and an available CAT number');
       return;
     }
 
@@ -84,6 +90,7 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
         subjectId,
         catNumber,
         maxMarks,
+        ...(termId ? { termId } : {}),
       });
 
       const created = res.data?.data || res.data;
@@ -149,28 +156,16 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
             </select>
           </div>
 
-          {/* Field 2: Assessment Series Segmented Toggle */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-              Assessment Series
-            </label>
-            <div className="flex p-1 bg-slate-100 dark:bg-[#081024] rounded-xl border border-slate-200 dark:border-[#162b4d] gap-1">
-              {[1, 2, 3, 4].map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => setCatNumber(num)}
-                  className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    catNumber === num
-                      ? 'bg-sky-500 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  CAT {num}
-                </button>
-              ))}
-            </div>
-          </div>
+          <label className="block text-xs font-semibold">
+            CAT number
+            <select className="workspace-input mt-1 w-full" value={catNumber}
+              onChange={(event) => setCatNumber(Number(event.target.value))}>
+              {!catNumber && <option value={0}>No CAT numbers available this term</option>}
+              {numbers.map((number) => <option key={number} value={number} disabled={usedNumbers.has(number)}>
+                CAT {number}{usedNumbers.has(number) ? ' · Already created' : ''}
+              </option>)}
+            </select>
+          </label>
 
           {/* Field 3: Total / Out of Marks & Presets in a Single Compact Block */}
           <div>
@@ -221,7 +216,7 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !numberAvailable}
               className="flex items-center gap-2 px-5 py-2 text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white rounded-xl shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
             >
               {loading ? (

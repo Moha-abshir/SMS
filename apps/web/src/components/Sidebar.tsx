@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
-import { isSelfContainedClass, parentSmsRoles } from '@school/shared/types';
+import { isNationalExamClass, isSelfContainedClass, parentSmsRoles } from '@school/shared/types';
 
 const navigationGroups = [
   'Students',
@@ -28,7 +28,6 @@ const navigationGroups = [
 
 interface NavItem {
   path: string;
-  assessment?: 'cat';
   label: string;
   group?: (typeof navigationGroups)[number];
   roles?: string[]; // Allowed roles (if omitted, visible to all)
@@ -75,6 +74,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       })
     : false;
 
+  const [hasCatAssignment, setHasCatAssignment] = useState(() => [
+    initialClassTeacher, ...(Array.isArray(initialWs?.subjectAllocations) ? initialWs.subjectAllocations : []),
+  ].some((row) => isNationalExamClass(row && { ...row, name: row.className ?? row.name })));
   const [isClassTeacher, setIsClassTeacher] = useState<boolean>(
     initialIsClassTeacher,
   );
@@ -135,6 +137,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       'DEPUTY_HEAD',
       'DEPUTY_HEAD_TEACHER',
       'DOS',
+      'CLASS_TEACHER',
+      'SUBJECT_TEACHER',
       'BURSAR',
       'SECRETARY',
     ].includes(userRole);
@@ -165,14 +169,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
           setIsLowerPrimaryOrPP(false);
         }
 
-        if (
-          Array.isArray(ws?.subjectAllocations) &&
-          ws.subjectAllocations.length > 0
-        ) {
-          setHasSubjectAllocations(true);
-        } else {
-          setHasSubjectAllocations(false);
-        }
+        const allocations = Array.isArray(ws.subjectAllocations) ? ws.subjectAllocations : [];
+        setHasSubjectAllocations(allocations.length > 0);
+        setHasCatAssignment([ws.classTeacher, ...allocations].some((row) =>
+          isNationalExamClass(row && { ...row, name: row.className ?? row.name })));
+
       })
       .catch(() => {});
   }, [user?.id, location.state?.notificationId]);
@@ -360,17 +361,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
     },
     {
-      path: '/marks-entry',
-      assessment: 'cat',
+      path: '/cat-entry',
       label: 'CAT Marksheet Entry',
       group: 'Continuous Assessment',
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY', 'CLASS_TEACHER', 'SUBJECT_TEACHER'],
     },
     {
       path: '/cat-performance',
       label: 'CAT Performance',
       group: 'Continuous Assessment',
-      roles: ['DOS', 'TEACHER', 'BURSAR', 'SECRETARY'],
+      roles: ['DOS', 'TEACHER', 'BURSAR', 'SECRETARY', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'CLASS_TEACHER', 'SUBJECT_TEACHER'],
     },
     {
       path: '/fee-intake',
@@ -449,12 +449,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       if (!hasRole) return false;
     }
 
+    if (item.path === '/cat-performance' && userRole !== 'DOS' && !hasCatAssignment) return false;
+
     // 2. Class Teacher features (Daily Register & Class Learners) only visible if assigned as Class Teacher
     if (item.isClassTeacherFeature && !isClassTeacher) {
       return false;
     }
 
-    if (officeTeacher && ['/timetable', '/marks-entry'].includes(item.path) &&
+    if (officeTeacher && ['/timetable', '/marks-entry', '/cat-entry'].includes(item.path) &&
         !isClassTeacher && !hasSubjectAllocations) return false;
     if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations) return false;
 
@@ -485,15 +487,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     return true;
   });
 
-  const isCatEntry = new URLSearchParams(location.search).get('assessment') === 'cat';
-  const activeItem = navItems.find(({ path, assessment }) => {
-    if (path === '/marks-entry') {
-      return location.pathname === path && (assessment === 'cat') === isCatEntry;
-    }
-    return location.pathname === path ||
-      location.pathname.startsWith(`${path}/`) ||
-      (path === '/overview' && location.pathname === '/');
-  });
+  const activeItem = navItems.find(({ path }) =>
+    location.pathname === path || location.pathname.startsWith(`${path}/`) ||
+    (path === '/overview' && location.pathname === '/')
+  );
   const activeGroup = activeItem?.group;
 
   useEffect(() => {
@@ -504,7 +501,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
   const renderLink = (item: NavItem, nested = false) => (
     <Link
       key={item.label}
-      to={item.assessment === 'cat' ? `${item.path}?assessment=cat` : item.path}
+      to={item.path}
       aria-current={item === activeItem ? 'page' : undefined}
       onClick={() => setMobileOpen(false)}
       className={`flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-xs leading-snug transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 ${
