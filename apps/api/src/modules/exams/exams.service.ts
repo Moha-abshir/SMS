@@ -312,6 +312,53 @@ export class ExamsService {
     }));
   }
 
+  static async getInvigilationAssignments(teacherId: string) {
+    const currentExam = db
+      .select({ id: examinations.id, title: examinations.title })
+      .from(examinations)
+      .where(and(eq(examinations.status, 'APPROVED'), isNull(examinations.deletedAt)))
+      .orderBy(desc(examinations.createdAt), desc(examinations.id))
+      .limit(1)
+      .as('current_exam');
+    const duties = db
+      .select({
+        id: examSessions.id,
+        examId: examSessions.examId,
+        subjectName: sql<string>`${subjects.name}`.as('subject_name'),
+        className: sql<string>`${classes.name}`.as('class_name'),
+        sessionDate: examSessions.sessionDate,
+        sessionTime: examSessions.sessionTime,
+      })
+      .from(invigilatorAllocations)
+      .innerJoin(examSessions, eq(examSessions.id, invigilatorAllocations.examSessionId))
+      .innerJoin(subjects, eq(subjects.id, examSessions.subjectId))
+      .innerJoin(classes, eq(classes.id, invigilatorAllocations.classId))
+      .where(and(
+        eq(invigilatorAllocations.teacherId, teacherId),
+        isNull(invigilatorAllocations.deletedAt),
+        isNull(examSessions.deletedAt),
+      ))
+      .as('duties');
+    const rows = await db
+      .select({
+        exam: { id: currentExam.id, title: currentExam.title },
+        assignment: {
+          id: duties.id,
+          subjectName: duties.subjectName,
+          className: duties.className,
+          sessionDate: duties.sessionDate,
+          sessionTime: duties.sessionTime,
+        },
+      })
+      .from(currentExam)
+      .leftJoin(duties, eq(duties.examId, currentExam.id))
+      .orderBy(duties.sessionDate, duties.sessionTime, duties.id);
+    return {
+      exam: rows[0]?.exam ?? null,
+      assignments: rows.flatMap(({ assignment }) => assignment ? [assignment] : []),
+    };
+  }
+
   static async generateExamTimetable(data: {
     examId: string;
     startDate: string;

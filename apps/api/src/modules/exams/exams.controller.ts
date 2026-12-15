@@ -94,6 +94,15 @@ export class ExamsController {
     }
   }
 
+  static async getMyInvigilation(req: Request, res: Response) {
+    try {
+      const data = await ExamsService.getInvigilationAssignments(req.user!.id);
+      return res.json({ success: true, data });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch invigilation assignments') });
+    }
+  }
+
   static async generateExamTimetable(req: Request, res: Response) {
     try {
       const result = await ExamsService.generateExamTimetable(req.body);

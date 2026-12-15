@@ -27,6 +27,10 @@ export async function installExamNotifications(tx: FinanceTransaction) {
     CREATE OR REPLACE FUNCTION notify_exam_lifecycle() RETURNS trigger LANGUAGE plpgsql AS $fn$
     DECLARE event text := 'examination:' || NEW.id || ':' || txid_current();
     BEGIN
+      IF (NEW.status='APPROVED' OR OLD.status='APPROVED') AND
+        (OLD.status, OLD.title, OLD.deleted_at) IS DISTINCT FROM (NEW.status, NEW.title, NEW.deleted_at) THEN
+        PERFORM pg_notify('staff_notification_events', '{"kind":"exam-invigilation"}');
+      END IF;
       IF OLD.status = NEW.status THEN RETURN NEW; END IF;
       IF NEW.status='APPROVED' THEN
         PERFORM notify_staff(notification_exam_teachers(NEW.id, false), event, 'exams', 'Exam timetable published',
@@ -47,7 +51,7 @@ export async function installExamNotifications(tx: FinanceTransaction) {
   `);
   await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_exam_assignment() RETURNS trigger LANGUAGE plpgsql AS $fn$
-    DECLARE exam uuid; label text; cohort text; duty text; removed boolean := NEW.deleted_at IS NOT NULL;
+    DECLARE exam uuid; label text; published boolean; cohort text; duty text; removed boolean := NEW.deleted_at IS NOT NULL;
     BEGIN
       IF TG_OP='UPDATE' AND (NEW.deleted_at IS NULL) = (OLD.deleted_at IS NULL) THEN RETURN NEW; END IF;
       IF TG_TABLE_NAME='marking_allocations' THEN
@@ -57,8 +61,11 @@ export async function installExamNotifications(tx: FinanceTransaction) {
         SELECT s.exam_id INTO exam FROM exam_sessions s WHERE s.id=NEW.exam_session_id;
         duty := 'Invigilation';
       END IF;
-      SELECT x.title INTO label FROM examinations x WHERE x.id=exam AND x.deleted_at IS NULL;
+      SELECT x.title, x.status='APPROVED' INTO label, published FROM examinations x WHERE x.id=exam AND x.deleted_at IS NULL;
       IF label IS NULL THEN RETURN NEW; END IF;
+      IF duty = 'Invigilation' AND published THEN
+        PERFORM pg_notify('staff_notification_events', json_build_object('kind','exam-invigilation','recipientId',NEW.teacher_id)::text);
+      END IF;
       SELECT c.name INTO cohort FROM classes c WHERE c.id=NEW.class_id;
       PERFORM notify_staff(ARRAY[NEW.teacher_id], TG_TABLE_NAME || ':' || NEW.id || ':' || txid_current(), 'exams',
         duty || CASE WHEN removed THEN ' assignment ended' ELSE ' assigned' END,
@@ -150,7 +157,19 @@ export async function installExamNotifications(tx: FinanceTransaction) {
     END
     $fn$
   `);
-  await installNotificationTrigger(tx, 'examinations', 'UPDATE OF status', 'notify_exam_lifecycle');
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_invigilation_schedule_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM examinations WHERE id=NEW.exam_id AND status='APPROVED' AND deleted_at IS NULL) THEN
+        PERFORM pg_notify('staff_notification_events', json_build_object('kind','exam-invigilation','recipientId',teacher_id)::text)
+          FROM invigilator_allocations WHERE exam_session_id=NEW.id AND deleted_at IS NULL;
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+  `);
+  await installNotificationTrigger(tx, 'examinations', 'UPDATE OF status, title, deleted_at', 'notify_exam_lifecycle');
+  await installNotificationTrigger(tx, 'exam_sessions', 'UPDATE OF session_date, session_time, subject_id, deleted_at', 'notify_invigilation_schedule_change');
   await installNotificationTrigger(tx, 'invigilator_allocations', 'INSERT OR UPDATE OF deleted_at', 'notify_exam_assignment');
   await installNotificationTrigger(tx, 'marking_allocations', 'INSERT OR UPDATE OF deleted_at', 'notify_exam_assignment');
   await installNotificationTrigger(tx, 'mark_submissions', 'INSERT OR UPDATE OF status, forwarded_to_deputy_at', 'notify_marksheet_change');

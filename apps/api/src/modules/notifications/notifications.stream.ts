@@ -6,6 +6,7 @@ import { logServerError } from '../../utils/publicError.js';
 
 const streams = new Map<string, Set<Response>>();
 const channel = 'staff_notification_events';
+const invigilationChanged = 'event: exam-invigilation\ndata: null\n\n';
 
 export function notificationListenerUrl() {
   const url = new URL(process.env.NOTIFICATIONS_DATABASE_URL || env.DATABASE_URL);
@@ -33,6 +34,15 @@ export function startNotificationListener(onWork: (kind: string) => void) {
     if (eventChannel !== channel) return;
     try {
       const update = JSON.parse(payload) as { recipientId?: string; kind?: string; resourceId?: string; change?: unknown };
+      if (update.kind === 'exam-invigilation') {
+        const recipients = update.recipientId ? [streams.get(update.recipientId) ?? []] : streams.values();
+        for (const subscriptions of recipients) {
+          for (const response of subscriptions) {
+            if (!response.write(invigilationChanged)) response.end();
+          }
+        }
+        return;
+      }
       if (update.kind && !update.recipientId) {
         onWork(update.kind);
         return;
@@ -79,7 +89,7 @@ export function startNotificationListener(onWork: (kind: string) => void) {
       onWork('initialize');
       for (const subscriptions of streams.values()) {
         for (const response of subscriptions) {
-          if (!response.write('event: inbox\ndata: {}\n\nevent: sms-progress\ndata: null\n\nevent: staff-chat\ndata: null\n\n')) response.end();
+          if (!response.write('event: inbox\ndata: {}\n\nevent: sms-progress\ndata: null\n\nevent: staff-chat\ndata: null\n\n' + invigilationChanged)) response.end();
         }
       }
     } catch (error) {

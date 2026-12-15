@@ -12,6 +12,7 @@ router.get('/schoolwide-overview', SchoolwideOverviewController.getSchoolwideOve
 router.get('/schoolwide-overview/classes/:classId', SchoolwideOverviewController.getGradeOverview);
 
 router.get('/', ExamsController.getExams);
+router.get('/my-invigilation', ExamsController.getMyInvigilation);
 router.post('/terminate-period', authorizePermission('exams:manage'), ExamsController.terminateExamPeriod);
 router.post('/activate-period', authorizePermission('exams:manage'), ExamsController.activateExamPeriod);
 router.post('/', authorizePermission('exams:manage'), ExamsController.createExam);

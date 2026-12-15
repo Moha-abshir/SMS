@@ -150,6 +150,7 @@ test(
         { examSessionId: a.id, classId: classes[0].id, teacherId: user.id },
         { examSessionId: b.id, classId: classes[1].id, teacherId: user.id },
       ]);
+      assert.deepEqual(await ExamsService.getInvigilationAssignments(user.id), { exam: null, assignments: [] });
       await assert.rejects(
         () =>
           ExamsService.updateExamSession(b.id, {
@@ -233,6 +234,10 @@ test(
         ),
       );
       await ExamsService.updateExamStatus(exam.id, 'APPROVED');
+      const invigilation = await ExamsService.getInvigilationAssignments(user.id);
+      assert.deepEqual(invigilation.exam, { id: exam.id, title: exam.title });
+      assert.deepEqual(new Set(invigilation.assignments.map(({ id }) => id)), new Set([a.id, b.id]));
+      assert.deepEqual(await ExamsService.getInvigilationAssignments(randomUUID()), { exam: invigilation.exam, assignments: [] });
       await assert.rejects(
         () => ExamsService.terminateExamPeriod(exam.id),
         /Waiting for 2/,
@@ -464,6 +469,12 @@ test(
             },
             env.JWT_SECRET,
           );
+        const invigilationUrl = `http://127.0.0.1:${address.port}/api/exams/my-invigilation`;
+        const myAssignments = await fetch(invigilationUrl, {
+          headers: { Authorization: `Bearer ${token('TEACHER')}` },
+        });
+        assert.equal(myAssignments.status, 200);
+        assert.deepEqual(await myAssignments.json(), { success: true, data: { exam: null, assignments: [] } });
         for (const roleName of ['TEACHER', 'DEPUTY_HEAD']) {
           const headers = { Authorization: `Bearer ${token(roleName)}` };
           const listResponse = await fetch(
