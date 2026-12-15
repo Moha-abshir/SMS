@@ -4717,6 +4717,8 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
   const plainMessage = 'Lets all meet at the school hall.';
   let events = [];
   let savedExternal = [];
+  let savedGroups = [];
+  let parentSearches = 0;
   const queued = [];
   try {
     await page.route('**/api/school-events', route => {
@@ -4731,10 +4733,24 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     });
     await page.route('**/api/school-events/contacts?*', route => {
       const params = new URL(route.request().url()).searchParams;
-      if (params.get('kind') === 'PARENT') assert.equal(params.get('q'), 'Parent Review');
+      if (params.get('kind') === 'PARENT') {
+        parentSearches++;
+        assert.equal(params.get('q'), 'Parent Review');
+      }
       const data = { STAFF: [staff, excluded], PARENT: [parent], EXTERNAL_STAFF: savedExternal }[params.get('kind')];
       return route.fulfill({ json: { success: true, data } });
     });
+    await page.route('**/api/school-events/parent-groups', route => {
+      if (route.request().method() === 'POST') {
+        assert.deepEqual(route.request().postDataJSON(), { name: 'Parent committee', guardianIds: [parent.id] });
+        savedGroups = [{ id: 'committee', name: 'Parent committee', memberCount: 1 }];
+        return route.fulfill({ status: 201, json: { success: true, data: savedGroups[0] } });
+      }
+      return route.fulfill({ json: { success: true, data: savedGroups } });
+    });
+    await page.route('**/api/school-events/parent-groups/committee', route => route.fulfill({
+      json: { success: true, data: { contacts: [parent], unavailableCount: 0, sharedMobileCount: 0 } },
+    }));
     await page.route('**/api/school-events/parent-audience', route => route.fulfill({
       json: { success: true, data: { fingerprint, total: 360, missingMobile: 2, sharedMobile: 3 } },
     }));
@@ -4804,6 +4820,18 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     await composer.getByRole('searchbox', { name: 'Find parents' }).fill('Parent Review');
     await composer.getByRole('button', { name: 'Search', exact: true }).click();
     await composer.getByRole('checkbox', { name: /^Parent Review/ }).check();
+    const groupPicker = composer.getByRole('region', { name: 'Saved parent groups' });
+    await groupPicker.getByRole('button', { name: 'Save as group' }).click();
+    await groupPicker.getByLabel('Group name').fill('Parent committee');
+    await groupPicker.getByRole('button', { name: 'Save group', exact: true }).click();
+    await groupPicker.getByText('Saved Parent committee.').waitFor();
+    await composer.getByRole('radio', { name: 'Staff', exact: true }).check();
+    await groupPicker.waitFor({ state: 'hidden' });
+    await composer.getByRole('radio', { name: 'Parents', exact: true }).check();
+    await groupPicker.getByRole('combobox', { name: 'Parent group' }).selectOption('committee');
+    await groupPicker.getByRole('button', { name: 'Add group to recipients' }).click();
+    await groupPicker.getByText('Group loaded into the recipient list.').waitFor();
+    assert.equal(parentSearches, 1);
     await reviewButton.click();
     await review.getByText('Parent Review', { exact: true }).waitFor();
     await send.click();
@@ -5017,6 +5045,62 @@ for (const width of [390, 1366]) {
       if (width < 640) await dialog.getByRole('button', { name: 'Back to contacts' }).click();
       await dialog.getByRole('button', { name: /Alex Review.*Bursar/ }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const width of [390, 1366]) {
+  test(`staff chat edits and unsends outgoing messages at ${width}px`, async () => {
+    const { context, page } = await workspace('SECRETARY', width);
+    const contact = { id: 'head', name: 'Aisha Review', role: 'HEAD_TEACHER', unread: 0, lastMessage: null };
+    const incoming = { id: 'incoming', senderId: 'head', body: 'Please visit the office.', createdAt: '2026-12-14T08:00:00Z', readAt: '2026-12-14T08:00:10Z', editedAt: null };
+    let sent = { id: 'outgoing', senderId: 'test-user', body: 'I will come at nine.', createdAt: '2026-12-14T08:02:00Z', readAt: '2026-12-14T08:02:10Z', editedAt: null };
+    let incomingDeleted = false;
+    let outgoingDeleted = false;
+    try {
+      await page.route('**/api/staff-chat/contacts', route => route.fulfill({ json: { success: true, data: [contact] } }));
+      await page.route('**/api/staff-chat/threads/head', route => route.fulfill({
+        json: { success: true, data: { items: [...(outgoingDeleted ? [] : [sent]), ...(incomingDeleted ? [] : [incoming])], nextBefore: null } },
+      }));
+      await page.route('**/api/staff-chat/threads/head/messages/incoming', route => route.fulfill({ json: { success: true, data: incoming } }));
+      await page.route('**/api/staff-chat/threads/head/messages/outgoing', route => {
+        if (route.request().method() === 'PATCH') {
+          sent = { ...sent, body: route.request().postDataJSON().body, editedAt: '2026-12-14T08:05:00Z' };
+          return route.fulfill({ json: { success: true, data: sent } });
+        }
+        assert.equal(route.request().method(), 'DELETE');
+        outgoingDeleted = true;
+        return route.fulfill({ json: { success: true, data: null } });
+      });
+      await page.goto(origin + '/overview');
+      await page.getByRole('button', { name: 'Staff Messages', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Staff Messages' });
+      await dialog.getByRole('button', { name: /Aisha Review/ }).click();
+      const log = dialog.getByRole('log', { name: 'Messages' });
+      const sentBubble = log.getByRole('button', { name: 'Message actions for I will come at nine.', exact: true });
+      if (width < 640) await sentBubble.click();
+      else await sentBubble.hover();
+      assert.equal(await log.getByRole('button', { name: /Message actions for Please visit/ }).count(), 0);
+      await log.getByRole('button', { name: 'Edit', exact: true }).click();
+      await dialog.getByRole('textbox', { name: 'Edit message' }).fill('I will come at ten.');
+      await dialog.getByRole('button', { name: 'Save edit', exact: true }).click();
+      await log.getByText('I will come at ten.', { exact: true }).waitFor();
+      await log.getByText('Edited ·', { exact: true }).waitFor();
+      await log.getByRole('button', { name: 'Message actions for I will come at ten.', exact: true }).click();
+      await log.getByRole('button', { name: 'Unsend', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Unsend for everyone', exact: true }).click();
+      await log.getByText('I will come at ten.', { exact: true }).waitFor({ state: 'hidden' });
+      assert.equal(outgoingDeleted, true);
+
+      incoming.body = 'Please visit the office tomorrow.';
+      incoming.editedAt = '2026-12-14T08:06:00Z';
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('staff-chat', { detail: { peerId: 'head', messageId: 'incoming', deleted: false } })));
+      await log.getByText(incoming.body, { exact: true }).waitFor();
+      incomingDeleted = true;
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('staff-chat', { detail: { peerId: 'head', messageId: 'incoming', deleted: true } })));
+      await log.getByText(incoming.body, { exact: true }).waitFor({ state: 'hidden' });
     } finally {
       await context.close();
     }

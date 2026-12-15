@@ -7,6 +7,7 @@ import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
 import { apiClient } from '../../lib/apiClient';
+import { EventParentGroupsPicker } from './EventParentGroupsPicker';
 import { contactLabels, displayEventDate } from './schoolEventUi';
 
 const api = '/api/school-events';
@@ -22,6 +23,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
   const [selected, setSelected] = useState<SchoolEventContact[]>([]);
   const [group, setGroup] = useState<AudienceGroup>('staff');
   const [allParents, setAllParents] = useState(false);
+  const [groupBusy, setGroupBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -56,7 +58,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
   const body = message.trim();
   const estimate = measureSms(body);
   const total = bulkParents ? parentAudience.data?.total ?? 0 : selected.length;
-  const canReview = total > 0 && estimate.segments === 1 && (!bulkParents || !parentAudience.loading);
+  const canReview = !groupBusy && total > 0 && estimate.segments === 1 && (!bulkParents || !parentAudience.loading);
   const audienceLabel = staffMode ? 'Selected staff' : bulkParents ? 'All parents' : 'Selected parents';
 
   function changeGroup(next: AudienceGroup) {
@@ -163,6 +165,8 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
             <label className="flex items-center gap-2"><input type="radio" name="parent-audience" checked={!allParents} className="accent-sky-600" onChange={() => { setAllParents(false); setFeedback(null); }} /> Selected parents</label>
             <label className="flex items-center gap-2"><input type="radio" name="parent-audience" checked={allParents} className="accent-sky-600" onChange={() => { setAllParents(true); setFeedback(null); }} /> All parents</label>
           </fieldset>}
+
+          {!staffMode && !bulkParents && <EventParentGroupsPicker selected={selected} onLoad={include} onBusyChange={setGroupBusy} />}
 
           {bulkParents ? (
             <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/30">
