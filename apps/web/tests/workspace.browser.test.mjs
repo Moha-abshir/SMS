@@ -275,10 +275,10 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
       '/timetable', '/class-register', '/my-learners',
     ]);
     const cats = await sidebarGroup(nav, 'Continuous Assessment');
-    assert.deepEqual(await hrefs(cats), ['/marks-entry?assessment=cat', '/cat-performance']);
+    assert.deepEqual(await hrefs(cats), ['/cat-entry', '/cat-performance']);
     await cats.getByRole('link', { name: 'CAT Marksheet Entry', exact: true }).click();
-    await page.getByRole('button', { name: 'Continuous Assessments (CATs)', exact: true, pressed: true }).waitFor();
-    assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/marks-entry?assessment=cat');
+    await page.getByRole('heading', { name: 'CAT Marksheet Entry', exact: true }).waitFor();
+    assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/cat-entry');
     await page.goBack();
     await page.getByRole('button', { name: 'Summative Examinations', exact: true, pressed: true }).waitFor();
     assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/marks-entry');
@@ -530,14 +530,22 @@ test('the CAT search and create controls fit a tablet viewport', async () => {
         }),
       }),
     );
-    await page.goto(origin + '/marks-entry');
-    await page
-      .getByRole('button', {
-        name: 'Continuous Assessments (CATs)',
-        exact: true,
-      })
-      .click();
-    await page.getByRole('button', { name: 'New CAT', exact: true }).waitFor();
+    await page.route('**/api/cats', (route) => {
+      assert.equal(route.request().postDataJSON().catNumber, 5);
+      return route.fulfill({ json: { success: true, data: { id: 'new-cat' } } });
+    });
+    await page.route('**/api/cats/new-cat/marksheet', (route) => route.fulfill({ json: { success: true, data: {
+      cat: { id: 'new-cat', className: 'Grade 3', subjectName: 'Mathematics Activities', catNumber: 5, maxMarks: 100 },
+      learners: [{ studentId: 'learner-1', fullName: 'Aisha Review', marksObtained: null, remarks: '' }],
+    } } }));
+    await page.goto(origin + '/marks-entry?assessment=cat');
+    await page.waitForURL('**/cat-entry');
+    await page.getByRole('button', { name: 'New CAT', exact: true }).click();
+    await page.getByLabel('CAT number', { exact: true }).selectOption('5');
+    await page.getByRole('button', { name: 'Create Assessment' }).click();
+    await page.getByText('Aisha Review', { exact: true }).waitFor();
+    assert.equal(await page.getByTitle('Print Marksheet').count(), 0);
+    assert.equal(await page.getByText('NORMALIZED %', { exact: true }).count(), 0);
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -763,7 +771,12 @@ function catReport() {
 for (const width of [390, 768, 1366])
   test(`CAT analysis and learner results fit ${width}px and keep zero separate from missing`, async () => {
     const { context, page } = await workspace('DOS', width);
-    const report = catReport();
+    const report = { ...catReport(), scope: 'SCHOOL', subjectLearners: [
+      { studentId: 'learner-1', fullName: 'Aisha Review', assessmentNumber: 'A1', earned: 40, possible: 150, percentage: 26.67,
+        results: [{ catId: 'cat-1', catNumber: 1, maxMarks: 50, marks: 0 }, { catId: 'cat-2', catNumber: 2, maxMarks: 100, marks: 40 }] },
+      { studentId: 'learner-3', fullName: 'Caroline Review', assessmentNumber: 'A3', earned: 0, possible: 0, percentage: null,
+        results: [{ catId: 'cat-1', catNumber: 1, maxMarks: 50, marks: null }] },
+    ] };
     try {
       await page.route('**/api/cats/performance?*', (route) =>
         route.fulfill({
@@ -809,6 +822,11 @@ for (const width of [390, 768, 1366])
       await page
         .getByRole('heading', { name: 'CAT Performance', exact: true })
         .waitFor();
+      assert.equal(await page.getByText('Mathematics', { exact: true }).count(), 0);
+      await page.getByRole('button', { name: /^Grade 3/ }).click();
+      await page.getByRole('button', { name: /^Mathematics/ }).click();
+      await page.getByText('40 / 150', { exact: false }).waitFor();
+      await page.getByRole('button', { name: 'Individual CATs', exact: true }).click();
       await page
         .getByRole('button', { name: 'View learners', exact: true })
         .first()
@@ -830,15 +848,7 @@ for (const width of [390, 768, 1366])
       await page
         .getByRole('button', { name: 'Close dialog', exact: true })
         .click();
-      await page
-        .getByRole('tab', { name: 'Needs support (1)', exact: true })
-        .click();
-      await page
-        .getByRole('heading', { name: 'Aisha Review', exact: true })
-        .waitFor();
-      await page
-        .getByRole('tab', { name: 'Subject comparison (2)', exact: true })
-        .click();
+      await page.getByLabel('CAT learning area').selectOption('');
       await page.getByText('47.5%', { exact: true }).waitFor();
       assert.ok(
         await page.evaluate(
@@ -876,10 +886,7 @@ test('CAT performance failures have a retry instead of fabricated empty results'
       }),
     );
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
-    await page
-      .getByRole('button', { name: 'View learners', exact: true })
-      .first()
-      .waitFor();
+    await page.getByRole('button', { name: /^Grade 3/ }).waitFor();
   } finally {
     await context.close();
   }
@@ -1059,6 +1066,9 @@ for (const role of ['HEAD_TEACHER', 'DEPUTY_HEAD']) {
   test(`${role} has no CAT performance navigation or direct-page access`, async () => {
     const { context, page } = await workspace(role, 1366);
     try {
+      await page.route('**/api/cats/performance?*', (route) => route.fulfill({
+        status: 403, json: { success: false, message: 'CAT performance access requires an assignment.' },
+      }));
       await page.goto(origin + '/cat-performance');
       await page
         .getByRole('heading', { name: 'Permission Denied', exact: true })
@@ -1088,10 +1098,9 @@ test('subject teachers can open their scoped CAT report', async () => {
         exact: true,
       })
       .waitFor();
-    await page
-      .getByRole('button', { name: 'View learners', exact: true })
-      .first()
-      .waitFor();
+    await page.getByRole('button', { name: /^Mathematics/ }).click();
+    await page.getByRole('button', { name: 'Individual CATs' }).click();
+    await page.getByRole('button', { name: 'View learners', exact: true }).first().waitFor();
   } finally {
     await context.close();
   }
