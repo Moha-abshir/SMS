@@ -541,7 +541,7 @@ test('the CAT search and create controls fit a tablet viewport', async () => {
     await page.goto(origin + '/marks-entry?assessment=cat');
     await page.waitForURL('**/cat-entry');
     await page.getByRole('button', { name: 'New CAT', exact: true }).click();
-    await page.getByLabel('CAT number', { exact: true }).selectOption('5');
+    await page.getByRole('combobox', { name: /^CAT number/ }).selectOption('5');
     await page.getByRole('button', { name: 'Create Assessment' }).click();
     await page.getByText('Aisha Review', { exact: true }).waitFor();
     assert.equal(await page.getByTitle('Print Marksheet').count(), 0);
