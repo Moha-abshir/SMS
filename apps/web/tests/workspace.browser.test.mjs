@@ -4914,6 +4914,11 @@ for (const width of [390, 1366]) {
       await bell.click();
       const inbox = page.getByRole('dialog', { name: 'Notifications', exact: true });
       await inbox.getByText(fixture.message, { exact: true }).waitFor();
+      const anchor = await bell.boundingBox();
+      const panel = await inbox.boundingBox();
+      assert.ok(panel.y >= anchor.y + anchor.height);
+      if (width < 640) assert.equal(panel.width, width);
+      else assert.ok(Math.abs(panel.x + panel.width - anchor.x - anchor.width) <= 2);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.keyboard.press('Escape');
       await inbox.waitFor({ state: 'hidden' });
@@ -4953,23 +4958,26 @@ for (const width of [390, 1366]) {
       });
       await page.route('**/api/staff-chat/threads/head/read', (route) => {
         contacts[0].unread = 0;
-        items[0].readAt = '2026-12-14T07:16:00Z';
+        items.find((item) => item.id === 'incoming').readAt = '2026-12-14T07:16:00Z';
         return route.fulfill({ json: { success: true, data: { read: 1 } } });
       });
       await page.goto(origin + '/overview');
       await page.getByRole('button', { name: 'Staff Messages, 1 unread' }).click();
       const dialog = page.getByRole('dialog', { name: 'Staff Messages' });
-      await dialog.getByRole('button', { name: /Head Teacher.*Aisha Review/ }).click();
+      await dialog.getByRole('button', { name: /Aisha Review.*Head Teacher/ }).click();
       await dialog.getByRole('log').getByText('Can we talk?').waitFor();
       await dialog.getByRole('textbox', { name: 'Message' }).fill('A parent has arrived.');
       await dialog.getByRole('button', { name: 'Send message' }).click();
       await dialog.getByRole('log').getByText('A parent has arrived.').waitFor();
       assert.equal(sends, 1);
+      await dialog.getByText('Sent', { exact: true }).waitFor();
+      items.find((item) => item.id === 'sent').readAt = new Date(Date.now() - 3 * 60_000).toISOString();
       items.unshift({ id: 'reply', senderId: 'head', body: 'I will be there shortly.', createdAt: '2026-12-14T07:18:00Z', readAt: null });
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('staff-chat', { detail: 'head' })));
       await dialog.getByRole('log').getByText('I will be there shortly.').waitFor();
-      await dialog.getByRole('button', { name: 'Back to contacts' }).click();
-      await dialog.getByRole('button', { name: /Bursar.*Alex Review/ }).waitFor();
+      await dialog.getByText('Seen 3 minutes ago', { exact: true }).waitFor();
+      if (width < 640) await dialog.getByRole('button', { name: 'Back to contacts' }).click();
+      await dialog.getByRole('button', { name: /Alex Review.*Bursar/ }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     } finally {
       await context.close();
@@ -4983,6 +4991,26 @@ test('staff chat is hidden from a teacher workspace', async () => {
     await page.goto(origin + '/overview');
     await page.getByRole('button', { name: 'Notifications', exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: /Staff Messages/ }).count(), 0);
+  } finally {
+    await context.close();
+  }
+});
+
+test('leadership messages to teachers are labelled as notification delivery', async () => {
+  const { context, page } = await workspace('DEPUTY_HEAD', 390);
+  const contact = { id: 'teacher', name: 'Noor Review', role: 'TEACHER', unread: 0, lastMessage: null, notificationOnly: true };
+  try {
+    await page.route('**/api/staff-chat/contacts', (route) => route.fulfill({ json: { success: true, data: [contact] } }));
+    await page.route('**/api/staff-chat/threads/teacher', (route) => route.fulfill({ json: {
+      success: true,
+      data: { items: [{ id: 'notice', senderId: 'test-user', body: 'Please visit the office.', createdAt: new Date().toISOString(), readAt: new Date().toISOString() }], nextBefore: null },
+    } }));
+    await page.goto(origin + '/overview');
+    await page.getByRole('button', { name: 'Staff Messages', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search staff' }).fill('Noor');
+    await page.getByRole('button', { name: /Noor Review/ }).click();
+    await page.getByText('Messages appear in this staff member’s notifications.').waitFor();
+    await page.getByText('Seen just now').waitFor();
   } finally {
     await context.close();
   }
