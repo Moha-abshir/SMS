@@ -16,6 +16,7 @@ export interface StaffChatMessage {
   body: string;
   createdAt: string;
   readAt: string | null;
+  editedAt: string | null;
 }
 
 export interface StaffChatContact {
@@ -25,4 +26,17 @@ export interface StaffChatContact {
   notificationOnly: boolean;
   unread: number;
   lastMessage: string | null;
+}
+
+export interface StaffChatChange {
+  peerId: string;
+  messageId: string;
+  deleted: boolean;
+}
+
+export function isStaffChatChange(value: unknown): value is StaffChatChange {
+  return !!value && typeof value === 'object'
+    && 'peerId' in value && typeof value.peerId === 'string'
+    && 'messageId' in value && typeof value.messageId === 'string'
+    && 'deleted' in value && typeof value.deleted === 'boolean';
 }

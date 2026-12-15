@@ -1,11 +1,15 @@
 import { sql } from '@school/shared';
 import { closeDatabase, db } from '../config/db.js';
 import { initializeDatabaseTables } from '../config/initDb.js';
+import { initializeStaffChatMutations } from '../modules/staff-chat/staffChat.schema.js';
 import { logServerError } from '../utils/publicError.js';
 
 // Keep applied versions stable. Append new migrations when the deployed
 // schema changes. The baseline upgrades an existing Drizzle schema.
-const migrations = [{ version: '001-runtime-schema', run: initializeDatabaseTables }];
+const migrations = [
+  { version: '001-runtime-schema', run: initializeDatabaseTables },
+  { version: '002-staff-chat-mutations', run: initializeStaffChatMutations },
+];
 
 async function migrate() {
   // The lock spans the existing initializers, some of which own their own

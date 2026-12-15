@@ -37,3 +37,12 @@ export async function initializeStaffChatSchema() {
       FOR EACH ROW EXECUTE FUNCTION broadcast_staff_chat()`);
   });
 }
+
+export async function initializeStaffChatMutations() {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`ALTER TABLE staff_chat_messages ADD COLUMN IF NOT EXISTS edited_at timestamptz`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS staff_chat_consumed_requests (
+      digest text PRIMARY KEY
+    )`);
+  });
+}

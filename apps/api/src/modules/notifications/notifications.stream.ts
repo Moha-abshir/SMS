@@ -1,3 +1,4 @@
+import { isStaffChatChange } from '@school/shared/types';
 import type { Response } from 'express';
 import postgres from 'postgres';
 import { env } from '../../config/env.js';
@@ -31,7 +32,7 @@ export function startNotificationListener(onWork: (kind: string) => void) {
   function received(eventChannel: string, payload: string) {
     if (eventChannel !== channel) return;
     try {
-      const update = JSON.parse(payload) as { recipientId?: string; kind?: string; resourceId?: string };
+      const update = JSON.parse(payload) as { recipientId?: string; kind?: string; resourceId?: string; change?: unknown };
       if (update.kind && !update.recipientId) {
         onWork(update.kind);
         return;
@@ -39,7 +40,7 @@ export function startNotificationListener(onWork: (kind: string) => void) {
       if (!update.recipientId) return;
       for (const response of streams.get(update.recipientId) ?? []) {
         const message = (update.kind === 'sms-progress' || update.kind === 'staff-chat') && update.resourceId
-          ? 'event: ' + update.kind + '\ndata: ' + JSON.stringify(update.resourceId) + '\n\n'
+          ? 'event: ' + update.kind + '\ndata: ' + JSON.stringify(update.kind === 'staff-chat' && isStaffChatChange(update.change) ? update.change : update.resourceId) + '\n\n'
           : 'event: inbox\ndata: {}\n\n';
         if (!response.write(message)) response.end();
       }

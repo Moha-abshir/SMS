@@ -19,7 +19,7 @@ import routes from '../src/modules/notifications/notifications.routes.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
 import { startNotificationListener } from '../src/modules/notifications/notifications.stream.js';
 import staffChatRoutes from '../src/modules/staff-chat/staffChat.routes.js';
-import { initializeStaffChatSchema } from '../src/modules/staff-chat/staffChat.schema.js';
+import { initializeStaffChatMutations, initializeStaffChatSchema } from '../src/modules/staff-chat/staffChat.schema.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
 import { SmsService } from '../src/services/sms.service.js';
 
@@ -259,6 +259,8 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   await t.test('office chat delivers live messages privately and handles retries', async () => {
     await initializeStaffChatSchema();
     await initializeStaffChatSchema();
+    await initializeStaffChatMutations();
+    await initializeStaffChatMutations();
     const chat = (user: typeof teacher, path: string, method = 'GET', body?: unknown) =>
       fetch(`http://127.0.0.1:${port}/staff-chat${path}`, {
         method, body: body === undefined ? undefined : JSON.stringify(body),
@@ -299,6 +301,40 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
       const officeReceipt = (await (await chat(secretary, secretThread)).json()).data.items[0];
       assert.ok(officeReceipt.readAt);
 
+      const authorPath = secretThread + '/messages/' + message.id;
+      const receiverPath = incoming + '/messages/' + message.id;
+      const revised = { body: 'Please review the applications this afternoon.' };
+      assert.equal((await chat(head, receiverPath, 'PATCH', revised)).status, 404);
+      assert.equal((await chat(head, receiverPath, 'DELETE')).status, 404);
+      assert.equal((await chat(secretary, authorPath, 'PATCH', { body: ' ' })).status, 400);
+      const editedResponse = await chat(secretary, authorPath, 'PATCH', revised);
+      assert.equal(editedResponse.status, 200);
+      const edited = (await editedResponse.json()).data;
+      assert.equal(edited.body, revised.body);
+      assert.ok(edited.editedAt);
+      assert.equal(edited.readAt, officeReceipt.readAt);
+      const editedEvent = await live.read();
+      assert.match(editedEvent.value!, new RegExp(`"messageId":"${message.id}","deleted":false`));
+      assert.equal((await (await chat(head, receiverPath)).json()).data.body, revised.body);
+      assert.equal((await chat(secretary, authorPath, 'DELETE')).status, 200);
+      assert.match((await live.read()).value!, new RegExp(`"messageId":"${message.id}","deleted":true`));
+      assert.equal((await chat(head, receiverPath)).status, 404);
+      assert.deepEqual((await (await chat(head, incoming)).json()).data.items, []);
+      assert.deepEqual(await db.select().from(s.staffChatMessages).where(s.eq(s.staffChatMessages.id, message.id)), []);
+      assert.equal((await chat(secretary, secretThread, 'POST', { ...payload, requestId: payload.requestId.toUpperCase() })).status, 409);
+
+      const deputyThread = '/threads/' + deputy.id;
+      await db.insert(s.staffChatMessages).values(Array.from({ length: 41 }, (_, index) => ({
+        senderId: secretary.id, recipientId: deputy.id, requestId: randomUUID(),
+        createdAt: new Date('2026-12-14T09:00:00Z'), body: `Pagination fixture ${index}`,
+      })));
+      const page = (await (await chat(secretary, deputyThread)).json()).data;
+      assert.equal(page.items.length, 40);
+      assert.equal((await chat(secretary, deputyThread + '/messages/' + page.items[39].id, 'DELETE')).status, 200);
+      const older = (await (await chat(secretary, deputyThread + '?before=' + encodeURIComponent(page.nextBefore))).json()).data;
+      assert.equal(older.items.length, 1);
+
+
       const teacherThread = '/threads/' + teacher.id;
       assert.equal((await chat(bursar, teacherThread, 'POST', payload)).status, 404);
       const teacherContact = (await (await chat(head, '/contacts')).json()).data.find((row: { id: string }) => row.id === teacher.id);
@@ -330,6 +366,15 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
       await mark(teacher, 'all');
       assert.ok(await receipt(deputy, deputyMessage.id));
       assert.equal(await receipt(head, pushed.id), seen);
+      const teacherNoticePath = teacherThread + '/messages/' + pushed.id.toUpperCase();
+      assert.equal((await chat(head, teacherNoticePath, 'PATCH', revised)).status, 200);
+      const correctedNotice = (await list(teacher)).find((item: { id: string }) => item.id === headNotice.id);
+      assert.equal(correctedNotice.message, revised.body);
+      assert.equal(correctedNotice.readAt, seen);
+      assert.equal((await chat(head, teacherNoticePath, 'DELETE')).status, 200);
+      assert.ok(!(await list(teacher)).some((item: { id: string }) => item.id === headNotice.id));
+      assert.deepEqual(await db.select().from(s.staffNotifications).where(s.eq(s.staffNotifications.id, headNotice.id)), []);
+
 
     } finally {
       await live.cancel();
