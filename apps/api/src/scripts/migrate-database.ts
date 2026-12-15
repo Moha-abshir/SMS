@@ -2,6 +2,7 @@ import { sql } from '@school/shared';
 import { closeDatabase, db } from '../config/db.js';
 import { initializeDatabaseTables } from '../config/initDb.js';
 import { initializeStaffChatMutations } from '../modules/staff-chat/staffChat.schema.js';
+import { initializeSchoolEventParentGroups } from '../config/schoolEventSmsMigration.js';
 import { logServerError } from '../utils/publicError.js';
 
 // Keep applied versions stable. Append new migrations when the deployed
@@ -9,6 +10,7 @@ import { logServerError } from '../utils/publicError.js';
 const migrations = [
   { version: '001-runtime-schema', run: initializeDatabaseTables },
   { version: '002-staff-chat-mutations', run: initializeStaffChatMutations },
+  { version: '003-school-event-parent-groups', run: initializeSchoolEventParentGroups },
 ];
 
 async function migrate() {

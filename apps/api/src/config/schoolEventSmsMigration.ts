@@ -56,3 +56,23 @@ export async function initializeSchoolEventSchema() {
     await tx.execute(sql`CREATE INDEX IF NOT EXISTS school_event_messages_queue_idx ON school_event_messages (state, notice_id)`);
   });
 }
+
+export async function initializeSchoolEventParentGroups() {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`
+      CREATE TABLE IF NOT EXISTS school_event_parent_groups (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        name varchar(100) NOT NULL,
+        created_by uuid NOT NULL REFERENCES users(id)
+      )
+    `);
+    await tx.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS school_event_parent_group_name_uq ON school_event_parent_groups (lower(name))`);
+    await tx.execute(sql`
+      CREATE TABLE IF NOT EXISTS school_event_parent_group_members (
+        group_id uuid NOT NULL REFERENCES school_event_parent_groups(id) ON DELETE CASCADE,
+        guardian_id uuid NOT NULL REFERENCES guardians(id) ON DELETE CASCADE,
+        PRIMARY KEY (group_id, guardian_id)
+      )
+    `);
+  });
+}

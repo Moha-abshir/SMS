@@ -4,6 +4,7 @@ import { schoolEventAudienceLimit, schoolEventRecipientKinds, schoolEventTypes }
 import { authenticate } from '../../middleware/auth.js';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { eventContacts } from './schoolEventContacts.js';
+import { EventParentGroups } from './schoolEventParentGroups.js';
 import { SchoolEventError, SchoolEventsService } from './schoolEvents.service.js';
 
 const router = Router();
@@ -54,6 +55,15 @@ router.get('/contacts', respond((req) => {
   return eventContacts(input.kind, { all: true });
 }, 'Could not search for recipients.'));
 router.get('/parent-audience', respond(() => SchoolEventsService.parentAudience(), 'Could not load the parent audience.'));
+router.get('/parent-groups', respond(() => EventParentGroups.list(), 'Could not load parent groups.'));
+router.post('/parent-groups', respond((req) => {
+  const input = z.strictObject({
+    name: z.string().trim().min(1).max(100),
+    guardianIds: z.array(uuid).min(1),
+  }).parse(req.body);
+  return EventParentGroups.create(input.name, input.guardianIds, req.user!.id);
+}, 'Could not save the parent group.', 201));
+router.get('/parent-groups/:id', respond((req) => EventParentGroups.recipients(uuid.parse(req.params.id)), 'Could not load the parent group.'));
 router.post('/external-staff', respond((req) => {
   const input = z.object({ name: z.string().trim().min(1).max(150), phone }).parse(req.body);
   return SchoolEventsService.addExternalStaff(input.name, input.phone, req.user!.id);

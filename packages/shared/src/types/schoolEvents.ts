@@ -37,6 +37,18 @@ export interface SchoolEventMessage extends SchoolEventContact {
   issue: string | null;
 }
 
+export interface SchoolEventParentGroup {
+  id: string;
+  name: string;
+  memberCount: number;
+}
+
+export interface SchoolEventParentGroupSelection {
+  contacts: SchoolEventContact[];
+  unavailableCount: number;
+  sharedMobileCount: number;
+}
+
 export interface SchoolEventParentAudience {
   fingerprint: string;
   total: number;

@@ -8,7 +8,7 @@ import { classes, drizzle, eq, guardians, roles, schoolEventMessages, students, 
 import app from '../src/app.js';
 import { db } from '../src/config/db.js';
 import { env } from '../src/config/env.js';
-import { initializeSchoolEventSchema } from '../src/config/schoolEventSmsMigration.js';
+import { initializeSchoolEventParentGroups, initializeSchoolEventSchema } from '../src/config/schoolEventSmsMigration.js';
 import { processSchoolEventSms } from '../src/modules/school-events/schoolEventSms.worker.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
 
@@ -34,6 +34,7 @@ test('Secretary reviews event recipients and queues one shared SMS per mobile', 
   await once(server, 'listening');
   await initializeSchoolEventSchema();
   await initializeSchoolEventSchema();
+  await initializeSchoolEventParentGroups();
 
   const suffix = randomUUID().slice(0, 8);
   const [role] = await local.insert(roles).values({ name: `EVENT_STAFF_${suffix}` }).returning();
@@ -137,7 +138,24 @@ test('Secretary reviews event recipients and queues one shared SMS per mobile', 
   assert.equal(review.sharedMobile, 1);
 
   const removed = familyContacts[4];
+  const groupPath = '/parent-groups';
+  const selectedParents = { name: 'Parent committee', guardianIds: [parent.id, removed.id, parent.id] };
+  assert.equal((await call(groupPath, selectedParents, 'TEACHER')).status, 403);
+  assert.equal((await call(groupPath, { name: 'Staff only', guardianIds: [staff.id] })).status, 409);
+  const savedGroup = await call(groupPath, selectedParents);
+  assert.equal(savedGroup.status, 201);
+  const group = (await savedGroup.json()).data;
+  assert.equal(group.memberCount, 2);
+  assert.equal((await call(groupPath, { ...selectedParents, name: 'parent COMMITTEE' })).status, 409);
+  assert.ok((await (await call(groupPath)).json()).data.some((row: { id: string }) => row.id === group.id));
+  const selection = async () => (await (await call(groupPath + '/' + group.id)).json()).data;
+  assert.deepEqual((await selection()).contacts.map((row: { id: string }) => row.id).sort(), [parent.id, removed.id].sort());
+
   await local.update(students).set({ status: 'TRANSFERRED' }).where(eq(students.primaryGuardianId, removed.id));
+  const currentGroup = await selection();
+  assert.deepEqual(currentGroup.contacts.map((row: { id: string }) => row.id), [parent.id]);
+  assert.equal(currentGroup.unavailableCount, 1);
+
   const bulk = { requestId: randomUUID(), message: messageText, allParents: review.fingerprint };
   assert.equal((await call(notices, bulk)).status, 409);
   const refreshed = await parentPreview();
