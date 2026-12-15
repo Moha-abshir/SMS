@@ -1,6 +1,7 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { db } from '../../config/db.js';
 import { academicTerms, auditLogs, eq, asc, isNull, and } from '@school/shared';
+import { reviewTermTransition, TermTransitionError } from './termTransition.js';
 
 export class AcademicTermsService {
   static async ensureThreeTerms(year: number = 2026) {
@@ -76,6 +77,13 @@ export class AcademicTermsService {
     return current || null;
   }
 
+  static async getTransitionReview(id: string) {
+    const [target] = await db.select().from(academicTerms)
+      .where(and(eq(academicTerms.id, id), isNull(academicTerms.deletedAt)));
+    if (!target) throw new TermTransitionError('Academic term not found.', 404);
+    return reviewTermTransition(target);
+  }
+
   static async updateTerm(
     id: string,
     data: {
@@ -84,6 +92,7 @@ export class AcademicTermsService {
       isCurrent?: boolean;
     },
     actorId?: string,
+    transition?: { reviewToken: string; reason?: string },
   ) {
     return db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
@@ -92,25 +101,27 @@ export class AcademicTermsService {
         .from(academicTerms)
         .where(eq(academicTerms.id, id));
       if (!before || before.deletedAt)
-        throw new Error('Academic term not found.');
+        throw new TermTransitionError('Academic term not found.', 404);
+
+      let auditTransition;
+      if (transition) {
+        if (before.isCurrent) return before;
+        const review = await reviewTermTransition(before, tx);
+        if (transition.reviewToken !== review.reviewToken) {
+          throw new TermTransitionError('The term review changed. Review the updated details before confirming.', 409);
+        }
+        const reason = transition.reason?.trim() || null;
+        if (review.requiresReason && !reason) {
+          throw new TermTransitionError('Enter a reason for proceeding with this term transition.');
+        }
+        auditTransition = { ...review, reason };
+      }
 
       await CurrentFeesService.apply(tx, actorId);
       if (data.isCurrent) {
-        const [targetTerm] = await tx
-          .select()
-          .from(academicTerms)
-          .where(eq(academicTerms.id, id));
-        if (targetTerm) {
-          await tx
-            .update(academicTerms)
-            .set({ isCurrent: false })
-            .where(
-              and(
-                eq(academicTerms.year, targetTerm.year),
-                eq(academicTerms.isCurrent, true),
-              ),
-            );
-        }
+        await tx.update(academicTerms)
+          .set({ isCurrent: false })
+          .where(and(eq(academicTerms.year, before.year), eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)));
       }
 
       const updatePayload: any = { updatedAt: new Date() };
@@ -135,7 +146,7 @@ export class AcademicTermsService {
           entityName: 'academic_terms',
           entityId: id,
           oldValues: before,
-          newValues: updated,
+          newValues: auditTransition ? { ...updated, transition: auditTransition } : updated,
         });
       return updated;
     });

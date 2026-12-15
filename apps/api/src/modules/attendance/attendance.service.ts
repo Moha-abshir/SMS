@@ -136,12 +136,18 @@ export class AttendanceService {
     };
   }
 
-  static async getOverdueRegisters(targetDate: string) {
+  static async getOverdueRegisters(
+    targetDate: string,
+    termId?: string,
+    reader: Pick<typeof db, 'execute'> = db,
+  ) {
     const today = schoolDate();
-    return db.execute<{ date: string; classId: string; className: string }>(sql`
+    return reader.execute<{ date: string; classId: string; className: string }>(sql`
       WITH term AS (
         SELECT * FROM academic_terms
-        WHERE deleted_at IS NULL AND (is_current OR ${targetDate}::date BETWEEN start_date AND end_date)
+        WHERE deleted_at IS NULL AND ${termId
+          ? sql`id = ${termId}::uuid`
+          : sql`(is_current OR ${targetDate}::date BETWEEN start_date AND end_date)`}
         ORDER BY (${targetDate}::date BETWEEN start_date AND end_date) DESC, year DESC, term_number DESC LIMIT 1
       ), expected_days AS (
         SELECT day::date AS date
@@ -168,7 +174,7 @@ export class AttendanceService {
         SELECT 1 FROM attendance_registers r
         WHERE r.class_id = c.id AND r.date = d.date AND r.is_submitted AND r.deleted_at IS NULL
       )
-      ORDER BY d.date DESC, c.numeric_order, c.name
+      ORDER BY d.date DESC, c.numeric_order, c.name, c.id
     `);
   }
 

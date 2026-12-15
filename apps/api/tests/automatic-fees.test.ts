@@ -137,7 +137,33 @@ test(
       await t.test(
         "activating term two retains unpaid term-one fees and applies current fees automatically",
         async () => {
-          await T.updateTerm(terms[1].id, { isCurrent: true }, head.id);
+          const review = await T.getTransitionReview(terms[1].id);
+          const [openExam] = await db.insert(s.examinations).values({
+            termId: terms[0].id,
+            title: "Term-one examination",
+            status: "APPROVED",
+          }).returning();
+          await db.insert(s.feeDeferrals).values({
+            studentId: children[0].id, termId: terms[0].id, amount: "6000", requestedById: head.id,
+          });
+          await assert.rejects(
+            () => T.updateTerm(terms[1].id, { isCurrent: true }, head.id, { reviewToken: review.reviewToken }),
+            /review changed/i,
+          );
+          const refreshed = await T.getTransitionReview(terms[1].id);
+          assert.equal(refreshed.from?.id, terms[0].id);
+          assert.equal(refreshed.openExams[0].id, openExam.id);
+          assert.equal(refreshed.pendingCarryForwards, 1);
+          await assert.rejects(
+            () => T.updateTerm(terms[1].id, { isCurrent: true }, head.id, { reviewToken: refreshed.reviewToken }),
+            /enter a reason/i,
+          );
+          assert.equal((await T.getCurrentTerm(2026))?.id, terms[0].id);
+          const reason = "The DOS will finish the original term's examination.";
+          await T.updateTerm(terms[1].id, { isCurrent: true }, head.id, { reviewToken: refreshed.reviewToken, reason });
+          const [audit] = await db.select().from(s.auditLogs)
+            .where(s.and(s.eq(s.auditLogs.entityId, terms[1].id), s.eq(s.auditLogs.action, "ACADEMIC_TERM_CHANGED")));
+          assert.deepEqual((audit.newValues as { transition: unknown }).transition, { ...refreshed, reason });
           const ctx = await P.context(parent.id);
           const a = ctx.children.find((c: any) => c.id === children[0].id)!;
           assert.equal(a.previousBalance, "6000.00");

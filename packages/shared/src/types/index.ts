@@ -1,6 +1,7 @@
 export * from '../validators/index.js';
 
 export * from './staffRoles.js';
+export * from './termTransition.js';
 
 export type LevelCategory = 'PRIMARY' | 'JUNIOR' | 'PPE';
 export type StudentStatus = 'ACTIVE' | 'TRANSFERRED' | 'EXPELLED' | 'GRADUATED';

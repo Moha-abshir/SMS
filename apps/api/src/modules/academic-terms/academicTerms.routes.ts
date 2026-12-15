@@ -7,6 +7,7 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/', AcademicTermsController.getAllTerms);
+router.get('/:id/transition-review', authorizePermission('settings:manage'), AcademicTermsController.getTransitionReview);
 router.put('/:id', authorizePermission('settings:manage'), AcademicTermsController.updateTerm);
 
 export default router;
