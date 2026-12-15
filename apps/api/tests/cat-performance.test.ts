@@ -77,3 +77,16 @@ test('foreign-class, deleted/missing and corrupt scores cannot contaminate cohor
   assert.equal(empty.summary.enrolled, 3);
   assert.equal(empty.summary.assessments, 0);
 });
+
+test('learner CAT totals add earned and available marks only for recorded attempts', () => {
+  const { subjectLearners } = summarizeCatPerformance([cls], learners, cats, [
+    { catId: 'a', studentId: 's0', marksObtained: 0 },
+    { catId: 'b', studentId: 's0', marksObtained: '90' },
+    { catId: 'a', studentId: 's1', marksObtained: '25.50' },
+    { catId: 'b', studentId: 's1', marksObtained: null },
+  ], true);
+  assert.deepEqual(subjectLearners.map(({ earned, possible, percentage }) => [earned, possible, percentage]),
+    [[90, 150, 60], [25.5, 50, 51], [0, 0, null]]);
+  assert.equal(subjectLearners[0].results[0].marks, 0);
+  assert.equal(subjectLearners[1].results[1].marks, null);
+});

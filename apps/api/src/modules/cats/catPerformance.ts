@@ -1,3 +1,5 @@
+import { recordedCatMark } from './catMarks.js';
+
 export interface PerformanceClass {
   id: string;
   name: string;
@@ -35,6 +37,7 @@ export function summarizeCatPerformance(
   learners: PerformanceLearner[],
   cats: PerformanceCat[],
   scores: PerformanceScore[],
+  includeSubjectLearners = false,
 ) {
   const classNames = new Map(classes.map((cls) => [cls.id, cls.name]));
   const roster = new Map(learners.map((learner) => [learner.id, learner]));
@@ -104,6 +107,7 @@ export function summarizeCatPerformance(
       }>;
     }
   >();
+  const attempts = new Map<string, Map<string, number>>();
   const seen = new Set<string>();
   let invalidScoreCount = 0;
   for (const score of scores) {
@@ -116,20 +120,17 @@ export function summarizeCatPerformance(
       String(score.marksObtained).trim() === ''
     )
       continue;
-    const marks = Number(score.marksObtained),
-      key = `${score.catId}:${score.studentId}`;
-    if (
-      seen.has(key) ||
-      !Number.isFinite(marks) ||
-      !Number.isFinite(cat.maxMarks) ||
-      cat.maxMarks <= 0 ||
-      marks < 0 ||
-      marks > cat.maxMarks
-    ) {
+    const marks = recordedCatMark(score.marksObtained, cat.maxMarks);
+    const key = `${score.catId}:${score.studentId}`;
+    if (seen.has(key) || marks === null) {
       invalidScoreCount++;
       continue;
     }
     seen.add(key);
+    if (includeSubjectLearners) {
+      if (!attempts.has(learner.id)) attempts.set(learner.id, new Map());
+      attempts.get(learner.id)!.set(cat.id, marks);
+    }
     const percentage = (marks / cat.maxMarks) * 100;
     cat.scored++;
     cat.sum += percentage;
@@ -219,6 +220,21 @@ export function summarizeCatPerformance(
       0,
     ),
     sum = [...assessments.values()].reduce((sum, row) => sum + row.sum, 0);
+  const subjectLearners = includeSubjectLearners ? learners.map((learner) => {
+    const results = cats.filter((cat) => cat.classId === learner.classId).map((cat) => ({
+      catId: cat.id, catNumber: cat.catNumber, maxMarks: cat.maxMarks,
+      marks: attempts.get(learner.id)?.get(cat.id) ?? null,
+    }));
+    const recorded = results.filter((result) => result.marks !== null);
+    const earned = round(recorded.reduce((sum, result) => sum + result.marks!, 0));
+    const possible = recorded.reduce((sum, result) => sum + result.maxMarks, 0);
+    return {
+      studentId: learner.id,
+      fullName: [learner.firstName, learner.middleName, learner.lastName].filter(Boolean).join(' '),
+      assessmentNumber: learner.assessmentNumber, results, earned, possible,
+      percentage: possible ? round((earned / possible) * 100) : null,
+    };
+  }).sort((a, b) => a.fullName.localeCompare(b.fullName)) : [];
   return {
     summary: {
       enrolled: learners.length,
@@ -234,6 +250,7 @@ export function summarizeCatPerformance(
     subjects: subjectRows,
     assessments: assessmentRows,
     supportLearners,
+    subjectLearners,
   };
 }
 const round = (n: number) => Math.round(n * 100) / 100;

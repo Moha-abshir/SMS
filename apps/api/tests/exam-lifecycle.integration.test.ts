@@ -400,10 +400,10 @@ test(
       await assert.rejects(
         () =>
           CatPerformanceService.getPerformance(
-            { id: user.id, roleName: 'HEAD_TEACHER' },
+            { id: randomUUID(), roleName: 'HEAD_TEACHER' },
             { termId: term.id },
           ),
-        /available to the DoS/,
+        /requires an assignment/,
       );
       await assert.rejects(
         () =>
@@ -481,8 +481,8 @@ test(
           await hidden.json();
         }
         for (const [roleName, staff] of [
-          ['HEAD_TEACHER', user],
-          ['DEPUTY_HEAD', user],
+          ['HEAD_TEACHER', subjectTeacher],
+          ['DEPUTY_HEAD', subjectTeacher],
           ['BURSAR', subjectTeacher],
           ['SECRETARY', subjectTeacher],
         ] as const) {
@@ -494,6 +494,8 @@ test(
         }
         for (const [roleName, scope] of [
           ['DOS', 'SCHOOL'],
+          ['HEAD_TEACHER', 'CLASS_TEACHER'],
+          ['DEPUTY_HEAD', 'CLASS_TEACHER'],
           ['BURSAR', 'CLASS_TEACHER'],
           ['SECRETARY', 'CLASS_TEACHER'],
         ] as const) {
@@ -627,6 +629,14 @@ test(
       );
       assert.equal(classView.scope, 'CLASS_TEACHER');
       assert.equal(classView.filters.subjects.length, 2);
+      const assignedHead = await CatPerformanceService.getPerformance(
+        { id: user.id, roleName: 'HEAD_TEACHER' },
+        { termId: term.id, classId: classes[0].id, subjectId: otherSubject.id },
+      );
+      assert.equal(assignedHead.scope, 'CLASS_TEACHER');
+      assert.equal(assignedHead.subjectLearners.find((row) => row.studentId === learner.id)?.earned, 80);
+      assert.deepEqual(assignedHead.grades.map((grade) => grade.id), [classes[0].id]);
+
       assert.equal(
         (
           await CatsService.getCatMarksheet(otherCat.id, {

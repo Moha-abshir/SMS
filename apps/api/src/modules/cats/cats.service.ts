@@ -1,3 +1,4 @@
+import { recordedCatMark } from './catMarks.js';
 import { isAssignedTeachingRole } from '@school/shared';
 import { catPerformanceScope } from './catPerformanceScope.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
@@ -205,8 +206,11 @@ export class CatsService {
         )
       )
       .orderBy(asc(catAssessments.catNumber));
+    const allowedPairs = new Set(nationalAllocations.map((row) => `${row.classId}:${row.subjectId}`));
+    const scopedCats = existingCats.filter((cat) => allowedPairs.has(`${cat.classId}:${cat.subjectId}`));
+    const byCat = new Map(scopedCats.map((cat) => [cat.id, cat]));
 
-    const catIds = existingCats.map((c) => c.id);
+    const catIds = scopedCats.map((c) => c.id);
 
     // Fetch scores count and averages for these CATs
     const scores = catIds.length > 0
@@ -217,7 +221,10 @@ export class CatsService {
             marksObtained: catScores.marksObtained,
           })
           .from(catScores)
-          .where(and(inArray(catScores.catId, catIds), isNull(catScores.deletedAt)))
+          .innerJoin(students, eq(students.id, catScores.studentId))
+          .innerJoin(catAssessments, eq(catScores.catId, catAssessments.id))
+          .where(and(inArray(catScores.catId, catIds), isNull(catScores.deletedAt),
+            eq(students.classId, catAssessments.classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)))
       : [];
 
     // Fetch total active students per class
@@ -238,14 +245,15 @@ export class CatsService {
     // Map CAT scores by catId
     const scoresByCatId = new Map<string, number[]>();
     for (const s of scores) {
-      const mark = typeof s.marksObtained === 'number' ? s.marksObtained : parseFloat(s.marksObtained as any) || 0;
+      const mark = recordedCatMark(s.marksObtained, byCat.get(s.catId)?.maxMarks ?? 0);
+      if (mark === null) continue;
       if (!scoresByCatId.has(s.catId)) scoresByCatId.set(s.catId, []);
       scoresByCatId.get(s.catId)!.push(mark);
     }
 
     // Group CATs by `classId-subjectId`
     const catsByAlloc = new Map<string, any[]>();
-    for (const cat of existingCats) {
+    for (const cat of scopedCats) {
       const key = `${cat.classId}-${cat.subjectId}`;
       const rawScores = scoresByCatId.get(cat.id) || [];
       const normalizedScores = rawScores.map((raw) => (cat.maxMarks > 0 ? (raw / cat.maxMarks) * 100 : raw));
@@ -264,6 +272,7 @@ export class CatsService {
         scoredStudents: rawScores.length,
         totalStudents: studentCountMap.get(cat.classId) || 0,
         meanPct,
+        percentageSum: normalizedScores.reduce((sum, value) => sum + value, 0),
         rubric,
       };
 
@@ -278,13 +287,10 @@ export class CatsService {
       const totalStudents = studentCountMap.get(alloc.classId) || 0;
 
       // Calculate combined running CAT average
-      const completedCats = cats.filter((c) => c.meanPct !== null);
-      const runningCatAverage =
-        completedCats.length > 0
-          ? +(
-              completedCats.reduce((acc, c) => acc + (c.meanPct as number), 0) / completedCats.length
-            ).toFixed(1)
-          : null;
+      const recorded = cats.reduce((sum, cat) => sum + cat.scoredStudents, 0);
+      const runningCatAverage = recorded
+        ? +(cats.reduce((sum, cat) => sum + cat.percentageSum, 0) / recorded).toFixed(1)
+        : null;
 
       const isJunior = isJuniorSecondaryClass({
         name: alloc.className,
@@ -302,7 +308,7 @@ export class CatsService {
         subjectName: alloc.subjectName,
         subjectCode: alloc.subjectCode,
         totalStudents,
-        cats,
+        cats: cats.map(({ percentageSum, ...cat }) => cat),
         runningCatAverage,
         runningCatRubric:
           runningCatAverage !== null ? calculateCbcRubric(runningCatAverage).code : null,
@@ -444,11 +450,9 @@ export class CatsService {
     if (!cat) {
       throw new Error('CAT assessment not found or has been deleted.');
     }
-    if (isAssignedTeachingRole(actor.roleName)) {
-      const scope = await catPerformanceScope(actor);
-      if (!scope.allows(cat.classId, cat.subjectId)) throw Object.assign(new Error('CAT access denied: results are outside your assigned classes and subjects.'), { status: 403 });
-    } else {
-      await this.assertAccess(actor, cat.classId, cat.subjectId);
+    const scope = await catPerformanceScope(actor);
+    if (!isNationalExamClass({ name: cat.className, numericOrder: cat.numericOrder }) || !scope.allows(cat.classId, cat.subjectId)) {
+      throw Object.assign(new Error('CAT access denied: results are outside your assigned classes and subjects.'), { status: 403 });
     }
 
     const isJunior = isJuniorSecondaryClass({
@@ -480,10 +484,10 @@ export class CatsService {
       .from(catScores)
       .where(and(eq(catScores.catId, catId), isNull(catScores.deletedAt)));
 
-    const scoreMap = new Map<string, { marksObtained: number; remarks: string | null }>();
+    const scoreMap = new Map<string, { marksObtained: number | null; remarks: string | null }>();
     for (const sc of scores) {
       scoreMap.set(sc.studentId, {
-        marksObtained: typeof sc.marksObtained === 'number' ? sc.marksObtained : parseFloat(sc.marksObtained as any) || 0,
+        marksObtained: recordedCatMark(sc.marksObtained, cat.maxMarks),
         remarks: sc.remarks,
       });
     }
@@ -594,7 +598,7 @@ export class CatsService {
       if (valid.length !== ids.length) throw new Error('CAT scores include learners outside this class');
       const blanks: string[] = [];
       const values = scores.flatMap(item => {
-        if (item.marksObtained === null || item.marksObtained === '') { blanks.push(item.studentId); return []; }
+        if (item.marksObtained === null || (typeof item.marksObtained === 'string' && !item.marksObtained.trim())) { blanks.push(item.studentId); return []; }
         const mark = Number(item.marksObtained);
         if (!Number.isFinite(mark) || mark < 0 || mark > cat.maxMarks) throw new Error('Invalid CAT mark');
         return [{ catId, studentId: item.studentId, marksObtained: mark.toFixed(2), remarks: item.remarks?.trim() || null }];

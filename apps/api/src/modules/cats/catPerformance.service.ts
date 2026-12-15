@@ -47,6 +47,8 @@ export class CatPerformanceService {
         .orderBy(asc(classes.numericOrder), asc(classes.name)),
     ]);
     const eligible = schoolClasses.filter(cls => isNationalExamClass(cls) && scope.allows(cls.id));
+    if ('leadership' in scope && scope.leadership && !eligible.length)
+      throw Object.assign(new Error('CAT performance access requires an assignment in Grade 3, 6 or 9.'), { status: 403 });
     const term = filters.termId
       ? terms.find((row) => row.id === filters.termId)
       : terms.find((row) => row.isCurrent) || terms[0] || null;
@@ -93,6 +95,7 @@ export class CatPerformanceService {
               eligible.map((row) => row.id),
             ),
             isNull(catAssessments.deletedAt),
+            isNull(subjects.deletedAt),
           ),
         )
         .orderBy(
@@ -190,6 +193,7 @@ export class CatPerformanceService {
         analysisRoster,
         selected,
         scores,
+        Boolean(filters.classId && filters.subjectId),
       ),
     };
   }
