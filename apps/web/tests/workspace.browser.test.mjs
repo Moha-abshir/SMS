@@ -257,6 +257,48 @@ async function sidebarGroup(nav, name) {
   return nav.locator(`#${await button.getAttribute('aria-controls')}`);
 }
 
+test('the Head Teacher reviews term-end items before switching the current term', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 390);
+  const from = { id: 'term-1', year: 2026, termNumber: 1, startDate: '2026-01-01', endDate: '2026-04-30' };
+  const to = { id: 'term-2', year: 2026, termNumber: 2, startDate: '2026-05-01', endDate: '2026-08-31' };
+  const review = {
+    from, to, beforeOutgoingEnds: false, beforeIncomingStarts: false,
+    missedRegisters: [{ classId: cls.id, className: cls.name, date: '2026-04-29' }],
+    openExams: [{ id: exam.id, title: exam.title, status: 'APPROVED' }],
+    pendingCarryForwards: 1,
+    requiresReason: true,
+    reviewToken: 'a'.repeat(64),
+  };
+  let confirmation;
+  try {
+    await page.route('**/api/academic-terms?year=2026', route => route.fulfill({
+      json: { success: true, data: [{ ...from, isCurrent: !confirmation }, { ...to, isCurrent: !!confirmation }] },
+    }));
+    await page.route('**/api/academic-terms/term-2/transition-review', route => route.fulfill({
+      json: { success: true, data: review },
+    }));
+    await page.route('**/api/academic-terms/term-2', route => {
+      assert.equal(route.request().method(), 'PUT');
+      confirmation = route.request().postDataJSON();
+      return route.fulfill({ json: { success: true, data: { ...to, isCurrent: true } } });
+    });
+    await page.goto(origin + '/settings');
+    await page.getByRole('button', { name: 'Review transition' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Review term transition' });
+    await dialog.getByText('Term 2, 2026', { exact: true }).waitFor();
+    const confirm = dialog.getByRole('button', { name: 'Confirm term switch' });
+    assert(await confirm.isDisabled());
+    assert.equal(confirmation, undefined);
+    assert.equal(await dialog.getByRole('link', { name: 'Review 1 pending request' }).getAttribute('href'), '/learner-balances?tab=carry');
+    await dialog.getByLabel('Reason for proceeding').fill('Follow up on Friday.');
+    await confirm.click();
+    await page.getByRole('row', { name: /Term 2/ }).getByText('Active Term', { exact: true }).waitFor();
+    assert.deepEqual(confirmation, { isCurrent: true, reviewToken: review.reviewToken, reason: 'Follow up on Friday.' });
+  } finally {
+    await context.close();
+  }
+});
+
 test('Director of Studies sidebar follows the exam workflow and keeps teaching and CATs together in their own groups', async () => {
   const { context, page } = await workspace('DOS', 1366);
   try {

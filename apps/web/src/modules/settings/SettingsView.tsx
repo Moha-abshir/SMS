@@ -7,12 +7,13 @@ import { apiClient } from '../../lib/apiClient';
 import { formatDate } from '../../lib/formatters';
 import { Modal } from '../../components/Modal';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import { TermTransitionDialog } from './TermTransitionDialog';
 
 export const SettingsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [settingActiveTermId, setSettingActiveTermId] = useState<string | null>(null);
+  const [transitionTermId, setTransitionTermId] = useState<string | null>(null);
   const [terms, setTerms] = useState<any[]>([]);
 
   // Edit Term Dates modal state
@@ -114,20 +115,6 @@ export const SettingsView: React.FC = () => {
       toast.error(error.response?.data?.message || 'Failed to upload logo');
     } finally {
       setUploadingLogo(false);
-    }
-  };
-
-  const handleSetCurrentTerm = async (termId: string) => {
-    if (settingActiveTermId) return;
-    try {
-      setSettingActiveTermId(termId);
-      await apiClient.put(`/api/academic-terms/${termId}`, { isCurrent: true });
-      toast.success('Current active term updated');
-      fetchData();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to update current term');
-    } finally {
-      setSettingActiveTermId(null);
     }
   };
 
@@ -430,14 +417,11 @@ export const SettingsView: React.FC = () => {
                     <div className="flex items-center justify-center gap-2">
                       {!t.isCurrent && (
                         <button
-                          onClick={() => handleSetCurrentTerm(t.id)}
-                          disabled={settingActiveTermId === t.id}
-                          className="px-3 py-1.5 bg-sky-50 text-sky-700 border border-slate-200 hover:bg-sky-100 font-bold text-xs rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                          type="button"
+                          onClick={() => setTransitionTermId(t.id)}
+                          className="px-3 py-1.5 bg-sky-50 text-sky-700 border border-slate-200 hover:bg-sky-100 font-bold text-xs rounded-xl transition-colors"
                         >
-                          {settingActiveTermId === t.id && (
-                            <div className="w-3 h-3 border-2 border-sky-600 border-t-transparent rounded-full animate-spin shrink-0" />
-                          )}
-                          {settingActiveTermId === t.id ? 'Setting...' : 'Set Active'}
+                          Review transition
                         </button>
                       )}
                       <button
@@ -454,6 +438,18 @@ export const SettingsView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {transitionTermId && (
+        <TermTransitionDialog
+          termId={transitionTermId}
+          onClose={() => setTransitionTermId(null)}
+          onConfirmed={() => {
+            setTransitionTermId(null);
+            toast.success('Current term updated.');
+            void fetchData();
+          }}
+        />
+      )}
 
       {/* Edit Term Dates Modal */}
       {editingTerm && (
