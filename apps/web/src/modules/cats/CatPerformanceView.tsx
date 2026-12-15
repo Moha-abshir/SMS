@@ -1,10 +1,9 @@
 import { ContentSkeleton } from '../../components/ContentSkeleton';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   BookOpen,
   Users,
-  AlertCircle,
   RefreshCw,
   Search,
   Eye,
@@ -14,6 +13,8 @@ import {
 import { useApiResource } from '../../hooks/useApiResource';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { RequestError } from '../../components/RequestError';
+import { Forbidden403Page } from '../../components/Forbidden403Page';
+import { useSearchParams } from 'react-router-dom';
 import { Modal } from '../../components/Modal';
 
 const percent = (value: number | null | undefined) =>
@@ -57,511 +58,213 @@ function Pager({
     </div>
   );
 }
+type CatResult = {
+  id: string; className: string; subjectName: string; catNumber: number;
+  maxMarks: number; mean: number | null; scored: number; enrolled: number;
+};
+type SubjectResult = {
+  subjectId: string; subjectName: string; assessments: number; scored: number;
+  missing: number; mean: number | null;
+};
+type LearnerTotal = {
+  studentId: string; fullName: string; assessmentNumber: string | null;
+  earned: number; possible: number; percentage: number | null;
+  results: { catId: string; catNumber: number; maxMarks: number; marks: number | null }[];
+};
+type Report = {
+  scope?: string;
+  terms: { id: string; year: number; termNumber: number; isCurrent?: boolean }[];
+  selectedTerm: { id: string } | null;
+  filters: {
+    classes: { id: string; name: string }[];
+    subjects: { id: string; name: string }[];
+    catNumbers: number[];
+  };
+  grades: { id: string; name: string; assessments: number; enrolled: number }[];
+  subjects: SubjectResult[];
+  assessments: CatResult[];
+  subjectLearners?: LearnerTotal[];
+};
+
 export const CatPerformanceView: React.FC = () => {
-  const [termId, setTermId] = useState(''),
-    [classId, setClassId] = useState(''),
-    [subjectId, setSubjectId] = useState(''),
-    [catNumber, setCatNumber] = useState('');
-  const [tab, setTab] = useState<'cats' | 'subjects' | 'support'>('cats');
-  const [page, setPage] = useState(1),
-    [search, setSearch] = useState(''),
-    [selectedCat, setSelectedCat] = useState<any>(null);
-  const params = new URLSearchParams({
-    ...(termId ? { termId } : {}),
-    ...(classId ? { classId } : {}),
-    ...(subjectId ? { subjectId } : {}),
-    ...(catNumber ? { catNumber } : {}),
-  });
-  const { data, loading, error, refresh } = useApiResource<any>(
-    `/api/cats/performance?${params}`,
-    (value) =>
-      Boolean(
-        value &&
-        typeof value === 'object' &&
-        (value as any).summary &&
-        Array.isArray((value as any).terms) &&
-        Array.isArray((value as any).grades) &&
-        Array.isArray((value as any).subjects) &&
-        Array.isArray((value as any).filters?.classes) &&
-        Array.isArray((value as any).filters?.subjects) &&
-        Array.isArray((value as any).filters?.catNumbers) &&
-        Array.isArray((value as any).assessments) &&
-        Array.isArray((value as any).supportLearners),
-      ),
+  const [params, setParams] = useSearchParams();
+  const termId = params.get('termId') || '';
+  const classId = params.get('classId') || '';
+  const subjectId = params.get('subjectId') || '';
+  const catNumber = params.get('catNumber') || '';
+  const [tab, setTab] = useState<'learners' | 'assessments'>('learners');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [selectedCat, setSelectedCat] = useState<CatResult | null>(null);
+  const [metadata, setMetadata] = useState<Pick<Report, 'terms' | 'filters' | 'selectedTerm'> | null>(null);
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries({ termId, classId, subjectId, catNumber })) {
+    if (value) query.set(key, value);
+  }
+  const { data, loading, error, refresh, status } = useApiResource<Report>(
+    '/api/cats/performance?' + query,
+    (value) => {
+      const report = value as Report | undefined;
+      return !!report && Array.isArray(report.grades) && Array.isArray(report.filters?.classes);
+    }, true,
   );
-  const [metadata, setMetadata] = useState<any>({
-    terms: [],
-    filters: { classes: [], subjects: [], catNumbers: [] },
-  });
   useEffect(() => {
-    if (data) setMetadata({ terms: data.terms, filters: data.filters });
+    if (data) setMetadata({ terms: data.terms, filters: data.filters, selectedTerm: data.selectedTerm });
   }, [data]);
   useEffect(() => {
     setPage(1);
+    setSearch('');
     setSelectedCat(null);
-  }, [termId, classId, subjectId, catNumber, tab, search]);
-  const options = data || metadata;
-  const summary = data?.summary;
-  const support = useMemo(
-    () =>
-      (data?.supportLearners || []).filter((row: any) =>
-        `${row.fullName} ${row.className} ${row.assessmentNumber} ${row.concerns.map((item: any) => item.subjectName).join(' ')}`
-          .toLowerCase()
-          .includes(search.toLowerCase()),
-      ),
-    [data, search],
-  );
-  const rows =
-    tab === 'cats'
-      ? data?.assessments || []
-      : tab === 'subjects'
-        ? data?.subjects || []
-        : support;
-  const size = tab === 'support' ? 20 : 12;
-  const currentPage = Math.min(
-    page,
-    Math.max(1, Math.ceil(rows.length / size)),
-  );
-  const visible = rows.slice((currentPage - 1) * size, currentPage * size);
-  const assessmentsBySubject = useMemo(() => {
-    const map = new Map<string, any[]>();
-    for (const cat of data?.assessments || []) {
-      const key = `${cat.classId}:${cat.subjectId}`;
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(cat);
+  }, [termId, classId, subjectId, catNumber]);
+  useEffect(() => {
+    if (!classId && data && data.scope !== 'SCHOOL' && data.filters.classes.length === 1) {
+      setParams(new URLSearchParams({ ...(termId ? { termId } : {}), classId: data.filters.classes[0].id }), { replace: true });
     }
-    return map;
-  }, [data]);
-  const scoredSubjects = (data?.subjects || []).filter(
-    (row: any) => row.mean !== null,
-  );
-  const high = scoredSubjects[0],
-    low = scoredSubjects[scoredSubjects.length - 1];
+  }, [classId, data, setParams, termId]);
+
+  function choose(key: string, value: string) {
+    const next = new URLSearchParams(query);
+    const downstream: Record<string, string[]> = {
+      termId: ['subjectId', 'catNumber'], classId: ['subjectId', 'catNumber'],
+      subjectId: ['catNumber'], catNumber: [],
+    };
+    downstream[key].forEach((filter) => next.delete(filter));
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setTab('learners');
+    setParams(next);
+  }
+
+  const options = data || metadata;
+  const grade = options?.filters.classes.find((row) => row.id === classId);
+  const subject = options?.filters.subjects.find((row) => row.id === subjectId);
+  const learners = (data?.subjectLearners ?? []).filter((row) =>
+    `${row.fullName} ${row.assessmentNumber ?? ''}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(learners.length / 15)));
+  if (status === 403) return <Forbidden403Page requestedPath="/cat-performance" />;
   return (
     <div className="workspace-page pb-6">
-      <WorkspaceHeader
-        icon={Activity}
-        title="CAT Performance"
-        description={data?.scope === 'CLASS_TEACHER'
-          ? 'Review your class across subjects, plus the subjects you teach in other CAT cohorts.'
-          : data?.scope === 'SUBJECT_TEACHER'
-            ? 'Follow CAT results for the subjects and classes you teach.'
-            : 'Follow continuous assessments across Grades 3, 6 and 9.'}
-      >
-        <button
-          className="workspace-button-secondary"
-          onClick={refresh}
-          disabled={loading}
-        >
-          <RefreshCw className="h-4 w-4" />
-          Refresh
+      <WorkspaceHeader icon={Activity} title="CAT Performance"
+        description={data?.scope === 'SUBJECT_TEACHER' ? 'Follow CAT results for the subjects and classes you teach.'
+          : 'Review CATs by grade and learning area.'}>
+        <button type="button" className="workspace-button-secondary" onClick={refresh} disabled={loading}>
+          <RefreshCw size={16} aria-hidden="true" /> Refresh
         </button>
       </WorkspaceHeader>
-      <section
-        className="workspace-panel grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4"
-        aria-label="CAT performance filters"
-      >
-        <label className="min-w-0 space-y-1.5 text-xs font-semibold">
-          Academic term
-          <select
-            aria-label="CAT academic term"
-            className="workspace-input w-full"
-            value={termId || data?.selectedTerm?.id || ''}
-            onChange={(e) => {
-              setTermId(e.target.value);
-              setSubjectId('');
-              setCatNumber('');
-            }}
-          >
-            {!options.terms.length && (
-              <option value="">No academic terms</option>
-            )}
-            {options.terms.map((term: any) => (
-              <option key={term.id} value={term.id}>
-                {term.year} · Term {term.termNumber}
-                {term.isCurrent ? ' · Current' : ''}
-              </option>
-            ))}
+
+      <section className="workspace-panel grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="CAT performance filters">
+        <label className="min-w-0 space-y-1 text-xs font-semibold">Academic term
+          <select aria-label="CAT academic term" className="workspace-input w-full" value={termId || options?.selectedTerm?.id || ''}
+            onChange={(event) => choose('termId', event.target.value)} disabled={!options?.terms.length}>
+            {!options?.terms.length && <option value="">No academic terms</option>}
+            {options?.terms.map((term) => <option key={term.id} value={term.id}>{term.year} · Term {term.termNumber}{term.isCurrent ? ' · Current' : ''}</option>)}
           </select>
         </label>
-        <label className="min-w-0 space-y-1.5 text-xs font-semibold">
-          Grade
-          <select
-            aria-label="CAT grade"
-            className="workspace-input w-full"
-            value={classId}
-            onChange={(e) => {
-              setClassId(e.target.value);
-              setSubjectId('');
-              setCatNumber('');
-            }}
-          >
-            <option value="">All CAT grades</option>
-            {options.filters.classes.map((cls: any) => (
-              <option key={cls.id} value={cls.id}>
-                {cls.name}
-              </option>
-            ))}
+        <label className="min-w-0 space-y-1 text-xs font-semibold">Grade
+          <select aria-label="CAT grade" className="workspace-input w-full" value={classId} onChange={(event) => choose('classId', event.target.value)}>
+            <option value="">Grade overview</option>
+            {options?.filters.classes.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </label>
-        <label className="min-w-0 space-y-1.5 text-xs font-semibold">
-          Learning area
-          <select
-            aria-label="CAT learning area"
-            className="workspace-input w-full"
-            value={subjectId}
-            onChange={(e) => {
-              setSubjectId(e.target.value);
-              setCatNumber('');
-            }}
-          >
-            <option value="">All learning areas</option>
-            {options.filters.subjects.map((subject: any) => (
-              <option key={subject.id} value={subject.id}>
-                {subject.name} ({subject.code})
-              </option>
-            ))}
+        {classId && <label className="min-w-0 space-y-1 text-xs font-semibold">Learning area
+          <select aria-label="CAT learning area" className="workspace-input w-full" value={subjectId}
+            onChange={(event) => choose('subjectId', event.target.value)} disabled={!data}>
+            <option value="">Learning area overview</option>
+            {data?.filters.subjects.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
-        </label>
-        <label className="min-w-0 space-y-1.5 text-xs font-semibold">
-          Assessment
-          <select
-            aria-label="CAT number"
-            className="workspace-input w-full"
-            value={catNumber}
-            onChange={(e) => setCatNumber(e.target.value)}
-          >
-            <option value="">Every CAT</option>
-            {options.filters.catNumbers.map((number: number) => (
-              <option key={number} value={number}>
-                CAT {number}
-              </option>
-            ))}
+        </label>}
+        {classId && subjectId && <label className="min-w-0 space-y-1 text-xs font-semibold">Assessment
+          <select aria-label="CAT number" className="workspace-input w-full" value={catNumber} onChange={(event) => choose('catNumber', event.target.value)} disabled={!data}>
+            <option value="">All CATs for this subject</option>
+            {data?.filters.catNumbers.map((number) => <option key={number} value={number}>CAT {number}</option>)}
           </select>
-        </label>
+        </label>}
       </section>
-      <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-        Averages use recorded scores normalized to 100%. Missing marks are shown
-        separately. “Needs support” counts a learner once if any selected CAT
-        score is below 50%. Coverage uses the current active class roster.
-      </p>
+
       {error && <RequestError message={error} onRetry={refresh} />}
-      {loading ? (
-        <ContentSkeleton layout="table" stats={4} rows={4}/>
-      ) : (
-        data &&
-        !error && (
-          <>
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-              {[
-                {
-                  label: 'Average recorded score',
-                  value: percent(summary.mean),
-                  icon: Activity,
-                },
-                {
-                  label: 'CATs assessed',
-                  value: summary.assessments,
-                  icon: BookOpen,
-                },
-                {
-                  label: 'Learners with scores',
-                  value: `${summary.learnersAssessed} / ${summary.enrolled}`,
-                  icon: Users,
-                },
-                {
-                  label: 'Learners needing support',
-                  value: summary.needsSupport,
-                  icon: AlertCircle,
-                },
-              ].map((item) => (
-                <div key={item.label} className="workspace-panel min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {item.label}
-                    </p>
-                    <item.icon className="h-4 w-4 shrink-0 text-sky-600" />
-                  </div>
-                  <p className="mt-2 text-2xl font-semibold text-slate-900 dark:text-slate-100">
-                    {item.value}
-                  </p>
-                </div>
-              ))}
-            </div>
-            {summary.invalidScoreCount > 0 && (
-              <p
-                role="alert"
-                className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-              >
-                {summary.invalidScoreCount} invalid score entries were excluded.
-                Inspect the relevant CAT marksheet before relying on its
-                summary.
-              </p>
-            )}
-            <section
-              className="grid gap-3 md:grid-cols-3"
-              aria-label="CAT grade overview"
-            >
-              {data.grades.map((grade: any) => (
-                <button
-                  key={grade.id}
-                  className="workspace-panel text-left transition-colors hover:border-sky-400"
-                  onClick={() => {
-                    setClassId(grade.id);
-                    setSubjectId('');
-                    setCatNumber('');
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold">{grade.name}</h2>
-                    <span className="text-lg font-semibold text-sky-700 dark:text-sky-300">
-                      {percent(grade.mean)}
-                    </span>
-                  </div>
-                  <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                    {grade.assessments} CATs · {grade.enrolled} active learners
-                  </p>
-                  <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs">
-                    <span>
-                      {grade.scored} / {grade.expected} marks recorded
-                    </span>
-                    <span
-                      className={
-                        grade.needsSupport
-                          ? 'text-amber-700 dark:text-amber-300'
-                          : 'text-slate-500'
-                      }
-                    >
-                      {grade.needsSupport} need support
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </section>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {[
-                { label: 'Highest subject mean', row: high },
-                { label: 'Lowest subject mean', row: low },
-              ].map((item) => (
-                <div key={item.label} className="workspace-panel">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {item.label}
-                  </p>
-                  <p className="mt-1 text-sm font-semibold">
-                    {item.row
-                      ? `${item.row.subjectName} · ${percent(item.row.mean)}`
-                      : 'No scored learning areas yet'}
-                  </p>
-                  {item.row && (
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      {item.row.className} · {item.row.scored} recorded scores
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-            <section className="workspace-panel overflow-hidden p-0 sm:p-0">
-              <div
-                className="flex max-w-full gap-1 overflow-x-auto border-b border-slate-100 p-3 dark:border-slate-800"
-                role="tablist"
-                aria-label="CAT analysis sections"
-              >
-                {[
-                  {
-                    id: 'cats',
-                    label: `CAT results (${data.assessments.length})`,
-                  },
-                  {
-                    id: 'subjects',
-                    label: `Subject comparison (${data.subjects.length})`,
-                  },
-                  {
-                    id: 'support',
-                    label: `Needs support (${summary.needsSupport})`,
-                  },
-                ].map((item) => (
-                  <button
-                    role="tab"
-                    aria-selected={tab === item.id}
-                    key={item.id}
-                    className={`min-h-10 shrink-0 rounded-lg px-3 text-xs font-semibold ${tab === item.id ? 'bg-sky-600 text-white' : 'text-slate-500 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-900'}`}
-                    onClick={() => setTab(item.id as typeof tab)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-              {tab === 'support' && (
-                <label className="relative m-4 block">
-                  <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-                  <input
-                    aria-label="Search learners needing support"
-                    className="workspace-input w-full pl-9"
-                    placeholder="Learner, assessment number or learning area…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </label>
-              )}
-              {!rows.length ? (
-                <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                  {tab === 'support'
-                    ? 'No scored learner is below 50% in the selected CATs. Unscored learners are not classified.'
-                    : 'No CAT results match these filters yet.'}
-                </div>
-              ) : tab === 'cats' ? (
-                <div className="grid gap-3 p-4 md:grid-cols-2">
-                  {visible.map((cat: any) => (
-                    <article
-                      key={cat.id}
-                      className="min-w-0 rounded-xl border border-slate-200 p-4 dark:border-slate-800"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
-                            {cat.className} · CAT {cat.catNumber}
-                          </p>
-                          <h3 className="mt-1 break-words text-sm font-semibold">
-                            {cat.subjectName}
-                          </h3>
-                        </div>
-                        <span className="text-xl font-semibold">
-                          {percent(cat.mean)}
-                        </span>
-                      </div>
-                      <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                        {cat.scored} / {cat.enrolled} scored · {cat.missing}{' '}
-                        missing
-                      </p>
-                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div
-                          className="h-full rounded-full bg-sky-500"
-                          style={{
-                            width: `${cat.enrolled ? (cat.scored / cat.enrolled) * 100 : 0}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs">
-                        <span className="text-amber-700 dark:text-amber-300">
-                          {cat.needsSupport} need support
-                        </span>
-                        <span className="text-slate-500">
-                          Low {percent(cat.lowest)} · High{' '}
-                          {percent(cat.highest)}
-                        </span>
-                      </div>
-                      <button
-                        className="workspace-button-secondary mt-4 w-full"
-                        onClick={() => setSelectedCat(cat)}
-                      >
-                        <Eye className="h-4 w-4" />
-                        View learners
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              ) : tab === 'subjects' ? (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {visible.map((subject: any) => (
-                    <article
-                      key={`${subject.classId}_${subject.subjectId}`}
-                      className="grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_auto]"
-                    >
-                      <div className="min-w-0">
-                        <h3 className="break-words text-sm font-semibold">
-                          {subject.subjectName}{' '}
-                          <span className="font-normal text-slate-500">
-                            · {subject.className}
-                          </span>
-                        </h3>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {subject.assessments} CATs · {subject.scored} recorded
-                          scores · {subject.missing} missing ·{' '}
-                          {subject.needsSupport} learners need support
-                        </p>
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {(
-                            assessmentsBySubject.get(
-                              `${subject.classId}:${subject.subjectId}`,
-                            ) || []
-                          ).map((cat: any) => (
-                            <button
-                              key={cat.id}
-                              onClick={() => setSelectedCat(cat)}
-                              className="min-h-9 rounded-lg border border-slate-200 px-2 text-xs text-sky-700 dark:border-slate-700 dark:text-sky-300"
-                            >
-                              CAT {cat.catNumber}: {percent(cat.mean)}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <p className="text-xl font-semibold">
-                        {percent(subject.mean)}
-                      </p>
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {visible.map((learner: any) => (
-                    <article key={learner.studentId} className="p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-semibold">
-                            {learner.fullName}
-                          </h3>
-                          <p className="mt-1 text-xs text-slate-500">
-                            {learner.className} ·{' '}
-                            {learner.assessmentNumber || 'Assessment number not assigned'}
-                          </p>
-                        </div>
-                        <span className="text-xs text-slate-500">
-                          Recorded mean: {percent(learner.mean)}
-                        </span>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {learner.concerns.map((concern: any) => (
-                          <button
-                            key={concern.catId}
-                            className="min-h-9 rounded-lg bg-amber-50 px-2 text-left text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                            onClick={() =>
-                              setSelectedCat(
-                                data.assessments.find(
-                                  (cat: any) => cat.id === concern.catId,
-                                ),
-                              )
-                            }
-                          >
-                            {concern.subjectName} · CAT {concern.catNumber}:{' '}
-                            {percent(concern.percentage)}
-                          </button>
-                        ))}
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-              <Pager
-                page={currentPage}
-                total={rows.length}
-                size={size}
-                onChange={setPage}
-              />
-            </section>
-          </>
-        )
-      )}
-      {selectedCat && (
-        <CatResultModal
-          key={selectedCat.id}
-          cat={selectedCat}
-          onClose={() => setSelectedCat(null)}
-        />
-      )}
+      {loading && !data && <ContentSkeleton layout="cards" rows={3} />}
+      {data && !classId && <section className="space-y-3" aria-label="CAT grades">
+        <h2 className="text-base font-semibold">Choose a grade</h2>
+        {data.grades.length === 0 && <p className="workspace-panel text-sm text-slate-600 dark:text-slate-400">No CAT grades are available for this term and your teaching assignments.</p>}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {data.grades.map((row) => <button key={row.id} type="button" className="workspace-panel flex min-w-0 items-center gap-3 text-left hover:border-sky-500 dark:hover:border-sky-500" onClick={() => choose('classId', row.id)}>
+            <span className="rounded-lg bg-sky-50 p-2 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Users size={18} aria-hidden="true" /></span>
+            <span className="min-w-0 flex-1"><strong className="block">{row.name}</strong><span className="text-xs text-slate-600 dark:text-slate-400">{row.assessments} CATs · {row.enrolled} learners</span></span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </button>)}
+        </div>
+      </section>}
+      {data && classId && !subjectId && <section className="workspace-panel space-y-3" aria-label="CAT learning areas">
+        <div><h2 className="text-base font-semibold">{grade?.name} learning areas</h2>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Choose a learning area to see CATs and learner totals.</p>
+        </div>
+        {data.subjects.length === 0 && <p className="py-3 text-sm text-slate-600 dark:text-slate-400">No CATs recorded for this grade in the selected term.</p>}
+        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          {data.subjects.map((row) => <li key={row.subjectId}>
+            <button type="button" className="flex w-full min-w-0 items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
+              onClick={() => choose('subjectId', row.subjectId)}>
+              <BookOpen size={17} className="shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+              <span className="min-w-0 flex-1"><strong className="block break-words text-sm">{row.subjectName}</strong>
+                <span className="text-xs text-slate-600 dark:text-slate-400">{row.assessments} {row.assessments === 1 ? 'CAT' : 'CATs'} · {row.scored} marks recorded</span>
+              </span>
+              <span className="text-sm font-semibold">{percent(row.mean)}</span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </li>)}
+        </ul>
+      </section>}
+      {data && classId && subjectId && <section className="workspace-panel space-y-4" aria-label="Learning area results">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0"><p className="text-xs font-semibold text-sky-700 dark:text-sky-300">{grade?.name}</p>
+            <h2 className="mt-1 break-words text-base font-bold">{subject?.name ?? 'Learning area'}</h2>
+          </div>
+          <div className="flex flex-wrap gap-1 rounded-lg border border-slate-200 p-1 dark:border-slate-800" aria-label="Result view">
+            {([['learners', 'Learner totals'], ['assessments', 'Individual CATs']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id}
+              onClick={() => setTab(id)} className={`rounded-md px-3 py-2 text-xs font-semibold ${tab === id
+                ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800'}`}>{label}</button>)}
+          </div>
+        </div>
+        {!data.assessments.length ? <p className="text-sm text-slate-600 dark:text-slate-400">No CATs match these filters.</p> : tab === 'learners' ? <>
+          <label className="relative block max-w-md">
+            <Search size={16} className="pointer-events-none absolute left-3 top-3 text-slate-500" aria-hidden="true" />
+            <input aria-label="Search learner totals" type="search" className="workspace-input w-full pl-9" value={search}
+              placeholder="Learner name or assessment number" onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          </label>
+          <p className="text-xs text-slate-600 dark:text-slate-400">Totals use marks from recorded CATs. Open a learner to check individual marks.</p>
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+            {learners.slice((currentPage - 1) * 15, currentPage * 15).map((row) => <details key={row.studentId} className="group">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm [&::-webkit-details-marker]:hidden">
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <ChevronRight size={15} className="shrink-0 group-open:rotate-90" aria-hidden="true" />
+                  <span className="break-words font-semibold">{row.fullName}</span>
+                </span>
+                <span className="shrink-0 text-right font-semibold tabular-nums">{row.possible ? `${row.earned} / ${row.possible}` : 'Not scored'}
+                  {row.percentage !== null && <span className="ml-2 font-normal text-slate-600 dark:text-slate-400">{percent(row.percentage)}</span>}
+                </span>
+              </summary>
+              <dl className="grid gap-2 px-4 pb-3 pt-1 sm:grid-cols-2">
+                {row.results.map((result) => <div key={result.catId} className="flex items-center justify-between rounded-md bg-slate-50 px-2 py-1.5 text-xs dark:bg-slate-950/50">
+                  <dt>CAT {result.catNumber}</dt><dd>{result.marks == null ? 'Not scored' : `${result.marks} / ${result.maxMarks}`}</dd>
+                </div>)}
+              </dl>
+            </details>)}
+            {learners.length === 0 && <p className="p-4 text-sm text-slate-600 dark:text-slate-400">No learners match this view.</p>}
+          </div>
+          <Pager page={currentPage} total={learners.length} size={15} onChange={setPage} />
+        </> : <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+          {data.assessments.map((cat) => <li key={cat.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+            <div><p className="text-sm font-semibold">CAT {cat.catNumber} <span className="font-normal text-slate-600 dark:text-slate-400">· {cat.maxMarks} marks</span></p>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{cat.scored} of {cat.enrolled} marked · Mean {percent(cat.mean)}</p></div>
+            <button type="button" className="workspace-button-secondary" onClick={() => setSelectedCat(cat)}><Eye size={15} aria-hidden="true" /> View learners</button>
+          </li>)}
+        </ul>}
+      </section>}
+      {selectedCat && <CatResultModal key={selectedCat.id} cat={selectedCat} onClose={() => setSelectedCat(null)} />}
     </div>
   );
 };
-function CatResultModal({ cat, onClose }: { cat: any; onClose: () => void }) {
+
+function CatResultModal({ cat, onClose }: { cat: CatResult; onClose: () => void }) {
   const { data, loading, error, refresh } = useApiResource<any>(
     `/api/cats/${cat.id}/marksheet`,
     (value: any) => value?.cat?.id === cat.id && Array.isArray(value.learners),

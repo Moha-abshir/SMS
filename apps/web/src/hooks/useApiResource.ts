@@ -14,6 +14,7 @@ export function useApiResource<T>(
     key: string | null;
     data: T | null;
     error: string | null;
+    status?: number;
     loading: boolean;
   }>({ key: null, data: null, error: null, loading: false });
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
@@ -50,6 +51,7 @@ export function useApiResource<T>(
         setState({
           key: url,
           data: null,
+          status: error.response?.status,
           error:
             error.response?.data?.message ||
             error.message ||
@@ -61,10 +63,11 @@ export function useApiResource<T>(
   }, [url, revision, retainOnRefresh]);
   // Effects run after render: don't display the preceding selection even for one frame.
   if (!url || state.key !== url)
-    return { data: null, error: null, loading: Boolean(url), refresh };
+    return { data: null, error: null, status: undefined, loading: Boolean(url), refresh };
   return {
     data: state.data,
     error: state.error,
+    status: state.status,
     loading: state.loading,
     refresh,
   };
