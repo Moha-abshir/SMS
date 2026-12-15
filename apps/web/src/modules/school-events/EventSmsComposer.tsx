@@ -70,6 +70,14 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
   const canReview = !reviewing && !queuing && !groupBusy && total > 0 && estimate.segments === 1
     && (!bulkParents || !!parentReach && !parentAudience.loading && !parentAudience.error);
 
+  function changeParents(enabled: boolean) {
+    setParentsEnabled(enabled);
+    if (!enabled) {
+      setParentQuery('');
+      setSubmittedQuery('');
+    }
+  }
+
   function clearStaff() {
     setSelected((previous) => previous.filter((contact) => contact.kind === 'PARENT'));
     setFeedback(null);
@@ -214,7 +222,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
             <div className="grid grid-cols-2 gap-2">
               {[
                 { label: 'Staff', enabled: staffEnabled, change: setStaffEnabled },
-                { label: 'Parents', enabled: parentsEnabled, change: setParentsEnabled },
+                { label: 'Parents', enabled: parentsEnabled, change: changeParents },
               ].map(({ label, enabled, change }) => (
                 <label key={label} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-semibold has-[:checked]:border-sky-400 has-[:checked]:bg-sky-50 dark:border-slate-700 dark:has-[:checked]:border-sky-700 dark:has-[:checked]:bg-sky-950/60">
                   <input type="checkbox" className="accent-sky-600" checked={enabled} onChange={(event) => { change(event.target.checked); setFeedback(null); }} />
