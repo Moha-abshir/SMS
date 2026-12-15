@@ -122,7 +122,7 @@ test('Secretary reviews event recipients and queues one shared SMS per mobile', 
   const familyContacts = await local.insert(guardians).values([
     ...fixtures,
     { fullName: `Z shared ${suffix}`, idNumber: `dup-${suffix}`, phoneNumber: '+254' + fixtures[0].phoneNumber.slice(1) },
-    { fullName: `Invalid ${suffix}`, idNumber: `bad-${suffix}`, phoneNumber: '0700' },
+    { fullName: `Invalid ${suffix}`, idNumber: `bad-${suffix}`, phoneNumber: '+25471234567' },
     { fullName: `Former ${suffix}`, idNumber: `left-${suffix}`, phoneNumber: '0705299999' },
   ]).returning();
   const former = familyContacts[familyContacts.length - 1];
@@ -174,6 +174,24 @@ test('Secretary reviews event recipients and queues one shared SMS per mobile', 
   assert.deepEqual(secondPage, bulkHistory.slice(25, 50));
   assert.ok(bulkHistory.every((row) => row.kind === 'PARENT' && row.message === messageText));
   assert.ok(!bulkHistory.some((row) => row.phone === '+254705299999' || row.phone === '+254' + removed.phoneNumber.slice(1)));
+  const sharingStaff = await makeUser('ParentAndStaff', parent.phoneNumber);
+  const sharedContact = (await (await call('/contacts?kind=STAFF')).json()).data.find((row: { id: string }) => row.id === sharingStaff.id);
+  const combinedStaff = [sharedContact, contacts[0]];
+  const combined = (await (await call('/parent-audience', { contacts: combinedStaff })).json()).data;
+  assert.equal(combined.total, refreshed.total + 1);
+  assert.equal(combined.sharedWithStaff, 1);
+  assert.equal(combined.parents.guardianCount, 107);
+  const combinedInput = { requestId: randomUUID(), message: messageText, allParents: combined.parents.fingerprint, contacts: combinedStaff };
+  assert.equal((await call(notices, combinedInput)).status, 202);
+  assert.equal((await call(notices, combinedInput)).status, 202);
+  assert.equal((await call(notices, { ...combinedInput, contacts: [combinedStaff[0]] })).status, 409);
+  const audienceRows = (await (await call(`/notices/${combinedInput.requestId}/messages`)).json()).data as { phone: string; kind: string }[];
+  assert.equal(audienceRows.length, combined.total);
+  assert.equal(new Set(audienceRows.map((row) => row.phone)).size, audienceRows.length);
+  assert.equal(audienceRows.filter((row) => row.kind === 'STAFF').length, 2);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/exams?publishedOnly=true`, {
+    headers: { authorization: `Bearer ${jwt.sign({ id: secretary.id, roleName: 'SECRETARY', tokenVersion: secretary.tokenVersion }, env.JWT_SECRET)}` },
+  })).status, 403);
   assert.equal(send.mock.callCount(), 3);
 
 });

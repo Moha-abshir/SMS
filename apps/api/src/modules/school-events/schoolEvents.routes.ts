@@ -27,9 +27,10 @@ const eventSchema = z.object({
 });
 const smsText = z.string().trim().min(1).max(480);
 const noticeBase = z.strictObject({ requestId: uuid, message: smsText });
+const staffContacts = z.array(contactSchema.extend({ kind: z.enum(['STAFF', 'EXTERNAL_STAFF']) }));
 const noticeSchema = z.union([
   noticeBase.extend({ contacts: z.array(contactSchema).min(1) }),
-  noticeBase.extend({ allParents: z.string().regex(/^[a-f0-9]{64}$/) }),
+  noticeBase.extend({ allParents: z.string().regex(/^[a-f0-9]{64}$/), contacts: staffContacts.optional() }),
   z.strictObject({ requestId: uuid, template: smsText, contacts: z.array(contactSchema).min(1).max(schoolEventAudienceLimit) }),
 ]);
 
@@ -55,6 +56,10 @@ router.get('/contacts', respond((req) => {
   return eventContacts(input.kind, { all: true });
 }, 'Could not search for recipients.'));
 router.get('/parent-audience', respond(() => SchoolEventsService.parentAudience(), 'Could not load the parent audience.'));
+router.post('/parent-audience', respond((req) => {
+  const { contacts } = z.strictObject({ contacts: staffContacts }).parse(req.body);
+  return SchoolEventsService.previewCombinedAudience(contacts);
+}, 'Could not review the combined audience.'));
 router.get('/parent-groups', respond(() => EventParentGroups.list(), 'Could not load parent groups.'));
 router.post('/parent-groups', respond((req) => {
   const input = z.strictObject({

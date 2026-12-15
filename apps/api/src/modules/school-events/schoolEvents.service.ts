@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, desc, eq, isNull, or, schoolEventExternalContacts, schoolEventMessages as messages, schoolEventNotices as notices, schoolEvents, sql } from '@school/shared';
-import { measureSms, personalizeEventSms, schoolEventHistoryPageSize, schoolEventRecipientKinds, type SchoolEvent, type SchoolEventContact, type SchoolEventParentAudience } from '@school/shared/types';
+import { measureSms, personalizeEventSms, schoolEventHistoryPageSize, schoolEventRecipientKinds, type SchoolEvent, type SchoolEventCombinedAudience, type SchoolEventContact, type SchoolEventParentAudience } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { formatKenyanSmsNumber, HostPinnacleService } from '../../services/hostpinnacle.service.js';
@@ -18,7 +18,7 @@ const eventFields = {
 
 type NoticeDraft =
   | { message: string; contacts: SchoolEventContact[] }
-  | { message: string; allParents: string }
+  | { message: string; allParents: string; contacts?: SchoolEventContact[] }
   | { template: string; contacts: SchoolEventContact[] };
 
 function contactSnapshot({ kind, id, name, phone }: SchoolEventContact) {
@@ -41,11 +41,29 @@ async function resolveParentAudience() {
   }
   const summary: SchoolEventParentAudience = {
     fingerprint: digest(contacts.map(contactSnapshot)),
+    guardianCount: contacts.length,
     total: recipients.size,
     missingMobile,
     sharedMobile,
   };
   return { recipients: [...recipients.values()], summary };
+}
+
+async function resolveSelectedContacts(contacts: SchoolEventContact[]) {
+  const resolved = (await Promise.all(schoolEventRecipientKinds.map((kind) =>
+    eventContacts(kind, { ids: contacts.filter((contact) => contact.kind === kind).map((contact) => contact.id) }),
+  ))).flat();
+  const currentContacts = new Map(resolved.map((contact) => [`${contact.kind}:${contact.id}`, contact]));
+  const phones = new Set<string>();
+  return contacts.map((contact) => {
+    const current = currentContacts.get(`${contact.kind}:${contact.id}`);
+    if (!current?.phone || current.phone !== contact.phone || current.name !== contact.name) {
+      throw new SchoolEventError('A selected contact changed or is unavailable. Remove them and select them again.', 409);
+    }
+    if (phones.has(current.phone)) throw new SchoolEventError('Two selected contacts share a mobile number. Keep one recipient per number.', 400);
+    phones.add(current.phone);
+    return current;
+  });
 }
 
 export class SchoolEventsService {
@@ -83,15 +101,25 @@ export class SchoolEventsService {
     return (await resolveParentAudience()).summary;
   }
 
+  static async previewCombinedAudience(contacts: SchoolEventContact[]): Promise<SchoolEventCombinedAudience> {
+    const [staff, { recipients, summary }] = await Promise.all([
+      resolveSelectedContacts(contacts), resolveParentAudience(),
+    ]);
+    const staffPhones = new Set(staff.map(({ phone }) => phone));
+    const sharedWithStaff = recipients.filter(({ phone }) => staffPhones.has(phone)).length;
+    return { parents: summary, sharedWithStaff, total: staff.length + summary.total - sharedWithStaff };
+  }
+
   static async queueNotice(eventId: string, requestId: string, draft: NoticeDraft, actorId: string) {
     const [event] = await db.select({ id: schoolEvents.id }).from(schoolEvents)
       .where(and(eq(schoolEvents.id, eventId), isNull(schoolEvents.deletedAt)));
     if (!event) throw new SchoolEventError('Event not found.', 404);
     // Preserve the hash for existing selected-recipient requests so a network
     // retry across a deployment still resolves to the original announcement.
+    const selectedKey = draft.contacts?.map((contact) => contactSnapshot(contact).join('\u0001')).sort() ?? [];
     const audienceKey = 'allParents' in draft
-      ? { allParents: draft.allParents }
-      : draft.contacts.map((contact) => contactSnapshot(contact).join('\u0001')).sort();
+      ? { allParents: draft.allParents, ...(selectedKey.length ? { contacts: selectedKey } : {}) }
+      : selectedKey;
     const contentKey = 'message' in draft ? { message: draft.message } : draft.template;
     const requestHash = digest([eventId, contentKey, audienceKey]);
     const sameRequest = (notice: Pick<typeof notices.$inferSelect, 'createdBy' | 'requestHash'>) =>
@@ -107,28 +135,16 @@ export class SchoolEventsService {
       throw new SchoolEventError('Shorten the message to fit within one SMS segment.', 400);
     }
 
-    let selected: SchoolEventContact[];
+    const selected = await resolveSelectedContacts(draft.contacts ?? []);
     if ('allParents' in draft) {
       const { recipients, summary } = await resolveParentAudience();
       if (summary.fingerprint !== draft.allParents) {
         throw new SchoolEventError('The parent audience changed. Refresh the count and review the announcement again.', 409);
       }
-      selected = recipients;
-    } else {
-      const resolved = (await Promise.all(schoolEventRecipientKinds.map((kind) =>
-        eventContacts(kind, { ids: draft.contacts.filter((contact) => contact.kind === kind).map((contact) => contact.id) }),
-      ))).flat();
-      const currentContacts = new Map(resolved.map((contact) => [`${contact.kind}:${contact.id}`, contact]));
-      const phones = new Set<string>();
-      selected = draft.contacts.map((contact) => {
-        const current = currentContacts.get(`${contact.kind}:${contact.id}`);
-        if (!current?.phone || current.phone !== contact.phone || current.name !== contact.name) {
-          throw new SchoolEventError('A selected contact changed or is unavailable. Remove them and select them again.', 409);
-        }
-        if (phones.has(current.phone)) throw new SchoolEventError('Two selected contacts share a mobile number. Keep one recipient per number.', 400);
-        phones.add(current.phone);
-        return current;
-      });
+      const staffPhones = new Set(selected.map(({ phone }) => phone));
+      for (const parent of recipients) {
+        if (!staffPhones.has(parent.phone)) selected.push(parent);
+      }
     }
     if (!selected.length) throw new SchoolEventError('No recipients have a valid mobile number.', 400);
     const queue = selected.map((contact) => {

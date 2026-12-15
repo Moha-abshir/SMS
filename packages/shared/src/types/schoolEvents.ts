@@ -51,9 +51,16 @@ export interface SchoolEventParentGroupSelection {
 
 export interface SchoolEventParentAudience {
   fingerprint: string;
+  guardianCount: number;
   total: number;
   missingMobile: number;
   sharedMobile: number;
+}
+
+export interface SchoolEventCombinedAudience {
+  parents: SchoolEventParentAudience;
+  sharedWithStaff: number;
+  total: number;
 }
 
 export const schoolEventHistoryPageSize = 25;
