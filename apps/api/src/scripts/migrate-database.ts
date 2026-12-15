@@ -1,0 +1,39 @@
+import { sql } from '@school/shared';
+import { closeDatabase, db } from '../config/db.js';
+import { initializeDatabaseTables } from '../config/initDb.js';
+import { logServerError } from '../utils/publicError.js';
+
+// Keep applied versions stable. Append new migrations when the deployed
+// schema changes. The baseline upgrades an existing Drizzle schema.
+const migrations = [{ version: '001-runtime-schema', run: initializeDatabaseTables }];
+
+async function migrate() {
+  // The lock spans the existing initializers, some of which own their own
+  // transactions. Record each version only after all its steps succeed.
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('school-schema-migrations', 0))`);
+    await tx.execute(sql`
+      CREATE TABLE IF NOT EXISTS school_schema_migrations (
+        version text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    const applied = await tx.execute<{ version: string }>(sql`SELECT version FROM school_schema_migrations`);
+    const versions = new Set(applied.map((row) => row.version));
+    for (const migration of migrations) {
+      if (versions.has(migration.version)) continue;
+      await migration.run();
+      await tx.execute(sql`INSERT INTO school_schema_migrations (version) VALUES (${migration.version})`);
+      console.log('Applied database migration ' + migration.version);
+    }
+  });
+}
+
+try {
+  await migrate();
+} catch (error) {
+  logServerError('Database migration failed', error);
+  process.exitCode = 1;
+} finally {
+  await closeDatabase();
+}

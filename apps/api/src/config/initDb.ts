@@ -33,48 +33,40 @@ export async function initializeDatabaseTables() {
   await initializeSchoolEventSchema();
   await initializeNotificationSchema();
   await initializeStaffChatSchema();
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "payment_reversals" (
+      "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+      "original_payment_id" uuid NOT NULL,
+      "reason" text NOT NULL,
+      "reversed_by_id" uuid NOT NULL,
+      "approved_by_id" uuid,
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "updated_at" timestamp with time zone DEFAULT now() NOT NULL
+    );
+  `);
+
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS "payment_reversals_payment_id_idx"
+    ON "payment_reversals" ("original_payment_id");
+  `);
+
+  // Ensure leave out sheet specific fields exist
+  await db.execute(sql`
+    ALTER TABLE "teacher_leave_requests"
+    ADD COLUMN IF NOT EXISTS "departure_time" varchar(50),
+    ADD COLUMN IF NOT EXISTS "duration" varchar(100),
+    ADD COLUMN IF NOT EXISTS "standing_in_teacher_id" uuid,
+    ADD COLUMN IF NOT EXISTS "deputy_reason" text,
+    ADD COLUMN IF NOT EXISTS "head_teacher_reason" text,
+    ADD COLUMN IF NOT EXISTS "reasons_json" text;
+  `);
+
   await CurrentFeesService.synchronize();
-  try {
-    await db.execute(sql`
-      CREATE TABLE IF NOT EXISTS "payment_reversals" (
-        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-        "original_payment_id" uuid NOT NULL,
-        "reason" text NOT NULL,
-        "reversed_by_id" uuid NOT NULL,
-        "approved_by_id" uuid,
-        "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-        "updated_at" timestamp with time zone DEFAULT now() NOT NULL
-      );
-    `);
-
-    await db.execute(sql`
-      CREATE INDEX IF NOT EXISTS "payment_reversals_payment_id_idx" 
-      ON "payment_reversals" ("original_payment_id");
-    `);
-
-    // Ensure leave out sheet specific fields exist
-    await db.execute(sql`
-      ALTER TABLE "teacher_leave_requests" 
-      ADD COLUMN IF NOT EXISTS "departure_time" varchar(50),
-      ADD COLUMN IF NOT EXISTS "duration" varchar(100),
-      ADD COLUMN IF NOT EXISTS "standing_in_teacher_id" uuid,
-      ADD COLUMN IF NOT EXISTS "deputy_reason" text,
-      ADD COLUMN IF NOT EXISTS "head_teacher_reason" text,
-      ADD COLUMN IF NOT EXISTS "reasons_json" text;
-    `);
-
-    console.log('[Database] database schema extensions verified/initialized');
-
-    // Ensure CBC subjects exist
-    const [subCount] = await db.execute<{ count: string }>(sql`
-      SELECT count(*) as count FROM "subjects" WHERE "deleted_at" IS NULL;
-    `);
-    if (Number(subCount?.count || 0) === 0) {
-      console.log('[Database] No subjects found. Auto-seeding CBC subjects catalog...');
-      const { seedSubjects } = await import('../scripts/seed-subjects.js');
-      await seedSubjects();
-    }
-  } catch (err: any) {
-    console.warn('[Database] initializeDatabaseTables warning:', err.message);
+  const [subjects] = await db.execute<{ count: string }>(sql`
+    SELECT count(*) AS count FROM subjects WHERE deleted_at IS NULL
+  `);
+  if (Number(subjects.count) === 0) {
+    const { seedSubjects } = await import('../scripts/seed-subjects.js');
+    await seedSubjects();
   }
 }

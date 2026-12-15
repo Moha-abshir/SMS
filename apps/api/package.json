@@ -5,9 +5,11 @@
   "type": "module",
   "main": "src/server.ts",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "tsx src/scripts/migrate-database.ts && tsx watch src/server.ts",
     "build": "npm --workspace=@school/shared run build && tsc",
-    "start": "node dist/server.js",
+    "start": "npm run db:migrate && npm run serve",
+    "serve": "node dist/server.js",
+    "db:migrate": "node dist/scripts/migrate-database.js",
     "db:seed": "tsx src/scripts/seed.ts",
     "sms:check": "node dist/scripts/test-hostpinnacle.js",
     "test": "tsx --test tests/*.test.ts"

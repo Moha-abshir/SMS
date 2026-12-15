@@ -173,6 +173,18 @@ npm run dev
 - **Frontend Application**: [http://localhost:5173](http://localhost:5173)
 - **Backend API**: [http://localhost:5000](http://localhost:5000)
 
+### Deploy API schema upgrades
+
+For a new database, initialize the baseline tables with `npm run db:push`. For an existing database, use the versioned migration command after building the API.
+
+- Railway API pre-deploy command — `npm --workspace=@school/api run db:migrate`.
+- Railway API start command — `npm --workspace=@school/api run serve`. This starts the server with the runtime database user and leaves schema changes to pre-deploy.
+- The default workspace `start` command runs both steps in sequence for deployments that use the existing Nixpacks start command. Local development runs migrations before starting the watcher.
+
+The migration command records completed versions in `school_schema_migrations`. Keep the baseline migration stable and append a version for future schema changes. CI restores a disposable dump, simulates an older schema, runs the upgrade twice, and checks that a fixture survives. Before a hosted migration, verify backup retention and restore a hosted backup into a separate database using the provider's recovery tools.
+
+Use `/api/health` for API liveness and `/api/health/notifications` to diagnose notification readiness. The latter returns HTTP 503 when the listener is disconnected, the database check fails, or dispatch work exceeds the backlog thresholds. Its response contains no message or recipient data. Browsers still receive updates over the event stream. [Railway pre-deploy settings](https://docs.railway.com/deployments/pre-deploy-command)
+
 ### Pre-Seeded Test Credentials
 When you run the seed script, the following accounts are initialized for testing:
 - **Head Teacher (Admin)**: `moabshir06@gmail.com` / `Password123!`

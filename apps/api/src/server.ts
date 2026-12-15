@@ -5,7 +5,6 @@ import app from './app.js';
 import { startNotificationListener } from './modules/notifications/notifications.stream.js';
 import { env } from './config/env.js';
 import { logServerError } from './utils/publicError.js';
-import { initializeDatabaseTables } from './config/initDb.js';
 import { wakeSchoolEventSmsWorker } from './modules/school-events/schoolEventSms.worker.js';
 import { wakeExamResultSmsWorker } from './modules/exams/examResultSms.service.js';
 
@@ -20,7 +19,6 @@ process.on('uncaughtException', (err: any) => {
 const PORT = parseInt(env.PORT, 10);
 
 async function start() {
-  await initializeDatabaseTables();
   startNotificationListener((kind) => {
     if (kind === 'initialize' || kind === 'exam-sms') wakeExamResultSmsWorker();
     if (kind === 'initialize' || kind === 'event-sms') wakeSchoolEventSmsWorker();
