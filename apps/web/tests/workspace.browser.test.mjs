@@ -882,7 +882,7 @@ test('CAT performance failures have a retry instead of fabricated empty results'
     await page.route(pattern, (route) =>
       route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ success: true, data: catReport() }),
+        body: JSON.stringify({ success: true, data: { ...catReport(), scope: 'SCHOOL' } }),
       }),
     );
     await page.getByRole('button', { name: 'Try again', exact: true }).click();
