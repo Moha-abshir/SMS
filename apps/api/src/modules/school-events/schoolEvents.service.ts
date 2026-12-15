@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { and, desc, eq, isNull, or, schoolEventExternalContacts, schoolEventMessages as messages, schoolEventNotices as notices, schoolEvents, sql } from '@school/shared';
-import { measureSms, personalizeEventSms, schoolEventRecipientKinds, type SchoolEvent, type SchoolEventContact } from '@school/shared/types';
+import { measureSms, personalizeEventSms, schoolEventHistoryPageSize, schoolEventRecipientKinds, type SchoolEvent, type SchoolEventContact, type SchoolEventParentAudience } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { formatKenyanSmsNumber, HostPinnacleService } from '../../services/hostpinnacle.service.js';
@@ -15,6 +15,38 @@ const eventFields = {
   id: schoolEvents.id, title: schoolEvents.title, eventType: schoolEvents.eventType, eventDate: schoolEvents.eventDate,
   startTime: schoolEvents.startTime, endTime: schoolEvents.endTime, location: schoolEvents.location, description: schoolEvents.description,
 };
+
+type NoticeDraft =
+  | { message: string; contacts: SchoolEventContact[] }
+  | { message: string; allParents: string }
+  | { template: string; contacts: SchoolEventContact[] };
+
+function contactSnapshot({ kind, id, name, phone }: SchoolEventContact) {
+  return [kind, id, name, phone];
+}
+
+function digest(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+async function resolveParentAudience() {
+  const contacts = await eventContacts('PARENT', { all: true });
+  const recipients = new Map<string, SchoolEventContact>();
+  let missingMobile = 0;
+  let sharedMobile = 0;
+  for (const contact of contacts) {
+    if (!contact.phone) missingMobile++;
+    else if (recipients.has(contact.phone)) sharedMobile++;
+    else recipients.set(contact.phone, contact);
+  }
+  const summary: SchoolEventParentAudience = {
+    fingerprint: digest(contacts.map(contactSnapshot)),
+    total: recipients.size,
+    missingMobile,
+    sharedMobile,
+  };
+  return { recipients: [...recipients.values()], summary };
+}
 
 export class SchoolEventsService {
   static list() {
@@ -47,13 +79,21 @@ export class SchoolEventsService {
     throw new SchoolEventError('This number already belongs to a saved external staff contact. Select that contact from the directory.', 409);
   }
 
-  static async queueNotice(eventId: string, requestId: string, template: string, selected: SchoolEventContact[], actorId: string) {
+  static async parentAudience() {
+    return (await resolveParentAudience()).summary;
+  }
+
+  static async queueNotice(eventId: string, requestId: string, draft: NoticeDraft, actorId: string) {
     const [event] = await db.select({ id: schoolEvents.id }).from(schoolEvents)
       .where(and(eq(schoolEvents.id, eventId), isNull(schoolEvents.deletedAt)));
     if (!event) throw new SchoolEventError('Event not found.', 404);
-    const requestHash = createHash('sha256').update(JSON.stringify([
-      eventId, template, selected.map(({ kind, id, name, phone }) => [kind, id, name, phone].join('\u0001')).sort(),
-    ])).digest('hex');
+    // Preserve the hash for existing selected-recipient requests so a network
+    // retry across a deployment still resolves to the original announcement.
+    const audienceKey = 'allParents' in draft
+      ? { allParents: draft.allParents }
+      : draft.contacts.map((contact) => contactSnapshot(contact).join('\u0001')).sort();
+    const contentKey = 'message' in draft ? { message: draft.message } : draft.template;
+    const requestHash = digest([eventId, contentKey, audienceKey]);
     const sameRequest = (notice: Pick<typeof notices.$inferSelect, 'createdBy' | 'requestHash'>) =>
       notice.createdBy === actorId && notice.requestHash === requestHash;
     const [existing] = await db.select().from(notices).where(eq(notices.id, requestId));
@@ -63,23 +103,40 @@ export class SchoolEventsService {
     }
     if (!eventSmsConfigured()) throw new SchoolEventError('Configure the HostPinnacle API key and approved Sender ID before sending.', 409);
 
-    const resolved = (await Promise.all(schoolEventRecipientKinds.map((kind) =>
-      eventContacts(kind, { ids: selected.filter((contact) => contact.kind === kind).map((contact) => contact.id) }),
-    ))).flat();
-    const currentContacts = new Map(resolved.map((contact) => [`${contact.kind}:${contact.id}`, contact]));
-    const phones = new Set<string>();
+    if ('message' in draft && measureSms(draft.message).segments !== 1) {
+      throw new SchoolEventError('Shorten the message to fit within one SMS segment.', 400);
+    }
+
+    let selected: SchoolEventContact[];
+    if ('allParents' in draft) {
+      const { recipients, summary } = await resolveParentAudience();
+      if (summary.fingerprint !== draft.allParents) {
+        throw new SchoolEventError('The parent audience changed. Refresh the count and review the announcement again.', 409);
+      }
+      selected = recipients;
+    } else {
+      const resolved = (await Promise.all(schoolEventRecipientKinds.map((kind) =>
+        eventContacts(kind, { ids: draft.contacts.filter((contact) => contact.kind === kind).map((contact) => contact.id) }),
+      ))).flat();
+      const currentContacts = new Map(resolved.map((contact) => [`${contact.kind}:${contact.id}`, contact]));
+      const phones = new Set<string>();
+      selected = draft.contacts.map((contact) => {
+        const current = currentContacts.get(`${contact.kind}:${contact.id}`);
+        if (!current?.phone || current.phone !== contact.phone || current.name !== contact.name) {
+          throw new SchoolEventError('A selected contact changed or is unavailable. Remove them and select them again.', 409);
+        }
+        if (phones.has(current.phone)) throw new SchoolEventError('Two selected contacts share a mobile number. Keep one recipient per number.', 400);
+        phones.add(current.phone);
+        return current;
+      });
+    }
+    if (!selected.length) throw new SchoolEventError('No recipients have a valid mobile number.', 400);
     const queue = selected.map((contact) => {
-      const current = currentContacts.get(`${contact.kind}:${contact.id}`);
-      if (!current?.phone || current.phone !== contact.phone || current.name !== contact.name) {
-        throw new SchoolEventError('A selected contact changed or is unavailable. Remove them and select them again.', 409);
+      const message = 'message' in draft ? draft.message : personalizeEventSms(draft.template, contact.name);
+      if ('template' in draft && measureSms(message).segments !== 1) {
+        throw new SchoolEventError(`The personalized message for ${contact.name} must fit within one SMS segment.`, 400);
       }
-      if (phones.has(current.phone)) throw new SchoolEventError('Two selected contacts share a mobile number. Keep one recipient per number.', 400);
-      phones.add(current.phone);
-      const message = personalizeEventSms(template, current.name);
-      if (measureSms(message).segments !== 1) {
-        throw new SchoolEventError(`The personalized message for ${current.name} must fit within one SMS segment.`, 400);
-      }
-      return { noticeId: requestId, contactId: current.id, kind: current.kind, name: current.name, phone: current.phone, message };
+      return { noticeId: requestId, contactId: contact.id, kind: contact.kind, name: contact.name, phone: contact.phone, message };
     });
     await db.transaction(async (tx) => {
       const [created] = await tx.insert(notices).values({ id: requestId, eventId, createdBy: actorId, requestHash }).onConflictDoNothing().returning();
@@ -88,7 +145,9 @@ export class SchoolEventsService {
         if (!previous || !sameRequest(previous)) throw new SchoolEventError('This send request was already used. Check the event’s announcements.', 409);
         return;
       }
-      await tx.insert(messages).values(queue);
+      for (let offset = 0; offset < queue.length; offset += 500) {
+        await tx.insert(messages).values(queue.slice(offset, offset + 500));
+      }
     });
     return { id: requestId };
   }
@@ -104,11 +163,12 @@ export class SchoolEventsService {
       .groupBy(notices.id, notices.createdAt).orderBy(desc(notices.createdAt), notices.id).limit(20);
   }
 
-  static messageHistory(noticeId: string) {
-    return db.select({
+  static messageHistory(noticeId: string, offset?: number) {
+    const query = db.select({
       id: messages.id, kind: messages.kind, name: messages.name, phone: messages.phone, state: messages.state,
       deliveryStatus: messages.deliveryStatus, issue: messages.issue, message: messages.message,
     }).from(messages).where(eq(messages.noticeId, noticeId)).orderBy(messages.name, messages.id);
+    return offset === undefined ? query : query.limit(schoolEventHistoryPageSize).offset(offset);
   }
 
   static async checkDelivery(id: string) {

@@ -24,10 +24,13 @@ const eventSchema = z.object({
 }).refine((event) => !event.endTime || !!event.startTime && event.endTime > event.startTime, {
   message: 'Enter an end time after the start time.', path: ['endTime'],
 });
-const noticeSchema = z.object({
-  requestId: uuid, template: z.string().trim().min(1).max(480),
-  contacts: z.array(contactSchema).min(1).max(schoolEventAudienceLimit),
-});
+const smsText = z.string().trim().min(1).max(480);
+const noticeBase = z.strictObject({ requestId: uuid, message: smsText });
+const noticeSchema = z.union([
+  noticeBase.extend({ contacts: z.array(contactSchema).min(1) }),
+  noticeBase.extend({ allParents: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.strictObject({ requestId: uuid, template: smsText, contacts: z.array(contactSchema).min(1).max(schoolEventAudienceLimit) }),
+]);
 
 function respond(action: (req: Request) => Promise<unknown>, fallback: string, status = 200) {
   return async (req: Request, res: import('express').Response) => {
@@ -45,14 +48,20 @@ function respond(action: (req: Request) => Promise<unknown>, fallback: string, s
 router.get('/', respond(() => SchoolEventsService.list(), 'Could not load events.'));
 router.post('/', respond((req) => SchoolEventsService.create(eventSchema.parse(req.body), req.user!.id), 'Could not create the event.', 201));
 router.get('/contacts', respond((req) => {
-  const input = z.object({ q: z.string().trim().min(2).max(100), kind }).parse(req.query);
-  return eventContacts(input.kind, { q: input.q });
+  const input = z.object({ q: z.string().trim().min(2).max(100).optional(), kind }).parse(req.query);
+  if (input.q) return eventContacts(input.kind, { q: input.q });
+  if (input.kind === 'PARENT') throw new SchoolEventError('Enter a parent or learner name to search.', 400);
+  return eventContacts(input.kind, { all: true });
 }, 'Could not search for recipients.'));
+router.get('/parent-audience', respond(() => SchoolEventsService.parentAudience(), 'Could not load the parent audience.'));
 router.post('/external-staff', respond((req) => {
   const input = z.object({ name: z.string().trim().min(1).max(150), phone }).parse(req.body);
   return SchoolEventsService.addExternalStaff(input.name, input.phone, req.user!.id);
 }, 'Could not save the external staff contact.', 201));
-router.get('/notices/:id/messages', respond((req) => SchoolEventsService.messageHistory(uuid.parse(req.params.id)), 'Could not load the announcement.'));
+router.get('/notices/:id/messages', respond((req) => {
+  const offset = z.coerce.number().int().min(0).max(2_147_483_647).optional().parse(req.query.offset);
+  return SchoolEventsService.messageHistory(uuid.parse(req.params.id), offset);
+}, 'Could not load the announcement.'));
 router.post('/messages/:id/check-delivery', respond(async (req) => {
   await SchoolEventsService.checkDelivery(uuid.parse(req.params.id));
   return null;
@@ -60,7 +69,7 @@ router.post('/messages/:id/check-delivery', respond(async (req) => {
 router.get('/:id/notices', respond((req) => SchoolEventsService.recentNotices(uuid.parse(req.params.id)), 'Could not load announcements.'));
 router.post('/:id/notices', respond((req) => {
   const input = noticeSchema.parse(req.body);
-  return SchoolEventsService.queueNotice(uuid.parse(req.params.id), input.requestId, input.template, input.contacts, req.user!.id);
+  return SchoolEventsService.queueNotice(uuid.parse(req.params.id), input.requestId, input, req.user!.id);
 }, 'Could not queue the announcement. Check the event’s announcements before retrying.', 202));
 
 export default router;

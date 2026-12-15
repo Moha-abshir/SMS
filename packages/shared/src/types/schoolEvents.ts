@@ -37,6 +37,14 @@ export interface SchoolEventMessage extends SchoolEventContact {
   issue: string | null;
 }
 
+export interface SchoolEventParentAudience {
+  fingerprint: string;
+  total: number;
+  missingMobile: number;
+  sharedMobile: number;
+}
+
+export const schoolEventHistoryPageSize = 25;
 export const schoolEventAudienceLimit = 100;
 
 export function personalizeEventSms(template: string, name: string) {

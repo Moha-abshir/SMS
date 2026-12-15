@@ -12,10 +12,12 @@ import { initializeSchoolEventSchema } from '../src/config/schoolEventSmsMigrati
 import { processSchoolEventSms } from '../src/modules/school-events/schoolEventSms.worker.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
 
-test('Secretary creates an event and queues personalized notices for staff, parents and external contacts', {
-  skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 30_000,
+const fixtureUrl = process.env.SCHOOL_EVENTS_TEST_DATABASE_URL;
+
+test('Secretary reviews event recipients and queues one shared SMS per mobile', {
+  skip: !fixtureUrl, timeout: 45_000,
 }, async (context) => {
-  const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4 });
+  const client = postgres(fixtureUrl!, { max: 4 });
   const local = drizzle(client);
   const saved = { select: db.select, insert: db.insert, update: db.update, execute: db.execute, transaction: db.transaction };
   for (const method of Object.keys(saved) as (keyof typeof saved)[]) Reflect.set(db, method, local[method].bind(local));
@@ -41,7 +43,8 @@ test('Secretary creates an event and queues personalized notices for staff, pare
   }).returning())[0];
   const secretary = await makeUser('Office', `test-${suffix}`);
   const staff = await makeUser('Teacher', '0712398761');
-  await makeUser('Inactive', '0712398769', false);
+  const inactive = await makeUser('Inactive', '0712398769', false);
+  for (let index = 0; index < 24; index++) await makeUser(`Directory-${index}`, `0726573${String(index).padStart(3, '0')}`);
   const [parent] = await local.insert(guardians).values({ fullName: `Parent ${suffix}`, idNumber: `parent-${suffix}`, phoneNumber: '0712398762' }).returning();
   const [grade] = await local.insert(classes).values({ name: `Event Grade ${suffix}`, numericOrder: 9, levelCategory: 'UPPER_PRIMARY' }).returning();
   await local.insert(students).values({
@@ -65,9 +68,13 @@ test('Secretary creates an event and queues personalized notices for staff, pare
   assert.equal((await call('', event)).status, 201);
   assert.equal((await (await call()).json()).data.filter((row: { id: string }) => row.id === event.id).length, 1);
 
-  const staffContacts = (await (await call(`/contacts?kind=STAFF&q=${suffix}`)).json()).data;
+  const staffContacts = (await (await call(`/contacts?kind=STAFF&q=Teacher%20${suffix}`)).json()).data;
   assert.ok(staffContacts.some(({ id }: { id: string }) => id === staff.id));
   assert.ok(!staffContacts.some(({ name }: { name: string }) => name.startsWith('Inactive')));
+  const directory = (await (await call('/contacts?kind=STAFF')).json()).data;
+  assert.equal(directory.filter(({ name }: { name: string }) => name.startsWith('Directory-') && name.endsWith(suffix)).length, 24);
+  assert.ok(!directory.some(({ id }: { id: string }) => id === inactive.id));
+  assert.equal((await call('/contacts?kind=PARENT')).status, 400);
   const parents = (await (await call(`/contacts?kind=PARENT&q=Learner%20${suffix}`)).json()).data;
   assert.deepEqual(parents.map(({ id }: { id: string }) => id), [parent.id]);
 
@@ -77,26 +84,26 @@ test('Secretary creates an event and queues personalized notices for staff, pare
   assert.equal((await call('/external-staff', { name: 'Duplicate', phone: '0712398763' })).status, 409);
   assert.equal((await (await call('/contacts?kind=EXTERNAL_STAFF&q=Visitor')).json()).data.find((row: { id: string }) => row.id === external.id).name, 'Visitor Staff');
 
-  const template = 'Hello {name}, please come to the meeting at 9 am.';
+  const messageText = 'Please come to the meeting at 9 am.';
   const contacts = [staffContacts.find((row: { id: string }) => row.id === staff.id), parents[0], external];
-  const sendInput = { requestId: randomUUID(), template, contacts };
+  const sendInput = { requestId: randomUUID(), message: messageText, contacts };
   const notices = `/${event.id}/notices`;
   const send = context.mock.method(HostPinnacleService, 'send', async (_phone: string, _message: string) => ({ transactionId: '123456789' }));
   context.mock.method(HostPinnacleService, 'getDeliveryStatuses', async () => ['DELIVERED']);
 
-  assert.equal((await call(notices, { ...sendInput, template: 'A'.repeat(161) })).status, 400);
+  assert.equal((await call(notices, { ...sendInput, message: 'A'.repeat(161) })).status, 400);
   assert.equal((await call(notices, { ...sendInput, contacts: [external, external] })).status, 400);
   assert.equal((await call(notices, { ...sendInput, contacts: [{ ...external, phone: '+254712398766' }] })).status, 409);
   const duplicate = await Promise.all([call(notices, sendInput), call(notices, sendInput)]);
   assert.deepEqual(duplicate.map((response) => response.status), [202, 202]);
-  assert.equal((await call(notices, { ...sendInput, template: 'New message' })).status, 409);
+  assert.equal((await call(notices, { ...sendInput, message: 'New message' })).status, 409);
   assert.equal(send.mock.callCount(), 0);
 
   await Promise.all([processSchoolEventSms(), processSchoolEventSms(), processSchoolEventSms()]);
   await processSchoolEventSms();
   assert.equal(send.mock.callCount(), 3);
   for (const contact of contacts) {
-    assert.ok(send.mock.calls.some((call) => call.arguments[0] === contact.phone && call.arguments[1] === template.replace('{name}', contact.name)));
+    assert.ok(send.mock.calls.some((call) => call.arguments[0] === contact.phone && call.arguments[1] === messageText));
   }
   const archive = (await (await call(notices)).json()).data;
   assert.deepEqual(archive.map(({ total, submitted, pending }: { total: number; submitted: number; pending: number }) => [total, submitted, pending]), [[3, 3, 0]]);
@@ -105,4 +112,50 @@ test('Secretary creates an event and queues personalized notices for staff, pare
   await call(`/messages/${message.id}/check-delivery`, {});
   const [delivered] = await local.select().from(schoolEventMessages).where(eq(schoolEventMessages.id, message.id));
   assert.equal(delivered.deliveryStatus, 'DELIVERED');
+
+  const fixtures = Array.from({ length: 105 }, (_, index) => ({
+    fullName: `Audience ${suffix} ${index}`,
+    idNumber: `aud-${suffix}-${index}`,
+    phoneNumber: `07052${String(index).padStart(5, '0')}`,
+  }));
+  const familyContacts = await local.insert(guardians).values([
+    ...fixtures,
+    { fullName: `Z shared ${suffix}`, idNumber: `dup-${suffix}`, phoneNumber: '+254' + fixtures[0].phoneNumber.slice(1) },
+    { fullName: `Invalid ${suffix}`, idNumber: `bad-${suffix}`, phoneNumber: '0700' },
+    { fullName: `Former ${suffix}`, idNumber: `left-${suffix}`, phoneNumber: '0705299999' },
+  ]).returning();
+  const former = familyContacts[familyContacts.length - 1];
+  await local.insert(students).values(familyContacts.map((guardian, index) => ({
+    firstName: 'Event Learner', lastName: `${suffix} ${index}`, gender: 'FEMALE' as const, classId: grade.id,
+    admissionDate: '2026-01-01', primaryGuardianId: guardian.id, status: guardian.id === former.id ? 'TRANSFERRED' as const : 'ACTIVE' as const,
+  })));
+  assert.equal((await call('/parent-audience', undefined, 'TEACHER')).status, 403);
+  const parentPreview = async () => (await (await call('/parent-audience')).json()).data;
+  const review = await parentPreview();
+  assert.equal(review.total, 106);
+  assert.equal(review.missingMobile, 1);
+  assert.equal(review.sharedMobile, 1);
+
+  const removed = familyContacts[4];
+  await local.update(students).set({ status: 'TRANSFERRED' }).where(eq(students.primaryGuardianId, removed.id));
+  const bulk = { requestId: randomUUID(), message: messageText, allParents: review.fingerprint };
+  assert.equal((await call(notices, bulk)).status, 409);
+  const refreshed = await parentPreview();
+  assert.equal(refreshed.total, 105);
+  const confirmed = { ...bulk, allParents: refreshed.fingerprint };
+  assert.equal((await call(notices, confirmed)).status, 202);
+  assert.equal((await call(notices, confirmed)).status, 202);
+  const [queued] = await local.select().from(schoolEventMessages).where(eq(schoolEventMessages.noticeId, bulk.requestId));
+  assert.equal(queued.message, messageText);
+  const bulkHistory = (await (await call(`/notices/${bulk.requestId}/messages`)).json()).data as { phone: string; kind: string; message: string }[];
+  assert.equal(bulkHistory.length, refreshed.total);
+  assert.equal(new Set(bulkHistory.map((row) => row.phone)).size, bulkHistory.length);
+  const firstPage = (await (await call(`/notices/${bulk.requestId}/messages?offset=0`)).json()).data;
+  const secondPage = (await (await call(`/notices/${bulk.requestId}/messages?offset=25`)).json()).data;
+  assert.deepEqual(firstPage, bulkHistory.slice(0, 25));
+  assert.deepEqual(secondPage, bulkHistory.slice(25, 50));
+  assert.ok(bulkHistory.every((row) => row.kind === 'PARENT' && row.message === messageText));
+  assert.ok(!bulkHistory.some((row) => row.phone === '+254705299999' || row.phone === '+254' + removed.phoneNumber.slice(1)));
+  assert.equal(send.mock.callCount(), 3);
+
 });
