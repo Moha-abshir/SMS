@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { SchoolEventMessage, SchoolEventNotice } from '@school/shared/types';
+import { schoolEventHistoryPageSize, type SchoolEventMessage, type SchoolEventNotice } from '@school/shared/types';
 import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
 import { apiClient } from '../../lib/apiClient';
@@ -20,10 +20,13 @@ function outcome(message: Message) {
 export function EventAnnouncements({ eventId, newNoticeId }: { eventId: string; newNoticeId: string | null }) {
   const notices = useApiResource<SchoolEventNotice[]>(`/api/school-events/${eventId}/notices`, Array.isArray);
   const [selectedNotice, setSelectedNotice] = useState<string>();
+  const [pagination, setPagination] = useState<{ noticeId: string; offset: number }>();
   const [checking, setChecking] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ message: string; failed?: boolean } | null>(null);
   const noticeId = selectedNotice ?? newNoticeId ?? notices.data?.[0]?.id;
-  const messages = useApiResource<Message[]>(noticeId ? `/api/school-events/notices/${noticeId}/messages` : null, Array.isArray);
+  const offset = pagination && pagination.noticeId === noticeId ? pagination.offset : 0;
+  const total = notices.data?.find((notice) => notice.id === noticeId)?.total ?? 0;
+  const messages = useApiResource<Message[]>(noticeId ? `/api/school-events/notices/${noticeId}/messages?offset=${offset}` : null, Array.isArray, true);
   const refreshNotices = notices.refresh;
   const refreshMessages = messages.refresh;
   useEffect(() => {
@@ -43,6 +46,7 @@ export function EventAnnouncements({ eventId, newNoticeId }: { eventId: string; 
   useEffect(() => {
     if (!newNoticeId) return;
     setSelectedNotice(undefined);
+    setPagination(undefined);
     refreshNotices();
   }, [newNoticeId, refreshNotices]);
 
@@ -72,7 +76,7 @@ export function EventAnnouncements({ eventId, newNoticeId }: { eventId: string; 
       {notices.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">No announcements for this event yet.</p>}
       {!!notices.data?.length && <label className="block space-y-1 text-xs font-semibold">
         <span>Announcement</span>
-        <select className="workspace-input w-full" value={noticeId ?? ''} onChange={(event) => { setSelectedNotice(event.target.value); setFeedback(null); }}>
+        <select className="workspace-input w-full" value={noticeId ?? ''} onChange={(event) => { setSelectedNotice(event.target.value); setPagination(undefined); setFeedback(null); }}>
           {notices.data.map((notice) => <option key={notice.id} value={notice.id}>
             {dateFormat.format(new Date(notice.createdAt))} · {notice.submitted}/{notice.total} submitted{notice.pending ? ` · ${notice.pending} pending` : ''}{notice.issues ? ` · ${notice.issues} to review` : ''}
           </option>)}
@@ -97,6 +101,17 @@ export function EventAnnouncements({ eventId, newNoticeId }: { eventId: string; 
             </button>}
         </li>)}
       </ul>}
+      {noticeId && total > schoolEventHistoryPageSize && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <p className="text-xs text-slate-600 dark:text-slate-400">
+          Recipients {offset + 1}–{Math.min(offset + schoolEventHistoryPageSize, total)} of {total}
+        </p>
+        <div className="flex gap-2">
+          <button type="button" className="workspace-button-secondary" disabled={offset === 0} onClick={() =>
+            setPagination({ noticeId, offset: Math.max(0, offset - schoolEventHistoryPageSize) })}>Previous</button>
+          <button type="button" className="workspace-button-secondary" disabled={offset + schoolEventHistoryPageSize >= total} onClick={() =>
+            setPagination({ noticeId, offset: offset + schoolEventHistoryPageSize })}>Next</button>
+        </div>
+      </div>}
     </section>
   );
 }
