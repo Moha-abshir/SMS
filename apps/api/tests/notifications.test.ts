@@ -14,6 +14,7 @@ import { initializeParentCommunicationSchema } from '../src/config/parentCommuni
 import { initializeSchoolEventSchema } from '../src/config/schoolEventSmsMigration.js';
 import { InventoryService } from '../src/modules/inventory/inventory.service.js';
 import { processNotificationDeadlines } from '../src/modules/notifications/deadlines.worker.js';
+import { notificationReadiness } from '../src/modules/notifications/notifications.health.js';
 import routes from '../src/modules/notifications/notifications.routes.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
 import { startNotificationListener } from '../src/modules/notifications/notifications.stream.js';
@@ -37,6 +38,7 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
 
   const app = express();
   app.use(express.json());
+  app.get('/ready', notificationReadiness);
   app.use('/notifications', routes);
   app.use('/staff-chat', staffChatRoutes);
   const server = app.listen(0, '127.0.0.1');
@@ -98,7 +100,14 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
     headers: { authorization: `Bearer ${sign(user)}` }, method,
   });
 
-  await new Promise<void>((resolve) => { stopListener = startNotificationListener((kind) => { if (kind === 'initialize') resolve(); }); });
+  let initialized = 0;
+  await new Promise<void>((resolve) => {
+    stopListener = startNotificationListener((kind) => {
+      if (kind !== 'initialize') return;
+      initialized++;
+      resolve();
+    });
+  });
   const response = await fetch(endpoint + '/stream', {
     headers: { authorization: `Bearer ${sign(teacher)}` }, signal: streams.signal,
   });
@@ -308,11 +317,13 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
       assert.ok(!(await list(cover)).some((item: { category: string }) => item.category === 'staff-message'));
       const mark = (recipient: typeof teacher, id: string) =>
         fetch(endpoint + '/' + id + '/read', { method: 'PATCH', headers: { authorization: `Bearer ${sign(recipient)}` } });
-      await mark(cover, notes[1].id);
+      const headNotice = notes.find((item: { title: string }) => item.title === 'Message from HEAD_TEACHER ' + tag);
+      assert.ok(headNotice);
+      await mark(cover, headNotice.id);
       const receipt = async (sender: typeof teacher, id: string) =>
         (await (await chat(sender, teacherThread)).json()).data.items.find((item: { id: string }) => item.id === id).readAt;
       assert.equal(await receipt(head, pushed.id), null);
-      await mark(teacher, notes[1].id);
+      await mark(teacher, headNotice.id);
       const seen = await receipt(head, pushed.id);
       assert.ok(seen);
       assert.equal(await receipt(deputy, deputyMessage.id), null);
@@ -324,4 +335,31 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
       await live.cancel();
     }
   });
+  await t.test('readiness reports stale work and the listener reconnects after PostgreSQL closes its session', async () => {
+    const readiness = () => fetch(`http://127.0.0.1:${port}/ready`);
+    const key = 'readiness-fixture-' + tag;
+    await db.insert(s.staffNotificationDeadlines).values({
+      key, kind: 'attendance-teacher', dueAt: new Date(Date.now() - 10 * 60_000),
+    });
+    const stale = await readiness();
+    assert.equal(stale.status, 503);
+    assert.equal((await stale.json()).backlog.deadlines, true);
+    await db.delete(s.staffNotificationDeadlines).where(s.eq(s.staffNotificationDeadlines.key, key));
+    const prior = initialized;
+    await client`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE application_name = 'school-notification-listener' AND datname = current_database()`;
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 6000;
+      const wait = () => {
+        if (initialized > prior) resolve();
+        else if (Date.now() > deadline) reject(new Error('Listener did not reconnect'));
+        else setTimeout(wait, 25);
+      };
+      wait();
+    });
+    const current = await readiness();
+    assert.equal(current.status, 200);
+    assert.equal((await current.json()).listener, 'connected');
+  });
+
 });

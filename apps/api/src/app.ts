@@ -32,6 +32,7 @@ import teacherRoutes from './modules/teacher/teacher.routes.js';
 import schoolEventsRoutes from './modules/school-events/schoolEvents.routes.js';
 import parentCommunicationRoutes from './modules/parent-communication/parentCommunication.routes.js';
 import timetableRoutes from './modules/timetable/timetable.routes.js';
+import { notificationReadiness } from './modules/notifications/notifications.health.js';
 import catsRoutes from './modules/cats/cats.routes.js';
 
 const app = express();
@@ -95,6 +96,8 @@ app.use(pinoHttp({
 app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'healthy', timestamp: new Date().toISOString() });
 });
+
+app.get('/api/health/notifications', notificationReadiness);
 
 // API Routes
 app.use('/api/auth', authRoutes);
