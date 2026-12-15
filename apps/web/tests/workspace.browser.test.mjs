@@ -268,7 +268,7 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     await exams.getByRole('link', { name: 'Marksheet Entry', exact: true }).waitFor();
     const hrefs = group => group.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
     assert.deepEqual(await hrefs(exams), [
-      '/exam-timetables', '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
+      '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
       '/mark-review', '/class-performance', '/subject-performance', '/school-results',
     ]);
     assert.deepEqual(await hrefs(await sidebarGroup(nav, 'Classes & Teaching')), [
@@ -282,6 +282,9 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     await page.goBack();
     await page.getByRole('heading', { name: 'Subject Marksheet Entry', exact: true }).waitFor();
     assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/marks-entry');
+    await page.goto(origin + `/exam-timetables?examId=${exam.id}`);
+    await page.waitForURL(origin + `/exams?examId=${exam.id}`);
+    await page.getByRole('heading', { name: 'Exam Timetabling', exact: true }).waitFor();
   } finally {
     await context.close();
   }

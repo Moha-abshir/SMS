@@ -91,7 +91,9 @@ const AppContent: React.FC = () => {
   });
 
   const navigate = useNavigate();
-  const isSecretary = (currentUser?.roleName || currentUser?.role) === 'SECRETARY';
+  const { search } = useLocation();
+  const role = currentUser?.roleName || currentUser?.role;
+  const isSecretary = role === 'SECRETARY';
 
   useEffect(() => {
     // Synchronize school branding, tab title, and favicon dynamically
@@ -374,7 +376,9 @@ const AppContent: React.FC = () => {
           {/* BATCH 3: Director of Studies Routes */}
           <Route path="/exam-timetables" element={isSecretary
             ? <Forbidden403Page requestedPath="/exam-timetables" userRole="SECRETARY" />
-            : <PublishedExamTimetableView userId={currentUser?.id} />} />
+            : role === 'DOS'
+              ? <Navigate to={`/exams${search}`} replace />
+              : <PublishedExamTimetableView userId={currentUser?.id} />} />
           <Route
             path="/exams"
             element={
