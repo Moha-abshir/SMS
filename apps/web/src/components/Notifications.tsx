@@ -1,20 +1,29 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, Check, ChevronRight } from 'lucide-react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Bell, Check, ChevronRight, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { NotificationInbox, StaffNotification } from '@school/shared/types';
 import { apiClient } from '../lib/apiClient';
-import { Modal } from './Modal';
+import { createPortal } from 'react-dom';
 
 const inboxPath = '/api/notifications';
 const empty: NotificationInbox = { items: [], unread: 0, nextBefore: null };
-const NotificationsContext = createContext({ open: false, unread: 0, show: () => {} });
+const NotificationsContext = createContext<{
+  anchor: HTMLButtonElement | null;
+  unread: number;
+  panelId: string;
+  toggle: (button: HTMLButtonElement) => void;
+} | null>(null);
 const dateLabel = new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi' });
 
 export function NotificationsButton() {
-  const { open, unread, show } = useContext(NotificationsContext);
+  const inbox = useContext(NotificationsContext);
+  const button = useRef<HTMLButtonElement>(null);
+  if (!inbox) return null;
+  const { anchor, unread, panelId, toggle } = inbox;
+  const open = anchor !== null && anchor === button.current;
   return (
-    <button type="button" className="relative grid size-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-sky-300 hover:text-sky-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300 dark:hover:text-sky-300"
-      aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-haspopup="dialog" aria-expanded={open} onClick={show}>
+    <button ref={button} type="button" className="relative grid size-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-sky-300 hover:text-sky-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300 dark:hover:text-sky-300"
+      aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={(event) => toggle(event.currentTarget)}>
       <Bell size={18} aria-hidden="true" />
       {unread > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-4 rounded-full bg-sky-600 px-1 text-center text-[10px] font-semibold leading-4 text-white">{unread > 99 ? '99+' : unread}</span>}
     </button>
@@ -23,7 +32,10 @@ export function NotificationsButton() {
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [inbox, setInbox] = useState(empty);
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [position, setPosition] = useState({ top: 0, right: 0 });
+  const panel = useRef<HTMLElement>(null);
+  const panelId = useId();
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [error, setError] = useState('');
@@ -137,6 +149,46 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     };
   }, [load]);
 
+  useLayoutEffect(() => {
+    if (!anchor) return;
+    function place() {
+      if (!anchor?.getClientRects().length) {
+        setAnchor(null);
+        return;
+      }
+      const rect = anchor.getBoundingClientRect();
+      setPosition({ top: rect.bottom + 8, right: Math.max(12, document.documentElement.clientWidth - rect.right) });
+    }
+    place();
+    panel.current?.focus();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [anchor]);
+
+  useEffect(() => {
+    if (!anchor) return;
+    function dismiss(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!anchor?.contains(target) && !panel.current?.contains(target)) setAnchor(null);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !panel.current?.contains(document.activeElement)) return;
+      event.stopPropagation();
+      setAnchor(null);
+      anchor?.focus();
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [anchor]);
+
   async function markRead(id: string) {
     setMutating(true);
     setError('');
@@ -158,16 +210,29 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   function select(item: StaffNotification) {
     if (!item.readAt) void markRead(item.id);
     if (item.href?.startsWith('/') && !item.href.startsWith('//') && !item.href.includes('\\')) {
-      setOpen(false);
+      setAnchor(null);
       navigate(item.href, { state: { notificationId: item.id } });
     }
   }
 
   return (
-    <NotificationsContext.Provider value={{ open, unread: inbox.unread, show: () => { setOpen(true); void load(); } }}>
+    <NotificationsContext.Provider value={{ anchor, unread: inbox.unread, panelId, toggle: (button) => {
+      setAnchor(anchor === button ? null : button);
+      if (anchor !== button) void load();
+    } }}>
       {children}
-      <Modal isOpen={open} onClose={() => setOpen(false)} title="Notifications" maxWidth="max-w-lg">
-        <div className="space-y-3">
+      {anchor && createPortal(
+        <section ref={panel} id={panelId} role="dialog" aria-labelledby={panelId + '-title'} tabIndex={-1}
+          style={{ top: position.top, '--inbox-right': position.right + 'px', maxHeight: `min(36rem, calc(100dvh - ${position.top + 8}px))` } as React.CSSProperties}
+          className="fixed inset-x-0 z-[45] flex flex-col overflow-hidden rounded-b-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl outline-none sm:left-auto sm:right-[var(--inbox-right)] sm:w-96 sm:rounded-2xl dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-100">
+          <header className="flex shrink-0 items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Bell size={17} aria-hidden="true" /></span>
+            <h2 id={panelId + '-title'} className="flex-1 text-sm font-bold">Notifications</h2>
+            <button type="button" aria-label="Close notifications" className="workspace-button-secondary" onClick={() => { setAnchor(null); anchor.focus(); }}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-slate-600 dark:text-slate-400">{inbox.unread ? `${inbox.unread} unread` : 'You’re caught up'}</p>
             <button type="button" className="workspace-button-secondary" disabled={!inbox.unread || mutating} onClick={() => void markRead('all')}>
@@ -197,8 +262,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
             ))}
           </ul>}
           {inbox.nextBefore && <button type="button" className="workspace-button-secondary w-full" disabled={loading} onClick={() => void load(inbox.nextBefore!)}>Load older notifications</button>}
-        </div>
-      </Modal>
+          </div>
+        </section>,
+        document.body,
+      )}
     </NotificationsContext.Provider>
   );
 }
