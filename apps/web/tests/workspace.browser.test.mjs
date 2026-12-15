@@ -4751,9 +4751,14 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     await page.route('**/api/school-events/parent-groups/committee', route => route.fulfill({
       json: { success: true, data: { contacts: [parent], unavailableCount: 0, sharedMobileCount: 0 } },
     }));
-    await page.route('**/api/school-events/parent-audience', route => route.fulfill({
-      json: { success: true, data: { fingerprint, total: 360, missingMobile: 2, sharedMobile: 3 } },
-    }));
+    const parentAudience = { fingerprint, guardianCount: 231, total: 1, missingMobile: 230, sharedMobile: 0 };
+    await page.route('**/api/school-events/parent-audience', route => {
+      if (route.request().method() === 'POST') {
+        assert.deepEqual(route.request().postDataJSON().contacts.map(({ id }) => id), [staff.id]);
+        return route.fulfill({ json: { success: true, data: { parents: parentAudience, total: 2, sharedWithStaff: 0 } } });
+      }
+      return route.fulfill({ json: { success: true, data: parentAudience } });
+    });
     await page.route('**/api/school-events/external-staff', route => {
       assert.deepEqual(route.request().postDataJSON(), { name: 'External Review', phone: '0712398763' });
       savedExternal = [external];
@@ -4767,7 +4772,7 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
         return route.fulfill({ status: 202, json: { success: true, data: { id: `notice-${queued.length}` } } });
       }
       const data = queued.map((entry, i) => {
-        const total = entry.contacts?.length ?? 360;
+        const total = entry.allParents ? 2 : entry.contacts?.length ?? 0;
         return { id: `notice-${i+1}`, total, pending: 0, submitted: total, issues: 0, createdAt: '2026-12-13T09:00:00Z' };
       }).reverse();
       return route.fulfill({ json: { success: true, data } });
@@ -4791,7 +4796,7 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     const staffDirectory = composer.getByRole('list', { name: 'Staff directory' });
     await staffDirectory.getByRole('checkbox', { name: /^Staff Review/ }).waitFor();
     assert.equal(await staffDirectory.getByRole('checkbox', { name: /^Staff Review/ }).isChecked(), false);
-    await composer.getByRole('button', { name: 'Select all listed staff' }).click();
+    await composer.getByRole('button', { name: 'Select all staff' }).click();
     await staffDirectory.getByRole('checkbox', { name: /^Staff Away/ }).uncheck();
     await composer.getByRole('button', { name: 'Add external staff' }).click();
     const externalForm = page.getByRole('dialog', { name: 'Add external staff' });
@@ -4816,7 +4821,7 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     await composer.getByText('Announcement queued for 2 recipients.', { exact: true }).waitFor();
     assert.deepEqual(queued[0].contacts.map(({ id }) => id), [staff.id, external.id]);
 
-    await composer.getByRole('radio', { name: 'Parents', exact: true }).check();
+    await composer.getByRole('checkbox', { name: 'Parents', exact: true }).check();
     await composer.getByRole('searchbox', { name: 'Find parents' }).fill('Parent Review');
     await composer.getByRole('button', { name: 'Search', exact: true }).click();
     await composer.getByRole('checkbox', { name: /^Parent Review/ }).check();
@@ -4825,9 +4830,10 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     await groupPicker.getByLabel('Group name').fill('Parent committee');
     await groupPicker.getByRole('button', { name: 'Save group', exact: true }).click();
     await groupPicker.getByText('Saved Parent committee.').waitFor();
-    await composer.getByRole('radio', { name: 'Staff', exact: true }).check();
+    await composer.getByRole('button', { name: 'Remove Parent Review', exact: true }).click();
+    await composer.getByRole('checkbox', { name: 'Parents', exact: true }).uncheck();
     await groupPicker.waitFor({ state: 'hidden' });
-    await composer.getByRole('radio', { name: 'Parents', exact: true }).check();
+    await composer.getByRole('checkbox', { name: 'Parents', exact: true }).check();
     await groupPicker.getByRole('combobox', { name: 'Parent group' }).selectOption('committee');
     await groupPicker.getByRole('button', { name: 'Add group to recipients' }).click();
     await groupPicker.getByText('Group loaded into the recipient list.').waitFor();
@@ -4839,15 +4845,21 @@ for (const width of [390, 1366]) test(`Secretary reviews staff, selected parents
     assert.deepEqual(queued[1].contacts.map(({ id }) => id), [parent.id]);
 
     await composer.getByRole('radio', { name: 'All parents', exact: true }).check();
-    await composer.getByText('360 unique mobile numbers', { exact: true }).waitFor();
-    await composer.getByText('2 without a valid mobile number will be skipped.').waitFor();
+    await composer.getByRole('button', { name: 'Select all staff', exact: true }).click();
+    await composer.getByRole('button', { name: 'Clear staff', exact: true }).click();
+    await composer.getByRole('button', { name: 'Select all staff', exact: true }).click();
+    await staffDirectory.getByRole('checkbox', { name: /^Staff Away/ }).uncheck();
+    const deliverySummary = composer.getByRole('region', { name: 'Delivery summary' });
+    await deliverySummary.getByText('Linked parent contacts').waitFor();
+    await deliverySummary.getByText('231', { exact: true }).waitFor();
+    await deliverySummary.getByText('230', { exact: true }).waitFor();
     await reviewButton.click();
-    await review.getByText(/360 recipients/).waitFor();
+    await review.getByText('2 recipients', { exact: true }).waitFor();
     assert.equal(queued.length, 2);
     await send.click();
-    await composer.getByText('Announcement queued for 360 recipients.', { exact: true }).waitFor();
+    await composer.getByText('Announcement queued for 2 recipients.', { exact: true }).waitFor();
     assert.equal(queued[2].allParents, fingerprint);
-    assert.equal(queued[2].contacts, undefined);
+    assert.deepEqual(queued[2].contacts.map(({ id }) => id), [staff.id]);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally {
     await context.close();
@@ -5172,6 +5184,27 @@ test('staff chat keeps older messages in view and offers a jump when a message a
     await jump.click();
     await jump.waitFor({ state: 'hidden' });
     assert.ok(await log.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop < 3));
+  } finally {
+    await context.close();
+  }
+});
+
+
+test('the secretary cannot open exam timetables or results directly', async () => {
+  const { context, page } = await workspace('SECRETARY', 1366);
+  let examRequests = 0;
+  try {
+    await page.route('**/api/exams**', (route) => {
+      examRequests++;
+      return route.fulfill({ json: { success: true, data: [] } });
+    });
+    await page.goto(origin + '/exam-timetables');
+    await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
+    assert.equal(await page.getByText('Published Exam Timetables', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Exams', exact: true }).count(), 0);
+    await page.goto(origin + '/subject-performance');
+    await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
+    assert.equal(examRequests, 0);
   } finally {
     await context.close();
   }
