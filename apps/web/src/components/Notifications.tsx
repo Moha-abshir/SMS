@@ -95,6 +95,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           invalidate();
           window.dispatchEvent(new CustomEvent('staff-sms-progress', { detail: null }));
           window.dispatchEvent(new CustomEvent('staff-chat', { detail: null }));
+          window.dispatchEvent(new Event('exam-invigilation'));
         }
         connectedBefore = true;
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -108,6 +109,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
             while (end !== -1) {
               const frame = buffer.slice(0, end);
               if (frame.startsWith('event: inbox\n')) invalidate();
+              if (frame.startsWith('event: exam-invigilation\n')) window.dispatchEvent(new Event('exam-invigilation'));
               for (const [eventName, domEvent] of [['sms-progress', 'staff-sms-progress'], ['staff-chat', 'staff-chat']]) {
                 const prefix = `event: ${eventName}\ndata: `;
                 if (!frame.startsWith(prefix)) continue;

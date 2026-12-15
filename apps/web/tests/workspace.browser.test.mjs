@@ -132,6 +132,7 @@ async function workspace(role = 'TEACHER', width = 390, roleField = 'roleName') 
         subjectAllocations: [],
       };
     if (path === '/api/exams') data = [{ exam, term }];
+    if (path === '/api/exams/my-invigilation') data = { exam: null, assignments: [] };
     if (path === '/api/admissions/classes' || path === '/api/timetable/classes')
       data = [cls];
     const timetableConfig = {
@@ -285,6 +286,48 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     await page.goto(origin + `/exam-timetables?examId=${exam.id}`);
     await page.waitForURL(origin + `/exams?examId=${exam.id}`);
     await page.getByRole('heading', { name: 'Exam Timetabling', exact: true }).waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test('published exam timetables show the teacher’s current duties and disappear after conclusion', async () => {
+  const { context, page } = await workspace('TEACHER', 1366);
+  let currentExam = { id: exam.id, title: exam.title };
+  const duty = {
+    id: 'assignment-1',
+    subjectName: 'Mathematics',
+    className: 'Grade 7',
+    sessionDate: '2026-11-23',
+    sessionTime: '08:30 - 09:30',
+  };
+  try {
+    await page.route('**/api/exams/my-invigilation', route => route.fulfill({
+      json: {
+        success: true,
+        data: { exam: currentExam, assignments: currentExam?.id === exam.id ? [duty] : [] },
+      },
+    }));
+    await page.goto(origin + '/exam-timetables?examId=previous-exam');
+    const assignments = page.getByRole('region', { name: 'Invigilation assignments' });
+    await assignments.getByRole('heading', { name: exam.title, exact: true }).waitFor();
+    await assignments.getByText('Mathematics · Grade 7').waitFor();
+    await assignments.getByText(/08:30 - 09:30 EAT/).waitFor();
+    assert.equal(await assignments.getByRole('listitem').count(), 1);
+    assert.equal(await assignments.getByRole('combobox').count(), 0);
+
+    currentExam = null;
+    await page.evaluate(() => window.dispatchEvent(new Event('exam-invigilation')));
+    await page.waitForURL('**/overview');
+    const nav = page.getByRole('navigation', { name: 'Workspaces' });
+    const exams = await sidebarGroup(nav, 'Exams');
+    assert.equal(await exams.getByRole('link', { name: 'Published Exam Timetables' }).count(), 0);
+
+    currentExam = { id: 'new-exam', title: 'New published examination' };
+    await page.evaluate(() => window.dispatchEvent(new Event('exam-invigilation')));
+    await exams.getByRole('link', { name: 'Published Exam Timetables' }).click();
+    await assignments.getByRole('heading', { name: currentExam.title, exact: true }).waitFor();
+    await assignments.getByText('You have no invigilation assignments for this examination.').waitFor();
   } finally {
     await context.close();
   }

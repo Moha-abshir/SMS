@@ -378,7 +378,7 @@ const AppContent: React.FC = () => {
             ? <Forbidden403Page requestedPath="/exam-timetables" userRole="SECRETARY" />
             : role === 'DOS'
               ? <Navigate to={`/exams${search}`} replace />
-              : <PublishedExamTimetableView userId={currentUser?.id} />} />
+              : <PublishedExamTimetableView />} />
           <Route
             path="/exams"
             element={

@@ -37,11 +37,14 @@ interface NavItem {
 interface SidebarProps {
   user: any;
   onLogout: () => void;
+  hasPublishedExam?: boolean;
   activeView?: string;
   onNavigate?: (viewId: any) => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
+export const publishedTimetableRoles = ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'BURSAR'];
+
+export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedExam }) => {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
     {},
   );
@@ -287,7 +290,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/exam-timetables',
       label: 'Published Exam Timetables',
       group: 'Exams',
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'BURSAR'],
+      roles: publishedTimetableRoles,
     },
     {
       path: '/exams',
@@ -450,6 +453,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
     }
 
     if (item.path === '/cat-performance' && userRole !== 'DOS' && !hasCatAssignment) return false;
+    if (item.path === '/exam-timetables' && !hasPublishedExam) return false;
 
     // 2. Class Teacher features (Daily Register & Class Learners) only visible if assigned as Class Teacher
     if (item.isClassTeacherFeature && !isClassTeacher) {
