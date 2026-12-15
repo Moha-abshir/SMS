@@ -43,7 +43,7 @@ interface SubjectMarkTask {
   isComplete: boolean;
 }
 
-export const MarksheetEntryView: React.FC = () => {
+export const MarksheetEntryView: React.FC<{ catOnly?: boolean }> = ({ catOnly = false }) => {
   const [loading, setLoading] = useState(true);
   const [workstation, setWorkstation] = useState<any>(null);
   const [exams, setExams] = useState<any[]>([]);
@@ -59,7 +59,7 @@ export const MarksheetEntryView: React.FC = () => {
 
   // Search and URL parameters for slide-over drawer
   const [searchParams, setSearchParams] = useSearchParams();
-  const assessmentMode = searchParams.get('assessment') === 'cat' ? 'cat' : 'summative';
+  const assessmentMode = catOnly || searchParams.get('assessment') === 'cat' ? 'cat' : 'summative';
   const setAssessmentMode = (mode: 'summative' | 'cat') => {
     const params = new URLSearchParams(searchParams);
     if (mode === 'cat') params.set('assessment', 'cat');
@@ -89,7 +89,7 @@ export const MarksheetEntryView: React.FC = () => {
           console.warn('[Marksheet] Failed to load workstation:', err);
           return { data: { data: null } };
         }),
-        apiClient.get('/api/exams?publishedOnly=true').catch((err) => {
+        catOnly ? Promise.resolve({ data: { data: [] } }) : apiClient.get('/api/exams?publishedOnly=true').catch((err) => {
           console.warn('[Marksheet] Failed to load exams:', err);
           return { data: { data: [] } };
         }),
@@ -299,7 +299,7 @@ export const MarksheetEntryView: React.FC = () => {
           {/* Right: Controls (Segmented Tab Switcher + Compact Exam Filter Selector / New CAT Action) */}
           <div className="flex items-center gap-2 flex-wrap">
             {/* Segmented Tab Switcher */}
-            <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+            {!catOnly && <div className="flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 aria-pressed={assessmentMode === 'summative'}
@@ -326,7 +326,7 @@ export const MarksheetEntryView: React.FC = () => {
                 <Layers className="w-3.5 h-3.5 text-indigo-500" />
                 <span>Continuous Assessments (CATs)</span>
               </button>
-            </div>
+            </div>}
 
             {/* Mode-specific Compact Filter Selector (Summative Exam Selector) */}
             {assessmentMode === 'summative' && exams.length > 0 && (

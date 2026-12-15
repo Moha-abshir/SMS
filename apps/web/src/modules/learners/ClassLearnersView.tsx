@@ -10,7 +10,7 @@ import { apiClient } from '../../lib/apiClient';
 import { LearnerSlideOver } from './LearnerSlideOver';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
-export const ClassLearnersView: React.FC = () => {
+export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ showExamResults = true }) => {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [attendanceFilter, setAttendanceFilter] = useState<'ALL' | 'CHRONIC' | 'GOOD'>('ALL');
@@ -27,7 +27,7 @@ export const ClassLearnersView: React.FC = () => {
 
   // URL-driven slide-over state (?studentId=xxx)
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeStudentId = searchParams.get('studentId');
+  const activeStudentId = showExamResults ? searchParams.get('studentId') : null;
   const openProfile = (event: React.MouseEvent<HTMLElement>, studentId: string) => {
     event.currentTarget.querySelector('button')?.focus();
     setSearchParams((previous) => {
@@ -97,7 +97,7 @@ export const ClassLearnersView: React.FC = () => {
     <PageLoadingWrapper
       isLoading={loading}
       title="Class Learners Directory"
-      subtitle="Compiling student profiles, guardians, and academic metrics..."
+      subtitle="Loading learner profiles, guardian contacts, and attendance..."
       icon={Users}
     >
       {notAssignedMessage ? (
@@ -158,7 +158,7 @@ export const ClassLearnersView: React.FC = () => {
           >
             <option value="NAME">Sort by Name</option>
             <option value="ATTENDANCE">Sort by Attendance Rate</option>
-            <option value="ACADEMIC">Sort by Academic Score</option>
+            {showExamResults && <option value="ACADEMIC">Sort by Academic Score</option>}
           </select>
         </div>
       </div>
@@ -173,13 +173,13 @@ export const ClassLearnersView: React.FC = () => {
           <>
           <div className="divide-y divide-slate-100 dark:divide-slate-800 lg:hidden">
             {filteredLearners.map(learner => (
-              <article key={learner.studentId} className="cursor-pointer space-y-3 p-3 hover:bg-sky-50/40 focus-within:bg-sky-50/60 dark:hover:bg-[#0f2042] dark:focus-within:bg-[#0f2042]" onClick={(event) => openProfile(event, learner.studentId)}>
+              <article key={learner.studentId} className={`space-y-3 p-3 ${showExamResults ? 'cursor-pointer hover:bg-sky-50/40 focus-within:bg-sky-50/60 dark:hover:bg-[#0f2042] dark:focus-within:bg-[#0f2042]' : ''}`} onClick={showExamResults ? (event) => openProfile(event, learner.studentId) : undefined}>
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="text-sm font-semibold">
-                      <button type="button" aria-haspopup="dialog" className="inline-flex items-center gap-1 rounded text-left text-sky-700 dark:text-sky-300">
+                      {showExamResults ? <button type="button" aria-haspopup="dialog" className="inline-flex items-center gap-1 rounded text-left text-sky-700 dark:text-sky-300">
                         {learner.fullName}<ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      </button>
+                      </button> : learner.fullName}
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-500">{learner.assessmentNumber || learner.admissionNumber || 'No assessment number'}</p>
                   </div>
@@ -187,7 +187,7 @@ export const ClassLearnersView: React.FC = () => {
                 </div>
                 <dl className="grid grid-cols-2 gap-3 text-xs">
                   <div className="min-w-0"><dt className="text-slate-500">Guardian</dt><dd className="mt-1 break-words font-medium text-slate-800 dark:text-slate-200">{learner.guardianName}<span className="mt-0.5 block text-slate-500">{learner.guardianPhone}</span></dd></div>
-                  <div><dt className="text-slate-500">Attendance</dt><dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{learner.attendance.attendanceRate == null ? 'Not recorded' : `${learner.attendance.attendanceRate}%`} <span className="font-normal text-slate-500">({learner.attendance.presentDays}/{learner.attendance.totalDays} days)</span></dd><dd className="mt-1 text-slate-500">Academic average: <span className="font-semibold text-slate-800 dark:text-slate-200">{learner.academicAverage !== null ? `${learner.academicAverage}%` : 'Pending'}</span></dd></div>
+                  <div><dt className="text-slate-500">Attendance</dt><dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">{learner.attendance.attendanceRate == null ? 'Not recorded' : `${learner.attendance.attendanceRate}%`} <span className="font-normal text-slate-500">({learner.attendance.presentDays}/{learner.attendance.totalDays} days)</span></dd>{showExamResults && <dd className="mt-1 text-slate-500">Academic average: <span className="font-semibold text-slate-800 dark:text-slate-200">{learner.academicAverage !== null ? `${learner.academicAverage}%` : 'Pending'}</span></dd>}</div>
                 </dl>
               </article>
             ))}
@@ -201,15 +201,15 @@ export const ClassLearnersView: React.FC = () => {
                   <th className="py-3 px-3 w-28">Assess / Adm #</th>
                   <th className="py-3 px-4">Guardian Contact</th>
                   <th className="py-3 px-3 text-center w-28">Attendance Rate</th>
-                  <th className="py-3 px-3 text-center w-24">Academic Avg</th>
+                  {showExamResults && <th className="py-3 px-3 text-center w-24">Academic Avg</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#162b4d] font-medium">
                 {filteredLearners.map((learner, idx) => (
                   <tr
                     key={learner.studentId}
-                    onClick={(event) => openProfile(event, learner.studentId)}
-                    className={`cursor-pointer hover:bg-sky-50/40 focus-within:bg-sky-50/60 dark:hover:bg-[#0f2042] dark:focus-within:bg-[#0f2042] transition-colors ${
+                    onClick={showExamResults ? (event) => openProfile(event, learner.studentId) : undefined}
+                    className={`${showExamResults ? 'cursor-pointer hover:bg-sky-50/40 focus-within:bg-sky-50/60 dark:hover:bg-[#0f2042] dark:focus-within:bg-[#0f2042] transition-colors' : ''} ${
                       learner.attendance.isChronicAbsent ? 'bg-rose-50/20 dark:bg-rose-950/20' : ''
                     } `}
                   >
@@ -218,9 +218,9 @@ export const ClassLearnersView: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-4">
-                      <button type="button" aria-haspopup="dialog" className="inline-flex items-center gap-1.5 rounded text-left font-semibold text-sky-700 hover:underline dark:text-sky-300">
+                      {showExamResults ? <button type="button" aria-haspopup="dialog" className="inline-flex items-center gap-1.5 rounded text-left font-semibold text-sky-700 hover:underline dark:text-sky-300">
                         {learner.fullName}<ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      </button>
+                      </button> : learner.fullName}
                       <div className="text-[10px] text-slate-400 dark:text-slate-500 capitalize">
                         {learner.gender?.toLowerCase()}
                       </div>
@@ -258,7 +258,7 @@ export const ClassLearnersView: React.FC = () => {
                     </td>
 
                     {/* Academic Average */}
-                    <td className="py-3 px-3 text-center">
+                    {showExamResults && <td className="py-3 px-3 text-center">
                       {learner.academicAverage !== null ? (
                         <span
                           className={`font-black text-xs ${
@@ -276,7 +276,7 @@ export const ClassLearnersView: React.FC = () => {
                       ) : (
                         <span className="text-slate-400 dark:text-slate-500 text-xs">—</span>
                       )}
-                    </td>
+                    </td>}
 
                   </tr>
                 ))}
@@ -288,7 +288,7 @@ export const ClassLearnersView: React.FC = () => {
       </div>
 
       {/* URL-Driven Responsive Slide-Over Sheet */}
-      <LearnerSlideOver
+      {showExamResults && <LearnerSlideOver
         key={activeStudentId ?? 'closed'}
         isOpen={Boolean(activeStudentId)}
         studentId={activeStudentId}
@@ -314,7 +314,7 @@ export const ClassLearnersView: React.FC = () => {
             gender: found.gender,
           };
         })()}
-      />
+      />}
     </div>
   )}
 </PageLoadingWrapper>

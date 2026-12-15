@@ -1,10 +1,11 @@
+import { requireExamAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { ClassWorkspaceController } from './class-workspace.controller.js';
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireExamAccess);
 
 // 1. GET /api/examinations/class-workspace/:classId
 router.get('/:classId', ClassWorkspaceController.getClassWorkspace);

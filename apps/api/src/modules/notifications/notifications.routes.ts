@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { and, desc, eq, isNull, sql, staffNotifications as inbox } from '@school/shared';
+import { and, desc, eq, isNull, ne, sql, staffNotifications as inbox } from '@school/shared';
 import { z } from 'zod';
 import { db } from '../../config/db.js';
 import { authenticate } from '../../middleware/auth.js';
@@ -16,7 +16,8 @@ router.get('/', async (req, res) => {
     res.status(400).json({ success: false, message: 'Invalid notification page.' });
     return;
   }
-  const owner = eq(inbox.recipientId, req.user!.id);
+  const owner = and(eq(inbox.recipientId, req.user!.id),
+    req.user!.roleName === 'SECRETARY' ? ne(inbox.category, 'exams') : undefined);
   try {
     const [rows, [count]] = await Promise.all([
       db.select({

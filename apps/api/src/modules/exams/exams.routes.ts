@@ -1,3 +1,4 @@
+import { requireExamAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { authenticate, authorizePermission } from '../../middleware/auth.js';
 import { ExamsController } from './exams.controller.js';
@@ -5,7 +6,7 @@ import { SchoolwideOverviewController } from './schoolwide-overview.controller.j
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireExamAccess);
 
 router.get('/schoolwide-overview', SchoolwideOverviewController.getSchoolwideOverview);
 router.get('/schoolwide-overview/classes/:classId', SchoolwideOverviewController.getGradeOverview);

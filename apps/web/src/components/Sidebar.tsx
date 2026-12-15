@@ -286,7 +286,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/exam-timetables',
       label: 'Published Exam Timetables',
       group: 'Exams',
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY'],
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS', 'BURSAR'],
     },
     {
       path: '/exams',
@@ -304,7 +304,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
       path: '/marks-entry',
       label: 'Marksheet Entry',
       group: 'Exams',
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR'],
     },
     {
       path: '/class-exam-progress',
@@ -318,7 +318,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD_TEACHER',
         'DOS',
         'BURSAR',
-        'SECRETARY',
       ],
     },
     {
@@ -339,7 +338,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DEPUTY_HEAD_TEACHER',
         'DOS',
         'BURSAR',
-        'SECRETARY',
       ],
     },
     {
@@ -353,7 +351,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout }) => {
         'DOS',
         'TEACHER',
         'BURSAR',
-        'SECRETARY',
       ],
     },
     {

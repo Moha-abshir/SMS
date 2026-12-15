@@ -1,10 +1,11 @@
+import { requireExamAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { authenticate, authorizePermission } from '../../middleware/auth.js';
 import { MarkSubmissionsController } from './markSubmissions.controller.js';
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireExamAccess);
 
 // Teacher Mark Entry & Draft/Submission Endpoints
 router.get('/entry-sheet', MarkSubmissionsController.getMarksheetEntry);

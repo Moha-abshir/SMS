@@ -1,10 +1,11 @@
+import { requireExamAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { authenticate } from '../../middleware/auth.js';
 import { DosController } from './dos.controller.js';
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireExamAccess);
 
 router.get('/subject-analytics', DosController.getSubjectAnalytics);
 router.get('/exam-analysis', DosController.getExamAnalysis);

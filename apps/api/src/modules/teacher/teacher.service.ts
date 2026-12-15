@@ -459,7 +459,7 @@ export class TeacherService {
     // Fetch recent exam scores for these students to compute average mark
     const studentIds = classStudents.map((cs) => cs.student.id);
     let allScores: any[] = [];
-    if (studentIds.length > 0) {
+    if (actor.roleName !== 'SECRETARY' && studentIds.length > 0) {
       allScores = await db
         .select()
         .from(examScores)

@@ -1,3 +1,4 @@
+import { requireExamAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/auth.js';
@@ -7,7 +8,7 @@ import { ExamResultSmsError, getExamResultSmsProgress, queueExamResultSms } from
 
 const router = Router();
 
-router.use(authenticate);
+router.use(authenticate, requireExamAccess);
 
 router.get('/', SchoolwideOverviewController.getSchoolwideOverview);
 router.get('/classes/:classId', SchoolwideOverviewController.getGradeOverview);
