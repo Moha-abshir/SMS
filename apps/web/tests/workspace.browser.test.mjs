@@ -5015,3 +5015,42 @@ test('leadership messages to teachers are labelled as notification delivery', as
     await context.close();
   }
 });
+
+test('staff chat keeps older messages in view and offers a jump when a message arrives', async () => {
+  const { context, page } = await workspace('BURSAR', 1366);
+  const contact = { id: 'secretary', name: 'Mariam Review', role: 'SECRETARY', unread: 0, lastMessage: null, notificationOnly: false };
+  const start = Date.parse('2026-12-14T08:00:00Z');
+  const items = Array.from({ length: 24 }, (_, index) => ({
+    id: 'message-' + index,
+    senderId: 'test-user',
+    body: `Office update ${index + 1}`,
+    createdAt: new Date(start + index * 60_000).toISOString(),
+    readAt: null,
+  })).reverse();
+  try {
+    await page.route('**/api/staff-chat/contacts', (route) => route.fulfill({ json: { success: true, data: [contact] } }));
+    await page.route('**/api/staff-chat/threads/secretary', (route) => route.fulfill({ json: {
+      success: true, data: { items, nextBefore: null },
+    } }));
+    await page.goto(origin + '/overview');
+    await page.getByRole('button', { name: 'Staff Messages', exact: true }).click();
+    await page.getByRole('button', { name: /Mariam Review/ }).click();
+    const log = page.getByRole('log', { name: 'Messages' });
+    await log.getByText('Office update 24', { exact: true }).waitFor();
+    await log.evaluate((element) => { element.scrollTop = 0; });
+    await log.getByText('Office update 1', { exact: true }).hover();
+    items.unshift({
+      id: 'new-message', senderId: 'secretary', body: 'A visitor has arrived.', createdAt: new Date(start + 25 * 60_000).toISOString(), readAt: null,
+    });
+    await page.route('**/api/staff-chat/threads/secretary/read', (route) => route.fulfill({ json: { success: true, data: { read: 1 } } }));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('staff-chat', { detail: 'secretary' })));
+    const jump = page.getByRole('button', { name: 'New messages', exact: true });
+    await jump.waitFor();
+    assert.equal(await log.evaluate((element) => element.scrollTop), 0);
+    await jump.click();
+    await jump.waitFor({ state: 'hidden' });
+    assert.ok(await log.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop < 3));
+  } finally {
+    await context.close();
+  }
+});
