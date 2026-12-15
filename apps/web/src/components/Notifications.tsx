@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, Check, ChevronRight, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import type { NotificationInbox, StaffNotification } from '@school/shared/types';
+import { isStaffChatChange, type NotificationInbox, type StaffNotification } from '@school/shared/types';
 import { apiClient } from '../lib/apiClient';
 import { createPortal } from 'react-dom';
 
@@ -112,7 +112,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
                 const prefix = `event: ${eventName}\ndata: `;
                 if (!frame.startsWith(prefix)) continue;
                 const detail: unknown = JSON.parse(frame.slice(prefix.length));
-                if (detail === null || typeof detail === 'string') window.dispatchEvent(new CustomEvent(domEvent, { detail }));
+                if (detail === null || typeof detail === 'string' || (eventName === 'staff-chat' && isStaffChatChange(detail))) window.dispatchEvent(new CustomEvent(domEvent, { detail }));
               }
               buffer = buffer.slice(end + 2);
               end = buffer.indexOf('\n\n');
