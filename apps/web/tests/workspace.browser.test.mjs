@@ -280,7 +280,7 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     await page.getByRole('heading', { name: 'CAT Marksheet Entry', exact: true }).waitFor();
     assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/cat-entry');
     await page.goBack();
-    await page.getByRole('button', { name: 'Summative Examinations', exact: true, pressed: true }).waitFor();
+    await page.getByRole('heading', { name: 'Subject Marksheet Entry', exact: true }).waitFor();
     assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/marks-entry');
   } finally {
     await context.close();
