@@ -10,7 +10,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    # Keep the browser's OS dependencies stable when ubuntu-latest moves forward.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -50,7 +49,74 @@ jobs:
       - name: Reject high or critical production dependency advisories
         timeout-minutes: 2
         run: npm audit --omit=dev --audit-level=high
-      - run: npm run build
+      - run: npm --workspace=@school/api run build
+        env:
+          NODE_ENV: production
+      - name: Initialize disposable test schema
+        run: npm --workspace=@school/shared run db:push -- --force
+      - name: Create isolated integration test databases
+        run: |
+          node --input-type=module <<'JS'
+          import postgres from 'postgres';
+          const client = postgres(process.env.DATABASE_URL);
+          try {
+            await client.unsafe('CREATE DATABASE sms_bursar');
+            await client.unsafe('CREATE DATABASE sms_fee_accounts');
+            await client.unsafe('CREATE DATABASE sms_parent_payments');
+            await client.unsafe('CREATE DATABASE sms_automatic_fees');
+            await client.unsafe('CREATE DATABASE sms_exam_roster');
+            await client.unsafe('CREATE DATABASE sms_notifications');
+            await client.unsafe('CREATE DATABASE sms_upgrade');
+          } finally { await client.end(); }
+          JS
+      - name: Initialize integration test schemas
+        run: |
+          DATABASE_URL="$BURSAR_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$FEE_ACCOUNT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$PARENT_PAYMENT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$AUTOMATIC_FEE_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$EXAM_ROSTER_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$NOTIFICATIONS_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+      - name: Verify database restore and repeatable upgrade
+        shell: bash
+        env:
+          UPGRADE_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_upgrade?sslmode=disable
+        run: |
+          pg_dump --no-owner --no-privileges "$DATABASE_URL" | psql -X -v ON_ERROR_STOP=1 "$UPGRADE_DATABASE_URL"
+          psql -X -v ON_ERROR_STOP=1 "$UPGRADE_DATABASE_URL" <<'SQL'
+          ALTER TABLE invitations DROP COLUMN email_delivery_status;
+          INSERT INTO subjects (name, code, level_category) VALUES ('Upgrade fixture', 'UPGRADE-CI', 'JUNIOR');
+          SQL
+          DATABASE_URL="$UPGRADE_DATABASE_URL" npm --workspace=@school/api run db:migrate
+          DATABASE_URL="$UPGRADE_DATABASE_URL" npm --workspace=@school/api run db:migrate
+          psql -X -v ON_ERROR_STOP=1 "$UPGRADE_DATABASE_URL" <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'invitations' AND column_name = 'email_delivery_status')
+              OR NOT EXISTS (SELECT 1 FROM subjects WHERE code = 'UPGRADE-CI')
+              OR (SELECT count(*) FROM school_schema_migrations WHERE version = '001-runtime-schema') <> 1
+            THEN RAISE EXCEPTION 'Database restore/upgrade verification failed';
+            END IF;
+          END
+          $$;
+          SQL
+      - run: npm --workspace=@school/api test
+  browser:
+    # Keep Chromium dependencies stable when ubuntu-latest moves forward.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Build browser fixtures
+        run: npm --workspace=@school/shared run build && npm --workspace=@school/web run build
         env:
           NODE_ENV: production
       - name: Install browser system libraries (Ubuntu packages)
@@ -88,30 +154,5 @@ jobs:
         timeout-minutes: 3
         run: npx playwright install --only-shell chromium
       - name: Check navigation and drawer loading
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: npm --workspace=@school/web run test:browser
-      - name: Initialize disposable test schema
-        run: npm --workspace=@school/shared run db:push -- --force
-      - name: Create isolated integration test databases
-        run: |
-          node --input-type=module <<'JS'
-          import postgres from 'postgres';
-          const client = postgres(process.env.DATABASE_URL);
-          try {
-            await client.unsafe('CREATE DATABASE sms_bursar');
-            await client.unsafe('CREATE DATABASE sms_fee_accounts');
-            await client.unsafe('CREATE DATABASE sms_parent_payments');
-            await client.unsafe('CREATE DATABASE sms_automatic_fees');
-            await client.unsafe('CREATE DATABASE sms_exam_roster');
-            await client.unsafe('CREATE DATABASE sms_notifications');
-          } finally { await client.end(); }
-          JS
-      - name: Initialize integration test schemas
-        run: |
-          DATABASE_URL="$BURSAR_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
-          DATABASE_URL="$FEE_ACCOUNT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
-          DATABASE_URL="$PARENT_PAYMENT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
-          DATABASE_URL="$AUTOMATIC_FEE_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
-          DATABASE_URL="$EXAM_ROSTER_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
-          DATABASE_URL="$NOTIFICATIONS_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
-      - run: npm --workspace=@school/api test
