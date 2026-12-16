@@ -15,6 +15,7 @@ import {
   catScores,
   reportCardLocks,
   classExamTargets,
+  yearEndPromotions,
   isNationalExamClass,
   eq,
   and,
@@ -70,7 +71,6 @@ export class ClassWorkspaceService {
         // proceed if delegation check fails
       }
     }
-
     const isAssignedClassTeacher = assignedClassId !== null && (targetClassId ? assignedClassId === targetClassId : true);
 
     return {
@@ -89,15 +89,7 @@ export class ClassWorkspaceService {
     compareExamId?: string,
     user?: AuthenticatedUser
   ) {
-    // 1. Authorization check
     const userScope = await this.resolveUserScope(user, classId);
-    if (!userScope.isLeadership && !userScope.isAssignedClassTeacher) {
-      const err: any = new Error('Access denied: You are not assigned as the Class Teacher for this grade.');
-      err.statusCode = 403;
-      throw err;
-    }
-
-    // 2. Resolve exam chronology
     const { selectedExam, compareExam, availableExams, allExams } = await SchoolwideOverviewService.resolveExams(
       examId,
       compareExamId
@@ -108,7 +100,21 @@ export class ClassWorkspaceService {
       err.statusCode = 404;
       throw err;
     }
+    const [archive] = await db.select({ teachers: yearEndPromotions.classTeachers })
+      .from(yearEndPromotions).where(eq(yearEndPromotions.fromYear, selectedExam.year));
+    if (!userScope.isLeadership) {
+      const formerClass = archive && user ? archive.teachers.find(item => item.teacherId === user.id) : undefined;
+      if (formerClass && (userScope.isAssignedClassTeacher || formerClass.classId === classId)) {
+        classId = formerClass.classId;
+      } else if (archive || !userScope.isAssignedClassTeacher) {
+        throw Object.assign(new Error('Access denied: You are not assigned as the Class Teacher for this grade.'), { statusCode: 403 });
+      }
+    }
 
+    const archivedAssignment = archive?.teachers.find(item => item.classId === classId);
+    const [archivedTeacher] = archivedAssignment?.teacherId ? await db
+      .select({ firstName: users.firstName, lastName: users.lastName }).from(users)
+      .where(eq(users.id, archivedAssignment.teacherId)) : [];
     const now = new Date();
     const selectedStartDate = selectedExam.startDate ? new Date(selectedExam.startDate) : null;
     const selectedExamHasStarted = selectedStartDate ? selectedStartDate <= now : (selectedExam.status !== 'DRAFT');
@@ -954,10 +960,10 @@ export class ClassWorkspaceService {
         numericOrder: targetClass.numericOrder,
         isJuniorSecondary: isJunior,
         isNationalTransition: isNationalCohort,
-        classTeacherName: targetClass.teacherFirstName
-          ? `${targetClass.teacherFirstName} ${targetClass.teacherLastName}`
-          : 'Unassigned',
-        classTeacherId: targetClass.classTeacherId,
+        classTeacherName: archivedAssignment
+          ? archivedTeacher ? `${archivedTeacher.firstName} ${archivedTeacher.lastName}` : 'Unassigned'
+          : targetClass.teacherFirstName ? `${targetClass.teacherFirstName} ${targetClass.teacherLastName}` : 'Unassigned',
+        classTeacherId: archivedAssignment ? archivedAssignment.teacherId : targetClass.classTeacherId,
         enrolledCount: enrolledStudents.length,
         satCount: classTotalSat,
       },
@@ -1012,16 +1018,9 @@ export class ClassWorkspaceService {
     examId?: string,
     user?: AuthenticatedUser
   ) {
-    // 1. Authorization check
-    const userScope = await this.resolveUserScope(user, classId);
-    if (!userScope.isLeadership && !userScope.isAssignedClassTeacher) {
-      const err: any = new Error('Access denied: You are not authorized to view this student profile.');
-      err.statusCode = 403;
-      throw err;
-    }
-
-    // 2. Fetch full workspace to obtain accurate class aggregates & current student status
+    // The workspace checks current or historical teacher access and roster membership.
     const workspace = await this.getClassWorkspace(classId, examId, undefined, user);
+    classId = workspace.classInfo.id;
     const learner = workspace.learners.find((l) => l.studentId === studentId);
     if (!learner) {
       const err: any = new Error('Student not found in this class.');

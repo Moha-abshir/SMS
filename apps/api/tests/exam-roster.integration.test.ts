@@ -12,6 +12,7 @@ import { DosService } from '../src/modules/dos/dos.service.js';
 import { MarkSubmissionsService } from '../src/modules/mark-submissions/markSubmissions.service.js';
 import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import type { AuthenticatedUser } from '../src/middleware/auth.js';
+import { previewYearEndPromotion, runYearEndPromotion } from '../src/modules/academic-terms/yearEndPromotion.js';
 
 test('admissions and later class changes preserve past exam participation and marksheets', {
   skip: !process.env.EXAM_ROSTER_TEST_DATABASE_URL,
@@ -137,6 +138,43 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.equal(performance.examHistory[1].averageMark, 75);
     assert.equal(performance.examHistory[1].isJunior, false);
     assert.equal(performance.examHistory[1].scores[0].cbcRubricLevel, 'EE');
+
+    const [terminalGrade] = await db.insert(schema.classes).values({
+      name: 'Grade 9', numericOrder: 12, levelCategory: 'JUNIOR',
+    }).returning();
+    const [leaving] = await db.insert(schema.students).values({
+      firstName: 'Completing', lastName: 'Learner', gender: 'FEMALE', classId: terminalGrade.id,
+      primaryGuardianId: guardian.id, status: 'ACTIVE', admissionDate: '2020-01-10',
+    }).returning();
+    await db.insert(schema.systemSettings).values({ currentAcademicYear: 2020 });
+    await db.insert(schema.academicTerms).values([
+      { year: 2020, termNumber: 3, startDate: '2020-09-01', endDate: '2020-12-01', isCurrent: true },
+      { year: 2021, termNumber: 1, startDate: '2021-01-05', endDate: '2021-04-01' },
+    ]);
+    await local.update(schema.examinations).set({ status: 'LOCKED' }).where(schema.eq(schema.examinations.id, past.id));
+    await local.update(schema.classes).set({ classTeacherId: secretary.id }).where(schema.eq(schema.classes.id, grade.id));
+    const preview = await previewYearEndPromotion();
+    assert.deepEqual(preview.blockers, []);
+    const request = { fromYear: 2020, token: preview.token };
+    await assert.rejects(runYearEndPromotion(request, secretary.id), /Select an outcome/);
+    await local.update(schema.students).set({ admissionDate: '2021-01-08' }).where(schema.eq(schema.students.id, late.id));
+    await assert.rejects(runYearEndPromotion({ ...request, completionStatus: 'GRADUATED' }, secretary.id), /preview changed/);
+    await local.update(schema.students).set({ admissionDate: late.admissionDate }).where(schema.eq(schema.students.id, late.id));
+    const outcome = await runYearEndPromotion({ ...request, completionStatus: 'GRADUATED' }, secretary.id);
+    assert.deepEqual(outcome, { promoted: 2, completed: 1, toYear: 2021 });
+    await assert.rejects(runYearEndPromotion(request, secretary.id), /already been promoted/);
+    const [promoted] = await db.select().from(schema.students).where(schema.eq(schema.students.id, late.id));
+    assert.equal(promoted.classId, nextGrade.id);
+    assert.equal(promoted.assessmentNumber, late.assessmentNumber);
+    const [graduate] = await db.select().from(schema.students).where(schema.eq(schema.students.id, leaving.id));
+    assert.equal(graduate.status, 'GRADUATED');
+    const [destination] = await db.select().from(schema.classes).where(schema.eq(schema.classes.id, nextGrade.id));
+    assert.equal(destination.classTeacherId, secretary.id);
+    const teacher = { ...head, roleName: 'TEACHER' } as AuthenticatedUser;
+    const archived = await ClassWorkspaceService.getClassWorkspace(nextGrade.id, past.id, 'none', teacher);
+    assert.equal(archived.classInfo.id, grade.id);
+    assert.equal(archived.classInfo.classTeacherId, secretary.id);
+    assert.deepEqual(archived.learners.map(({ studentId }) => studentId), [enrolled.id]);
   } finally {
     methods.forEach((method, index) => Reflect.set(db, method, originals[index]));
     await client.end();

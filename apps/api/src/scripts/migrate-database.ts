@@ -19,6 +19,19 @@ const migrations = [
         ADD COLUMN IF NOT EXISTS receipt_level_category level_category
     `),
   },
+  {
+    version: '005-year-end-promotions',
+    run: () => db.execute(sql`
+      CREATE TABLE IF NOT EXISTS year_end_promotions (
+        from_year integer PRIMARY KEY,
+        to_year integer NOT NULL,
+        approved_by_id uuid NOT NULL REFERENCES users(id),
+        completed_at timestamptz NOT NULL DEFAULT now(),
+        placements jsonb NOT NULL,
+        class_teachers jsonb NOT NULL
+      )
+    `),
+  },
 ];
 
 async function migrate() {

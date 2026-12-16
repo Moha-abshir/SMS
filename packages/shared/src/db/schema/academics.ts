@@ -21,6 +21,23 @@ export const academicTerms = pgTable('academic_terms', {
   index('academic_terms_is_current_idx').on(table.isCurrent),
 ]);
 
+export const yearEndPromotions = pgTable('year_end_promotions', {
+  fromYear: integer('from_year').primaryKey(),
+  toYear: integer('to_year').notNull(),
+  approvedById: uuid('approved_by_id').notNull().references(() => users.id),
+  completedAt: timestamp('completed_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+  placements: jsonb('placements').$type<Array<{
+    studentId: string;
+    classId: string;
+    destinationId: string | null;
+    completionStatus?: 'GRADUATED' | 'TRANSFERRED';
+  }>>().notNull(),
+  classTeachers: jsonb('class_teachers').$type<Array<{
+    classId: string;
+    teacherId: string | null;
+  }>>().notNull(),
+});
+
 export const teacherSubjectAllocations = pgTable('teacher_subject_allocations', {
   id: uuid('id').defaultRandom().primaryKey(),
   academicYear: integer('academic_year').notNull(),
