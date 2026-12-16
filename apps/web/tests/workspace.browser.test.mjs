@@ -257,6 +257,39 @@ async function sidebarGroup(nav, name) {
   return nav.locator(`#${await button.getAttribute('aria-controls')}`);
 }
 
+test('the Head Teacher previews and confirms year-end promotion', async () => {
+  const { context, page } = await workspace('HEAD_TEACHER', 390);
+  const review = {
+    fromYear: 2026, toYear: 2027, nextTermStarts: '2027-01-08', blockers: [],
+    futureAdmissions: 0, staffingGaps: ['Playgroup'], token: 'a'.repeat(64),
+    groups: [
+      { classId: 'grade-8', className: 'Grade 8', destinationName: 'Grade 9', teacherName: 'Review Teacher', learners: 2, leavingSchool: false },
+      { classId: 'grade-9', className: 'Grade 9', destinationName: null, teacherName: null, learners: 1, leavingSchool: true },
+    ],
+  };
+  let submitted;
+  try {
+    await page.route('**/api/academic-terms/year-end-promotion', route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: review } });
+      submitted = route.request().postDataJSON();
+      return route.fulfill({ json: { success: true, data: { promoted: 2, completed: 1, toYear: 2027 } } });
+    });
+    await page.goto(origin + '/settings');
+    await page.getByRole('button', { name: 'Year-end promotion', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Year-end promotion' });
+    await dialog.getByText('Grade 8 → Grade 9').waitFor();
+    const promote = dialog.getByRole('button', { name: 'Promote now' });
+    await dialog.getByRole('checkbox').check();
+    assert(await promote.isDisabled());
+    await dialog.getByLabel('Outcome for learners leaving school').selectOption('GRADUATED');
+    await promote.click();
+    await page.getByText('2 promoted, 1 leaving school. Term 1, 2027 is now current.').waitFor();
+    assert.deepEqual(submitted, { fromYear: 2026, token: review.token, completionStatus: 'GRADUATED' });
+  } finally {
+    await context.close();
+  }
+});
+
 test('the Head Teacher reviews term-end items before switching the current term', async () => {
   const { context, page } = await workspace('HEAD_TEACHER', 390);
   const from = { id: 'term-1', year: 2026, termNumber: 1, startDate: '2026-01-01', endDate: '2026-04-30' };

@@ -8,12 +8,16 @@ import { formatDate } from '../../lib/formatters';
 import { Modal } from '../../components/Modal';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { TermTransitionDialog } from './TermTransitionDialog';
+import { YearEndPromotionDialog } from './YearEndPromotionDialog';
 
 export const SettingsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [transitionTermId, setTransitionTermId] = useState<string | null>(null);
+  const [showPromotion, setShowPromotion] = useState(false);
+  const [scheduleYear, setScheduleYear] = useState(2026);
+  const [nextYearSchedule, setNextYearSchedule] = useState(false);
   const [terms, setTerms] = useState<any[]>([]);
 
   // Edit Term Dates modal state
@@ -35,7 +39,7 @@ export const SettingsView: React.FC = () => {
     currentAcademicYear: 2026,
   });
 
-  const fetchData = async () => {
+  const fetchData = async (nextYear = nextYearSchedule) => {
     try {
       setLoading(true);
       const settingsRes = await apiClient.get('/api/settings');
@@ -57,9 +61,12 @@ export const SettingsView: React.FC = () => {
         });
       }
 
-      const termsRes = await apiClient.get(`/api/academic-terms?year=${targetYear}`);
+      const year = targetYear + Number(nextYear);
+      const termsRes = await apiClient.get(`/api/academic-terms?year=${year}`);
       if (termsRes.data.data) {
         setTerms(termsRes.data.data);
+        setScheduleYear(year);
+        setNextYearSchedule(nextYear);
       }
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to load school settings');
@@ -372,11 +379,14 @@ export const SettingsView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
             <Calendar className="w-4 h-4 text-sky-600" />
-            Kenyan 3-Term Schedule ({form.currentAcademicYear} Academic Year)
+            Term schedule · {scheduleYear}
           </h3>
-          <span className="self-start sm:self-auto px-3 py-1 bg-sky-50 text-sky-700 text-xs font-bold rounded-xl border border-slate-200">
-            Standard 3-Term System
-          </span>
+          <div className="flex flex-wrap gap-2">
+            <button className="workspace-button-secondary" type="button" onClick={() => {
+              void fetchData(!nextYearSchedule);
+            }}>{nextYearSchedule ? 'Show current year' : 'Configure next year dates'}</button>
+            <button className="workspace-button-primary" type="button" onClick={() => setShowPromotion(true)}>Year-end promotion</button>
+          </div>
         </div>
 
         <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
@@ -403,7 +413,7 @@ export const SettingsView: React.FC = () => {
                     {formatDate(t.endDate)}
                   </td>
                   <td className="py-3 px-6 text-center">
-                    {t.isCurrent ? (
+                    {t.isCurrent && !nextYearSchedule ? (
                       <span className="px-3 py-1 bg-sky-50 text-sky-700 border border-sky-200 font-bold text-[11px] rounded-full inline-flex items-center gap-1">
                         <CheckCircle className="w-3.5 h-3.5 text-sky-600" /> Active Term
                       </span>
@@ -415,7 +425,7 @@ export const SettingsView: React.FC = () => {
                   </td>
                   <td className="py-3 px-6 text-center">
                     <div className="flex items-center justify-center gap-2">
-                      {!t.isCurrent && (
+                      {!t.isCurrent && !nextYearSchedule && (
                         <button
                           type="button"
                           onClick={() => setTransitionTermId(t.id)}
@@ -450,6 +460,12 @@ export const SettingsView: React.FC = () => {
           }}
         />
       )}
+
+      {showPromotion && <YearEndPromotionDialog onClose={() => setShowPromotion(false)} onConfirmed={(summary) => {
+        setShowPromotion(false);
+        toast.success(summary);
+        void fetchData(false);
+      }} />}
 
       {/* Edit Term Dates Modal */}
       {editingTerm && (
