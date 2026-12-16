@@ -7,7 +7,7 @@ import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { ThemeProvider } from './context/ThemeContext';
 import { PullToRefresh } from './components/PullToRefresh';
-import { parentSmsRoles } from '@school/shared/types';
+import { DEPUTY_ROLES, parentSmsRoles } from '@school/shared/types';
 const LoginPage = lazy(() => import('./modules/auth/LoginPage').then(module => ({ default: module.LoginPage })));
 const AcceptInvitationPage = lazy(() => import('./modules/auth/AcceptInvitationPage').then(module => ({ default: module.AcceptInvitationPage })));
 const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').then(module => ({ default: module.ResetPasswordPage })));
@@ -244,7 +244,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/attendance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES]} user={currentUser}>
                 <AttendanceOversightView canNotifyParents={(currentUser?.roleName || currentUser?.role) === 'HEAD_TEACHER'} />
               </RoleGuard>
             }
@@ -252,7 +252,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-register"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', ...DEPUTY_ROLES, 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassRegisterView />
               </RoleGuard>
             }
@@ -260,7 +260,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/my-learners"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', ...DEPUTY_ROLES, 'HEAD_TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ClassLearnersView showExamResults={!isSecretary} />
               </RoleGuard>
             }
@@ -268,7 +268,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-performance"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR']} user={currentUser}>
                 <ClassPerformanceView />
               </RoleGuard>
             }
@@ -276,7 +276,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-performance/:classId"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR']} user={currentUser}>
                 <ClassPerformanceView />
               </RoleGuard>
             }
@@ -284,7 +284,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/school-results"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS']} user={currentUser}>
                 <SchoolResultsView />
               </RoleGuard>
             }
@@ -292,7 +292,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/subject-performance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'TEACHER', 'BURSAR']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'TEACHER', 'BURSAR']} user={currentUser}>
                 <SubjectPerformanceView />
               </RoleGuard>
             }
@@ -313,7 +313,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/allocations"
             element={
-              <RoleGuard allowedRoles={['DEPUTY_HEAD']} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} user={currentUser}>
                 <AllocationView />
               </RoleGuard>
             }
@@ -321,7 +321,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/timetable"
             element={
-              <RoleGuard allowedRoles={['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES, 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <TimetableManagementView user={currentUser} />
               </RoleGuard>
             }
@@ -329,7 +329,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/inventory"
             element={
-              <RoleGuard allowedRoles={['DEPUTY_HEAD']} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} user={currentUser}>
                 <InventoryView />
               </RoleGuard>
             }
@@ -337,7 +337,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/leave-requests"
             element={
-              <RoleGuard allowedRoles={['DEPUTY_HEAD']} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} user={currentUser}>
                 <LeaveManagementView />
               </RoleGuard>
             }
@@ -345,7 +345,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/marks-entry"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <ExamMarksheetRoute secretary={isSecretary} />
               </RoleGuard>
             }
@@ -353,21 +353,21 @@ const AppContent: React.FC = () => {
           <Route
             path="/class-exam-progress"
             element={
-              <RoleGuard allowedRoles={['TEACHER', 'DEPUTY_HEAD', 'HEAD_TEACHER', 'DOS', 'BURSAR']} user={currentUser}>
+              <RoleGuard allowedRoles={['TEACHER', ...DEPUTY_ROLES, 'HEAD_TEACHER', 'DOS', 'BURSAR']} user={currentUser}>
                 <ClassExamProgressView />
               </RoleGuard>
             }
           />
 
           <Route path="/cat-entry" element={
-            <RoleGuard allowedRoles={['DOS', 'TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'BURSAR', 'SECRETARY', 'CLASS_TEACHER', 'SUBJECT_TEACHER']} user={currentUser}>
+            <RoleGuard allowedRoles={['DOS', 'TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'BURSAR', 'SECRETARY', 'CLASS_TEACHER', 'SUBJECT_TEACHER']} user={currentUser}>
               <CatEntryView />
             </RoleGuard>
           } />
           <Route
             path="/cat-performance"
             element={
-              <RoleGuard allowedRoles={['DOS', 'TEACHER', 'BURSAR', 'SECRETARY', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'CLASS_TEACHER', 'SUBJECT_TEACHER']} user={currentUser}>
+              <RoleGuard allowedRoles={['DOS', 'TEACHER', 'BURSAR', 'SECRETARY', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'CLASS_TEACHER', 'SUBJECT_TEACHER']} user={currentUser}>
                 <CatPerformanceView />
               </RoleGuard>
             }

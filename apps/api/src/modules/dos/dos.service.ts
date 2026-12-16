@@ -2,6 +2,7 @@ import { getExamRoster } from '../exams/examRoster.js';
 import { teachingScope } from '../academic-access/teachingScope.js';
 import { publishedExam } from '../exams/examAccess.js';
 import { db } from '../../config/db.js';
+import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
 import {
   examScores,
   subjects,
@@ -1054,12 +1055,12 @@ export class DosService {
 
     // Fetch school name and current term
     const [settings] = await db.select().from(systemSettings).limit(1);
-    const [currentTerm] = await db.select().from(academicTerms).where(eq(academicTerms.isCurrent, true));
+    const currentTerm = await AcademicTermsService.getActiveTerm();
 
     return {
       exam: analysis.selectedExam,
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
-      academicYear: settings?.currentAcademicYear || 2026,
+      academicYear: settings?.currentAcademicYear || new Date().getFullYear(),
       currentTermNumber: currentTerm?.termNumber || 1,
       schoolOverview: analysis.schoolOverview,
       insights,

@@ -1,14 +1,32 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { db } from '../../config/db.js';
-import { academicTerms, auditLogs, eq, asc, isNull, and } from '@school/shared';
+import { academicTerms, auditLogs, eq, asc, desc, isNull, and } from '@school/shared';
 import { reviewTermTransition, TermTransitionError } from './termTransition.js';
 
 export class AcademicTermsService {
-  static async ensureThreeTerms(year: number = 2026) {
+  static async resolveDefaultYear(year?: number) {
+    if (typeof year === 'number' && Number.isInteger(year)) return year;
+    const settings = await SettingsService.getSettings();
+    return settings?.currentAcademicYear || new Date().getFullYear();
+  }
+
+  static async getActiveTerm(reader: Pick<typeof db, 'select'> = db) {
+    const [current] = await reader
+      .select()
+      .from(academicTerms)
+      .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)))
+      .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber))
+      .limit(1);
+    return current || null;
+  }
+
+  static async ensureThreeTerms(year?: number) {
+    const targetYear = await this.resolveDefaultYear(year);
     const existingTerms = await db
       .select()
       .from(academicTerms)
-      .where(and(eq(academicTerms.year, year), isNull(academicTerms.deletedAt)))
+      .where(and(eq(academicTerms.year, targetYear), isNull(academicTerms.deletedAt)))
       .orderBy(asc(academicTerms.termNumber));
 
     const existingTermNumbers = new Set(existingTerms.map((t) => t.termNumber));
@@ -16,24 +34,24 @@ export class AcademicTermsService {
     // Kenya 3-term system defaults for the academic year
     const defaultTerms = [
       {
-        year,
+        year: targetYear,
         termNumber: 1,
-        startDate: `${year}-01-08`,
-        endDate: `${year}-04-05`,
+        startDate: `${targetYear}-01-08`,
+        endDate: `${targetYear}-04-05`,
         isCurrent: true,
       },
       {
-        year,
+        year: targetYear,
         termNumber: 2,
-        startDate: `${year}-05-06`,
-        endDate: `${year}-08-08`,
+        startDate: `${targetYear}-05-06`,
+        endDate: `${targetYear}-08-08`,
         isCurrent: false,
       },
       {
-        year,
+        year: targetYear,
         termNumber: 3,
-        startDate: `${year}-08-26`,
-        endDate: `${year}-11-20`,
+        startDate: `${targetYear}-08-26`,
+        endDate: `${targetYear}-11-20`,
         isCurrent: false,
       },
     ];
@@ -58,27 +76,30 @@ export class AcademicTermsService {
     return await db
       .select()
       .from(academicTerms)
-      .where(and(eq(academicTerms.year, year), isNull(academicTerms.deletedAt)))
+      .where(and(eq(academicTerms.year, targetYear), isNull(academicTerms.deletedAt)))
       .orderBy(asc(academicTerms.termNumber));
   }
 
-  static async getAllTerms(year: number = 2026) {
+  static async getAllTerms(year?: number) {
+    const targetYear = await this.resolveDefaultYear(year);
     // Automatically ensure all 3 terms exist for the specified academic year
-    await this.ensureThreeTerms(year);
+    await this.ensureThreeTerms(targetYear);
 
     return await db
       .select()
       .from(academicTerms)
-      .where(and(eq(academicTerms.year, year), isNull(academicTerms.deletedAt)))
+      .where(and(eq(academicTerms.year, targetYear), isNull(academicTerms.deletedAt)))
       .orderBy(asc(academicTerms.termNumber));
   }
 
-  static async getCurrentTerm(year: number = 2026) {
-    await this.ensureThreeTerms(year);
+  static async getCurrentTerm(year?: number) {
+    const targetYear = await this.resolveDefaultYear(year);
+    await this.ensureThreeTerms(targetYear);
     const [current] = await db
       .select()
       .from(academicTerms)
-      .where(and(eq(academicTerms.year, year), eq(academicTerms.isCurrent, true)));
+      .where(and(eq(academicTerms.year, targetYear), eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)))
+      .limit(1);
     return current || null;
   }
 

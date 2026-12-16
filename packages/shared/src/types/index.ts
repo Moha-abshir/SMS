@@ -4,7 +4,7 @@ export * from './staffRoles.js';
 export * from './termTransition.js';
 export * from './yearEndPromotion.js';
 
-export type LevelCategory = 'PRIMARY' | 'JUNIOR' | 'PPE';
+export type LevelCategory = 'PPE' | 'PRIMARY' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'JUNIOR';
 export type StudentStatus = 'ACTIVE' | 'TRANSFERRED' | 'EXPELLED' | 'GRADUATED';
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
 export type ExamStatus = 'DRAFT' | 'MARKS_ENTRY' | 'PENDING_DEPUTY_APPROVAL' | 'LOCKED';

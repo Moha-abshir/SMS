@@ -2,6 +2,7 @@ import { enqueueStaffNotification } from '../notifications/notifications.trigger
 import { sql } from '@school/shared';
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
+import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
 import {
   timetableSettings,
   timetableSlots,
@@ -29,18 +30,14 @@ import { TimetableEngine, ClassSubjectTeacherItem } from './timetable.engine.js'
 
 export class TimetableService {
   static async getCurrentAcademicYearAndTerm() {
-    const [currentTermRecord] = await db
-      .select()
-      .from(academicTerms)
-      .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)))
-      .limit(1);
+    const currentTermRecord = await AcademicTermsService.getActiveTerm();
 
     if (currentTermRecord) {
       return { academicYear: currentTermRecord.year, term: currentTermRecord.termNumber };
     }
 
     const [settings] = await db.select().from(systemSettings).limit(1);
-    const academicYear = settings?.currentAcademicYear || 2026;
+    const academicYear = settings?.currentAcademicYear || new Date().getFullYear();
     return { academicYear, term: 1 };
   }
 

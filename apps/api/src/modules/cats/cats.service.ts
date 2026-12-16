@@ -4,6 +4,7 @@ import { catPerformanceScope } from './catPerformanceScope.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 import { db } from '../../config/db.js';
+import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
 import {
   catAssessments,
   catScores,
@@ -64,11 +65,7 @@ export class CatsService {
   }
 
   static async getActiveTerm() {
-    const [current] = await db
-      .select()
-      .from(academicTerms)
-      .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)))
-      .limit(1);
+    const current = await AcademicTermsService.getActiveTerm();
 
     if (current) return current;
 

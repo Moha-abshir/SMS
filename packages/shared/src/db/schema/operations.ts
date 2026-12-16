@@ -50,6 +50,12 @@ export const teacherLeaveRequests = pgTable('teacher_leave_requests', {
   approvedAt: timestamp('approved_at', { withTimezone: true, mode: 'date' }),
   documentUrl: text('document_url'), // Generated printable leave-out document
   notes: text('notes'),
+  departureTime: varchar('departure_time', { length: 50 }),
+  duration: varchar('duration', { length: 100 }),
+  standingInTeacherId: uuid('standing_in_teacher_id').references(() => users.id),
+  deputyReason: text('deputy_reason'),
+  headTeacherReason: text('head_teacher_reason'),
+  reasonsJson: text('reasons_json'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),

@@ -1,3 +1,5 @@
+export const DEPUTY_ROLES = ['DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'] as const;
+
 const leadershipSeats: Record<string, string> = {
   HEAD_TEACHER: 'Head Teacher',
   DEPUTY_HEAD: 'Deputy Head Teacher',

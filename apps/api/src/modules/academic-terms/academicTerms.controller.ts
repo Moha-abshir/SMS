@@ -5,7 +5,8 @@ import { TermTransitionError } from './termTransition.js';
 export class AcademicTermsController {
   static async getAllTerms(req: Request, res: Response) {
     try {
-      const year = req.query.year ? parseInt(req.query.year as string) : 2026;
+      const parsedYear = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
+      const year = parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined;
       const termsList = await AcademicTermsService.getAllTerms(year);
       res.json({ success: true, data: termsList });
     } catch (error: any) {
@@ -15,7 +16,8 @@ export class AcademicTermsController {
 
   static async getCurrentTerm(req: Request, res: Response) {
     try {
-      const year = req.query.year ? parseInt(req.query.year as string) : 2026;
+      const parsedYear = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
+      const year = parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined;
       const currentTerm = await AcademicTermsService.getCurrentTerm(year);
       res.json({ success: true, data: currentTerm });
     } catch (error: any) {

@@ -1,4 +1,5 @@
 import { db } from '../../config/db.js';
+import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
 import {
   students,
   users,
@@ -94,7 +95,7 @@ export class DashboardService {
 
     // 5. System settings & current term
     const [settings] = await db.select().from(systemSettings).limit(1);
-    const [currentTerm] = await db.select().from(academicTerms).where(eq(academicTerms.isCurrent, true));
+    const currentTerm = await AcademicTermsService.getActiveTerm();
 
     return {
       totalLearners: studentsResult?.total || 0,
@@ -106,7 +107,7 @@ export class DashboardService {
       totalOutstandingBalance: totalBalance,
       feeCollectionRate: collectionRate,
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
-      academicYear: settings?.currentAcademicYear || 2026,
+      academicYear: settings?.currentAcademicYear || new Date().getFullYear(),
       currentTermNumber: currentTerm?.termNumber || 1,
     };
   }
@@ -155,7 +156,7 @@ export class DashboardService {
     const leavesToday = allLeaves.filter((l) => l.startDate <= todayStr && l.endDate >= todayStr);
 
     const [settings] = await db.select().from(systemSettings).limit(1);
-    const [currentTerm] = await db.select().from(academicTerms).where(eq(academicTerms.isCurrent, true));
+    const currentTerm = await AcademicTermsService.getActiveTerm();
 
     return {
       totalClasses: classList?.total || 12,
@@ -182,14 +183,14 @@ export class DashboardService {
       overdueCheckoutsCount: overdueCheckouts.length,
       staffOnLeaveTodayCount: leavesToday.length,
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
-      academicYear: settings?.currentAcademicYear || 2026,
+      academicYear: settings?.currentAcademicYear || new Date().getFullYear(),
       currentTermNumber: currentTerm?.termNumber || 1,
     };
   }
 
   static async getDosOverview(selectedExamId?: string) {
     const [settings] = await db.select().from(systemSettings).limit(1);
-    const [currentTerm] = await db.select().from(academicTerms).where(eq(academicTerms.isCurrent, true));
+    const currentTerm = await AcademicTermsService.getActiveTerm();
 
     // 1. All examinations
     const allExams = await db
@@ -389,7 +390,7 @@ export class DashboardService {
       schoolAverage,
       totalScoresEntered: scores.length,
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
-      academicYear: settings?.currentAcademicYear || 2026,
+      academicYear: settings?.currentAcademicYear || new Date().getFullYear(),
       currentTermNumber: currentTerm?.termNumber || 1,
 
       // Legacy fallback fields for backward compatibility

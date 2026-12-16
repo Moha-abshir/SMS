@@ -1,14 +1,12 @@
 import { db } from '../../config/db.js';
-import { reportCardLocks, classes, academicTerms, users, markSubmissions, eq, and, isNull } from '@school/shared';
+import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
+import { reportCardLocks, classes, users, markSubmissions, eq, and, isNull } from '@school/shared';
 
 export class ReportLocksService {
   static async getReportLocks(termId?: string) {
     let targetTermId = termId;
     if (!targetTermId) {
-      const [currentTerm] = await db
-        .select()
-        .from(academicTerms)
-        .where(eq(academicTerms.isCurrent, true));
+      const currentTerm = await AcademicTermsService.getActiveTerm();
       targetTermId = currentTerm?.id;
     }
 
@@ -73,10 +71,7 @@ export class ReportLocksService {
   ) {
     let targetTermId = data.termId;
     if (!targetTermId) {
-      const [currentTerm] = await db
-        .select()
-        .from(academicTerms)
-        .where(eq(academicTerms.isCurrent, true));
+      const currentTerm = await AcademicTermsService.getActiveTerm();
       targetTermId = currentTerm?.id;
     }
 
