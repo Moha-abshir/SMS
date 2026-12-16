@@ -22,6 +22,11 @@ let cachedSettingsTime = 0;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export class SettingsService {
+  static invalidateCache() {
+    cachedSettings = null;
+    cachedSettingsTime = 0;
+  }
+
   static async getSettings() {
     const now = Date.now();
     if (cachedSettings && now - cachedSettingsTime < CACHE_TTL_MS) {

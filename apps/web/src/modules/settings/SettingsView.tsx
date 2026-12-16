@@ -84,7 +84,8 @@ export const SettingsView: React.FC = () => {
     if (submitting) return;
     try {
       setSubmitting(true);
-      await apiClient.put('/api/settings', form);
+      const { currentAcademicYear: _managedViaPromotion, ...settingsPayload } = form;
+      await apiClient.put('/api/settings', settingsPayload);
       toast.success('School settings updated successfully');
       fetchData();
     } catch (error: any) {
@@ -337,10 +338,13 @@ export const SettingsView: React.FC = () => {
               </label>
               <input
                 type="number"
+                readOnly
                 value={form.currentAcademicYear}
-                onChange={(e) => setForm({ ...form, currentAcademicYear: parseInt(e.target.value) || 2026 })}
-                className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-500 cursor-not-allowed outline-none"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Updated automatically when you run Year-end promotion below.
+              </p>
             </div>
 
             <div>

@@ -41,7 +41,12 @@ export class AcademicTermsService {
     const missingTerms = defaultTerms.filter((dt) => !existingTermNumbers.has(dt.termNumber));
 
     if (missingTerms.length > 0) {
-      const hasCurrent = existingTerms.some((t) => t.isCurrent);
+      const [activeAnywhere] = await db
+        .select({ id: academicTerms.id })
+        .from(academicTerms)
+        .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)))
+        .limit(1);
+      const hasCurrent = Boolean(activeAnywhere) || existingTerms.some((t) => t.isCurrent);
       const toInsert = missingTerms.map((t) => ({
         ...t,
         isCurrent: hasCurrent ? false : t.isCurrent,
@@ -121,7 +126,7 @@ export class AcademicTermsService {
       if (data.isCurrent) {
         await tx.update(academicTerms)
           .set({ isCurrent: false })
-          .where(and(eq(academicTerms.year, before.year), eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)));
+          .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)));
       }
 
       const updatePayload: any = { updatedAt: new Date() };

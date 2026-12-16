@@ -32,6 +32,30 @@ const migrations = [
       )
     `),
   },
+  {
+    version: '006-single-current-term',
+    run: async () => {
+      await db.execute(sql`
+        WITH keeper AS (
+          SELECT t.id
+          FROM academic_terms t
+          LEFT JOIN system_settings s ON s.deleted_at IS NULL
+          WHERE t.is_current = true AND t.deleted_at IS NULL
+          ORDER BY (t.year = s.current_academic_year) DESC NULLS LAST, t.year DESC, t.term_number DESC
+          LIMIT 1
+        )
+        UPDATE academic_terms
+        SET is_current = false, updated_at = now()
+        WHERE is_current = true AND deleted_at IS NULL
+          AND id NOT IN (SELECT id FROM keeper)
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS academic_terms_single_current_uq
+          ON academic_terms (is_current)
+          WHERE is_current = true AND deleted_at IS NULL
+      `);
+    },
+  },
 ];
 
 async function migrate() {

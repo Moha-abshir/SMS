@@ -333,6 +333,7 @@ test(
         "carry-forward crosses academic years using posted history, not guessed historical grades",
         async () => {
           await db.update(s.systemSettings).set({ currentAcademicYear: 2027 });
+          await db.update(s.academicTerms).set({isCurrent:false});
           await db.update(s.academicTerms).set({isCurrent:true}).where(s.eq(s.academicTerms.id,terms[3].id));
           await FinanceService.generateBills(2027, 1, head.id);
           const account = (

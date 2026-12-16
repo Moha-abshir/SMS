@@ -91,6 +91,7 @@ jobs:
           ALTER TABLE staff_chat_messages DROP COLUMN edited_at;
           ALTER TABLE fee_payments DROP COLUMN receipt_class_name, DROP COLUMN receipt_level_category;
           DROP TABLE year_end_promotions;
+          DROP INDEX IF EXISTS academic_terms_single_current_uq;
           DROP TABLE staff_chat_consumed_requests, school_event_parent_group_members, school_event_parent_groups;
           INSERT INTO subjects (name, code, level_category) VALUES ('Upgrade fixture', 'UPGRADE-CI', 'JUNIOR');
           SQL
@@ -110,8 +111,9 @@ jobs:
                 WHERE table_schema = 'public' AND table_name = 'fee_payments'
                   AND column_name IN ('receipt_class_name', 'receipt_level_category')) <> 2
               OR to_regclass('public.year_end_promotions') IS NULL
+              OR to_regclass('public.academic_terms_single_current_uq') IS NULL
               OR (SELECT count(*) FROM school_schema_migrations
-                WHERE version IN ('001-runtime-schema', '002-staff-chat-mutations', '003-school-event-parent-groups', '004-receipt-class-snapshots', '005-year-end-promotions')) <> 5
+                WHERE version IN ('001-runtime-schema', '002-staff-chat-mutations', '003-school-event-parent-groups', '004-receipt-class-snapshots', '005-year-end-promotions', '006-single-current-term')) <> 6
             THEN RAISE EXCEPTION 'Database restore/upgrade verification failed';
             END IF;
           END

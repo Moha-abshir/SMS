@@ -12,7 +12,9 @@ import { DosService } from '../src/modules/dos/dos.service.js';
 import { MarkSubmissionsService } from '../src/modules/mark-submissions/markSubmissions.service.js';
 import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import type { AuthenticatedUser } from '../src/middleware/auth.js';
+import { AcademicTermsService } from '../src/modules/academic-terms/academicTerms.service.js';
 import { previewYearEndPromotion, runYearEndPromotion } from '../src/modules/academic-terms/yearEndPromotion.js';
+import { SettingsService } from '../src/modules/settings/settings.service.js';
 
 test('admissions and later class changes preserve past exam participation and marksheets', {
   skip: !process.env.EXAM_ROSTER_TEST_DATABASE_URL,
@@ -151,6 +153,11 @@ test('admissions and later class changes preserve past exam participation and ma
       { year: 2020, termNumber: 3, startDate: '2020-09-01', endDate: '2020-12-01', isCurrent: true },
       { year: 2021, termNumber: 1, startDate: '2021-01-05', endDate: '2021-04-01' },
     ]);
+    // Viewing/seeding next-year terms must not mark them active while 2020 Term 3 is current.
+    const nextYearTerms = await AcademicTermsService.ensureThreeTerms(2021);
+    assert.equal(nextYearTerms.some((term) => term.isCurrent), false);
+    // Warm the settings cache before promotion to verify promotion invalidates it.
+    assert.equal((await SettingsService.getSettings()).currentAcademicYear, 2020);
     await local.update(schema.examinations).set({ status: 'LOCKED' }).where(schema.eq(schema.examinations.id, past.id));
     await local.update(schema.classes).set({ classTeacherId: secretary.id }).where(schema.eq(schema.classes.id, grade.id));
     const preview = await previewYearEndPromotion();
@@ -162,6 +169,15 @@ test('admissions and later class changes preserve past exam participation and ma
     await local.update(schema.students).set({ admissionDate: late.admissionDate }).where(schema.eq(schema.students.id, late.id));
     const outcome = await runYearEndPromotion({ ...request, completionStatus: 'GRADUATED' }, secretary.id);
     assert.deepEqual(outcome, { promoted: 2, completed: 1, toYear: 2021 });
+    assert.equal((await SettingsService.getSettings()).currentAcademicYear, 2021);
+    const activeTermsAfter = await db.select().from(schema.academicTerms)
+      .where(schema.eq(schema.academicTerms.isCurrent, true));
+    assert.equal(activeTermsAfter.length, 1);
+    assert.equal(activeTermsAfter[0].year, 2021);
+    assert.equal(activeTermsAfter[0].termNumber, 1);
+    const promotionAudits = await db.select().from(schema.auditLogs)
+      .where(schema.eq(schema.auditLogs.action, 'ACADEMIC_YEAR_PROMOTED'));
+    assert.equal(promotionAudits.length, 1);
     await assert.rejects(runYearEndPromotion(request, secretary.id), /already been promoted/);
     const [promoted] = await db.select().from(schema.students).where(schema.eq(schema.students.id, late.id));
     assert.equal(promoted.classId, nextGrade.id);

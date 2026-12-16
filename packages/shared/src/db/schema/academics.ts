@@ -1,4 +1,5 @@
-import { pgTable, uuid, varchar, text, timestamp, date, integer, decimal, boolean, jsonb, pgEnum, unique, index } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pgTable, uuid, varchar, text, timestamp, date, integer, decimal, boolean, jsonb, pgEnum, unique, uniqueIndex, index } from 'drizzle-orm/pg-core';
 import type { ExamScheduleConfig } from '../../types/examSchedule.js';
 import { users } from './users.js';
 import { classes, students, subjects } from './admissions.js';
@@ -19,6 +20,9 @@ export const academicTerms = pgTable('academic_terms', {
 }, (table) => [
   unique('year_term_uq').on(table.year, table.termNumber),
   index('academic_terms_is_current_idx').on(table.isCurrent),
+  uniqueIndex('academic_terms_single_current_uq')
+    .on(table.isCurrent)
+    .where(sql`${table.isCurrent} = true AND ${table.deletedAt} IS NULL`),
 ]);
 
 export const yearEndPromotions = pgTable('year_end_promotions', {

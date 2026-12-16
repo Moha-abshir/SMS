@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import {
-  academicTerms, and, asc, classes, eq, inArray, isNull, sql, students,
+  academicTerms, and, asc, auditLogs, classes, eq, inArray, isNull, sql, students,
   systemSettings, users, yearEndPromotions,
 } from '@school/shared';
 import type { CompletionStatus, PromotionPreview } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { TermTransitionError } from './termTransition.js';
 
 const progression = ['playgroup', 'pp1', 'pp2', ...Array.from({ length: 12 }, (_, i) => `grade${i + 1}`)];
@@ -18,7 +19,7 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
   if (!settings) throw new TermTransitionError('Configure the academic year in School Settings first.');
   const fromYear = settings.currentAcademicYear;
   const toYear = fromYear + 1;
-  const [outgoing, incoming, cohorts, active, activeExam, preposted] = await Promise.all([
+  const [outgoing, incoming, cohorts, active, activeExam, preposted, pendingDeferrals, pendingIntakes] = await Promise.all([
     reader.select().from(academicTerms).where(and(eq(academicTerms.year, fromYear), eq(academicTerms.termNumber, 3), isNull(academicTerms.deletedAt))),
     reader.select().from(academicTerms).where(and(eq(academicTerms.year, toYear), eq(academicTerms.termNumber, 1), isNull(academicTerms.deletedAt))),
     reader.select({
@@ -34,6 +35,10 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
           OR (t.year=${toYear} AND e.status<>'DRAFT')) LIMIT 1`),
     reader.execute(sql`SELECT 1 FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
       WHERE b.deleted_at IS NULL AND t.year=${toYear} LIMIT 1`),
+    reader.execute(sql`SELECT 1 FROM fee_deferrals d JOIN academic_terms t ON t.id=d.term_id
+      WHERE d.status='PENDING' AND t.deleted_at IS NULL AND t.year=${fromYear} LIMIT 1`),
+    reader.execute(sql`SELECT 1 FROM fee_payment_intakes i JOIN academic_terms t ON t.id=i.term_id
+      WHERE i.status='PENDING' AND t.deleted_at IS NULL AND t.year=${fromYear} LIMIT 1`),
   ]);
   const end = outgoing[0];
   const next = incoming[0];
@@ -46,6 +51,8 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
   }
   if (activeExam.length) blockers.push('Conclude outgoing examinations and leave incoming exams as drafts before promotion.');
   if (preposted.length) blockers.push('The incoming year already has posted learner bills. Review these before promotion.');
+  if (pendingDeferrals.length) blockers.push('Decide pending fee carry-forward requests for the outgoing year before promotion.');
+  if (pendingIntakes.length) blockers.push('Review pending secretary fee payment submissions for the outgoing year before promotion.');
   const byName = new Map(cohorts.map(cohort => [classKey(cohort.name), cohort]));
   if (byName.size !== cohorts.length) blockers.push('Resolve duplicate grade names before promotion.');
   const eligible = active.filter(learner => end && learner.admissionDate <= end.endDate);
@@ -101,7 +108,7 @@ export async function runYearEndPromotion(input: {
   token: string;
   completionStatus?: CompletionStatus;
 }, actorId: string) {
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     await CurrentFeesService.lock(tx);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('exam-timetable-edit',0))`);
     // The year update replans attendance reminders. Take their lock before
@@ -158,14 +165,31 @@ export async function runYearEndPromotion(input: {
       ON CONFLICT (academic_year,class_id,subject_id,teacher_id) DO UPDATE SET deleted_at=NULL,updated_at=now()
     `);
     await tx.update(academicTerms).set({ isCurrent: false })
-      .where(and(eq(academicTerms.year, preview.toYear), eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)));
+      .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)));
     await tx.update(academicTerms).set({ isCurrent: true }).where(eq(academicTerms.id, next.id));
     await tx.update(systemSettings).set({ currentAcademicYear: preview.toYear }).where(eq(systemSettings.id, settings.id));
     await CurrentFeesService.apply(tx, actorId);
-    return {
+    const result = {
       toYear: preview.toYear,
       promoted: placements.filter(row => row.destinationId).length,
       completed: placements.filter(row => !row.destinationId).length,
     };
+    await tx.insert(auditLogs).values({
+      actorId,
+      userIdentifier: actorId,
+      action: 'ACADEMIC_YEAR_PROMOTED',
+      entityName: 'year_end_promotions',
+      entityId: settings.id,
+      oldValues: { currentAcademicYear: preview.fromYear },
+      newValues: {
+        currentAcademicYear: preview.toYear,
+        promoted: result.promoted,
+        completed: result.completed,
+        completionStatus: input.completionStatus ?? null,
+      },
+    });
+    return result;
   });
+  SettingsService.invalidateCache();
+  return outcome;
 }
