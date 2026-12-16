@@ -13,7 +13,7 @@ import { MarkSubmissionsService } from '../src/modules/mark-submissions/markSubm
 import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import type { AuthenticatedUser } from '../src/middleware/auth.js';
 
-test('new admissions leave past exam participation and marksheets unchanged', {
+test('admissions and later class changes preserve past exam participation and marksheets', {
   skip: !process.env.EXAM_ROSTER_TEST_DATABASE_URL,
 }, async () => {
   const client = postgres(process.env.EXAM_ROSTER_TEST_DATABASE_URL!);
@@ -104,6 +104,16 @@ test('new admissions leave past exam participation and marksheets unchanged', {
     const [captured] = await db.select().from(schema.examCandidateRosters)
       .where(schema.eq(schema.examCandidateRosters.examId, past.id));
     assert.deepEqual(captured.candidates, [{ studentId: enrolled.id, classId: grade.id }]);
+    const [nextGrade] = await db.insert(schema.classes).values({
+      name: 'Grade 8', numericOrder: 11, levelCategory: 'JUNIOR',
+    }).returning();
+    await local.update(schema.students).set({ classId: nextGrade.id })
+      .where(schema.eq(schema.students.id, enrolled.id));
+    assert.deepEqual((await getExamRoster(next.id, nextGrade.id)).map(({ id }) => id), [enrolled.id]);
+    assert.deepEqual(await getExamRoster(past.id, nextGrade.id), []);
+    const historicalWorkspace = await ClassWorkspaceService.getClassWorkspace(grade.id, past.id, 'none', head);
+    assert.deepEqual(historicalWorkspace.learners.map(({ studentId }) => studentId), [enrolled.id]);
+
     await AdmissionsService.transferStudent(enrolled.id, 'Fixture transfer', secretary.id);
     assert.deepEqual((await getExamRoster(past.id, grade.id)).map(({ id }) => id), [enrolled.id]);
     assert.deepEqual(new Set((await getExamRoster(next.id, grade.id)).map(({ id }) => id)), new Set([late.id, afterFirstPaper.id]));
