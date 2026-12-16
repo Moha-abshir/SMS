@@ -239,12 +239,8 @@ test(
         "partial cash clears prior debt without touching current fees",
         async () => {
           const before = queries;
-          partial = await P.record(
-            input([{ studentId: children[0].id, amountPaid: "1500.00" }], {
-              paidBy: "Forged payer",
-            }),
-            bursar.id,
-          );
+          const payload = input([{ studentId: children[0].id, amountPaid: "1500.00" }], { paidBy: "Forged payer" });
+          partial = await P.record(payload, bursar.id);
           initialQueries = queries - before;
           assert.equal(partial.receipts[0].paidBy, "Parent One");
           assert.equal(partial.receipts[0].balanceAfterPayment, "9500.00");
@@ -265,8 +261,22 @@ test(
             ["2500.00", "1000.00"],
           );
           assert.equal(second.receipts[0].balanceAfterPayment, "6000.00");
-          const reprint = await F.getReceipt(String(partial.receipts[0].id));
-          assert.equal(reprint.balanceAfterPayment, "9500.00");
+          const [destination] = await db.insert(s.classes)
+            .values({ name: "Grade 1", numericOrder: 4, levelCategory: "LOWER_PRIMARY" }).returning();
+          const learner = s.eq(s.students.id, children[0].id);
+          await db.update(s.students).set({ classId: destination.id }).where(learner);
+          try {
+            const reprint = await F.getReceipt(String(partial.receipts[0].id));
+            assert.equal(reprint.balanceAfterPayment, "9500.00");
+            assert.equal(reprint.className, cls.name);
+            assert.equal(reprint.levelCategory, cls.levelCategory);
+            const retry = await P.record(payload, bursar.id);
+            assert.equal(retry.receipts[0].className, cls.name);
+            assert.equal(retry.receipts[0].levelCategory, cls.levelCategory);
+          } finally {
+            await db.update(s.students).set({ classId: cls.id }).where(learner);
+            await db.delete(s.classes).where(s.eq(s.classes.id, destination.id));
+          }
         },
       );
       await t.test(

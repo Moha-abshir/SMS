@@ -11,6 +11,14 @@ const migrations = [
   { version: '001-runtime-schema', run: initializeDatabaseTables },
   { version: '002-staff-chat-mutations', run: initializeStaffChatMutations },
   { version: '003-school-event-parent-groups', run: initializeSchoolEventParentGroups },
+  {
+    version: '004-receipt-class-snapshots',
+    run: () => db.execute(sql`
+      ALTER TABLE fee_payments
+        ADD COLUMN IF NOT EXISTS receipt_class_name varchar(50),
+        ADD COLUMN IF NOT EXISTS receipt_level_category level_category
+    `),
+  },
 ];
 
 async function migrate() {

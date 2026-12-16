@@ -124,7 +124,7 @@ export class ParentPaymentsService {
       sql`SELECT p.id,p.parent_id AS "parentId",g.full_name AS "parentName",p.amount::text,p.payment_method AS "paymentMethod",p.mpesa_ref_code AS "mpesaRefCode",json_build_object('id',t.id,'year',t.year,'termNumber',t.term_number) term FROM parent_fee_payments p JOIN guardians g ON g.id=p.parent_id JOIN academic_terms t ON t.id=p.term_id WHERE p.id=${id}::uuid`,
     );
     const receipts = await tx.execute(
-      sql`SELECT p.id,p.bill_id AS "billId",p.request_key AS "requestKey",p.receipt_number AS "receiptNumber",p.student_id AS "studentId",p.parent_id AS "parentId",p.parent_payment_id AS "parentPaymentId",p.amount_paid::text AS "amountPaid",p.balance_after_payment::text AS "balanceAfterPayment",p.academic_year AS "academicYear",p.term_number AS "termNumber",p.payment_method AS "paymentMethod",p.mpesa_ref_code AS "mpesaRefCode",p.paid_by AS "paidBy",p.payment_date AS "paymentDate",p.is_reversed AS "isReversed",p.deleted_at AS "deletedAt",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "studentName",s.assessment_number AS "assessmentNumber",c.name AS "className",c.level_category AS "levelCategory",concat_ws(' ',u.first_name,u.last_name) AS "recordedByName",coalesce((SELECT json_agg(json_build_object('billId',a.bill_id,'amount',a.amount::text,'year',t.year,'termNumber',t.term_number) ORDER BY t.year,t.term_number) FROM fee_payment_allocations a JOIN student_bills b ON b.id=a.bill_id JOIN academic_terms t ON t.id=b.term_id WHERE a.payment_id=p.id),'[]') allocations FROM fee_payments p JOIN students s ON s.id=p.student_id JOIN classes c ON c.id=s.class_id JOIN users u ON u.id=p.recorded_by_id WHERE p.parent_payment_id=${id}::uuid ORDER BY s.first_name,s.last_name,p.id`,
+      sql`SELECT p.id,p.bill_id AS "billId",p.request_key AS "requestKey",p.receipt_number AS "receiptNumber",p.student_id AS "studentId",p.parent_id AS "parentId",p.parent_payment_id AS "parentPaymentId",p.amount_paid::text AS "amountPaid",p.balance_after_payment::text AS "balanceAfterPayment",p.academic_year AS "academicYear",p.term_number AS "termNumber",p.payment_method AS "paymentMethod",p.mpesa_ref_code AS "mpesaRefCode",p.paid_by AS "paidBy",p.payment_date AS "paymentDate",p.is_reversed AS "isReversed",p.deleted_at AS "deletedAt",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "studentName",s.assessment_number AS "assessmentNumber",coalesce(p.receipt_class_name,c.name) AS "className",coalesce(p.receipt_level_category,c.level_category) AS "levelCategory",concat_ws(' ',u.first_name,u.last_name) AS "recordedByName",coalesce((SELECT json_agg(json_build_object('billId',a.bill_id,'amount',a.amount::text,'year',t.year,'termNumber',t.term_number) ORDER BY t.year,t.term_number) FROM fee_payment_allocations a JOIN student_bills b ON b.id=a.bill_id JOIN academic_terms t ON t.id=b.term_id WHERE a.payment_id=p.id),'[]') allocations FROM fee_payments p JOIN students s ON s.id=p.student_id JOIN classes c ON c.id=s.class_id JOIN users u ON u.id=p.recorded_by_id WHERE p.parent_payment_id=${id}::uuid ORDER BY s.first_name,s.last_name,p.id`,
     );
     if (
       group &&
@@ -249,12 +249,17 @@ export class ParentPaymentsService {
       if (!parent) throw new FinanceValidationError("Parent not found.");
       // One guarded read for the whole family prevents cross-parent allocations and relationship races.
       const ids = entries.map((e) => e.studentId);
-      const children = await tx.execute(
-        sql`SELECT id FROM students WHERE id IN (${sql.join(
+      const children = await tx.execute<{
+        id: string;
+        className: string;
+        levelCategory: NonNullable<typeof feePayments.$inferInsert.receiptLevelCategory>;
+      }>(
+        sql`SELECT s.id, c.name AS "className", c.level_category AS "levelCategory"
+        FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
           sql`,`,
-        )}) AND primary_guardian_id=${input.parentId}::uuid
-        ${intakeTransaction ? sql`AND status='ACTIVE' AND deleted_at IS NULL` : sql``} FOR SHARE`,
+        )}) AND s.primary_guardian_id=${input.parentId}::uuid
+        ${intakeTransaction ? sql`AND s.status='ACTIVE' AND s.deleted_at IS NULL` : sql``} FOR SHARE OF s,c`,
       );
       if (children.length !== entries.length)
         throw new FinanceValidationError(
@@ -262,6 +267,7 @@ export class ParentPaymentsService {
             ? "The learner is no longer active or linked to the same parent. Review this payment separately."
             : "A selected learner is not linked to this parent. Refresh the parent record.",
         );
+      const placementByStudent = new Map(children.map((child) => [child.id, child]));
       await CurrentFeesService.apply(tx, actorId, false, ids);
       const bills = await tx.execute(
         sql`SELECT b.id,t.year,t.term_number AS "termNumber",b.student_id AS "studentId",b.paid_amount::text AS paid,b.balance::text,b.net_amount::text AS net FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id IN (${sql.join(
@@ -340,6 +346,8 @@ export class ParentPaymentsService {
         .values(
           plan.map((e, i) => ({
             receiptNumber: `REC-${term.year}-${String(Number(sequence) + i).padStart(4, "0")}`,
+            receiptClassName: placementByStudent.get(e.studentId)!.className,
+            receiptLevelCategory: placementByStudent.get(e.studentId)!.levelCategory,
             studentId: e.studentId,
             billId: e.allocations[0].billId,
             parentId: input.parentId,

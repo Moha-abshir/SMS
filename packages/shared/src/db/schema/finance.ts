@@ -113,6 +113,8 @@ export const parentFeePaymentKeys = pgTable('parent_fee_payment_keys', {
 export const feePayments = pgTable('fee_payments', {
   id: uuid('id').defaultRandom().primaryKey(),
   receiptNumber: varchar('receipt_number', { length: 50 }).notNull().unique(),
+  receiptClassName: varchar('receipt_class_name', { length: 50 }),
+  receiptLevelCategory: levelCategoryEnum('receipt_level_category'),
   parentPaymentId: uuid('parent_payment_id').references(() => parentFeePayments.id),
   parentId: uuid('parent_id').references(() => guardians.id),
   requestKey: uuid('request_key'),

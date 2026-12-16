@@ -241,8 +241,8 @@ export class FinanceService {
         ? [info.student.firstName,info.student.middleName,info.student.lastName].filter(Boolean).join(' ')
         : 'Learner',
       assessmentNumber: info?.student.assessmentNumber,
-      className: info?.class.name,
-      levelCategory: info?.class.levelCategory,
+      className: payment.receiptClassName ?? info?.class.name,
+      levelCategory: payment.receiptLevelCategory ?? info?.class.levelCategory,
       billTitle: info?.bill?.title,
       recordedByName: info ? `${info.receiver.firstName} ${info.receiver.lastName}` : undefined,
     };
@@ -324,7 +324,7 @@ export class FinanceService {
         studentFirstName: students.firstName,
         studentLastName: students.lastName,
         assessmentNumber: students.assessmentNumber,
-        className: classes.name,
+        className: sql<string>`coalesce(${feePayments.receiptClassName}, ${classes.name})`,
         recordedByFirstName: users.firstName,
         recordedByLastName: users.lastName,
       })
