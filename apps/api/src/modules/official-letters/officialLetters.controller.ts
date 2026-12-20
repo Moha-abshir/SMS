@@ -21,6 +21,16 @@ export class OfficialLettersController {
     }
   }
 
+  static async updateLetter(req: Request, res: Response) {
+    try {
+      const updated = await OfficialLettersService.updateLetter(req.params.id, req.body);
+      return res.status(200).json({ success: true, data: updated, message: 'Official letter updated successfully' });
+    } catch (error: any) {
+      const status = error?.message === 'Letter not found' ? 404 : 400;
+      return res.status(status).json({ success: false, message: publicErrorMessage(error, 'Failed to update official letter') });
+    }
+  }
+
   static async getLetterPrintData(req: Request, res: Response) {
     try {
       const data = await OfficialLettersService.getLetterPrintData(req.params.id);

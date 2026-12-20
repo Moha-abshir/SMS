@@ -13,6 +13,7 @@ const headTeacherAccess: RequestHandler = (req, res, next) => {
 router.get('/', headTeacherAccess, OfficialLettersController.getLetters);
 router.get('/:id/print', headTeacherAccess, OfficialLettersController.getLetterPrintData);
 router.post('/', authorizePermission('letters:manage'), OfficialLettersController.createLetter);
+router.put('/:id', authorizePermission('letters:manage'), OfficialLettersController.updateLetter);
 router.delete('/:id', authorizePermission('letters:manage'), OfficialLettersController.deleteLetter);
 
 export default router;
