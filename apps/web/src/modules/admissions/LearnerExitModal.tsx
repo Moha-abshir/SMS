@@ -21,12 +21,20 @@ interface ExitBalance {
   hasBalance: boolean;
 }
 
+export interface PendingTransferRequestContext {
+  id: string;
+  reason: string;
+  destinationSchool?: string | null;
+  requestedByName?: string;
+}
+
 export const LearnerExitModal: React.FC<{
   mode: 'transfer' | 'expel';
   studentRow: any | null;
+  transferRequest?: PendingTransferRequestContext | null;
   onClose: () => void;
   onCompleted: () => void;
-}> = ({ mode, studentRow, onClose, onCompleted }) => {
+}> = ({ mode, studentRow, transferRequest = null, onClose, onCompleted }) => {
   const isExpel = mode === 'expel';
   const studentId: string | null = studentRow?.student?.id ?? null;
 
@@ -50,7 +58,7 @@ export const LearnerExitModal: React.FC<{
     setLoadingBalance(true);
     setBalanceError('');
     setExitBalance(null);
-    setReason('');
+    setReason(transferRequest?.reason || '');
     setDecision('unset');
     setAmountInput('');
     setPaymentMethod('CASH');
@@ -67,7 +75,7 @@ export const LearnerExitModal: React.FC<{
         setBalanceError(error.response?.data?.message || 'Could not verify fee balance.');
       })
       .finally(() => setLoadingBalance(false));
-  }, [studentId]);
+  }, [studentId, transferRequest?.id, transferRequest?.reason]);
 
   if (!studentRow && !receipt) return null;
 
@@ -96,9 +104,11 @@ export const LearnerExitModal: React.FC<{
     if (!studentId || !canSubmit || !exitBalance) return;
     setSubmitting(true);
     try {
-      const endpoint = isExpel
-        ? `/api/admissions/students/${studentId}/expel`
-        : `/api/admissions/students/${studentId}/transfer`;
+      const endpoint = transferRequest
+        ? `/api/admissions/transfer-requests/${transferRequest.id}/approve`
+        : isExpel
+          ? `/api/admissions/students/${studentId}/expel`
+          : `/api/admissions/students/${studentId}/transfer`;
 
       const payload: Record<string, any> = {
         reason: reason.trim() || (isExpel ? '' : 'Transferred to another school'),
@@ -171,7 +181,13 @@ export const LearnerExitModal: React.FC<{
         if (!submitting) onClose();
       }}
       preventClose={submitting}
-      title={isExpel ? `Expel Student: ${learnerName}` : `Transfer Student: ${learnerName}`}
+      title={
+        transferRequest
+          ? `Approve Transfer: ${learnerName}`
+          : isExpel
+            ? `Expel Student: ${learnerName}`
+            : `Transfer Student: ${learnerName}`
+      }
       maxWidth="max-w-lg"
     >
       <div className="space-y-4 min-w-0 text-xs">
@@ -196,6 +212,12 @@ export const LearnerExitModal: React.FC<{
               </>
             ) : null}{' '}
             to another institution.
+            {transferRequest && (
+              <span className="mt-1 block rounded-lg border border-sky-200 bg-sky-50/70 p-2 text-[11px] text-sky-900 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200">
+                Requested by <strong>{transferRequest.requestedByName || 'Secretary'}</strong>
+                {transferRequest.destinationSchool ? <> · Destination: <strong>{transferRequest.destinationSchool}</strong></> : null}
+              </span>
+            )}
           </p>
         )}
 

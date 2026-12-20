@@ -26,6 +26,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
     pendingAdmissionsCount: number;
     pendingCarryForwardsCount: number;
     pendingGraduationsCount: number;
+    pendingTransfersCount: number;
     schoolName: string;
     academicYear: number;
     currentTermNumber: number;
@@ -41,6 +42,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
     pendingAdmissionsCount: 0,
     pendingCarryForwardsCount: 0,
     pendingGraduationsCount: 0,
+    pendingTransfersCount: 0,
     schoolName: 'Eldoret Muslim Academy',
     academicYear: 2026,
     currentTermNumber: 1,
@@ -189,7 +191,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         </div>
 
         {/* 2b. Pending Head Teacher Actions */}
-        {(data.pendingAdmissionsCount > 0 || data.pendingCarryForwardsCount > 0 || data.pendingGraduationsCount > 0) && (
+        {(data.pendingAdmissionsCount > 0 || data.pendingTransfersCount > 0 || data.pendingCarryForwardsCount > 0 || data.pendingGraduationsCount > 0) && (
           <section
             aria-label="Pending Head Teacher Actions"
             className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 shadow-xs space-y-2"
@@ -208,6 +210,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
                   className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
                 >
                   <span>{data.pendingAdmissionsCount} Admission{data.pendingAdmissionsCount === 1 ? '' : 's'} awaiting approval</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                </button>
+              )}
+              {data.pendingTransfersCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleGo('admissions', '/admissions?tab=transfers')}
+                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                >
+                  <span>{data.pendingTransfersCount} Transfer request{data.pendingTransfersCount === 1 ? '' : 's'} awaiting approval</span>
                   <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 </button>
               )}

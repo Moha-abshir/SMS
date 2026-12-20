@@ -35,7 +35,8 @@ import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
 import { EditLearnerDetailsDialog } from './EditLearnerDetailsDialog';
 import { BulkExcelImportModal, downloadExcelAdmissionTemplate } from './BulkExcelImportModal';
-import { LearnerExitModal } from './LearnerExitModal';
+import { LearnerExitModal, type PendingTransferRequestContext } from './LearnerExitModal';
+import { SecretaryTransferRequestModal } from './SecretaryTransferRequestModal';
 import { ArchivedLearnersPanel } from './ArchivedLearnersPanel';
 
 interface ClassItem {
@@ -81,16 +82,39 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   const pendingList = pendingAdmissions.data ?? [];
 
   const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions' | 'archived'>(
-    isSecretary && searchParams.get('tab') === 'submissions' ? 'submissions'
-      : canReview && searchParams.get('tab') === 'pending' ? 'pending'
-      : searchParams.get('tab') === 'archived' ? 'archived' : 'roster',
+  const resolveTabFromParams = (tabParam: string | null) =>
+    isSecretary && tabParam === 'submissions' ? 'submissions'
+      : canReview && tabParam === 'pending' ? 'pending'
+      : canReview && tabParam === 'transfers' ? 'transfers'
+      : tabParam === 'archived' ? 'archived' : 'roster';
+  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'transfers' | 'submissions' | 'archived'>(
+    () => resolveTabFromParams(searchParams.get('tab')),
   );
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam) {
+      setActiveTab(resolveTabFromParams(tabParam));
+    }
+  }, [searchParams, isSecretary, canReview]);
   const [archivedRevision, setArchivedRevision] = useState(0);
   const submissions = useApiResource<AdmissionSubmission[]>(
     isSecretary && activeTab === 'submissions' ? '/api/admissions/my-submissions' : null,
     Array.isArray,
   );
+  const pendingTransfers = useApiResource<any[]>(
+    canReview ? '/api/admissions/transfer-requests/pending' : null,
+    Array.isArray,
+  );
+  const pendingTransferList = pendingTransfers.data ?? [];
+  const myTransferRequests = useApiResource<any[]>(
+    isSecretary && activeTab === 'submissions' ? '/api/admissions/transfer-requests/my-submissions' : null,
+    Array.isArray,
+  );
+  const [secretaryTransferStudent, setSecretaryTransferStudent] = useState<any | null>(null);
+  const [activeTransferRequest, setActiveTransferRequest] = useState<PendingTransferRequestContext | null>(null);
+  const [rejectTransferTarget, setRejectTransferTarget] = useState<any | null>(null);
+  const [rejectTransferReason, setRejectTransferReason] = useState('');
+  const [rejectingTransfer, setRejectingTransfer] = useState(false);
 
   // Active Roster state: null = show all grade cards; string = specific class ID
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
@@ -419,23 +443,42 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
         </button>
 
         {canReview ? (
-          <button
-            type="button"
-            aria-pressed={activeTab === 'pending'}
-            onClick={() => {
-              pendingAdmissions.refresh();
-              setActiveTab('pending');
-            }}
-            className={tabClass('pending')}
-          >
-            <Clock className="w-4 h-4" />
-            Pending Approvals
-            {pendingList.length > 0 && (
-              <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-black text-sky-700">
-                {pendingList.length}
-              </span>
-            )}
-          </button>
+          <>
+            <button
+              type="button"
+              aria-pressed={activeTab === 'pending'}
+              onClick={() => {
+                pendingAdmissions.refresh();
+                setActiveTab('pending');
+              }}
+              className={tabClass('pending')}
+            >
+              <Clock className="w-4 h-4" />
+              Pending Approvals
+              {pendingList.length > 0 && (
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-black text-sky-700">
+                  {pendingList.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeTab === 'transfers'}
+              onClick={() => {
+                pendingTransfers.refresh();
+                setActiveTab('transfers');
+              }}
+              className={tabClass('transfers')}
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              Pending Transfers
+              {pendingTransferList.length > 0 && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">
+                  {pendingTransferList.length}
+                </span>
+              )}
+            </button>
+          </>
         ) : (
           <button
             type="button"
@@ -461,7 +504,109 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
 
       {activeTab === 'archived' && <ArchivedLearnersPanel revision={archivedRevision} />}
 
+      {canReview && activeTab === 'transfers' && (
+        <section className="workspace-panel space-y-3" aria-busy={pendingTransfers.loading}>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">Pending Student Transfer Requests</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Review transfer requests submitted by the Secretary. Approving opens fee clearance verification.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="workspace-button-secondary"
+              onClick={pendingTransfers.refresh}
+              disabled={pendingTransfers.loading}
+            >
+              Refresh
+            </button>
+          </div>
+          {pendingTransfers.error && <RequestError message={pendingTransfers.error} onRetry={pendingTransfers.refresh} />}
+          {pendingTransfers.loading && <ContentSkeleton layout="cards" rows={2} />}
+          {!pendingTransfers.loading && pendingTransferList.length === 0 && (
+            <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+              No transfer requests are awaiting approval.
+            </p>
+          )}
+          {pendingTransferList.length > 0 && (
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              {pendingTransferList.map((req) => (
+                <li key={req.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-xs">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{req.studentName}</span>
+                      <span className="rounded bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300">
+                        {req.className}
+                      </span>
+                      {Number(req.outstandingBalance) > 0 ? (
+                        <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                          Balance: KES {Number(req.outstandingBalance).toLocaleString()}
+                        </span>
+                      ) : (
+                        <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          Fees cleared
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-700 dark:text-slate-300">
+                      <strong>Reason:</strong> {req.reason}
+                    </p>
+                    {req.destinationSchool && (
+                      <p className="text-slate-500 dark:text-slate-400">
+                        Destination: <strong className="text-slate-700 dark:text-slate-200">{req.destinationSchool}</strong>
+                      </p>
+                    )}
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Requested by {req.requestedByName} · Guardian: {req.guardianName} ({req.guardianPhone})
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const [firstName, ...rest] = String(req.studentName).split(' ');
+                        setActiveTransferRequest({
+                          id: req.id,
+                          reason: req.reason,
+                          destinationSchool: req.destinationSchool,
+                          requestedByName: req.requestedByName,
+                        });
+                        setTransferModalStudent({
+                          student: {
+                            id: req.studentId,
+                            firstName: firstName || req.studentName,
+                            lastName: rest.join(' '),
+                            assessmentNumber: req.assessmentNumber,
+                          },
+                        });
+                      }}
+                      className="workspace-button-primary"
+                    >
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      Approve Transfer
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectTransferTarget(req);
+                        setRejectTransferReason('');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:bg-transparent dark:text-rose-400 dark:hover:bg-rose-950/40"
+                    >
+                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      Decline
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {isSecretary && activeTab === 'submissions' && (
+        <div className="space-y-4">
         <section className="workspace-panel space-y-3" aria-busy={submissions.loading}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">My admission submissions</h2>
@@ -485,6 +630,44 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
             </ul>
           )}
         </section>
+
+        <section className="workspace-panel space-y-3" aria-busy={myTransferRequests.loading}>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">My transfer requests</h2>
+            <button type="button" className="workspace-button-secondary" onClick={myTransferRequests.refresh} disabled={myTransferRequests.loading}>Refresh</button>
+          </div>
+          {myTransferRequests.error && <RequestError message={myTransferRequests.error} onRetry={myTransferRequests.refresh} />}
+          {myTransferRequests.loading && <ContentSkeleton layout="cards" rows={2} />}
+          {myTransferRequests.data?.length === 0 && <p className="text-sm text-slate-500">You have not submitted any transfer requests yet.</p>}
+          {myTransferRequests.data && myTransferRequests.data.length > 0 && (
+            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+              {myTransferRequests.data.map((req) => (
+                <li key={req.id} className="space-y-1 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{req.studentName}</span>
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                      req.status === 'APPROVED'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : req.status === 'REJECTED'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    }`}>
+                      {req.status === 'PENDING' ? 'Awaiting Head Teacher approval' : req.status === 'APPROVED' ? 'Approved' : 'Declined'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {req.className}{req.destinationSchool ? ` · To: ${req.destinationSchool}` : ''}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">{req.reason}</p>
+                  {req.decisionReason && (
+                    <p className="text-xs font-medium text-rose-700 dark:text-rose-300">Decision note: {req.decisionReason}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        </div>
       )}
 
       {/* TAB 1: ACTIVE ROSTER */}
@@ -594,6 +777,16 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
                             >
                               <Pencil className="size-3" aria-hidden="true" /> Edit
                             </button>
+                            {isSecretary && row.student.status === 'ACTIVE' && (
+                              <button
+                                type="button"
+                                onClick={() => setSecretaryTransferStudent(row)}
+                                className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
+                                title="Request student transfer"
+                              >
+                                <ArrowRightLeft className="w-3 h-3 text-sky-600" /> Request Transfer
+                              </button>
+                            )}
                             {canReview && row.student.status === 'ACTIVE' && (
                               <>
                                 <button
@@ -1133,12 +1326,83 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
       <LearnerExitModal
         mode="transfer"
         studentRow={transferModalStudent}
-        onClose={() => setTransferModalStudent(null)}
+        transferRequest={activeTransferRequest}
+        onClose={() => {
+          setTransferModalStudent(null);
+          setActiveTransferRequest(null);
+        }}
         onCompleted={() => {
           setArchivedRevision((rev) => rev + 1);
+          pendingTransfers.refresh();
           fetchData();
         }}
       />
+
+      <SecretaryTransferRequestModal
+        studentRow={secretaryTransferStudent}
+        onClose={() => setSecretaryTransferStudent(null)}
+        onSubmitted={() => {
+          myTransferRequests.refresh();
+        }}
+      />
+
+      {rejectTransferTarget && (
+        <Modal
+          isOpen
+          onClose={() => {
+            if (!rejectingTransfer) setRejectTransferTarget(null);
+          }}
+          preventClose={rejectingTransfer}
+          title={`Decline Transfer: ${rejectTransferTarget.studentName}`}
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-3 text-xs">
+            <p className="text-slate-600 dark:text-slate-300">
+              Provide a reason for declining the transfer request for <strong>{rejectTransferTarget.studentName}</strong>. The Secretary will be notified.
+            </p>
+            <textarea
+              rows={3}
+              value={rejectTransferReason}
+              onChange={(e) => setRejectTransferReason(e.target.value)}
+              placeholder="Enter reason for declining…"
+              disabled={rejectingTransfer}
+              className="workspace-input w-full"
+            />
+            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setRejectTransferTarget(null)}
+                disabled={rejectingTransfer}
+                className="workspace-button-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rejectingTransfer || rejectTransferReason.trim().length < 3}
+                onClick={async () => {
+                  setRejectingTransfer(true);
+                  try {
+                    await apiClient.put(`/api/admissions/transfer-requests/${rejectTransferTarget.id}/reject`, {
+                      reason: rejectTransferReason.trim(),
+                    });
+                    toast.success('Transfer request declined.');
+                    setRejectTransferTarget(null);
+                    pendingTransfers.refresh();
+                  } catch (error: any) {
+                    toast.error(error.response?.data?.message || 'Could not decline transfer request.');
+                  } finally {
+                    setRejectingTransfer(false);
+                  }
+                }}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {rejectingTransfer ? 'Declining…' : 'Confirm Decline'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       </div>
     </PageLoadingWrapper>
   );
