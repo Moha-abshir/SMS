@@ -1,5 +1,6 @@
 import { db } from '../../config/db.js';
 import { isClassIncludedInExam } from '../exams/examScope.js';
+import { lockExamSchedule } from '../exams/examScheduling.js';
 import {
   invigilatorAllocations,
   markingAllocations,
@@ -15,6 +16,8 @@ import {
   and,
   desc,
   inArray,
+  ne,
+  examTimeRange,
   isSelfContainedClass,
 } from '@school/shared';
 
@@ -86,60 +89,97 @@ export class AcademicAllocationsService {
     classId: string;
     teacherId: string;
   }) {
-    // 1. Conflict Check: is teacher already assigned to any class in this session?
-    const existingSessionAlloc = await db
-      .select({
-        id: invigilatorAllocations.id,
-        className: classes.name,
-      })
-      .from(invigilatorAllocations)
-      .innerJoin(classes, eq(invigilatorAllocations.classId, classes.id))
-      .where(
-        and(
-          eq(invigilatorAllocations.examSessionId, data.examSessionId),
-          eq(invigilatorAllocations.teacherId, data.teacherId),
-          isNull(invigilatorAllocations.deletedAt)
-        )
-      );
+    return db.transaction(async (tx) => {
+      const [session] = await tx
+        .select({
+          id: examSessions.id,
+          examId: examSessions.examId,
+          classId: examSessions.classId,
+          sessionDate: examSessions.sessionDate,
+          sessionTime: examSessions.sessionTime,
+        })
+        .from(examSessions)
+        .where(and(eq(examSessions.id, data.examSessionId), isNull(examSessions.deletedAt)));
+      if (!session) throw new Error('Examination paper session not found.');
 
-    if (existingSessionAlloc.length > 0) {
-      throw new Error(
-        `Invigilator Conflict: This teacher is already assigned to supervise ${existingSessionAlloc[0].className} during this time slot!`
-      );
-    }
+      const exam = await lockExamSchedule(tx, session.examId);
+      const [targetClass] = await tx
+        .select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder })
+        .from(classes)
+        .where(and(eq(classes.id, data.classId), isNull(classes.deletedAt)));
+      if (!targetClass) throw new Error('Class not found.');
+      if (!isClassIncludedInExam(targetClass, exam.excludedClassIds)) {
+        throw new Error(`${targetClass.name} is excluded from this examination.`);
+      }
 
-    // 2. Conflict Check: does this class already have an invigilator for this session?
-    const existingClassAlloc = await db
-      .select({
-        id: invigilatorAllocations.id,
-        teacher: users,
-      })
-      .from(invigilatorAllocations)
-      .innerJoin(users, eq(invigilatorAllocations.teacherId, users.id))
-      .where(
-        and(
-          eq(invigilatorAllocations.examSessionId, data.examSessionId),
-          eq(invigilatorAllocations.classId, data.classId),
-          isNull(invigilatorAllocations.deletedAt)
-        )
-      );
+      const targetRange = examTimeRange(session.sessionTime);
 
-    if (existingClassAlloc.length > 0) {
-      throw new Error(
-        `Class Conflict: ${existingClassAlloc[0].teacher.firstName} ${existingClassAlloc[0].teacher.lastName} is already assigned to invigilate this class!`
-      );
-    }
+      // Conflict Check 1: is teacher already assigned to ANY overlapping paper on the same date?
+      const sameDateAllocs = await tx
+        .select({
+          id: invigilatorAllocations.id,
+          examSessionId: invigilatorAllocations.examSessionId,
+          className: classes.name,
+          sessionTime: examSessions.sessionTime,
+        })
+        .from(invigilatorAllocations)
+        .innerJoin(examSessions, eq(invigilatorAllocations.examSessionId, examSessions.id))
+        .innerJoin(examinations, eq(examSessions.examId, examinations.id))
+        .innerJoin(classes, eq(invigilatorAllocations.classId, classes.id))
+        .where(
+          and(
+            eq(invigilatorAllocations.teacherId, data.teacherId),
+            eq(examSessions.sessionDate, session.sessionDate),
+            ne(examinations.status, 'LOCKED'),
+            isNull(invigilatorAllocations.deletedAt),
+            isNull(examSessions.deletedAt),
+            isNull(examinations.deletedAt),
+          ),
+        );
 
-    const [created] = await db
-      .insert(invigilatorAllocations)
-      .values({
-        examSessionId: data.examSessionId,
-        classId: data.classId,
-        teacherId: data.teacherId,
-      })
-      .returning();
+      for (const existing of sameDateAllocs) {
+        const otherRange = examTimeRange(existing.sessionTime);
+        if (targetRange.start < otherRange.end && targetRange.end > otherRange.start) {
+          throw new Error(
+            `Invigilator Conflict: This teacher is already assigned to supervise ${existing.className} (${existing.sessionTime}) on ${session.sessionDate}.`,
+          );
+        }
+      }
 
-    return created;
+      // Conflict Check 2: does this class already have an invigilator for this session?
+      const existingClassAlloc = await tx
+        .select({
+          id: invigilatorAllocations.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(invigilatorAllocations)
+        .innerJoin(users, eq(invigilatorAllocations.teacherId, users.id))
+        .where(
+          and(
+            eq(invigilatorAllocations.examSessionId, data.examSessionId),
+            eq(invigilatorAllocations.classId, data.classId),
+            isNull(invigilatorAllocations.deletedAt),
+          ),
+        );
+
+      if (existingClassAlloc.length > 0) {
+        throw new Error(
+          `Class Conflict: ${existingClassAlloc[0].firstName} ${existingClassAlloc[0].lastName} is already assigned to invigilate this class!`,
+        );
+      }
+
+      const [created] = await tx
+        .insert(invigilatorAllocations)
+        .values({
+          examSessionId: data.examSessionId,
+          classId: data.classId,
+          teacherId: data.teacherId,
+        })
+        .returning();
+
+      return created;
+    });
   }
 
   static async removeInvigilator(id: string) {

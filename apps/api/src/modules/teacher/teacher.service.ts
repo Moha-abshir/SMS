@@ -1,4 +1,5 @@
 import { getExamCandidates } from '../exams/examRoster.js';
+import { isClassIncludedInExam } from '../exams/examScope.js';
 import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { isAssignedTeachingRole } from '@school/shared';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
@@ -62,7 +63,9 @@ export class TeacherService {
       throw new Error('Teacher not found');
     }
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
+    const activeTerm = await AcademicTermsService.getActiveTerm();
+    const activeAcademicYear = activeTerm?.year ?? new Date().getFullYear();
 
     // 2. Check if assigned as Class Teacher for any active class, or standing in for a class teacher on leave
     let [assignedClass] = await db
@@ -160,9 +163,11 @@ export class TeacherService {
       .from(teacherSubjectAllocations)
       .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
       .innerJoin(subjects, eq(teacherSubjectAllocations.subjectId, subjects.id))
+      // Also keep allocations scoped to active academic year
       .where(
         and(
           eq(teacherSubjectAllocations.teacherId, userId),
+          eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
           isNull(teacherSubjectAllocations.deletedAt),
           isNull(classes.deletedAt)
         )
@@ -272,10 +277,21 @@ export class TeacherService {
       }
     }
 
-    // 4. Fetch Active Examinations and construct Mark Entry Queue
+    // 4. Fetch Active Examinations with term year & excluded classes, and construct Mark Entry Queue
     const activeExams = await db
-      .select()
+      .select({
+        id: examinations.id,
+        title: examinations.title,
+        status: examinations.status,
+        termId: examinations.termId,
+        termYear: academicTerms.year,
+        startDate: examinations.startDate,
+        endDate: examinations.endDate,
+        excludedClassIds: examinations.excludedClassIds,
+        createdAt: examinations.createdAt,
+      })
       .from(examinations)
+      .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
       .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
       .orderBy(desc(examinations.createdAt));
 
@@ -338,6 +354,19 @@ export class TeacherService {
           if ((area as any).examId && (area as any).examId !== exam.id) {
             continue;
           }
+          // Skip subject allocations from other academic years
+          if (!(area as any).examId && !String(area.allocationId).startsWith('class-teacher-') && area.academicYear !== exam.termYear) {
+            continue;
+          }
+          // Skip Playgroup and Term 3 excluded national-exam classes
+          if (
+            !isClassIncludedInExam(
+              { id: area.classId, name: area.className, numericOrder: area.numericOrder },
+              exam.excludedClassIds,
+            )
+          ) {
+            continue;
+          }
 
           const key = `${exam.id}-${area.classId}-${area.subjectId}`;
           if (seenTasks.has(key)) {
@@ -377,7 +406,6 @@ export class TeacherService {
       }
     }
 
-    const activeTerm = await AcademicTermsService.getActiveTerm();
 
     return {
       teacher,

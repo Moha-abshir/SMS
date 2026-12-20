@@ -1,5 +1,6 @@
 import { db } from '../../config/db.js';
 import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
+import { isClassIncludedInExam } from '../exams/examScope.js';
 import { feeAccountProjection } from '../finance/feeAccounts.js';
 import {
   students,
@@ -228,7 +229,7 @@ export class DashboardService {
     const [settings] = await db.select().from(systemSettings).limit(1);
     const currentTerm = await AcademicTermsService.getActiveTerm();
 
-    // 1. All examinations
+    // 1. All examinations with term year & excluded classes
     const allExams = await db
       .select({
         id: examinations.id,
@@ -236,9 +237,13 @@ export class DashboardService {
         status: examinations.status,
         startDate: examinations.startDate,
         endDate: examinations.endDate,
+        excludedClassIds: examinations.excludedClassIds,
+        termYear: academicTerms.year,
+        termNumber: academicTerms.termNumber,
         createdAt: examinations.createdAt,
       })
       .from(examinations)
+      .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
       .where(isNull(examinations.deletedAt))
       .orderBy(desc(examinations.createdAt));
 
@@ -248,29 +253,31 @@ export class DashboardService {
     const activeMode: 'EXAMS' | 'CATS' = isExamPeriodActive ? 'EXAMS' : 'CATS';
 
     // 2. Identify target exams for KPIs
-    let targetExamIds: string[] = [];
+    let targetExams: typeof allExams = [];
     let selectedExamTitle = 'All Term Exams';
 
     if (selectedExamId && selectedExamId !== 'all') {
       const match = allExams.find((e) => e.id === selectedExamId);
       if (match) {
-        targetExamIds = [match.id];
+        targetExams = [match];
         selectedExamTitle = match.title;
       }
     }
 
-    if (targetExamIds.length === 0) {
+    if (targetExams.length === 0) {
       if (activeExams.length > 0) {
-        targetExamIds = activeExams.map((e) => e.id);
+        targetExams = activeExams;
       } else if (allExams.length > 0) {
-        targetExamIds = allExams.map((e) => e.id);
+        targetExams = allExams;
       }
     }
+    const targetExamIds = targetExams.map((e) => e.id);
 
-    // 3. Option 3 KPI: Paper Sessions Completion
+    // 3. Option 3 KPI: Paper Sessions Completion (Africa/Nairobi date)
     let totalSessions = 0;
     let completedSessions = 0;
     let completionRate = 0;
+    const todayStr = nairobiToday();
 
     if (targetExamIds.length > 0) {
       const sessions = await db
@@ -282,27 +289,31 @@ export class DashboardService {
         .where(and(inArray(examSessions.examId, targetExamIds), isNull(examSessions.deletedAt)));
 
       totalSessions = sessions.length;
-      const todayStr = new Date().toISOString().split('T')[0];
       completedSessions = sessions.filter((s) => s.sessionDate <= todayStr).length;
       completionRate = totalSessions > 0 ? Math.round((completedSessions / totalSessions) * 100) : 0;
     }
 
-    // 4. Option 3 KPI: Class Marksheet Submissions Progress
+    // 4. Option 3 KPI: Class Marksheet Submissions Progress (scoped to target exams' years & participating classes)
     let submittedCount = 0;
     let verifiedCount = 0;
     let pendingCount = 0;
     let correctionCount = 0;
     let totalSubmissionsCount = 0;
+    const allSubmissions: Array<{ id: string; examId: string; classId: string; subjectId: string; status: string }> = [];
 
     if (targetExamIds.length > 0) {
       const submissions = await db
         .select({
           id: markSubmissions.id,
+          examId: markSubmissions.examId,
+          classId: markSubmissions.classId,
+          subjectId: markSubmissions.subjectId,
           status: markSubmissions.status,
         })
         .from(markSubmissions)
         .where(and(inArray(markSubmissions.examId, targetExamIds), isNull(markSubmissions.deletedAt)));
 
+      allSubmissions.push(...submissions);
       totalSubmissionsCount = submissions.length;
 
       submissions.forEach((s) => {
@@ -319,40 +330,97 @@ export class DashboardService {
       });
     }
 
-    const nonPlaygroupClasses = await db
-      .select({ id: classes.id, name: classes.name })
+    const activeClasses = await db
+      .select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder, levelCategory: classes.levelCategory })
       .from(classes)
-      .where(and(ne(classes.name, 'Playgroup'), isNull(classes.deletedAt)));
+      .where(isNull(classes.deletedAt));
+    const nonPlaygroupClasses = activeClasses.filter((cls) => isClassIncludedInExam(cls));
 
-    const classIds = nonPlaygroupClasses.map((c) => c.id);
+    const targetYears = [...new Set(targetExams.map((e) => e.termYear))];
+    const yearAllocations = targetYears.length && nonPlaygroupClasses.length
+      ? await db
+          .select({
+            academicYear: teacherSubjectAllocations.academicYear,
+            classId: teacherSubjectAllocations.classId,
+          })
+          .from(teacherSubjectAllocations)
+          .where(
+            and(
+              inArray(teacherSubjectAllocations.academicYear, targetYears),
+              inArray(teacherSubjectAllocations.classId, nonPlaygroupClasses.map((c) => c.id)),
+              isNull(teacherSubjectAllocations.deletedAt),
+            ),
+          )
+      : [];
+
+    const allSessionsByExam = targetExamIds.length
+      ? await db
+          .select({
+            examId: examSessions.examId,
+            classId: examSessions.classId,
+            subjectId: examSessions.subjectId,
+          })
+          .from(examSessions)
+          .where(and(inArray(examSessions.examId, targetExamIds), isNull(examSessions.deletedAt)))
+      : [];
+
     let expectedAllocations = 0;
-    if (classIds.length > 0) {
-      const allocs = await db
-        .select({ id: teacherSubjectAllocations.id })
-        .from(teacherSubjectAllocations)
-        .where(and(inArray(teacherSubjectAllocations.classId, classIds), isNull(teacherSubjectAllocations.deletedAt)));
-      expectedAllocations = allocs.length;
+    let totalClassesCount = 0;
+    let activeLocksCount = 0;
+
+    for (const exam of targetExams) {
+      const participating = nonPlaygroupClasses.filter((cls) =>
+        isClassIncludedInExam(cls, exam.excludedClassIds),
+      );
+      const participatingIds = new Set(participating.map((cls) => cls.id));
+      totalClassesCount += participating.length;
+
+      const scheduledForExam = allSessionsByExam.filter(
+        (s) => s.examId === exam.id && s.classId && participatingIds.has(s.classId),
+      );
+      if (scheduledForExam.length > 0) {
+        expectedAllocations += scheduledForExam.length;
+      } else {
+        expectedAllocations += yearAllocations.filter(
+          (alloc) => alloc.academicYear === exam.termYear && participatingIds.has(alloc.classId),
+        ).length;
+      }
+
+      // Compute class readiness from real submissions/concluded exam status instead of unused report_card_locks
+      if (exam.status === 'LOCKED') {
+        activeLocksCount += participating.length;
+      } else {
+        const subMap = new Map(
+          allSubmissions
+            .filter((s) => s.examId === exam.id)
+            .map((s) => [`${s.classId}:${s.subjectId}`, s.status]),
+        );
+        for (const cls of participating) {
+          const classPapers = scheduledForExam.filter((s) => s.classId === cls.id);
+          if (
+            classPapers.length > 0 &&
+            classPapers.every((paper) => ['APPROVED', 'LOCKED'].includes(subMap.get(`${cls.id}:${paper.subjectId}`) || ''))
+          ) {
+            activeLocksCount++;
+          }
+        }
+      }
     }
 
-    // Expected class marksheets: the maximum of recorded exam marksheets or class allocations
-    const baseExpected = Math.max(totalSubmissionsCount, expectedAllocations * (targetExamIds.length || 1));
-    const totalExpected = baseExpected > 0 ? baseExpected : totalSubmissionsCount;
-
+    const totalExpected = Math.max(totalSubmissionsCount, expectedAllocations);
     const marksSubmissionRate = totalExpected > 0 ? Math.min(100, Math.round((submittedCount / totalExpected) * 100)) : 0;
     const dosVerificationRate = submittedCount > 0 ? Math.round((verifiedCount / submittedCount) * 100) : 0;
 
-    // 5. Option 3 KPI: Report Release Readiness (Classes Locked)
-    const [locksCount] = await db.select({ total: count() }).from(reportCardLocks).where(isNull(reportCardLocks.deletedAt));
-    const [lockedCount] = await db.select({ total: count() }).from(reportCardLocks).where(and(eq(reportCardLocks.isLocked, true), isNull(reportCardLocks.deletedAt)));
-    const totalClassesCount = nonPlaygroupClasses.length || 12;
-    const activeLocksCount = lockedCount?.total || 0;
+    if (totalClassesCount === 0) totalClassesCount = nonPlaygroupClasses.length;
     const reportReleaseReadiness = totalClassesCount > 0 ? Math.round((activeLocksCount / totalClassesCount) * 100) : 0;
 
-    // 6. Academic Score Average
-    const scores = await db
-      .select({ marksObtained: examScores.marksObtained })
-      .from(examScores)
-      .where(isNull(examScores.deletedAt));
+    // 6. Academic Score Average scoped strictly to target exams
+    const scores = targetExamIds.length
+      ? await db
+          .select({ marksObtained: examScores.marksObtained })
+          .from(examScores)
+          .where(and(inArray(examScores.examId, targetExamIds), isNull(examScores.deletedAt)))
+      : [];
 
     let totalMarks = 0;
     scores.forEach((s) => {
@@ -435,9 +503,9 @@ export class DashboardService {
       scheduledSessions: totalSessions,
       invigilationsCount: invigilationCount?.total || 0,
       markingCount: markingCount?.total || 0,
-      totalReportLocks: locksCount?.total || 0,
+      totalReportLocks: totalClassesCount,
       activeLocksCount,
-      releasedReportsCount: (locksCount?.total || 0) - activeLocksCount,
+      releasedReportsCount: Math.max(0, totalClassesCount - activeLocksCount),
     };
   }
 }
