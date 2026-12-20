@@ -1,5 +1,6 @@
 import { db } from '../../config/db.js';
 import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
+import { feeAccountProjection } from '../finance/feeAccounts.js';
 import {
   students,
   users,
@@ -7,6 +8,7 @@ import {
   subjects,
   attendanceRecords,
   attendanceRegisters,
+  feeDeferrals,
   feePayments,
   studentBills,
   teacherSubjectAllocations,
@@ -33,26 +35,27 @@ import {
   sql,
 } from '@school/shared';
 
+const nairobiToday = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
+
 export class DashboardService {
   static async getHeadTeacherOverview() {
-    // 1. Total Active Students Count
-    const [studentsResult] = await db
-      .select({ total: count() })
-      .from(students)
-      .where(eq(students.status, 'ACTIVE'));
+    // 1. System settings, active term, and pending governance counts
+    const [[settings], currentTerm, [studentsResult], [staffResult], [pendingAdmissionsResult], [pendingCarryForwardsResult]] = await Promise.all([
+      db.select().from(systemSettings).limit(1),
+      AcademicTermsService.getActiveTerm(),
+      db.select({ total: count() }).from(students).where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt))),
+      db.select({ total: count() }).from(users).where(and(eq(users.isActive, true), isNull(users.deletedAt))),
+      db.select({ total: count() }).from(students).where(and(eq(students.status, 'PENDING'), isNull(students.deletedAt))),
+      db.select({ total: count() }).from(feeDeferrals).where(eq(feeDeferrals.status, 'PENDING')),
+    ]);
 
-    // 2. Total Active Staff Count
-    const [staffResult] = await db
-      .select({ total: count() })
-      .from(users)
-      .where(eq(users.isActive, true));
-
-    // 3. Today's Attendance % calculation
-    const todayStr = new Date().toISOString().split('T')[0];
+    // 2. Today's Attendance % calculation (Africa/Nairobi date)
+    const todayStr = nairobiToday();
     const todayRegisters = await db
       .select()
       .from(attendanceRegisters)
-      .where(eq(attendanceRegisters.date, todayStr));
+      .where(and(eq(attendanceRegisters.date, todayStr), isNull(attendanceRegisters.deletedAt)));
 
     let attendancePercentage = 0;
     let absentCount = 0;
@@ -71,31 +74,60 @@ export class DashboardService {
       }
     }
 
-    // 4. Financial Fee Collections
-    const [paymentsSum] = await db
-      .select({ totalPaid: sql<string>`COALESCE(SUM(amount_paid), 0)` })
-      .from(feePayments)
-      .where(eq(feePayments.isReversed, false));
-
-    const [billsSum] = await db
-      .select({
-        totalBilled: sql<string>`COALESCE(SUM(billed_amount), 0)`,
-        totalBalance: sql<string>`COALESCE(SUM(balance), 0)`,
-      })
-      .from(studentBills);
-
-    const totalPaid = parseFloat(paymentsSum?.totalPaid || '0');
-    const totalBilled = parseFloat(billsSum?.totalBilled || '0');
-    const totalBalance = parseFloat(billsSum?.totalBalance || '0');
-
+    // 3. Financial Fee Collections scoped to active academic year & term
+    const activeYear = currentTerm?.year ?? settings?.currentAcademicYear ?? new Date().getFullYear();
+    const activeTermNumber = currentTerm?.termNumber ?? 1;
+    let totalPaid = 0;
+    let totalBilled = 0;
+    let totalBalance = 0;
     let collectionRate = 0;
-    if (totalBilled > 0) {
-      collectionRate = Math.round((totalPaid / totalBilled) * 1000) / 10;
-    }
 
-    // 5. System settings & current term
-    const [settings] = await db.select().from(systemSettings).limit(1);
-    const currentTerm = await AcademicTermsService.getActiveTerm();
+    try {
+      const { base } = await feeAccountProjection({
+        academicYear: activeYear,
+        termNumber: activeTermNumber,
+      });
+      const [totals] = await db.execute<{
+        totalExpected: string;
+        totalPaid: string;
+        totalApplied: string;
+        totalOutstanding: string;
+      }>(sql`
+        ${base}
+        SELECT
+          coalesce(sum(expected), 0)::text AS "totalExpected",
+          coalesce(sum(paid), 0)::text AS "totalPaid",
+          coalesce(sum(coalesce(nullif("appliedToTerm", ''), '0')::numeric), 0)::text AS "totalApplied",
+          coalesce(sum(outstanding::numeric), 0)::text AS "totalOutstanding"
+        FROM accounts
+      `);
+      totalBilled = parseFloat(totals?.totalExpected || '0');
+      totalPaid = parseFloat(totals?.totalPaid || '0');
+      totalBalance = parseFloat(totals?.totalOutstanding || '0');
+      const totalApplied = parseFloat(totals?.totalApplied || '0');
+      if (totalBilled > 0) {
+        collectionRate = Math.min(100, Math.round((totalApplied / totalBilled) * 1000) / 10);
+      }
+    } catch {
+      const [paymentsSum] = await db
+        .select({ totalPaid: sql<string>`COALESCE(SUM(amount_paid), 0)` })
+        .from(feePayments)
+        .where(and(eq(feePayments.isReversed, false), eq(feePayments.academicYear, activeYear), eq(feePayments.termNumber, activeTermNumber), isNull(feePayments.deletedAt)));
+      const [billsSum] = await db
+        .select({
+          totalBilled: sql<string>`COALESCE(SUM(net_amount), 0)`,
+          totalBalance: sql<string>`COALESCE(SUM(balance), 0)`,
+        })
+        .from(studentBills)
+        .innerJoin(academicTerms, eq(studentBills.termId, academicTerms.id))
+        .where(and(eq(academicTerms.year, activeYear), eq(academicTerms.termNumber, activeTermNumber), isNull(studentBills.deletedAt)));
+      totalPaid = parseFloat(paymentsSum?.totalPaid || '0');
+      totalBilled = parseFloat(billsSum?.totalBilled || '0');
+      totalBalance = parseFloat(billsSum?.totalBalance || '0');
+      if (totalBilled > 0) {
+        collectionRate = Math.min(100, Math.round((totalPaid / totalBilled) * 1000) / 10);
+      }
+    }
 
     return {
       totalLearners: studentsResult?.total || 0,
@@ -106,14 +138,16 @@ export class DashboardService {
       totalFeeBilled: totalBilled,
       totalOutstandingBalance: totalBalance,
       feeCollectionRate: collectionRate,
+      pendingAdmissionsCount: Number(pendingAdmissionsResult?.total || 0),
+      pendingCarryForwardsCount: Number(pendingCarryForwardsResult?.total || 0),
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
-      academicYear: settings?.currentAcademicYear || new Date().getFullYear(),
-      currentTermNumber: currentTerm?.termNumber || 1,
+      academicYear: activeYear,
+      currentTermNumber: activeTermNumber,
     };
   }
 
   static async getDeputyOverview() {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = nairobiToday();
 
     const [classList] = await db.select({ total: count() }).from(classes).where(isNull(classes.deletedAt));
     const [allocationsCount] = await db.select({ total: count() }).from(teacherSubjectAllocations).where(isNull(teacherSubjectAllocations.deletedAt));
