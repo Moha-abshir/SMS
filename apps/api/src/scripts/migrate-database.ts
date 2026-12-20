@@ -135,6 +135,28 @@ const migrations = [
     version: '011-notification-action-labels',
     run: initializeNotificationSchema,
   },
+  {
+    version: '012-user-delegated-permissions',
+    run: async () => {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS user_delegated_permissions (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          permission_code varchar(100) NOT NULL,
+          granted_by_id uuid NOT NULL REFERENCES users(id),
+          created_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS user_delegated_permissions_user_code_uq
+          ON user_delegated_permissions(user_id, permission_code)
+      `);
+      await db.execute(sql`
+        CREATE INDEX IF NOT EXISTS user_delegated_permissions_user_id_idx
+          ON user_delegated_permissions(user_id)
+      `);
+    },
+  },
 ];
 
 async function migrate() {
