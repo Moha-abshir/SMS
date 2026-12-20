@@ -90,7 +90,7 @@ const createInitialForm = (): FormState => ({
   notes: '',
 });
 
-export const VisitorLogbookView: React.FC = () => {
+export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly = false }) => {
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -213,12 +213,18 @@ export const VisitorLogbookView: React.FC = () => {
         <WorkspaceHeader
           icon={BookUser}
           title="Visitor Logbook"
-          description="Record special school visitors, their contact details, purpose of visit, and sign-in/out times."
+          description={
+            readOnly
+              ? 'View school visitors, contact details, purpose of visit, and sign-in/out times (read-only).'
+              : 'Record special school visitors, their contact details, purpose of visit, and sign-in/out times.'
+          }
         />
-        <button type="button" onClick={openCreateModal} className="workspace-button-primary shrink-0">
-          <Plus className="size-4" aria-hidden="true" />
-          Log Visitor
-        </button>
+        {!readOnly && (
+          <button type="button" onClick={openCreateModal} className="workspace-button-primary shrink-0">
+            <Plus className="size-4" aria-hidden="true" />
+            Log Visitor
+          </button>
+        )}
       </div>
 
       {/* KPI Strip */}
@@ -320,7 +326,13 @@ export const VisitorLogbookView: React.FC = () => {
         )}
         {!resource.loading && !resource.error && items.length === 0 && (
           <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-            No visitor records found. Click <strong>Log Visitor</strong> to record a school visitor.
+            {readOnly ? (
+              'No visitor records found for the selected filters.'
+            ) : (
+              <>
+                No visitor records found. Click <strong>Log Visitor</strong> to record a school visitor.
+              </>
+            )}
           </div>
         )}
         {items.length > 0 && (
@@ -333,7 +345,7 @@ export const VisitorLogbookView: React.FC = () => {
                   <th className="px-3.5 py-2.5">Phone</th>
                   <th className="px-3.5 py-2.5">Purpose &amp; Host</th>
                   <th className="px-3.5 py-2.5">Status</th>
-                  <th className="px-3.5 py-2.5 text-right">Actions</th>
+                  {!readOnly && <th className="px-3.5 py-2.5 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -396,6 +408,7 @@ export const VisitorLogbookView: React.FC = () => {
                           {signedOut ? 'Signed Out' : 'Signed In'}
                         </span>
                       </td>
+                      {!readOnly && (
                       <td className="whitespace-nowrap px-3.5 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           {!signedOut && (
@@ -430,6 +443,7 @@ export const VisitorLogbookView: React.FC = () => {
                           </button>
                         </div>
                       </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -440,6 +454,7 @@ export const VisitorLogbookView: React.FC = () => {
       </section>
 
       {/* Add / Edit Visitor Modal */}
+      {!readOnly && (
       <Modal
         isOpen={modalOpen}
         onClose={() => {
@@ -577,6 +592,7 @@ export const VisitorLogbookView: React.FC = () => {
           </div>
         </form>
       </Modal>
+      )}
     </div>
   );
 };

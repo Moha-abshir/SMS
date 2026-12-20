@@ -217,8 +217,8 @@ const AppContent: React.FC = () => {
           <Route
             path="/visitors"
             element={
-              <RoleGuard allowedRoles={['SECRETARY']} user={currentUser}>
-                <VisitorLogbookView />
+              <RoleGuard allowedRoles={['SECRETARY', 'HEAD_TEACHER']} user={currentUser}>
+                <VisitorLogbookView readOnly={!isSecretary} />
               </RoleGuard>
             }
           />
