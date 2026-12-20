@@ -4,6 +4,7 @@ import { getPublicSettings } from '../lib/publicSettings';
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
+  BookOpen,
   ChevronDown,
   ChevronRight,
   LogOut,
@@ -759,6 +760,19 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
                 My Account
               </span>
             </span>
+          </Link>
+          <Link
+            to="/guide"
+            onClick={() => setMobileOpen(false)}
+            aria-current={location.pathname === '/guide' ? 'page' : undefined}
+            className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 ${
+              location.pathname === '/guide'
+                ? 'bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#0d1c38] dark:hover:text-slate-100'
+            }`}
+          >
+            <BookOpen aria-hidden="true" className="h-4 w-4 shrink-0" />
+            User Guide
           </Link>
           <button
             type="button"

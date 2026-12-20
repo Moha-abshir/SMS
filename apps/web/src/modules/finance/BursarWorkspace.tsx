@@ -17,6 +17,7 @@ import { OutstandingFeesPanel } from "./OutstandingFeesPanel";
 import { Entries } from "./FinanceEntriesPanel";
 import { Reports } from "./FinancialReportsPanel";
 import { Audit } from "./FinanceAuditPanel";
+import { RoleGuideBanner } from "../guide/RoleGuideBanner";
 import {
   input,
   button,
@@ -149,6 +150,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
               </span>
             </div>
           </header>
+          <RoleGuideBanner roleName="BURSAR" />
           <FinanceQuickActions />
         </>
       ) : (

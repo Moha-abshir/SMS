@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../lib/apiClient';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import { RoleGuideBanner } from '../guide/RoleGuideBanner';
 
 interface OverviewViewProps {
   onNavigate?: (viewId: string) => void;
@@ -116,6 +117,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             </div>
           </div>
         </div>
+
+        <RoleGuideBanner roleName="HEAD_TEACHER" />
 
         {/* 2. Sleek Executive Ticker Ribbon (Max Height: ~44px) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 px-3 py-2 text-xs shadow-xs">

@@ -8,6 +8,7 @@ import {
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import { RoleGuideBanner } from '../guide/RoleGuideBanner';
 
 export const TeacherDashboardView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -114,6 +115,8 @@ export const TeacherDashboardView: React.FC = () => {
             <span>Today: {todayDateFormatted}</span>
           </div>
         </div>
+
+        <RoleGuideBanner roleName="TEACHER" />
 
         {/* Pending Mark Correction Alert Banner (Compact) */}
         {alerts.pendingCorrections > 0 && (

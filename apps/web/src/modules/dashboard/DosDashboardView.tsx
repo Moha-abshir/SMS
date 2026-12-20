@@ -8,6 +8,7 @@ import {
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import { RoleGuideBanner } from '../guide/RoleGuideBanner';
 
 interface DosDashboardViewProps {
   onNavigate?: (viewId: string) => void;
@@ -193,6 +194,8 @@ export const DosDashboardView: React.FC<DosDashboardViewProps> = ({ onNavigate }
             </div>
           </div>
         </div>
+
+        <RoleGuideBanner roleName="DOS" />
 
         {/* 2. Sleek 5-Slot Analytical Ribbon (Max Height: ~44px) */}
         {data.activeMode === 'EXAMS' ? (

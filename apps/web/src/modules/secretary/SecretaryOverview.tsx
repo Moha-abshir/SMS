@@ -4,6 +4,7 @@ import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
 import type { AdmissionSubmission } from '../admissions/StudentAdmissionView';
+import { RoleGuideBanner } from '../guide/RoleGuideBanner';
 
 const officeLinks = [
   { path: '/admissions', label: 'Admissions & Learners', description: 'Find learners and submit applications', icon: Users },
@@ -43,6 +44,8 @@ export function SecretaryOverview() {
           <span>{today}</span>
         </div>
       </header>
+
+      <RoleGuideBanner roleName="SECRETARY" />
 
       <div aria-busy={submissions.loading}>
         {submissions.loading && <ContentSkeleton layout="cards" rows={1} />}
