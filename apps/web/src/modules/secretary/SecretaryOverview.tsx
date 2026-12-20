@@ -2,7 +2,6 @@ import { ArrowRight, BookUser, CalendarCheck, CalendarDays, CheckCircle2, Clipbo
 import { Link } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
-import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { useApiResource } from '../../hooks/useApiResource';
 import type { AdmissionSubmission } from '../admissions/StudentAdmissionView';
 
@@ -107,19 +106,6 @@ export function SecretaryOverview() {
           )}
         </section>
       )}
-    </div>
-  );
-}
-
-export function StaffAttendancePlaceholder() {
-  return (
-    <div className="workspace-page">
-      <WorkspaceHeader icon={CalendarCheck} title="Staff Attendance" />
-      <section className="workspace-panel space-y-2">
-        <h2 className="text-sm font-semibold">Future development</h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">Staff attendance reporting will be added in a future update.</p>
-        <Link to="/overview" className="workspace-button-secondary">Back to overview</Link>
-      </section>
     </div>
   );
 }
