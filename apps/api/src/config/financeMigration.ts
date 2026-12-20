@@ -14,12 +14,6 @@ export async function initializeFinanceSchema() {
   await db.execute(
     sql`CREATE TABLE IF NOT EXISTS payment_request_keys (request_key uuid PRIMARY KEY, payment_id uuid NOT NULL REFERENCES fee_payments(id), actor_id uuid NOT NULL REFERENCES users(id), fingerprint varchar(64) NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`,
   );
-  await db.execute(
-    sql`CREATE TABLE IF NOT EXISTS payment_reversals (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), original_payment_id uuid NOT NULL REFERENCES fee_payments(id), reason text NOT NULL, reversed_by_id uuid NOT NULL REFERENCES users(id), approved_by_id uuid REFERENCES users(id), created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`,
-  );
-  await db.execute(
-    sql`ALTER TABLE payment_reversals ADD COLUMN IF NOT EXISTS rejected_by_id uuid REFERENCES users(id), ADD COLUMN IF NOT EXISTS decision_reason text, ADD COLUMN IF NOT EXISTS decided_at timestamptz`,
-  );
   await db.execute(sql`ALTER TABLE fee_payments ALTER COLUMN paid_by TYPE varchar(200)`);
   // Parent payments and allocation rows are additive; historical receipts are never rewritten.
   await db.execute(sql`CREATE TABLE IF NOT EXISTS parent_fee_payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),parent_id uuid NOT NULL REFERENCES guardians(id),term_id uuid NOT NULL REFERENCES academic_terms(id),amount numeric(10,2) NOT NULL,payment_method payment_method NOT NULL,mpesa_ref_code varchar(50),actor_id uuid NOT NULL REFERENCES users(id),fingerprint varchar(64) NOT NULL,payment_date timestamptz NOT NULL,notes text,created_at timestamptz NOT NULL DEFAULT now())`);

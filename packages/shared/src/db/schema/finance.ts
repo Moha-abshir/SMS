@@ -205,21 +205,6 @@ export const paymentRequestKeys = pgTable('payment_request_keys', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
 });
 
-export const paymentReversals = pgTable('payment_reversals', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  originalPaymentId: uuid('original_payment_id').notNull().references(() => feePayments.id),
-  reason: text('reason').notNull(),
-  reversedById: uuid('reversed_by_id').notNull().references(() => users.id),
-  approvedById: uuid('approved_by_id').references(() => users.id),
-  rejectedById: uuid('rejected_by_id').references(() => users.id),
-  decisionReason: text('decision_reason'),
-  decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'date' }),
-  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
-}, (table) => [
-  index('payment_reversals_payment_id_idx').on(table.originalPaymentId),
-]);
-
 export const expenses = pgTable('expenses', {
   id: uuid('id').defaultRandom().primaryKey(),
   voucherNumber: varchar('voucher_number', { length: 50 }).notNull().unique(),

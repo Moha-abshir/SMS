@@ -506,7 +506,7 @@ export class BursarService {
       methods,
       outstanding,
       basis:
-        "Recorded receipts less voided/reversed transactions; not a bank reconciliation. Outstanding balances include earlier posted arrears and advances through the selected academic period. Unbilled fee previews are excluded; this is not an as-of-date cash balance.",
+        "Recorded receipts; not a bank reconciliation. Outstanding balances include earlier posted arrears and advances through the selected academic period. Unbilled fee previews are excluded; this is not an as-of-date cash balance.",
     };
   }
   static async reportTransactions(kind: "collections" | "expenses", f: Period) {

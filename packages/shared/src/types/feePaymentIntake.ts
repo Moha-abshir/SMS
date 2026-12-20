@@ -63,5 +63,4 @@ export interface FeeIntakeEntry {
   decisionReason: string | null;
   receiptId: string | null;
   receiptNumber: string | null;
-  receiptReversed: boolean | null;
 }

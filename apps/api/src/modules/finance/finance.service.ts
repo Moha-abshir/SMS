@@ -7,7 +7,6 @@ import {
   feePayments,
   paymentRequestKeys,
   studentBills,
-  paymentReversals,
   students,
   classes,
   users,
@@ -317,7 +316,6 @@ export class FinanceService {
         academicYear: feePayments.academicYear,
         termNumber: feePayments.termNumber,
         notes: feePayments.notes,
-        isReversed: feePayments.isReversed,
         paymentDate: feePayments.paymentDate,
         createdAt: feePayments.createdAt,
         studentId: students.id,
@@ -526,11 +524,6 @@ export class FinanceService {
     const opening=minor(account.openingBalance);
     const allocationRows=payments.length?await db.execute(sql`SELECT a.payment_id AS "paymentId",a.amount::text,t.year,t.term_number AS "termNumber" FROM fee_payment_allocations a JOIN student_bills b ON b.id=a.bill_id JOIN academic_terms t ON t.id=b.term_id WHERE a.payment_id IN (${sql.join(payments.map(p=>sql`${p.id}::uuid`),sql`,`)}) ORDER BY t.year,t.term_number`):[];
     const allocationMap=new Map<string,any[]>();for(const row of allocationRows){const list=allocationMap.get(String(row.paymentId))||[];list.push(row);allocationMap.set(String(row.paymentId),list);}
-    const reversalEvents = payments.length ? await db.select().from(paymentReversals).where(and(
-      inArray(paymentReversals.originalPaymentId,payments.map(p=>p.id)),
-      sql`${paymentReversals.approvedById} IS NOT NULL`,
-    )) : [];
-    const paymentById = new Map(payments.map(p=>[p.id,p]));
     const statementTerm = filters.termNumber;
     const sourceInPeriod = statementTerm
       ? sql`t.year=${effectiveYear} AND t.term_number=${statementTerm}`
@@ -587,7 +580,6 @@ export class FinanceService {
       ...(account.feeFromStructure ? [{id:'automatic-term-fee',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:`Term ${term!.termNumber} ${term!.year} fees`,debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
       ...bills.map(b=>({id:`bill:${b.id}`,date:b.createdAt,description:b.title,debit:cents(b.netAmount,true),credit:0,order:0})),
       ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:1})),
-      ...reversalEvents.map(r=>({id:`reversal:${r.id}`,date:r.decidedAt || r.updatedAt,description:`Reversal · ${paymentById.get(r.originalPaymentId)!.receiptNumber} · ${r.reason}`,debit:cents(paymentById.get(r.originalPaymentId)!.amountPaid),credit:0,order:2})),
       ...carryEvents,
     ].sort((a,b)=>a.order===-2?-1:b.order===-2?1:a.date.getTime()-b.date.getTime() || a.order-b.order || a.id.localeCompare(b.id));
     let running = 0;

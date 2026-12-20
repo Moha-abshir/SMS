@@ -144,7 +144,6 @@ export class FeePaymentIntakeService {
       paymentMethod: intakes.paymentMethod, paymentDate: intakes.paymentDate, reference: intakes.reference, proofDetails: intakes.proofDetails,
       status: intakes.status, submittedByName: sql<string>`concat_ws(' ',${users.firstName},${users.lastName})`, createdAt: intakes.createdAt,
       decidedAt: intakes.decidedAt, decisionReason: intakes.decisionReason, receiptId: intakes.receiptId, receiptNumber: feePayments.receiptNumber,
-      receiptReversed: sql<boolean | null>`CASE WHEN ${feePayments.id} IS NOT NULL THEN ${feePayments.isReversed} OR ${feePayments.deletedAt} IS NOT NULL END`,
     }).from(intakes).innerJoin(students, eq(students.id, intakes.studentId)).innerJoin(users, eq(users.id, intakes.submittedBy))
       .innerJoin(academicTerms, eq(academicTerms.id, intakes.termId)).leftJoin(feePayments, eq(feePayments.id, intakes.receiptId))
       .where(and(owner ? eq(intakes.submittedBy, owner) : undefined, status ? eq(intakes.status, status) : undefined))

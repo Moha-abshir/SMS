@@ -4,7 +4,7 @@ import type { z } from "zod";
 import type { auditFilters } from "./bursar.rules.js";
 
 const area = sql`CASE
-  WHEN a.entity_name IN ('fee_payments', 'parent_fee_payments', 'payment_reversals') THEN 'payments'
+  WHEN a.entity_name IN ('fee_payments', 'parent_fee_payments') THEN 'payments'
   WHEN a.entity_name IN ('student_bills', 'fee_structures', 'fee_deferrals') THEN 'fees'
   WHEN a.entity_name IN ('expenses', 'expense_categories') THEN 'expenses'
   WHEN a.entity_name = 'other_income' THEN 'income'
@@ -45,10 +45,6 @@ const voidedIncomeLabel = "Voided non-fee income";
 const actionLabels: Record<string, string> = {
   PAYMENT_RECORDED: "Recorded a fee payment",
   PARENT_PAYMENT_RECORDED: "Recorded a parent payment",
-  PAYMENT_REVERSED: "Reversed a fee payment",
-  PAYMENT_REVERSAL_REQUESTED: "Requested a payment reversal",
-  PAYMENT_REVERSAL_APPROVED: "Approved a payment reversal",
-  PAYMENT_REVERSAL_REJECTED: "Rejected a payment reversal",
   TERM_FEE_APPLIED: "Applied term fees",
   CURRENT_TERM_FEE_CHANGED: "Updated a learner’s term fees",
   FEE_STRUCTURE_SAVED: "Saved a fee rate",
@@ -67,7 +63,6 @@ const actionLabels: Record<string, string> = {
 const entityLabels: Record<string, string> = {
   fee_payments: "Fee payment",
   parent_fee_payments: "Parent payment",
-  payment_reversals: "Payment reversal",
   student_bills: "Learner bill",
   fee_structures: "Fee structure",
   fee_deferrals: "Fee carry-forward",
@@ -363,7 +358,7 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
   const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
   const eventDate = sql`(a.created_at AT TIME ZONE 'Africa/Nairobi')::date`;
   const where = sql`WHERE a.deleted_at IS NULL AND (
-      a.entity_name IN ('fee_payments','student_bills','payment_reversals','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals')
+      a.entity_name IN ('fee_payments','student_bills','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals')
       OR (a.entity_name = 'academic_terms' AND a.action = 'ACADEMIC_TERM_CHANGED')
       OR (a.entity_name = 'system_settings' AND a.action = 'FINANCE_YEAR_CHANGED')
     )
@@ -404,8 +399,7 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
       coalesce(p.academic_year, t.year) AS year, coalesce(p.term_number, t.term_number) AS term,
       c.name AS "className", ec.name AS category, pp.payment_method AS "groupedMethod"
     FROM page a
-    LEFT JOIN payment_reversals rev ON a.entity_name = 'payment_reversals' AND rev.id = a.entity_id
-    LEFT JOIN fee_payments p ON p.id = CASE WHEN a.entity_name = 'fee_payments' THEN a.entity_id ELSE rev.original_payment_id END
+    LEFT JOIN fee_payments p ON a.entity_name = 'fee_payments' AND p.id = a.entity_id
     LEFT JOIN parent_fee_payments pp ON a.entity_name = 'parent_fee_payments' AND pp.id = a.entity_id
     LEFT JOIN student_bills b ON a.entity_name = 'student_bills' AND b.id = a.entity_id
     LEFT JOIN fee_deferrals d ON a.entity_name = 'fee_deferrals' AND d.id = a.entity_id
