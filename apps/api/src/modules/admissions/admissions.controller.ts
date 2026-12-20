@@ -157,15 +157,51 @@ export class AdmissionsController {
     }
   }
 
+  static async getLearnerExitBalance(req: Request, res: Response) {
+    try {
+      const data = await AdmissionsService.getLearnerExitBalance(z.uuid().parse(req.params.id));
+      return res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Could not load learner fee balance.') });
+    }
+  }
+
+  static async getArchivedStudents(_req: Request, res: Response) {
+    try {
+      const data = await AdmissionsService.getArchivedStudents();
+      return res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch archived learners') });
+    }
+  }
+
   static async expelStudent(req: Request, res: Response) {
     try {
-      const { id } = req.params;
-      const { reason } = req.body;
-      if (!reason) {
+      const id = z.uuid().parse(req.params.id);
+      const { reason, allowWithBalance, settlement } = req.body || {};
+      if (!reason || !String(reason).trim()) {
         return res.status(400).json({ success: false, message: 'Expulsion reason is required' });
       }
-      const updated = await AdmissionsService.expelStudent(id, reason, req.user!.id);
-      return res.status(200).json({ success: true, data: updated, message: 'Student expelled successfully' });
+      const result = await AdmissionsService.expelStudent(id, String(reason).trim(), req.user!.id, {
+        allowWithBalance: Boolean(allowWithBalance),
+        settlement: settlement?.settleBalance
+          ? {
+              settleBalance: true,
+              amountPaid: settlement.amountPaid,
+              paymentMethod: settlement.paymentMethod,
+              mpesaRefCode: settlement.mpesaRefCode,
+              notes: settlement.notes,
+              requestKey: settlement.requestKey,
+            }
+          : undefined,
+      });
+      return res.status(200).json({
+        success: true,
+        data: result,
+        message: result.paymentId
+          ? `Fee balance settled (Receipt ${result.receiptNumber}) and student expelled.`
+          : 'Student expelled successfully',
+      });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to expel student') });
     }
@@ -173,10 +209,33 @@ export class AdmissionsController {
 
   static async transferStudent(req: Request, res: Response) {
     try {
-      const { id } = req.params;
-      const { reason } = req.body;
-      const updated = await AdmissionsService.transferStudent(id, reason || 'Transferred to another institution', req.user!.id);
-      return res.status(200).json({ success: true, data: updated, message: 'Student transfer approved and finalized' });
+      const id = z.uuid().parse(req.params.id);
+      const { reason, allowWithBalance, settlement } = req.body || {};
+      const result = await AdmissionsService.transferStudent(
+        id,
+        String(reason || 'Transferred to another institution').trim(),
+        req.user!.id,
+        {
+          allowWithBalance: Boolean(allowWithBalance),
+          settlement: settlement?.settleBalance
+            ? {
+                settleBalance: true,
+                amountPaid: settlement.amountPaid,
+                paymentMethod: settlement.paymentMethod,
+                mpesaRefCode: settlement.mpesaRefCode,
+                notes: settlement.notes,
+                requestKey: settlement.requestKey,
+              }
+            : undefined,
+        },
+      );
+      return res.status(200).json({
+        success: true,
+        data: result,
+        message: result.paymentId
+          ? `Fee balance settled (Receipt ${result.receiptNumber}) and student transferred.`
+          : 'Student transfer approved and finalized',
+      });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to process student transfer') });
     }

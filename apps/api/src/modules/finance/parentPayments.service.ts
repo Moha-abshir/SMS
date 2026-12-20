@@ -160,7 +160,12 @@ export class ParentPaymentsService {
       }));
     return { ...group, receipts, alreadyRecorded, carryForwardOptions };
   }
-  static async record(raw: unknown, actorId: string, intakeTransaction?: FinanceTransaction) {
+  static async record(
+    raw: unknown,
+    actorId: string,
+    intakeTransaction?: FinanceTransaction,
+    options?: { allowNonActive?: boolean },
+  ) {
     const input = parentPaymentInput.parse(raw);
     const entries = input.entries
       .map((e) => ({ ...e, minor: cents(e.amountPaid) }))
@@ -259,7 +264,7 @@ export class ParentPaymentsService {
           ids.map((id) => sql`${id}::uuid`),
           sql`,`,
         )}) AND s.primary_guardian_id=${input.parentId}::uuid
-        ${intakeTransaction ? sql`AND s.status='ACTIVE' AND s.deleted_at IS NULL` : sql``} FOR SHARE OF s,c`,
+        ${intakeTransaction && !options?.allowNonActive ? sql`AND s.status='ACTIVE' AND s.deleted_at IS NULL` : sql``} FOR SHARE OF s,c`,
       );
       if (children.length !== entries.length)
         throw new FinanceValidationError(
@@ -425,4 +430,54 @@ export class ParentPaymentsService {
     };
     return intakeTransaction ? postPayment(intakeTransaction) : db.transaction(postPayment);
   }
+}
+
+export interface ExitSettlementInput {
+  studentId: string;
+  guardianId: string;
+  amountPaid: string | number;
+  paymentMethod: 'CASH' | 'MANUAL_MPESA';
+  mpesaRefCode?: string;
+  notes?: string;
+  requestKey?: string;
+}
+
+/**
+ * Records an exact-balance single-learner payment inside an existing transaction
+ * by reusing ParentPaymentsService.record so receipts, allocations, and audit logs
+ * stay identical to regular Bursar payments.
+ */
+export async function recordSingleLearnerSettlementInTx(
+  tx: FinanceTransaction,
+  input: ExitSettlementInput,
+  actorId: string,
+  options?: { allowNonActive?: boolean },
+) {
+  const term = await currentFinanceTerm(tx, true);
+  const posted = await ParentPaymentsService.record(
+    {
+      requestKey: input.requestKey || randomUUID(),
+      parentId: input.guardianId,
+      currentTermId: term.id,
+      paymentMethod: input.paymentMethod,
+      mpesaRefCode: input.paymentMethod === 'MANUAL_MPESA' ? input.mpesaRefCode?.trim() : undefined,
+      paymentDate: new Date().toISOString(),
+      notes: input.notes?.trim() || 'Exact fee balance settlement',
+      entries: [
+        {
+          studentId: input.studentId,
+          amountPaid: input.amountPaid,
+        },
+      ],
+    },
+    actorId,
+    tx,
+    options,
+  );
+  const receipt = posted.receipts[0] as { id: string; receiptNumber: string; amountPaid: string };
+  return {
+    paymentId: String(receipt.id),
+    receiptNumber: String(receipt.receiptNumber),
+    amountPaid: String(receipt.amountPaid),
+  };
 }

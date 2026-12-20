@@ -46,6 +46,8 @@ router.get('/my-submissions', (req, res, next) => {
   res.status(403).json({ success: false, message: 'This list is available to the Secretary.' });
 }, AdmissionsController.getMySubmissions);
 router.get('/students', officeAccess(readAccess), AdmissionsController.getStudents);
+router.get('/archived-students', editLearnerAccess, AdmissionsController.getArchivedStudents);
+router.get('/students/:id/exit-balance', reviewAccess, AdmissionsController.getLearnerExitBalance);
 router.get('/students/:id/details', editLearnerAccess, AdmissionsController.getLearnerDetails);
 router.patch('/students/:id/details', editLearnerAccess, AdmissionsController.updateLearnerDetails);
 router.post('/bulk-import/parse', officeAccess(createAccess), excelUploadMiddleware, AdmissionsController.parseBulkImportExcel);
