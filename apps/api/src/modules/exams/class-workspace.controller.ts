@@ -3,6 +3,29 @@ import { Request, Response } from 'express';
 import { ClassWorkspaceService } from './class-workspace.service.js';
 
 export class ClassWorkspaceController {
+  static async getSummativeReports(req: Request, res: Response) {
+    try {
+      const { classId } = req.params;
+      if (!classId) {
+        return res.status(400).json({ success: false, message: 'Class ID is required.' });
+      }
+      const termId = typeof req.query.termId === 'string' && req.query.termId.trim() ? req.query.termId.trim() : undefined;
+      const rawExamIds = typeof req.query.examIds === 'string' ? req.query.examIds : '';
+      const examIds = rawExamIds
+        ? rawExamIds.split(',').map((id) => id.trim()).filter(Boolean)
+        : undefined;
+
+      const data = await ClassWorkspaceService.getSummativeReports(classId, req.user, { termId, examIds });
+      return res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      const statusCode = error.statusCode || 500;
+      return res.status(statusCode).json({
+        success: false,
+        message: publicErrorMessage(error, 'Failed to load student summative reports'),
+      });
+    }
+  }
+
   static async getClassWorkspace(req: Request, res: Response) {
     try {
       const { classId } = req.params;

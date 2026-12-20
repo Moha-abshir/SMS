@@ -1,10 +1,13 @@
 import { getExamRoster } from './examRoster.js';
 import { isClassIncludedInExam } from './examScope.js';
+import { formatSummativeCell, selectSummativeExams, type SummativeAssessmentCell } from './summativeReports.js';
 import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { publishedExam } from './examAccess.js';
 import { db } from '../../config/db.js';
 import {
   classes,
+  students,
+  systemSettings,
   examinations,
   academicTerms,
   examScores,
@@ -1336,6 +1339,249 @@ export class ClassWorkspaceService {
         targetMeanPercentage: targetPct,
         targetMeanPoints: body.targetMeanPoints || null,
       },
+    };
+  }
+
+  /**
+   * Returns per-learner summative report sheets (up to 3 assessments side by side)
+   * matching the school's physical term summative report booklet.
+   */
+  static async getSummativeReports(
+    classId: string,
+    user?: AuthenticatedUser,
+    query: { termId?: string; examIds?: string[] } = {},
+  ) {
+    const scope = await this.resolveUserScope(user, classId);
+    if (!scope.isLeadership && !scope.isAssignedClassTeacher) {
+      const err: any = new Error('You do not have permission to view summative reports for this class.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const [classRow] = await db
+      .select({
+        id: classes.id,
+        name: classes.name,
+        levelCategory: classes.levelCategory,
+        numericOrder: classes.numericOrder,
+        classTeacherId: classes.classTeacherId,
+        teacherFirstName: users.firstName,
+        teacherLastName: users.lastName,
+      })
+      .from(classes)
+      .leftJoin(users, eq(classes.classTeacherId, users.id))
+      .where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
+
+    if (!classRow) {
+      const err: any = new Error('Class not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (classRow.name.trim().toLowerCase() === 'playgroup') {
+      const err: any = new Error('Playgroup does not sit examinations or generate summative report sheets.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const isJuniorSecondary = isJuniorGrade(classRow);
+    const classTeacherName = classRow.teacherFirstName
+      ? `${classRow.teacherFirstName} ${classRow.teacherLastName || ''}`.trim()
+      : 'Unassigned';
+
+    const [settingsRow] = await db
+      .select({ schoolName: systemSettings.schoolName })
+      .from(systemSettings)
+      .where(isNull(systemSettings.deletedAt))
+      .limit(1);
+
+    const availableTerms = await db
+      .select({
+        id: academicTerms.id,
+        year: academicTerms.year,
+        termNumber: academicTerms.termNumber,
+        startDate: academicTerms.startDate,
+        endDate: academicTerms.endDate,
+        isCurrent: academicTerms.isCurrent,
+      })
+      .from(academicTerms)
+      .where(isNull(academicTerms.deletedAt))
+      .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber));
+
+    const selectedTerm =
+      (query.termId ? availableTerms.find((t) => t.id === query.termId) : undefined) ||
+      availableTerms.find((t) => t.isCurrent) ||
+      availableTerms[0] ||
+      null;
+
+    if (!selectedTerm) {
+      return {
+        schoolName: settingsRow?.schoolName || 'Eldoret Muslim Academy',
+        term: null,
+        nextTermStartDate: null,
+        availableTerms: [],
+        classInfo: {
+          id: classRow.id,
+          name: classRow.name,
+          levelCategory: classRow.levelCategory,
+          numericOrder: classRow.numericOrder,
+          isJuniorSecondary,
+          classTeacherName,
+        },
+        termExams: [],
+        selectedExamIds: [],
+        subjects: [],
+        learners: [],
+      };
+    }
+
+    const nextTermYear = selectedTerm.termNumber >= 3 ? selectedTerm.year + 1 : selectedTerm.year;
+    const nextTermNumber = selectedTerm.termNumber >= 3 ? 1 : selectedTerm.termNumber + 1;
+    const nextTerm = availableTerms.find(
+      (t) => t.year === nextTermYear && t.termNumber === nextTermNumber,
+    );
+
+    const rawTermExams = await db
+      .select({
+        id: examinations.id,
+        title: examinations.title,
+        startDate: examinations.startDate,
+        endDate: examinations.endDate,
+        status: examinations.status,
+        excludedClassIds: examinations.excludedClassIds,
+        createdAt: examinations.createdAt,
+      })
+      .from(examinations)
+      .where(
+        and(
+          eq(examinations.termId, selectedTerm.id),
+          isNull(examinations.deletedAt),
+          inArray(examinations.status, ['APPROVED', 'LOCKED']),
+        ),
+      )
+      .orderBy(sql`${examinations.startDate} ASC NULLS LAST`, sql`${examinations.createdAt} ASC`);
+
+    const termExams = rawTermExams
+      .filter((exam) => isClassIncludedInExam(classRow, exam.excludedClassIds))
+      .map(({ excludedClassIds: _excl, ...rest }) => rest);
+
+    const selectedExams = selectSummativeExams(termExams, query.examIds);
+    const selectedExamIds = selectedExams.map((e) => e.id);
+
+    const classSubjects = await db
+      .select({
+        id: subjects.id,
+        name: subjects.name,
+        code: subjects.code,
+      })
+      .from(subjects)
+      .where(and(eq(subjects.levelCategory, classRow.levelCategory), isNull(subjects.deletedAt)))
+      .orderBy(sql`${subjects.name} ASC`);
+
+    // Combine active class learners with any learners captured in the selected exam rosters
+    const learnerMap = new Map<
+      string,
+      { id: string; fullName: string; assessmentNumber: string | null; admissionNumber: string | null }
+    >();
+
+    const activeLearners = await db
+      .select({
+        id: students.id,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+        assessmentNumber: students.assessmentNumber,
+        admissionNumber: students.admissionNumber,
+      })
+      .from(students)
+      .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
+
+    for (const st of activeLearners) {
+      learnerMap.set(st.id, {
+        id: st.id,
+        fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
+        assessmentNumber: st.assessmentNumber,
+        admissionNumber: st.admissionNumber,
+      });
+    }
+
+    for (const exam of selectedExams) {
+      const roster = await getExamRoster(exam.id, classId);
+      for (const st of roster) {
+        if (!learnerMap.has(st.id)) {
+          learnerMap.set(st.id, {
+            id: st.id,
+            fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
+            assessmentNumber: st.assessmentNumber,
+            admissionNumber: st.admissionNumber,
+          });
+        }
+      }
+    }
+
+    const sortedLearners = [...learnerMap.values()].sort((a, b) =>
+      a.fullName.localeCompare(b.fullName, 'en', { sensitivity: 'base' }),
+    );
+    const studentIds = sortedLearners.map((l) => l.id);
+
+    const scoreLookup = new Map<string, SummativeAssessmentCell>();
+    if (selectedExamIds.length > 0 && studentIds.length > 0) {
+      const rawScores = await db
+        .select({
+          examId: examScores.examId,
+          studentId: examScores.studentId,
+          subjectId: examScores.subjectId,
+          marksObtained: examScores.marksObtained,
+          maxMarks: examScores.maxMarks,
+        })
+        .from(examScores)
+        .where(
+          and(
+            inArray(examScores.examId, selectedExamIds),
+            inArray(examScores.studentId, studentIds),
+            isNull(examScores.deletedAt),
+          ),
+        );
+
+      for (const row of rawScores) {
+        const formatted = formatSummativeCell(row.marksObtained, row.maxMarks, isJuniorSecondary);
+        if (formatted) {
+          scoreLookup.set(`${row.studentId}:${row.subjectId}:${row.examId}`, formatted);
+        }
+      }
+    }
+
+    const learners = sortedLearners.map((learner) => ({
+      ...learner,
+      rows: classSubjects.map((subject) => ({
+        subjectId: subject.id,
+        subjectName: subject.name,
+        subjectCode: subject.code,
+        assessments: [0, 1, 2].map((slot) => {
+          const exam = selectedExams[slot];
+          if (!exam) return null;
+          return scoreLookup.get(`${learner.id}:${subject.id}:${exam.id}`) ?? null;
+        }) as [SummativeAssessmentCell | null, SummativeAssessmentCell | null, SummativeAssessmentCell | null],
+      })),
+    }));
+
+    return {
+      schoolName: settingsRow?.schoolName || 'Eldoret Muslim Academy',
+      term: selectedTerm,
+      nextTermStartDate: nextTerm?.startDate ?? null,
+      availableTerms,
+      classInfo: {
+        id: classRow.id,
+        name: classRow.name,
+        levelCategory: classRow.levelCategory,
+        numericOrder: classRow.numericOrder,
+        isJuniorSecondary,
+        classTeacherName,
+      },
+      termExams,
+      selectedExamIds,
+      subjects: classSubjects,
+      learners,
     };
   }
 }
