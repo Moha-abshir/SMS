@@ -52,6 +52,41 @@ export const listVisitorsQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100000).default(0),
 });
 
+export function formatVisitorNotificationMessage(visitor: {
+  fullName: string;
+  phoneNumber: string;
+  purpose: string;
+}): string {
+  const fullName = visitor.fullName.trim();
+  const phoneNumber = visitor.phoneNumber.trim();
+  const purpose = visitor.purpose.trim();
+  const message = `${fullName} (${phoneNumber}) — ${purpose}`;
+  return message.length > 440 ? `${message.slice(0, 437)}...` : message;
+}
+
+async function notifyHeadTeacherOfVisitor(visitor: {
+  id: string;
+  fullName: string;
+  phoneNumber: string;
+  purpose: string;
+}) {
+  try {
+    await db.execute(sql`
+      SELECT notify_staff(
+        notification_role_users('HEAD_TEACHER'),
+        ${`visitor_logged:${visitor.id}`},
+        'administration',
+        'New School Visitor Logged',
+        ${formatVisitorNotificationMessage(visitor)},
+        '/visitors',
+        'View Visitor Log'
+      )
+    `);
+  } catch (error) {
+    console.error('[Visitors] Failed to notify Head Teacher:', error);
+  }
+}
+
 export class VisitorsService {
   static async list(query: z.infer<typeof listVisitorsQuery>) {
     const today = nairobiTodayDate();
@@ -138,6 +173,9 @@ export class VisitorsService {
         recordedById,
       })
       .returning();
+    if (created) {
+      await notifyHeadTeacherOfVisitor(created);
+    }
     return created;
   }
 

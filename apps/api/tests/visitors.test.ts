@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createVisitorInput,
+  formatVisitorNotificationMessage,
   listVisitorsQuery,
   nairobiCurrentTime,
   nairobiTodayDate,
@@ -67,4 +68,21 @@ test('Nairobi date and time helpers format UTC timestamps in Africa/Nairobi', ()
   const sample = new Date('2026-12-20T22:15:00Z'); // 2026-12-21 01:15 EAT
   assert.equal(nairobiTodayDate(sample), '2026-12-21');
   assert.equal(nairobiCurrentTime(sample), '01:15');
+});
+
+test('formatVisitorNotificationMessage includes visitor name, phone, and purpose', () => {
+  const msg = formatVisitorNotificationMessage({
+    fullName: '  Dr. Amina Noor  ',
+    phoneNumber: ' 0712345678 ',
+    purpose: ' Ministry inspection ',
+  });
+  assert.equal(msg, 'Dr. Amina Noor (0712345678) — Ministry inspection');
+
+  const longMsg = formatVisitorNotificationMessage({
+    fullName: 'Visitor',
+    phoneNumber: '0700000000',
+    purpose: 'P'.repeat(600),
+  });
+  assert.ok(longMsg.length <= 440);
+  assert.ok(longMsg.endsWith('...'));
 });
