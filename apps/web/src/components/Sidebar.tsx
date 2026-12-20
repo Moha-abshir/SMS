@@ -345,6 +345,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       ],
     },
     {
+      path: '/student-reports',
+      label: 'Student Reports',
+      group: 'Exams',
+      isClassTeacherFeature: true,
+      roles: [
+        'TEACHER',
+        'HEAD_TEACHER',
+        'DEPUTY_HEAD',
+        'DEPUTY_HEAD_TEACHER',
+        'DOS',
+        'BURSAR',
+      ],
+    },
+    {
       path: '/subject-performance',
       label: 'Subject Results',
       group: 'Exams',

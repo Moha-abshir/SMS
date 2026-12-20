@@ -45,6 +45,7 @@ const ClassExamProgressView = lazy(() => import('./modules/marks/ClassExamProgre
 const SubjectPerformanceView = lazy(() => import('./modules/dos/SubjectPerformanceView').then(module => ({ default: module.SubjectPerformanceView })));
 const SchoolResultsView = lazy(() => import('./modules/dos/SchoolResultsView').then(module => ({ default: module.SchoolResultsView })));
 const ClassPerformanceView = lazy(() => import('./modules/class-performance/ClassPerformanceView').then(module => ({ default: module.ClassPerformanceView })));
+const StudentReportsView = lazy(() => import('./modules/class-performance/StudentReportsView').then(module => ({ default: module.StudentReportsView })));
 const CatEntryView = lazy(() => import('./modules/cats/CatEntryView').then(module => ({ default: module.CatEntryView })));
 const CatPerformanceView = lazy(() => import('./modules/cats/CatPerformanceView').then(module => ({ default: module.CatPerformanceView })));
 const PublishedExamTimetableView = lazy(() => import('./modules/exams/PublishedExamTimetableView').then(module => ({ default: module.PublishedExamTimetableView })));
@@ -278,6 +279,22 @@ const AppContent: React.FC = () => {
             element={
               <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR']} user={currentUser}>
                 <ClassPerformanceView />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/student-reports"
+            element={
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR']} user={currentUser}>
+                <StudentReportsView />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/student-reports/:classId"
+            element={
+              <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR']} user={currentUser}>
+                <StudentReportsView />
               </RoleGuard>
             }
           />
