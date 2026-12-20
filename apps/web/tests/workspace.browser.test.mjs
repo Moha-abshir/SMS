@@ -264,27 +264,44 @@ test('the Head Teacher previews and confirms year-end promotion', async () => {
     futureAdmissions: 0, staffingGaps: ['Playgroup'], token: 'a'.repeat(64),
     groups: [
       { classId: 'grade-8', className: 'Grade 8', destinationName: 'Grade 9', teacherName: 'Review Teacher', learners: 2, leavingSchool: false },
-      { classId: 'grade-9', className: 'Grade 9', destinationName: null, teacherName: null, learners: 1, leavingSchool: true },
+      { classId: 'grade-9', className: 'Grade 9', destinationName: null, teacherName: null, learners: 2, leavingSchool: true },
     ],
+    graduationSummary: {
+      clearedCount: 1,
+      unpaidCount: 1,
+      unpaidLearners: [
+        {
+          id: 'unpaid-1',
+          fullName: 'Omar Balance',
+          assessmentNumber: 'A00999',
+          guardianName: 'Amina Parent',
+          guardianPhone: '0712000111',
+          outstandingBalance: '2500.00',
+        },
+      ],
+    },
   };
   let submitted;
   try {
     await page.route('**/api/academic-terms/year-end-promotion', route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: review } });
       submitted = route.request().postDataJSON();
-      return route.fulfill({ json: { success: true, data: { promoted: 2, completed: 1, toYear: 2027 } } });
+      return route.fulfill({ json: { success: true, data: { promoted: 2, graduated: 1, pendingGraduation: 1, toYear: 2027 } } });
     });
     await page.goto(origin + '/settings');
     await page.getByRole('button', { name: 'Year-end promotion', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Year-end promotion' });
     await dialog.getByText('Grade 8 → Grade 9').waitFor();
+    await dialog.getByText(/1 Grade 9 learner cleared & ready to graduate/).waitFor();
+    await dialog.getByText(/1 with outstanding fees/).waitFor();
+    await dialog.getByText('Omar Balance', { exact: true }).waitFor();
     const promote = dialog.getByRole('button', { name: 'Promote now' });
-    await dialog.getByRole('checkbox').check();
     assert(await promote.isDisabled());
-    await dialog.getByLabel('Outcome for learners leaving school').selectOption('GRADUATED');
+    await dialog.getByRole('checkbox').check();
+    assert.equal(await promote.isDisabled(), false);
     await promote.click();
-    await page.getByText('2 promoted, 1 leaving school. Term 1, 2027 is now current.').waitFor();
-    assert.deepEqual(submitted, { fromYear: 2026, token: review.token, completionStatus: 'GRADUATED' });
+    await page.getByText('2 promoted, 1 graduated, 1 held pending graduation fee clearance. Term 1, 2027 is now current.').waitFor();
+    assert.deepEqual(submitted, { fromYear: 2026, token: review.token });
   } finally {
     await context.close();
   }
@@ -345,7 +362,7 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     const hrefs = group => group.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
     assert.deepEqual(await hrefs(exams), [
       '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
-      '/mark-review', '/class-performance', '/subject-performance', '/school-results',
+      '/mark-review', '/class-performance', '/student-reports', '/subject-performance', '/school-results',
     ]);
     assert.deepEqual(await hrefs(await sidebarGroup(nav, 'Classes & Teaching')), [
       '/timetable', '/class-register', '/my-learners',
@@ -1916,28 +1933,29 @@ async function bursarWorkspace(role = 'BURSAR', width = 390) {
   });
   return setup;
 }
-test('Head Teacher cannot open Finance and Reporting pages and keeps fee navigation', async () => {
+test('Head Teacher has read-only access to Finance and Reporting pages and keeps fee navigation', async () => {
   const { context, page } = await bursarWorkspace('HEAD_TEACHER', 1366);
-  const restrictedRequests = [];
   try {
-    page.on('request', (request) => {
-      const path = new URL(request.url()).pathname;
-      if (/^\/api\/bursar\/(?:expenses|income|reports|audit)(?:\/|$)/.test(path))
-        restrictedRequests.push(path);
-    });
-    for (const path of ['/expenses', '/other-income', '/financial-reports', '/finance-audit']) {
+    for (const [path, heading] of [
+      ['/expenses', 'Expenses'],
+      ['/other-income', 'Non-Fee Income'],
+      ['/financial-reports', 'Financial Reports'],
+      ['/finance-audit', 'Finance Audit'],
+    ]) {
       await page.goto(origin + path);
-      await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
+      await page.getByRole('heading', { name: heading, exact: true, level: 1 }).waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Record expense', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Record income', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Manage categories', exact: true }).count(), 0);
     }
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
     const feesGroup = nav.getByRole('button', { name: 'Fees & Payments', exact: true });
     await feesGroup.waitFor();
-    assert.equal(await nav.getByRole('button', { name: 'Finance & Reporting', exact: true }).count(), 0);
+    await nav.getByRole('button', { name: 'Finance & Reporting', exact: true }).waitFor();
     await feesGroup.click();
     await nav.getByRole('link', { name: 'Learner Balances', exact: true }).click();
     await page.getByRole('heading', { name: 'Learner Balances', exact: true }).waitFor();
     await page.getByRole('table').getByText('KNEC-123', { exact: true }).waitFor();
-    assert.deepEqual(restrictedRequests, []);
   } finally {
     await context.close();
   }
@@ -2218,7 +2236,7 @@ test('Secretary can manage admissions and cannot view official letters', async (
     assert.deepEqual(await communicationLinks.getByRole('link').allTextContents(), ['School Events', 'Parent Communication']);
     const administrationLinks = await sidebarGroup(nav, 'School Administration');
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).waitFor();
-    assert.deepEqual(await administrationLinks.getByRole('link').allTextContents(), ['Admissions']);
+    assert.deepEqual(await administrationLinks.getByRole('link').allTextContents(), ['Admissions', 'Visitor Logbook']);
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).click();
     await page.getByRole('heading', { name: 'Class directory', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Lower Primary (1–3)', exact: true }).waitFor();
@@ -2316,7 +2334,7 @@ test('Head Teacher searches across grades and approves pending admissions', asyn
     const matched = page.getByRole('row', { name: /Aisha Review/ });
     await matched.getByRole('cell', { name: 'Grade 7', exact: true }).waitFor();
     await matched.getByRole('button', { name: 'Edit details for Aisha Review' }).waitFor();
-    await page.getByRole('button', { name: 'Bulk CSV Import' }).waitFor();
+    await page.getByRole('button', { name: 'Bulk Excel Import' }).waitFor();
     await lookup.fill('Bilal Applicant');
     await page.getByText('No learners found matching "Bilal Applicant".', { exact: true }).waitFor();
     await page.getByRole('button', { name: /Pending Approvals/ }).click();
@@ -3468,7 +3486,7 @@ test("Head Teacher can view historical receipts in the finance ledger without re
     await page.getByRole("button", { name: "View receipt", exact: true }).click();
     const receipt = page.getByRole("dialog", { name: "Official Fee Payment Receipt" });
     await receipt.getByText("REC-PAGE-0", { exact: true }).waitFor();
-    await receipt.getByText("REVERSED · Retained for audit history", { exact: true }).waitFor();
+    assert.equal(await receipt.getByText(/reversed/i).count(), 0);
     await receipt.getByRole("button", { name: "Close dialog", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: /reversal/i }).count(), 0);
     assert.ok(!requests.some((url) => url.pathname.includes("/reversals")));
