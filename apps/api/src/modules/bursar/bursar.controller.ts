@@ -55,9 +55,7 @@ function failure(res: Response, error: unknown, write: boolean) {
   });
 }
 export class BursarController {
-  static options = bursarRead((req) =>
-    BursarService.options(req.user!.roleName === "BURSAR"),
-  );
+  static options = bursarRead(() => BursarService.options(true));
   static outstandingClasses = bursarRead((req) =>
     readCurrentPeriod(req, (period, reader) => BursarService.outstandingClasses({
       academicYear: period.year,

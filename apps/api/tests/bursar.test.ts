@@ -743,17 +743,18 @@ test(
             `/reports/collections?${periodQuery}`,
             `/reports/expenses?${periodQuery}`,
             `/audit?academicYear=${auditYear}`,
-            `/dashboard?${periodQuery}`,
           ]) {
-            const denied = await fetch(baseUrl + endpoint, { headers: headTeacherHeaders });
-            assert.equal(denied.status, 403, endpoint);
+            const headRead = await fetch(baseUrl + endpoint, { headers: headTeacherHeaders });
+            assert.equal(headRead.status, 200, endpoint);
             const allowed = await fetch(baseUrl + endpoint, { headers: bursarHeaders });
             assert.equal(allowed.status, 200, endpoint);
           }
+          assert.equal((await fetch(baseUrl + `/dashboard?${periodQuery}`, { headers: headTeacherHeaders })).status, 403);
+          assert.equal((await fetch(baseUrl + `/dashboard?${periodQuery}`, { headers: bursarHeaders })).status, 200);
           let res = await fetch(baseUrl + "/options", { headers: headTeacherHeaders });
           assert.equal(res.status, 200);
           const { data: feeOptions } = await res.json() as any;
-          assert.deepEqual(feeOptions.categories, []);
+          assert.ok(Array.isArray(feeOptions.categories) && feeOptions.categories.length > 0);
           assert.ok(feeOptions.classes.length > 0);
           assert.ok(feeOptions.terms.length > 0);
           const [savedReceipt] = await client`SELECT id FROM expenses WHERE request_key=${entry.requestKey}`;
@@ -761,7 +762,7 @@ test(
           res = await fetch(attachmentUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
           assert.equal(res.status, 403);
           res = await fetch(attachmentUrl, { headers: headTeacherHeaders });
-          assert.equal(res.status, 403);
+          assert.equal(res.status, 200);
           res = await fetch(attachmentUrl, { headers: bursarHeaders });
           assert.equal(res.status, 200);
           assert.equal(res.headers.get("content-type"), "application/pdf");
@@ -770,6 +771,15 @@ test(
           assert.deepEqual(Buffer.from(await res.arrayBuffer()), invoice);
 
           res = await fetch(`http://127.0.0.1:${port}/api/bursar/income`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token("HEAD_TEACHER")}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(entry),
+          });
+          assert.equal(res.status, 403);
+          res = await fetch(`http://127.0.0.1:${port}/api/bursar/expenses`, {
             method: "POST",
             headers: {
               Authorization: `Bearer ${token("HEAD_TEACHER")}`,

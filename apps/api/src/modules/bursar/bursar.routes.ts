@@ -47,20 +47,20 @@ router.get("/outstanding-fees/classes", C.outstandingClasses);
 router.get("/outstanding-fees/classes/:classId", C.outstandingLearners);
 router.get("/outstanding-fees/classes/:classId/print-list", C.outstandingLearnerPrintList);
 router.get("/outstanding-fees/carry-forward", C.outstandingCarryForward);
-
-router.use(bursarOnly);
-router.get("/dashboard", C.dashboard);
 router.get("/reports", C.report);
 router.get("/reports/:kind", C.reportTransactions);
 router.get("/audit", C.audit);
-router.post("/categories", C.category);
-router.put("/categories/:id", C.updateCategory);
 router.get("/expenses", C.entries("expense"));
-router.post("/expenses", attachmentUpload, C.record("expense"));
-router.post("/expenses/:id/void", C.voidEntry("expense"));
 router.get("/expenses/:id/attachment", C.attachment("expense"));
 router.get("/income", C.entries("income"));
+router.get("/income/:id/attachment", C.attachment("income"));
+
+router.use(bursarOnly);
+router.get("/dashboard", C.dashboard);
+router.post("/categories", C.category);
+router.put("/categories/:id", C.updateCategory);
+router.post("/expenses", attachmentUpload, C.record("expense"));
+router.post("/expenses/:id/void", C.voidEntry("expense"));
 router.post("/income", attachmentUpload, C.record("income"));
 router.post("/income/:id/void", C.voidEntry("income"));
-router.get("/income/:id/attachment", C.attachment("income"));
 export default router;
