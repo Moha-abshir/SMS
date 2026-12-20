@@ -40,7 +40,6 @@ export interface SaveCatScoresDto {
   scores: Array<{
     studentId: string;
     marksObtained: number | string | null;
-    remarks?: string | null;
   }>;
 }
 
@@ -476,16 +475,14 @@ export class CatsService {
       .select({
         studentId: catScores.studentId,
         marksObtained: catScores.marksObtained,
-        remarks: catScores.remarks,
       })
       .from(catScores)
       .where(and(eq(catScores.catId, catId), isNull(catScores.deletedAt)));
 
-    const scoreMap = new Map<string, { marksObtained: number | null; remarks: string | null }>();
+    const scoreMap = new Map<string, { marksObtained: number | null }>();
     for (const sc of scores) {
       scoreMap.set(sc.studentId, {
         marksObtained: recordedCatMark(sc.marksObtained, cat.maxMarks),
-        remarks: sc.remarks,
       });
     }
 
@@ -499,7 +496,6 @@ export class CatsService {
     const learnerRows = learners.map((l) => {
       const existingScore = scoreMap.get(l.id);
       const rawMark = existingScore ? existingScore.marksObtained : null;
-      const remarks = existingScore ? existingScore.remarks : '';
 
       let percentage: number | null = null;
       let rubric: 'EE' | 'ME' | 'AE' | 'BE' | null = null;
@@ -529,7 +525,6 @@ export class CatsService {
         fullName: l.fullName,
         gender: l.gender,
         marksObtained: rawMark,
-        remarks: remarks || '',
         percentage,
         rubric,
         juniorPoints,
@@ -598,12 +593,12 @@ export class CatsService {
         if (item.marksObtained === null || (typeof item.marksObtained === 'string' && !item.marksObtained.trim())) { blanks.push(item.studentId); return []; }
         const mark = Number(item.marksObtained);
         if (!Number.isFinite(mark) || mark < 0 || mark > cat.maxMarks) throw new Error('Invalid CAT mark');
-        return [{ catId, studentId: item.studentId, marksObtained: mark.toFixed(2), remarks: item.remarks?.trim() || null }];
+        return [{ catId, studentId: item.studentId, marksObtained: mark.toFixed(2), remarks: null }];
       });
       if (blanks.length) await tx.delete(catScores).where(and(eq(catScores.catId, catId), inArray(catScores.studentId, blanks)));
       if (values.length) await tx.insert(catScores).values(values).onConflictDoUpdate({
         target: [catScores.catId, catScores.studentId],
-        set: { marksObtained: sql`excluded.marks_obtained`, remarks: sql`excluded.remarks`, updatedAt: new Date(), deletedAt: null },
+        set: { marksObtained: sql`excluded.marks_obtained`, remarks: null, updatedAt: new Date(), deletedAt: null },
       });
     });
 
@@ -716,7 +711,6 @@ export class CatsService {
               catId: catScores.catId,
               studentId: catScores.studentId,
               marksObtained: catScores.marksObtained,
-              remarks: catScores.remarks,
             })
             .from(catScores)
             .where(and(inArray(catScores.catId, catIds), isNull(catScores.deletedAt)))

@@ -292,7 +292,6 @@ export class ClassWorkspaceService {
             marksObtained: examScores.marksObtained,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
-            teacherRemarks: examScores.teacherRemarks,
           })
           .from(examScores)
           .where(

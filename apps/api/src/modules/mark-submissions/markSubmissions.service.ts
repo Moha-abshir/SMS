@@ -40,7 +40,7 @@ function computeGradeMetrics(marksObtained: number, maxMarks: number = 100, isJu
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function persistExamScores(tx: Transaction, examId: string, classId: string, subjectId: string,
-  scores: Array<{ studentId: string; marksObtained: number | string | null; maxMarks?: number; teacherRemarks?: string }>,
+  scores: Array<{ studentId: string; marksObtained: number | string | null; maxMarks?: number }>,
   userId: string, isJunior: boolean) {
   const ids = scores.map(s => s.studentId);
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate learners in marksheet');
@@ -54,13 +54,13 @@ async function persistExamScores(tx: Transaction, examId: string, classId: strin
       throw new Error('Invalid mark or maximum marks');
     const { cbcRubricLevel, juniorPoints } = computeGradeMetrics(mark, maxMarks, isJunior);
     return [{ examId, studentId: item.studentId, subjectId, marksObtained: mark.toFixed(2), maxMarks,
-      cbcRubricLevel, juniorPoints, teacherRemarks: item.teacherRemarks || null, enteredById: userId }];
+      cbcRubricLevel, juniorPoints, teacherRemarks: null, enteredById: userId }];
   });
   if (values.length) await tx.insert(examScores).values(values).onConflictDoUpdate({
     target: [examScores.examId, examScores.studentId, examScores.subjectId],
     set: { marksObtained: sql`excluded.marks_obtained`, maxMarks: sql`excluded.max_marks`,
       cbcRubricLevel: sql`excluded.cbc_rubric_level`, juniorPoints: sql`excluded.junior_points`,
-      teacherRemarks: sql`excluded.teacher_remarks`, enteredById: userId, updatedAt: new Date() },
+      teacherRemarks: null, enteredById: userId, updatedAt: new Date() },
   });
 }
 
@@ -520,8 +520,6 @@ export class MarkSubmissionsService {
         rubric: isJunior ? null : rubric,
         juniorPoints: isJunior ? points : null,
         points: isJunior ? points : null,
-        teacherRemarks: sc?.teacherRemarks || '',
-        remarks: sc?.teacherRemarks || '',
       };
     });
 
@@ -826,7 +824,6 @@ export class MarkSubmissionsService {
         maxMarks: sc?.maxMarks || 100,
         cbcRubricLevel: isJunior ? null : rubric,
         juniorPoints: isJunior ? points : null,
-        teacherRemarks: sc?.teacherRemarks || '',
       };
     });
 
@@ -870,7 +867,6 @@ export class MarkSubmissionsService {
       studentId: string;
       marksObtained: number | string | null;
       maxMarks?: number;
-      teacherRemarks?: string;
     }>,
     userId: string,
     userRole?: string
@@ -952,7 +948,6 @@ export class MarkSubmissionsService {
       studentId: string;
       marksObtained: number | string | null;
       maxMarks?: number;
-      teacherRemarks?: string;
     }>,
     userId: string,
     userRole?: string

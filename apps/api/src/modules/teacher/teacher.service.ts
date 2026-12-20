@@ -598,7 +598,6 @@ export class TeacherService {
         maxMarks,
         cbcRubricLevel: usesPoints ? null : (item.score.cbcRubricLevel || calculateCbcRubric(markNum, maxMarks).code),
         juniorPoints: usesPoints ? (item.score.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks)) : null,
-        teacherRemarks: item.score.teacherRemarks,
       });
       entry.total += markNum / maxMarks * 100;
     }

@@ -448,7 +448,6 @@ export class DosService {
           cbcRubricLevel: examScores.cbcRubricLevel,
           juniorPoints: examScores.juniorPoints,
           maxMarks: examScores.maxMarks,
-          teacherRemarks: examScores.teacherRemarks,
         },
         student: {
           id: students.id,
@@ -542,7 +541,7 @@ export class DosService {
       classId: string;
       className: string;
       classTeacher: string;
-      failingSubjects: { subjectName: string; marksObtained: number; rubric: string | null; points: number | null; remarks: string }[];
+      failingSubjects: { subjectName: string; marksObtained: number; rubric: string | null; points: number | null }[];
     }>();
 
     viewScores.forEach((row) => {
@@ -628,7 +627,6 @@ export class DosService {
           marksObtained: marks,
           rubric: rubCode,
           points: ptsValue,
-          remarks: row.score.teacherRemarks || 'Requires remedial intervention',
         });
       }
     });
@@ -869,7 +867,6 @@ export class DosService {
           isJunior,
           rubric: isJunior ? null : (r.score.cbcRubricLevel || calculateCbcRubric(marks, 100).code),
           points: isJunior ? (r.score.juniorPoints ?? calculateJuniorPoints(marks, 100)) : null,
-          remarks: r.score.teacherRemarks || 'Needs remedial attention',
         };
       });
 
@@ -903,7 +900,6 @@ export class DosService {
           maxMarks: r.score.maxMarks || 100,
           rubric: r.score.cbcRubricLevel || calculateCbcRubric(marks, r.score.maxMarks || 100).code,
           points: isJunior ? (r.score.juniorPoints ?? calculateJuniorPoints(marks, r.score.maxMarks || 100)) : null,
-          remarks: r.score.teacherRemarks || '',
         });
         sObj.totalMarks += marks;
       });
@@ -1226,7 +1222,6 @@ export class DosService {
             marksObtained: examScores.marksObtained,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
-            teacherRemarks: examScores.teacherRemarks,
           })
           .from(examScores)
           .where(
@@ -1524,7 +1519,6 @@ export class DosService {
           points: null,
           pointsLabel: null,
           diffFromClassMean: null,
-          remarks: isExamPending ? '—' : 'Absent',
           isAbsent: !isExamPending,
           isPending: isExamPending,
           rank: null as number | null,
@@ -1558,7 +1552,6 @@ export class DosService {
         points: isJunior ? pts : null,
         pointsLabel: ptsLabel,
         diffFromClassMean,
-        remarks: sc.teacherRemarks || '',
         isAbsent: false,
         isPending: false,
         rank: null as number | null,
