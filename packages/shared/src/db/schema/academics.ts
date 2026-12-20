@@ -34,7 +34,7 @@ export const yearEndPromotions = pgTable('year_end_promotions', {
     studentId: string;
     classId: string;
     destinationId: string | null;
-    completionStatus?: 'GRADUATED' | 'TRANSFERRED';
+    completionStatus?: 'GRADUATED' | 'TRANSFERRED' | 'PENDING_GRADUATION';
   }>>().notNull(),
   classTeachers: jsonb('class_teachers').$type<Array<{
     classId: string;

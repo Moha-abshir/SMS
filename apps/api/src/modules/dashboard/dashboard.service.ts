@@ -41,13 +41,14 @@ const nairobiToday = () =>
 export class DashboardService {
   static async getHeadTeacherOverview() {
     // 1. System settings, active term, and pending governance counts
-    const [[settings], currentTerm, [studentsResult], [staffResult], [pendingAdmissionsResult], [pendingCarryForwardsResult]] = await Promise.all([
+    const [[settings], currentTerm, [studentsResult], [staffResult], [pendingAdmissionsResult], [pendingCarryForwardsResult], [pendingGraduationsResult]] = await Promise.all([
       db.select().from(systemSettings).limit(1),
       AcademicTermsService.getActiveTerm(),
       db.select({ total: count() }).from(students).where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt))),
       db.select({ total: count() }).from(users).where(and(eq(users.isActive, true), isNull(users.deletedAt))),
       db.select({ total: count() }).from(students).where(and(eq(students.status, 'PENDING'), isNull(students.deletedAt))),
       db.select({ total: count() }).from(feeDeferrals).where(eq(feeDeferrals.status, 'PENDING')),
+      db.select({ total: count() }).from(students).where(and(eq(students.status, 'PENDING_GRADUATION'), isNull(students.deletedAt))),
     ]);
 
     // 2. Today's Attendance % calculation (Africa/Nairobi date)
@@ -140,6 +141,7 @@ export class DashboardService {
       feeCollectionRate: collectionRate,
       pendingAdmissionsCount: Number(pendingAdmissionsResult?.total || 0),
       pendingCarryForwardsCount: Number(pendingCarryForwardsResult?.total || 0),
+      pendingGraduationsCount: Number(pendingGraduationsResult?.total || 0),
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
       academicYear: activeYear,
       currentTermNumber: activeTermNumber,

@@ -2,7 +2,7 @@ import { pgTable, uuid, varchar, text, timestamp, date, integer, pgEnum, unique,
 import { users } from './users.js';
 
 export const levelCategoryEnum = pgEnum('level_category', ['PPE', 'PRIMARY', 'LOWER_PRIMARY', 'UPPER_PRIMARY', 'JUNIOR']);
-export const studentStatusEnum = pgEnum('student_status', ['PENDING', 'ACTIVE', 'TRANSFERRED', 'EXPELLED', 'GRADUATED']);
+export const studentStatusEnum = pgEnum('student_status', ['PENDING', 'ACTIVE', 'TRANSFERRED', 'EXPELLED', 'GRADUATED', 'PENDING_GRADUATION']);
 export const genderEnum = pgEnum('gender', ['MALE', 'FEMALE']);
 
 export const guardians = pgTable('guardians', {

@@ -56,6 +56,12 @@ const migrations = [
       `);
     },
   },
+  {
+    version: '007-pending-graduation-status',
+    run: () => db.execute(sql`
+      ALTER TYPE student_status ADD VALUE IF NOT EXISTS 'PENDING_GRADUATION'
+    `),
+  },
 ];
 
 async function migrate() {
