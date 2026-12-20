@@ -23,6 +23,7 @@ import {
   UserX,
   Clock,
   Pencil,
+  Archive,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -34,6 +35,8 @@ import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
 import { EditLearnerDetailsDialog } from './EditLearnerDetailsDialog';
 import { BulkExcelImportModal, downloadExcelAdmissionTemplate } from './BulkExcelImportModal';
+import { LearnerExitModal } from './LearnerExitModal';
+import { ArchivedLearnersPanel } from './ArchivedLearnersPanel';
 
 interface ClassItem {
   id: string;
@@ -78,10 +81,12 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   const pendingList = pendingAdmissions.data ?? [];
 
   const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions'>(
+  const [activeTab, setActiveTab] = useState<'roster' | 'register' | 'pending' | 'submissions' | 'archived'>(
     isSecretary && searchParams.get('tab') === 'submissions' ? 'submissions'
-      : canReview && searchParams.get('tab') === 'pending' ? 'pending' : 'roster',
+      : canReview && searchParams.get('tab') === 'pending' ? 'pending'
+      : searchParams.get('tab') === 'archived' ? 'archived' : 'roster',
   );
+  const [archivedRevision, setArchivedRevision] = useState(0);
   const submissions = useApiResource<AdmissionSubmission[]>(
     isSecretary && activeTab === 'submissions' ? '/api/admissions/my-submissions' : null,
     Array.isArray,
@@ -108,13 +113,9 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
     : guardianLookup.data?.length === 0 ? 'No matching parent or guardian found. Try another search or enter their details below.'
     : '';
 
-  // Transfer Modal state
+  // Transfer / Expulsion Modal state
   const [transferModalStudent, setTransferModalStudent] = useState<any | null>(null);
-  const [transferReason, setTransferReason] = useState('');
-
-  // Expulsion Modal state
   const [expelModalStudent, setExpelModalStudent] = useState<any | null>(null);
-  const [expelReason, setExpelReason] = useState('');
 
   // Rejection Modal state (for pending admissions)
   const [rejectModalStudent, setRejectModalStudent] = useState<any | null>(null);
@@ -295,46 +296,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
     }
   };
 
-  const handleConfirmTransfer = async () => {
-    if (!transferModalStudent || processingAction) return;
-    try {
-      setProcessingAction(true);
-      await apiClient.put(`/api/admissions/students/${transferModalStudent.student.id}/transfer`, {
-        reason: transferReason || 'Transferred to another school',
-      });
-      toast.success('Student transfer recorded successfully');
-      setTransferModalStudent(null);
-      setTransferReason('');
-      fetchData();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to process student transfer');
-    } finally {
-      setProcessingAction(false);
-    }
-  };
-
-  const handleConfirmExpulsion = async () => {
-    if (!expelModalStudent || processingAction) return;
-    if (!expelReason.trim()) {
-      toast.error('Expulsion reason is required');
-      return;
-    }
-    try {
-      setProcessingAction(true);
-      await apiClient.put(`/api/admissions/students/${expelModalStudent.student.id}/expel`, {
-        reason: expelReason,
-      });
-      toast.success('Student marked as expelled');
-      setExpelModalStudent(null);
-      setExpelReason('');
-      fetchData();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to expel student');
-    } finally {
-      setProcessingAction(false);
-    }
-  };
-
   const handleDownloadTemplate = async () => {
     try {
       await downloadExcelAdmissionTemplate();
@@ -486,7 +447,19 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
             My Submissions
           </button>
         )}
+
+        <button
+          type="button"
+          aria-pressed={activeTab === 'archived'}
+          onClick={() => setActiveTab('archived')}
+          className={tabClass('archived')}
+        >
+          <Archive className="w-4 h-4" />
+          Transferred &amp; Expelled
+        </button>
       </div>
+
+      {activeTab === 'archived' && <ArchivedLearnersPanel revision={archivedRevision} />}
 
       {isSecretary && activeTab === 'submissions' && (
         <section className="workspace-panel space-y-3" aria-busy={submissions.loading}>
@@ -1146,106 +1119,26 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
         </Modal>
       )}
 
-      {/* Expel Student Modal */}
-      {expelModalStudent && (
-        <Modal
-          isOpen={!!expelModalStudent}
-          onClose={() => setExpelModalStudent(null)}
-          title={`Expel Student: ${expelModalStudent.student.firstName} ${expelModalStudent.student.lastName}`}
-        >
-          <div className="space-y-4 min-w-0">
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5">
-              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-              <div className="text-xs text-rose-800">
-                <p className="font-bold">Permanent Disciplinary Action</p>
-                <p className="mt-0.5">
-                  Expelling a learner sets their status to EXPELLED, terminates active billing allocations, and requires administrative re-admission.
-                </p>
-              </div>
-            </div>
+      {/* Expel / Transfer Student Modals with exact-balance fee settlement */}
+      <LearnerExitModal
+        mode="expel"
+        studentRow={expelModalStudent}
+        onClose={() => setExpelModalStudent(null)}
+        onCompleted={() => {
+          setArchivedRevision((rev) => rev + 1);
+          fetchData();
+        }}
+      />
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Expulsion Reason / Board Resolution *
-              </label>
-              <textarea
-                rows={3}
-                required
-                placeholder="Specify the reason for student expulsion (disciplinary grounds, board decision, etc.)..."
-                value={expelReason}
-                onChange={(e) => setExpelReason(e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-800 outline-none focus:border-rose-500 transition-colors"
-              />
-            </div>
-
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setExpelModalStudent(null)}
-                className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmExpulsion}
-                disabled={processingAction || !expelReason.trim()}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {processingAction && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />}
-                {processingAction ? 'Expelling...' : 'Confirm Expulsion'}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* Transfer Student Modal */}
-      {transferModalStudent && (
-        <Modal
-          isOpen={!!transferModalStudent}
-          onClose={() => setTransferModalStudent(null)}
-          title={`Transfer Student: ${transferModalStudent.student.firstName} ${transferModalStudent.student.lastName}`}
-        >
-          <div className="space-y-4 min-w-0">
-            <p className="text-xs text-slate-600">
-              Confirm transfer of student <strong className="text-slate-800">{transferModalStudent.student.firstName} {transferModalStudent.student.lastName}</strong> (Assessment No: <span className="font-mono font-bold text-sky-600">{transferModalStudent.student.assessmentNumber}</span>) to another institution.
-            </p>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Reason / Destination School details
-              </label>
-              <textarea
-                rows={3}
-                placeholder="Specify transfer reason or destination school..."
-                value={transferReason}
-                onChange={(e) => setTransferReason(e.target.value)}
-                className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
-              />
-            </div>
-
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setTransferModalStudent(null)}
-                className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmTransfer}
-                disabled={processingAction}
-                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {processingAction && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />}
-                {processingAction ? 'Transferring...' : 'Confirm Transfer'}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <LearnerExitModal
+        mode="transfer"
+        studentRow={transferModalStudent}
+        onClose={() => setTransferModalStudent(null)}
+        onCompleted={() => {
+          setArchivedRevision((rev) => rev + 1);
+          fetchData();
+        }}
+      />
       </div>
     </PageLoadingWrapper>
   );
