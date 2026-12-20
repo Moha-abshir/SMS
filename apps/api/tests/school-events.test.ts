@@ -69,6 +69,14 @@ test('Secretary reviews event recipients and queues one shared SMS per mobile', 
   assert.equal((await call('', event)).status, 201);
   assert.equal((await (await call()).json()).data.filter((row: { id: string }) => row.id === event.id).length, 1);
 
+  const teacherList = await call('', undefined, 'TEACHER');
+  assert.equal(teacherList.status, 200);
+  assert.equal((await teacherList.json()).data.filter((row: { id: string }) => row.id === event.id).length, 1);
+  const headList = await call('', undefined, 'HEAD_TEACHER');
+  assert.equal(headList.status, 200);
+  assert.equal((await call('/contacts?kind=STAFF', undefined, 'TEACHER')).status, 403);
+  assert.equal((await call('/contacts?kind=STAFF', undefined, 'HEAD_TEACHER')).status, 403);
+
   const staffContacts = (await (await call(`/contacts?kind=STAFF&q=Teacher%20${suffix}`)).json()).data;
   assert.ok(staffContacts.some(({ id }: { id: string }) => id === staff.id));
   assert.ok(!staffContacts.some(({ name }: { name: string }) => name.startsWith('Inactive')));
