@@ -18,7 +18,6 @@ import {
   Filter,
   Download,
   Upload,
-  FileSpreadsheet,
   XCircle,
   AlertTriangle,
   UserX,
@@ -34,6 +33,7 @@ import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
 import { EditLearnerDetailsDialog } from './EditLearnerDetailsDialog';
+import { BulkExcelImportModal, downloadExcelAdmissionTemplate } from './BulkExcelImportModal';
 
 interface ClassItem {
   id: string;
@@ -120,12 +120,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   const [rejectModalStudent, setRejectModalStudent] = useState<any | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
-  // Bulk CSV Import Modal state
+  // Bulk Excel Import Modal state
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
-  const [csvText, setCsvText] = useState('');
-  const [csvFileName, setCsvFileName] = useState('');
-  const [csvPreview, setCsvPreview] = useState<any[]>([]);
-  const [importingCsv, setImportingCsv] = useState(false);
 
   const [processingAction, setProcessingAction] = useState(false);
   const [approvingStudentId, setApprovingStudentId] = useState<string | null>(null);
@@ -340,72 +336,11 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
   };
 
   const handleDownloadTemplate = async () => {
-    if (!canReview) return;
     try {
-      const res = await apiClient.get('/api/admissions/template.csv', {
-        responseType: 'blob',
-      });
-      const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', 'student_admission_template.csv');
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      toast.success('CSV template downloaded successfully');
-    } catch (error) {
-      toast.error('Failed to download CSV template');
-    }
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setCsvFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      setCsvText(text);
-      // Parse quick preview
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length > 1) {
-        const headers = lines[0].split(',').map((h) => h.trim().replace(/^["']|["']$/g, ''));
-        const previewRows = lines.slice(1, 6).map((line) => {
-          const vals = line.split(',').map((v) => v.trim().replace(/^["']|["']$/g, ''));
-          const rowObj: any = {};
-          headers.forEach((h, i) => {
-            rowObj[h] = vals[i] || '';
-          });
-          return rowObj;
-        });
-        setCsvPreview(previewRows);
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const handleExecuteBulkImport = async () => {
-    if (!canReview || importingCsv) return;
-    if (!csvText.trim()) {
-      toast.error('Please upload or provide a valid CSV file');
-      return;
-    }
-    try {
-      setImportingCsv(true);
-      const res = await apiClient.post('/api/admissions/bulk-import', csvText, {
-        headers: { 'Content-Type': 'text/plain' },
-      });
-      toast.success(res.data.message || 'Students imported successfully');
-      setBulkModalOpen(false);
-      setCsvText('');
-      setCsvFileName('');
-      setCsvPreview([]);
-      fetchData();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Bulk import failed');
-    } finally {
-      setImportingCsv(false);
+      await downloadExcelAdmissionTemplate();
+      toast.success('Excel template downloaded successfully');
+    } catch {
+      toast.error('Failed to download Excel template');
     }
   };
 
@@ -476,27 +411,25 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
           ? 'Browse class rosters, admit learners, and review pending applications.'
           : 'Find active learners and submit new admissions for Head Teacher approval.'}
       >
-        {canReview && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleDownloadTemplate}
-              className="px-3.5 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
-              title="Download CSV Template"
-            >
-              <Download className="w-3.5 h-3.5 text-sky-600" />
-              CSV Template
-            </button>
-            <button
-              type="button"
-              onClick={() => setBulkModalOpen(true)}
-              className="workspace-button-primary"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Bulk CSV Import
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleDownloadTemplate}
+            className="px-3.5 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
+            title="Download Excel Template"
+          >
+            <Download className="w-3.5 h-3.5 text-sky-600" />
+            Excel Template
+          </button>
+          <button
+            type="button"
+            onClick={() => setBulkModalOpen(true)}
+            className="workspace-button-primary"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Bulk Excel Import
+          </button>
+        </div>
       </WorkspaceHeader>
 
       <div className="flex items-center gap-2 p-1.5 bg-white border border-slate-200 rounded-lg shadow-xs overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Page sections" tabIndex={0}>
@@ -1152,104 +1085,15 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSe
         </div>
       )}
 
-      {/* Bulk CSV Import Modal */}
-      {canReview && bulkModalOpen && (
-        <Modal
-          isOpen={bulkModalOpen}
-          onClose={() => setBulkModalOpen(false)}
-          title="Bulk CSV Learner & Guardian Import"
-        >
-          <div className="space-y-4 min-w-0">
-            <p className="text-xs text-slate-600">
-              Upload a comma-separated CSV file containing learner records and guardian details. The system will automatically validate assessment numbers and resolve classes atomically.
-            </p>
-
-            <div className="flex items-center justify-between p-3 bg-sky-50/70 border border-slate-200 rounded-xl">
-              <div className="flex items-center gap-2">
-                <FileSpreadsheet className="w-4 h-4 text-sky-600" />
-                <span className="text-xs font-semibold text-slate-700">Need the standardized template?</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleDownloadTemplate}
-                className="px-3 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-sky-700 font-bold text-xs rounded-lg transition-colors flex items-center gap-1"
-              >
-                <Download className="w-3 h-3" /> Download Template
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Choose CSV File
-              </label>
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                onChange={handleFileUpload}
-                className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-sky-500 file:text-white hover:file:bg-sky-600 file:cursor-pointer cursor-pointer border border-slate-200 rounded-xl p-2 bg-white"
-              />
-              {csvFileName && (
-                <p className="text-[11px] text-sky-700 font-semibold mt-1">Loaded: {csvFileName}</p>
-              )}
-            </div>
-
-            {csvPreview.length > 0 && (
-              <div className="space-y-2">
-                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Data Preview (First {csvPreview.length} Rows)
-                </h4>
-                <div className="overflow-x-auto max-h-44 border border-slate-200 rounded-xl bg-white max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
-                  <table className="w-full text-left text-[11px]">
-                    <thead className="bg-sky-50 text-sky-900 font-bold">
-                      <tr>
-                        <th className="p-2">Assessment No</th>
-                        <th className="p-2">Name</th>
-                        <th className="p-2">Class</th>
-                        <th className="p-2">Guardian</th>
-                        <th className="p-2">Phone</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {csvPreview.map((r, i) => (
-                        <tr key={i}>
-                          <td className="p-2 font-mono text-sky-600">{r.assessmentNumber || r.assessment_number}</td>
-                          <td className="p-2">{r.firstName || r.first_name} {r.lastName || r.last_name}</td>
-                          <td className="p-2">{r.className || r.class_name}</td>
-                          <td className="p-2">{r.guardianFullName || r.guardian_full_name}</td>
-                          <td className="p-2">{r.guardianPhoneNumber || r.guardian_phone_number}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setBulkModalOpen(false)}
-                className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleExecuteBulkImport}
-                disabled={importingCsv || !csvText}
-                className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {importingCsv ? (
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                {importingCsv ? 'Submitting…' : 'Import Students'}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {/* Bulk Excel Import Modal */}
+      <BulkExcelImportModal
+        isOpen={bulkModalOpen}
+        onClose={() => setBulkModalOpen(false)}
+        onCompleted={() => {
+          fetchData();
+          if (canReview) pendingAdmissions.refresh();
+        }}
+      />
 
       {/* Reject Pending Admission Modal */}
       {rejectModalStudent && (

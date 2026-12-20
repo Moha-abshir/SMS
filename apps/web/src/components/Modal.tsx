@@ -10,6 +10,7 @@ interface ModalProps {
   maxWidth?: string;
   compact?: boolean;
   drawer?: boolean;
+  preventClose?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -20,12 +21,15 @@ export const Modal: React.FC<ModalProps> = ({
   maxWidth = 'max-w-md',
   compact = false,
   drawer = false,
+  preventClose = false,
 }) => {
   const titleId = React.useId();
   const reducedMotion = useReducedMotion();
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
+  const preventCloseRef = React.useRef(preventClose);
+  preventCloseRef.current = preventClose;
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -35,7 +39,7 @@ export const Modal: React.FC<ModalProps> = ({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onCloseRef.current();
+        if (!preventCloseRef.current) onCloseRef.current();
       }
       if (event.key === 'Tab' && dialog) {
         const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]'))
@@ -70,8 +74,10 @@ export const Modal: React.FC<ModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-slate-900/25 dark:bg-black/60 backdrop-blur-xs"
+            onClick={() => {
+              if (!preventClose) onClose();
+            }}
+            className={`fixed inset-0 bg-slate-900/25 dark:bg-black/60 backdrop-blur-xs ${preventClose ? 'cursor-wait' : ''}`}
           />
 
           {/* Dialog Container with max height limit & scrollable content */}
@@ -92,9 +98,12 @@ export const Modal: React.FC<ModalProps> = ({
               <div className={`flex items-center justify-between border-b border-sky-100 dark:border-[#162b4d] shrink-0 ${compact ? "pb-1.5 mb-1.5" : "pb-3.5 mb-3.5"}`}>
                 <h3 id={titleId} className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 pr-2 leading-snug">{title}</h3>
                 <button
-                  onClick={onClose}
+                  onClick={() => {
+                    if (!preventClose) onClose();
+                  }}
+                  disabled={preventClose}
                   aria-label="Close dialog"
-                  className="p-1.5 text-slate-400 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400 rounded-xl hover:bg-sky-50 dark:hover:bg-[#0d1c38] transition-colors shrink-0 cursor-pointer"
+                  className="p-1.5 text-slate-400 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400 rounded-xl hover:bg-sky-50 dark:hover:bg-[#0d1c38] transition-colors shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                 >
                   <X className="w-5 h-5" />
                 </button>
