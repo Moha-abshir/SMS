@@ -12,6 +12,7 @@ const LoginPage = lazy(() => import('./modules/auth/LoginPage').then(module => (
 const AcceptInvitationPage = lazy(() => import('./modules/auth/AcceptInvitationPage').then(module => ({ default: module.AcceptInvitationPage })));
 const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').then(module => ({ default: module.ResetPasswordPage })));
 const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
+const MyAccountView = lazy(() => import('./modules/auth/MyAccountView').then(module => ({ default: module.MyAccountView })));
 import { AppLayout } from './components/AppLayout';
 import { Forbidden403Page } from './components/Forbidden403Page';
 import { RoleGuard } from './components/RoleGuard';
@@ -161,6 +162,7 @@ const AppContent: React.FC = () => {
         >
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="/overview" element={<OverviewDispatcher user={currentUser} />} />
+          <Route path="/my-account" element={<MyAccountView onLogout={handleLogout} />} />
 
           {([
             {

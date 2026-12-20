@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   School,
+  UserCog,
   X,
 } from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
@@ -696,14 +697,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
 
         <div className="space-y-2 border-t border-sky-100/70 p-3 dark:border-[#112038]">
           <ThemeToggle variant="pill" className="w-full" />
-          <div className="min-w-0 rounded-lg px-2 py-1">
-            <p className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-              {user?.firstName} {user?.lastName}
-            </p>
-            <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-              {user?.email}
-            </p>
-          </div>
+          <Link
+            to="/my-account"
+            onClick={() => setMobileOpen(false)}
+            aria-current={location.pathname === '/my-account' ? 'page' : undefined}
+            className={`flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 ${
+              location.pathname === '/my-account'
+                ? 'bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-100'
+                : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#0d1c38]'
+            }`}
+          >
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sky-100/80 text-sky-700 dark:bg-sky-950/80 dark:text-sky-300">
+              <UserCog aria-hidden="true" className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                {user?.firstName} {user?.lastName}
+              </span>
+              <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
+                {user?.email}
+              </span>
+              <span className="mt-0.5 block text-[10px] font-semibold text-sky-700 dark:text-sky-400">
+                My Account
+              </span>
+            </span>
+          </Link>
           <button
             type="button"
             onClick={onLogout}

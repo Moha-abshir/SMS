@@ -56,6 +56,9 @@ export const VerifyEmailChangePage: React.FC = () => {
       });
 
       if (res.data.success) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('auth_user');
+        localStorage.removeItem('teacher_workstation');
         setCompleted(true);
       } else {
         alert(res.data.message || 'Failed to update email address.');
@@ -91,7 +94,7 @@ export const VerifyEmailChangePage: React.FC = () => {
           </div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900 mb-2">Invalid or Expired Verification Link</h2>
           <p className="text-slate-600 text-xs sm:text-sm mb-6 leading-relaxed">
-            {errorMessage || 'This email verification link is invalid or has expired. Please request another verification link from your Head Teacher.'}
+            {errorMessage || 'This email verification link is invalid or has expired. Please request another verification link from My Account or contact your Head Teacher.'}
           </p>
           <a
             href="/"
