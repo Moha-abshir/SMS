@@ -5,6 +5,7 @@ import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { formatKenyanSmsNumber, HostPinnacleService } from '../../services/hostpinnacle.service.js';
 import { eventContacts } from './schoolEventContacts.js';
+import { wakeSchoolEventSmsWorker } from './schoolEventSms.worker.js';
 
 export class SchoolEventError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -165,6 +166,7 @@ export class SchoolEventsService {
         await tx.insert(messages).values(queue.slice(offset, offset + 500));
       }
     });
+    wakeSchoolEventSmsWorker();
     return { id: requestId };
   }
 

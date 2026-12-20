@@ -11,6 +11,7 @@ export const staffNotifications = pgTable('staff_notifications', {
   title: text('title').notNull(),
   message: text('message').notNull(),
   href: text('href'),
+  actionLabel: text('action_label'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   readAt: timestamp('read_at', { withTimezone: true }),
 }, (table) => [

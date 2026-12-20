@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { db } from '../../config/db.js';
+import { wakeNotificationDeadlines } from '../notifications/deadlines.worker.js';
 import { inventoryItems, inventoryCheckouts, users, eq, isNull, desc, and, or, ilike, count } from '@school/shared';
 
 export class InventoryService {
@@ -162,7 +163,7 @@ export class InventoryService {
       notes: z.string().optional(),
     }).parse(raw);
 
-    return db.transaction(async (tx) => {
+    const checkout = await db.transaction(async (tx) => {
       const [item] = await tx.select().from(inventoryItems)
         .where(and(eq(inventoryItems.id, data.itemId), isNull(inventoryItems.deletedAt))).for('update');
       if (!item) throw new Error('Inventory item not found');
@@ -193,6 +194,8 @@ export class InventoryService {
       }).where(eq(inventoryItems.id, data.itemId));
       return checkout;
     });
+    if (checkout.expectedReturnDate) wakeNotificationDeadlines();
+    return checkout;
   }
 
   static async returnItem(checkoutId: string) {

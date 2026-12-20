@@ -61,7 +61,7 @@ export async function installNotificationDeadlines(tx: FinanceTransaction) {
       IF recipients IS NULL THEN RETURN NEW; END IF;
       SELECT name INTO cohort FROM classes WHERE id=NEW.class_id;
       PERFORM notify_staff(recipients, alert || ':submitted', 'attendance', 'Overdue register submitted',
-        format('The %s register for %s has been submitted.', cohort, to_char(NEW.date,'DD Mon YYYY')), '/attendance?date=' || NEW.date);
+        format('The %s register for %s has been submitted.', cohort, to_char(NEW.date,'DD Mon YYYY')), '/attendance?date=' || NEW.date, 'View attendance');
       RETURN NEW;
     END
     $fn$

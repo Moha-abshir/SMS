@@ -12,10 +12,10 @@ export async function installNotificationTrigger(
 export async function enqueueStaffNotification(
   tx: FinanceTransaction,
   recipients: string[],
-  notice: { key: string; category: string; title: string; message: string; href: string },
+  notice: { key: string; category: string; title: string; message: string; href: string; actionLabel?: string },
 ) {
   if (!recipients.length) return;
   const ids = sql.join(recipients.map((id) => sql`${id}::uuid`), sql`, `);
   await tx.execute(sql`SELECT notify_staff(ARRAY[${ids}], ${notice.key} || ':' || txid_current()::text,
-    ${notice.category}, ${notice.title}, ${notice.message}, ${notice.href})`);
+    ${notice.category}, ${notice.title}, ${notice.message}, ${notice.href}, ${notice.actionLabel ?? null})`);
 }

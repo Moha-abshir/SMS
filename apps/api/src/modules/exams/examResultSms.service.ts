@@ -22,6 +22,7 @@ export async function queueExamResultSms(examId: string, actorId: string) {
   if (existing) return;
   if (!configured()) throw new ExamResultSmsError('Configure the HostPinnacle API key and approved Sender ID before sending results.', 409);
   await db.insert(jobs).values({ examId, requestedBy: actorId }).onConflictDoNothing();
+  wakeExamResultSmsWorker();
 }
 
 export async function getExamResultSmsProgress(examId: string): Promise<ExamSmsProgress | null> {

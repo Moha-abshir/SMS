@@ -34,10 +34,10 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
     BEGIN
       IF NEW.deleted_at IS NOT NULL OR (TG_OP = 'UPDATE' AND NEW.class_teacher_id IS NOT DISTINCT FROM OLD.class_teacher_id) THEN RETURN NEW; END IF;
       PERFORM notify_staff(ARRAY[NEW.class_teacher_id], event || ':assigned', 'teaching', 'Class teacher assigned',
-        format('You have been assigned as the %s class teacher.', NEW.name), '/my-learners');
+        format('You have been assigned as the %s class teacher.', NEW.name), '/my-learners', 'View class');
       IF TG_OP = 'UPDATE' THEN
         PERFORM notify_staff(ARRAY[OLD.class_teacher_id], event || ':removed', 'teaching', 'Class teacher assignment ended',
-          format('Your class teacher assignment for %s has ended.', NEW.name), '/overview');
+          format('Your class teacher assignment for %s has ended.', NEW.name), '/overview', 'View overview');
       END IF;
       RETURN NEW;
     END
@@ -55,7 +55,8 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
       PERFORM notify_staff(ARRAY[NEW.teacher_id], 'subject-teacher:' || NEW.id || ':' || txid_current() || ':' || removed,
         'teaching', CASE WHEN removed THEN 'Subject allocation ended' ELSE 'Subject allocated' END,
         CASE WHEN removed THEN format('Your allocation for %s has ended.', label) ELSE format('You have been allocated %s.', label) END,
-        CASE WHEN removed THEN '/overview' ELSE '/timetable' END);
+        CASE WHEN removed THEN '/overview' ELSE '/timetable' END,
+        CASE WHEN removed THEN 'View overview' ELSE 'View timetable' END);
       RETURN NEW;
     END
     $fn$
@@ -71,19 +72,19 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
       IF (TG_OP = 'INSERT' OR NEW.status <> OLD.status) AND NEW.status IN ('APPROVED','REJECTED') THEN
         PERFORM notify_staff(ARRAY[NEW.teacher_id], event || ':decision', 'teaching',
           CASE WHEN NEW.status='APPROVED' THEN 'Leave approved' ELSE 'Leave declined' END,
-          format('Your leave for %s to %s was %s.', NEW.start_date, NEW.end_date, CASE WHEN NEW.status='APPROVED' THEN 'approved' ELSE 'declined' END), '/overview');
+          format('Your leave for %s to %s was %s.', NEW.start_date, NEW.end_date, CASE WHEN NEW.status='APPROVED' THEN 'approved' ELSE 'declined' END), '/overview', 'View overview');
       END IF;
       IF NEW.status='APPROVED' AND coalesce(notes->>'isReturned','false') <> 'true'
         AND (TG_OP='INSERT' OR OLD.status <> 'APPROVED' OR cover IS DISTINCT FROM previous_cover) THEN
         PERFORM notify_staff(ARRAY[cover], event || ':cover', 'teaching', 'Class cover assigned',
-          format('You have been assigned class cover from %s to %s.', NEW.start_date, NEW.end_date), '/overview');
+          format('You have been assigned class cover from %s to %s.', NEW.start_date, NEW.end_date), '/overview', 'View overview');
       END IF;
       IF notes->>'isReturned' = 'true' AND before_notes->>'isReturned' IS DISTINCT FROM 'true' THEN
         PERFORM notify_staff(ARRAY[NEW.teacher_id, cover], event || ':return', 'teaching',
-          'Class cover ended', 'The Deputy Head recorded the return from leave.', '/overview');
+          'Class cover ended', 'The Deputy Head recorded the return from leave.', '/overview', 'View overview');
       ELSIF TG_OP='UPDATE' AND OLD.status='APPROVED' AND (cover IS DISTINCT FROM previous_cover OR NEW.status <> 'APPROVED') THEN
         PERFORM notify_staff(ARRAY[previous_cover], event || ':cover-ended', 'teaching', 'Class cover ended',
-          'Your temporary class cover assignment has ended.', '/overview');
+          'Your temporary class cover assignment has ended.', '/overview', 'View overview');
       END IF;
       RETURN NEW;
     END

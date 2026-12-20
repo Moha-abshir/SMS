@@ -13,22 +13,22 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
       SELECT c.name INTO cohort FROM classes c WHERE c.id = NEW.class_id;
       IF NEW.status = 'PENDING' AND TG_OP = 'INSERT' AND NEW.created_by IS NOT NULL THEN
         PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), changed_key || ':pending',
-          'admissions', 'Admission awaiting approval', format('An application for %s is ready for review.', cohort), '/admissions?tab=pending');
+          'admissions', 'Admission awaiting approval', format('An application for %s is ready for review.', cohort), '/admissions?tab=pending', 'Review & approve');
       ELSIF NEW.status = 'ACTIVE' THEN
         IF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' THEN
           PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':approved', 'admissions',
-            'Admission approved', format('The Head Teacher approved your application for %s.', cohort), '/admissions?tab=submissions');
+            'Admission approved', format('The Head Teacher approved your application for %s.', cohort), '/admissions?tab=submissions', 'View submissions');
         END IF;
         PERFORM notify_staff(notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date), 'admission-arrival:' || NEW.class_id || ':' || txid_current(),
-          'admissions', 'Learner added to your class', format('Admissions updated the %s roster.', cohort), '/my-learners');
+          'admissions', 'Learner added to your class', format('Admissions updated the %s roster.', cohort), '/my-learners', 'View class roster');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status = 'EXPELLED' THEN
         PERFORM notify_staff(ARRAY[NEW.created_by], changed_key || ':declined', 'admissions',
-          'Admission declined', format('The application for %s was declined. Open My Submissions for details.', cohort), '/admissions?tab=submissions');
+          'Admission declined', format('The application for %s was declined. Open My Submissions for details.', cohort), '/admissions?tab=submissions', 'View submissions');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'ACTIVE' AND NEW.status IN ('EXPELLED','TRANSFERRED') THEN
         PERFORM notify_staff(notification_class_teachers(NEW.class_id, (now() AT TIME ZONE 'Africa/Nairobi')::date), changed_key || ':departure',
-          'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/my-learners');
+          'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/my-learners', 'View class roster');
         PERFORM notify_staff(notification_role_users('SECRETARY'), changed_key || ':office-departure',
-          'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/admissions');
+          'admissions', 'Class roster updated', format('A learner has left the %s roster.', cohort), '/admissions', 'Open admissions');
       END IF;
       RETURN NEW;
     END
@@ -40,13 +40,13 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
     BEGIN
       IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
         PERFORM notify_staff(notification_role_users('BURSAR'), 'fee-intake:' || NEW.id || ':pending',
-          'finance', 'Payment intake awaiting review', 'The secretary submitted payment details for verification.', '/fee-intake-review');
+          'finance', 'Payment intake awaiting review', 'The secretary submitted payment details for verification.', '/fee-intake-review', 'Verify payment');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('POSTED','DECLINED') THEN
         SELECT p.receipt_number INTO receipt FROM fee_payments p WHERE p.id = NEW.receipt_id;
         PERFORM notify_staff(ARRAY[NEW.submitted_by], 'fee-intake:' || NEW.id || ':' || NEW.status, 'finance',
           CASE WHEN NEW.status = 'POSTED' THEN 'Payment posted' ELSE 'Payment intake declined' END,
           CASE WHEN NEW.status = 'POSTED' THEN format('The bursar posted your submission%s.', coalesce(' as receipt ' || receipt, ''))
-            ELSE 'The bursar declined your submission. Open My Submissions to see the reason.' END, '/fee-intake?tab=submissions');
+            ELSE 'The bursar declined your submission. Open My Submissions to see the reason.' END, '/fee-intake?tab=submissions', 'View submissions');
       END IF;
       RETURN NEW;
     END
@@ -57,11 +57,11 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
     BEGIN
       IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
         PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'carry-forward:' || NEW.id || ':pending',
-          'finance', 'Fee carry-forward awaiting approval', 'A fee carry-forward request is ready for review.', '/learner-balances?tab=carry');
+          'finance', 'Fee carry-forward awaiting approval', 'A fee carry-forward request is ready for review.', '/learner-balances?tab=carry', 'Review & approve');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED') THEN
         PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'carry-forward:' || NEW.id || ':' || NEW.status, 'finance',
           CASE WHEN NEW.status = 'APPROVED' THEN 'Fee carry-forward approved' ELSE 'Fee carry-forward declined' END,
-          'The Head Teacher reviewed your carry-forward request.', '/learner-balances?tab=carry');
+          'The Head Teacher reviewed your carry-forward request.', '/learner-balances?tab=carry', 'View status');
       END IF;
       RETURN NEW;
     END
@@ -81,9 +81,9 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
         detail := format('The current academic year changed to %s.', NEW.current_academic_year);
       END IF;
       PERFORM notify_staff(notification_role_users('BURSAR'), 'period:' || txid_current(), 'finance',
-        'Academic period updated', detail, '/finance');
+        'Academic period updated', detail, '/finance', 'Open finance');
       PERFORM notify_staff(notification_role_users('SECRETARY'), 'period:' || txid_current(), 'finance',
-        'Academic period updated', detail, '/fee-intake');
+        'Academic period updated', detail, '/fee-intake', 'View fees');
       RETURN NEW;
     END
     $fn$
@@ -95,9 +95,9 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
       IF NOT EXISTS (SELECT 1 FROM academic_terms t JOIN system_settings s ON s.current_academic_year = t.year
         WHERE t.id = NEW.term_id AND t.is_current AND t.deleted_at IS NULL AND s.deleted_at IS NULL) THEN RETURN NEW; END IF;
       PERFORM notify_staff(notification_role_users('BURSAR'), 'fee-structure:' || txid_current(), 'finance',
-        'Fee structures updated', 'The Head Teacher changed fees for the current academic term.', '/fee-structures');
+        'Fee structures updated', 'The Head Teacher changed fees for the current academic term.', '/fee-structures', 'View fees');
       PERFORM notify_staff(notification_role_users('SECRETARY'), 'fee-structure:' || txid_current(), 'finance',
-        'Fee structures updated', 'Current learner balances reflect the latest fee structures.', '/fee-intake');
+        'Fee structures updated', 'Current learner balances reflect the latest fee structures.', '/fee-intake', 'View fees');
       RETURN NEW;
     END
     $fn$
@@ -115,7 +115,7 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
         PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'transfer-request:' || NEW.id || ':pending',
           'admissions', 'Transfer request awaiting approval',
           format('The Secretary requested a transfer for %s (%s).', coalesce(learner_name, 'a learner'), coalesce(cohort, '')),
-          '/admissions?tab=transfers');
+          '/admissions?tab=transfers', 'Approve transfer');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED', 'REJECTED') THEN
         PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'transfer-request:' || NEW.id || ':' || NEW.status,
           'admissions',
@@ -123,7 +123,7 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
           format('The Head Teacher %s your transfer request for %s.',
             CASE WHEN NEW.status = 'APPROVED' THEN 'approved' ELSE 'declined' END,
             coalesce(learner_name, 'a learner')),
-          '/admissions?tab=submissions');
+          '/admissions?tab=submissions', 'View submissions');
       END IF;
       RETURN NEW;
     END

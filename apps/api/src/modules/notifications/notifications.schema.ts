@@ -17,17 +17,20 @@ export async function initializeNotificationSchema() {
       title text NOT NULL,
       message text NOT NULL,
       href text,
+      action_label text,
       created_at timestamptz NOT NULL DEFAULT now(),
       read_at timestamptz
     )`);
+    await tx.execute(sql`ALTER TABLE staff_notifications ADD COLUMN IF NOT EXISTS action_label text`);
     await tx.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS staff_notifications_recipient_event_uq ON staff_notifications (recipient_id, event_key)`);
     await tx.execute(sql`CREATE INDEX IF NOT EXISTS staff_notifications_inbox_idx ON staff_notifications (recipient_id, created_at, id)`);
+    await tx.execute(sql`DROP FUNCTION IF EXISTS notify_staff(uuid[], text, text, text, text, text)`);
     await tx.execute(sql`
       CREATE OR REPLACE FUNCTION notify_staff(
-        recipients uuid[], event_key text, category text, title text, message text, href text
+        recipients uuid[], event_key text, category text, title text, message text, href text, action_label text DEFAULT NULL
       ) RETURNS void LANGUAGE sql AS $fn$
-        INSERT INTO staff_notifications(recipient_id, event_key, category, title, message, href)
-        SELECT u.id, $2, $3, $4, left($5, 450), $6 FROM users u
+        INSERT INTO staff_notifications(recipient_id, event_key, category, title, message, href, action_label)
+        SELECT u.id, $2, $3, $4, left($5, 450), $6, $7 FROM users u
         WHERE u.id = ANY($1) AND u.is_active AND u.deleted_at IS NULL
         ON CONFLICT DO NOTHING
       $fn$

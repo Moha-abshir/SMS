@@ -22,7 +22,7 @@ router.get('/', async (req, res) => {
     const [rows, [count]] = await Promise.all([
       db.select({
         id: inbox.id, category: inbox.category, title: inbox.title, message: inbox.message,
-        href: inbox.href, createdAt: inbox.createdAt, readAt: inbox.readAt,
+        href: inbox.href, actionLabel: inbox.actionLabel, createdAt: inbox.createdAt, readAt: inbox.readAt,
       }).from(inbox).where(and(owner, cursor.data ? sql`
         (${inbox.createdAt}, ${inbox.id}) < (
           SELECT n.created_at, n.id FROM staff_notifications n

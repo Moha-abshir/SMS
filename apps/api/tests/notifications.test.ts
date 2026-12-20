@@ -101,12 +101,12 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   });
 
   let initialized = 0;
-  await new Promise<void>((resolve) => {
-    stopListener = startNotificationListener((kind) => {
-      if (kind !== 'initialize') return;
-      initialized++;
-      resolve();
-    });
+  let resolveInit!: () => void;
+  const initPromise = new Promise<void>((resolve) => { resolveInit = resolve; });
+  stopListener = startNotificationListener((kind) => {
+    if (kind !== 'initialize') return;
+    initialized++;
+    resolveInit();
   });
   const response = await fetch(endpoint + '/stream', {
     headers: { authorization: `Bearer ${sign(teacher)}` }, signal: streams.signal,
@@ -114,6 +114,7 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   assert.equal(response.status, 200);
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   assert.match((await reader.read()).value!, /event: ready/);
+  await initPromise;
   await assert.rejects(db.transaction(async (tx) => {
     await tx.update(s.classes).set({ classTeacherId: teacher.id }).where(s.eq(s.classes.id, cohort.id));
     throw new Error('fixture rollback');

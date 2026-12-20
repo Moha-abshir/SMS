@@ -20,9 +20,9 @@ export async function processNotificationDeadlines() {
         await tx.execute(sql`SELECT id FROM inventory_checkouts WHERE id=${job.checkout_id}::uuid FOR SHARE`);
         await tx.execute(sql`
           SELECT notify_staff(ARRAY[i.recipient_id], ${job.key + ':overdue'}, 'inventory', 'Equipment overdue',
-            format('%s × %s was due back on %s.', i.quantity, item.name, to_char(i.expected_return_date,'DD Mon YYYY')), NULL),
+            format('%s × %s was due back on %s.', i.quantity, item.name, to_char(i.expected_return_date,'DD Mon YYYY')), NULL, NULL),
           notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), ${job.key + ':oversight'}, 'inventory',
-            'Equipment return overdue', format('%s checked out to %s is overdue.', item.name, i.checked_out_to), '/inventory')
+            'Equipment return overdue', format('%s checked out to %s is overdue.', item.name, i.checked_out_to), '/inventory', 'View inventory')
           FROM inventory_checkouts i JOIN inventory_items item ON item.id=i.item_id
           WHERE i.id=${job.checkout_id}::uuid AND i.status IN ('CHECKED_OUT','OVERDUE') AND i.deleted_at IS NULL
             AND i.expected_return_date < (now() AT TIME ZONE 'Africa/Nairobi')::date
@@ -36,7 +36,8 @@ export async function processNotificationDeadlines() {
             ${deputy ? sql`notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER')` : sql`ARRAY[coalesce(teachers.responsible[2],teachers.responsible[1])]`},
             ${job.kind} || ':' || c.id || ':' || ${job.school_date}::text, 'attendance', 'Class register overdue',
             format('The %s register for %s has not been submitted.', c.name, to_char(${job.school_date}::date,'DD Mon YYYY')),
-            ${deputy ? '/attendance?date=' + job.school_date : '/class-register?date=' + job.school_date}
+            ${deputy ? '/attendance?date=' + job.school_date : '/class-register?date=' + job.school_date},
+            ${deputy ? 'View attendance' : 'Submit register'}
           )
           FROM classes c
           CROSS JOIN LATERAL (SELECT notification_class_teachers(c.id, ${job.school_date}::date) AS responsible) teachers
@@ -56,12 +57,15 @@ export async function processNotificationDeadlines() {
 let timer: NodeJS.Timeout | undefined;
 let busy = false;
 let reschedule = false;
+let consecutiveErrors = 0;
+const MAX_ERROR_RETRIES = 3;
 
 export function wakeNotificationDeadlines() {
   if (timer) clearTimeout(timer);
   if (busy) { reschedule = true; return; }
   busy = true;
   void processNotificationDeadlines().then((next) => {
+    consecutiveErrors = 0;
     if (next) {
       const delay = Math.min(2_147_483_647, Math.max(50, next.getTime() - Date.now()));
       if (delay === 2_147_483_647) {
@@ -73,8 +77,13 @@ export function wakeNotificationDeadlines() {
     }
   }).catch((error) => {
     logServerError('Could not process notification deadlines', error);
-    timer = setTimeout(wakeNotificationDeadlines, 30_000);
-    timer.unref();
+    // Cap retries with exponential backoff so transient DB errors never keep Neon awake forever.
+    if (consecutiveErrors < MAX_ERROR_RETRIES) {
+      const backoff = 15_000 * 2 ** consecutiveErrors;
+      consecutiveErrors++;
+      timer = setTimeout(wakeNotificationDeadlines, backoff);
+      timer.unref();
+    }
   }).finally(() => {
     busy = false;
     if (reschedule) {

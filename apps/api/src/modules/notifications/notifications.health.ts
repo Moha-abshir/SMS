@@ -2,12 +2,23 @@ import { sql } from '@school/shared';
 import type { Request, Response } from 'express';
 import { db } from '../../config/db.js';
 import { logServerError } from '../../utils/publicError.js';
-import { isNotificationListenerConnected } from './notifications.stream.js';
+import {
+  getNotificationListenerState,
+  hasActiveNotificationStreams,
+  isNotificationListenerConnected,
+} from './notifications.stream.js';
 
 export async function notificationReadiness(_req: Request, res: Response) {
   res.set('Cache-Control', 'no-store');
+  const state = getNotificationListenerState();
+  // When no staff SSE streams are connected and the listener is intentionally idle,
+  // avoid querying PostgreSQL so health checks never wake serverless compute (Neon).
+  if (state === 'idle' && !hasActiveNotificationStreams()) {
+    res.status(200).json({ status: 'ready', listener: 'idle' });
+    return;
+  }
   if (!isNotificationListenerConnected()) {
-    res.status(503).json({ status: 'degraded', listener: 'disconnected' });
+    res.status(503).json({ status: 'degraded', listener: state });
     return;
   }
   try {

@@ -3,6 +3,7 @@ import { closeDatabase, db } from '../config/db.js';
 import { initializeDatabaseTables } from '../config/initDb.js';
 import { initializeStaffChatMutations } from '../modules/staff-chat/staffChat.schema.js';
 import { initializeSchoolEventParentGroups } from '../config/schoolEventSmsMigration.js';
+import { initializeNotificationSchema } from '../modules/notifications/notifications.schema.js';
 import { logServerError } from '../utils/publicError.js';
 
 // Keep applied versions stable. Append new migrations when the deployed
@@ -129,6 +130,10 @@ const migrations = [
           WHERE status = 'PENDING' AND deleted_at IS NULL
       `);
     },
+  },
+  {
+    version: '011-notification-action-labels',
+    run: initializeNotificationSchema,
   },
 ];
 

@@ -4,6 +4,7 @@ export interface StaffNotification {
   title: string;
   message: string;
   href: string | null;
+  actionLabel: string | null;
   createdAt: string;
   readAt: string | null;
 }

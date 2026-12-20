@@ -1,6 +1,7 @@
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { db } from '../../config/db.js';
+import { wakeNotificationDeadlines } from '../notifications/deadlines.worker.js';
 import { academicTerms, auditLogs, eq, asc, desc, isNull, and } from '@school/shared';
 import { reviewTermTransition, TermTransitionError } from './termTransition.js';
 
@@ -120,7 +121,7 @@ export class AcademicTermsService {
     actorId?: string,
     transition?: { reviewToken: string; reason?: string },
   ) {
-    return db.transaction(async (tx) => {
+    const updated = await db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
       const [before] = await tx
         .select()
@@ -176,5 +177,7 @@ export class AcademicTermsService {
         });
       return updated;
     });
+    wakeNotificationDeadlines();
+    return updated;
   }
 }

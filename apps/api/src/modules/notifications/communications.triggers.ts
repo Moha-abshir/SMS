@@ -24,7 +24,7 @@ export async function installCommunicationNotifications(tx: FinanceTransaction) 
       ELSIF (NEW.state IN ('SKIPPED','UNCONFIRMED') AND NEW.state IS DISTINCT FROM OLD.state)
         OR (NEW.delivery_status='FAILED' AND NEW.delivery_status IS DISTINCT FROM OLD.delivery_status) THEN
         PERFORM notify_staff(ARRAY[event_record.created_by], 'school-event-issue:' || NEW.notice_id, 'communication',
-          'Event announcement needs attention', format('Check the delivery history for %s.', event_record.title), '/school-events?eventId=' || event_record.id);
+          'Event announcement needs attention', format('Check the delivery history for %s.', event_record.title), '/school-events?eventId=' || event_record.id, 'Check delivery');
       END IF;
       IF TG_OP='UPDATE' AND (NEW.state IS DISTINCT FROM OLD.state OR NEW.delivery_status IS DISTINCT FROM OLD.delivery_status) THEN
         PERFORM pg_notify('staff_notification_events',json_build_object('kind','sms-progress',
@@ -40,7 +40,7 @@ export async function installCommunicationNotifications(tx: FinanceTransaction) 
       IF (NEW.status='FAILED' AND NEW.status IS DISTINCT FROM OLD.status)
         OR (NEW.delivery_status='FAILED' AND NEW.delivery_status IS DISTINCT FROM OLD.delivery_status) THEN
         PERFORM notify_staff(ARRAY[NEW.sent_by], 'parent-sms-issue:' || NEW.id, 'communication',
-          'Parent message needs attention', 'Check the delivery history for a parent SMS.', '/parent-communication');
+          'Parent message needs attention', 'Check the delivery history for a parent SMS.', '/parent-communication', 'Check delivery');
       END IF;
       RETURN NEW;
     END
@@ -58,7 +58,7 @@ export async function installCommunicationNotifications(tx: FinanceTransaction) 
         SELECT title INTO exam_title FROM examinations WHERE id=NEW.exam_id;
         PERFORM notify_staff(ARRAY[NEW.requested_by], 'exam-sms-finished:' || NEW.exam_id, 'communication',
           CASE WHEN NEW.state='FAILED' OR needs_review THEN 'Exam result SMS needs attention' ELSE 'Exam result SMS dispatch complete' END,
-          format('Open Schoolwide Results to review dispatch for %s.', exam_title), '/school-results?examId=' || NEW.exam_id);
+          format('Open Schoolwide Results to review dispatch for %s.', exam_title), '/school-results?examId=' || NEW.exam_id, 'Review dispatch');
       END IF;
       IF TG_OP='UPDATE' AND NEW.state IS DISTINCT FROM OLD.state THEN
         PERFORM pg_notify('staff_notification_events',json_build_object('kind','sms-progress',
