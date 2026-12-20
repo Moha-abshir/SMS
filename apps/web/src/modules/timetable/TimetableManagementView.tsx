@@ -336,7 +336,10 @@ const GradeSelectDropdown: React.FC<{
 export const TimetableManagementView: React.FC<TimetableManagementViewProps> = ({ user }) => {
   const navigate = useNavigate();
   const userRole = user?.roleName || user?.role || 'TEACHER';
-  const isDeputy = userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
+  const isDeputy =
+    userRole === 'DEPUTY_HEAD' ||
+    userRole === 'DEPUTY_HEAD_TEACHER' ||
+    (Array.isArray(user?.delegatedPermissions) && user.delegatedPermissions.includes('timetable:manage'));
   const isHeadTeacher = userRole === 'HEAD_TEACHER';
 
   // Navigation mode: 'class' | 'teacher' (Master Timetable removed as requested)

@@ -254,8 +254,14 @@ const AppContent: React.FC = () => {
           <Route
             path="/admissions"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} requiredPermission="admissions:review" user={currentUser}>
-                <StudentAdmissionView isSecretary={isSecretary} />
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} requiredPermission={['admissions:review', 'students:create']} user={currentUser}>
+                <StudentAdmissionView
+                  isSecretary={isSecretary}
+                  canReview={
+                    role === 'HEAD_TEACHER' ||
+                    Boolean(currentUser?.delegatedPermissions?.includes?.('admissions:review'))
+                  }
+                />
               </RoleGuard>
             }
           />

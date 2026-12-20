@@ -5,7 +5,7 @@ import { Forbidden403Page } from './Forbidden403Page';
 
 interface RoleGuardProps {
   allowedRoles?: string[];
-  requiredPermission?: DelegablePermissionCode;
+  requiredPermission?: DelegablePermissionCode | readonly DelegablePermissionCode[];
   user?: any;
   children: React.ReactNode;
 }

@@ -47,4 +47,14 @@ test('hasDelegatedOrRoleAccess grants access via role defaults or explicit deleg
   const secretaryWithReview = { roleName: 'SECRETARY', delegatedPermissions: ['admissions:review'] };
   assert.equal(hasDelegatedOrRoleAccess(secretaryWithReview, ['HEAD_TEACHER'], 'admissions:review'), true);
   assert.equal(hasDelegatedOrRoleAccess(secretaryWithReview, ['HEAD_TEACHER']), false);
+
+  const teacherWithCreate = { roleName: 'TEACHER', delegatedPermissions: ['students:create'] };
+  assert.equal(
+    hasDelegatedOrRoleAccess(teacherWithCreate, ['HEAD_TEACHER', 'SECRETARY'], ['admissions:review', 'students:create']),
+    true,
+  );
+  assert.equal(
+    hasDelegatedOrRoleAccess({ roleName: 'TEACHER', delegatedPermissions: [] }, ['HEAD_TEACHER', 'SECRETARY'], ['admissions:review', 'students:create']),
+    false,
+  );
 });

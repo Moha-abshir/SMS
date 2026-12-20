@@ -187,7 +187,7 @@ export function roleHasDefaultDelegablePermission(
 export function hasDelegatedOrRoleAccess(
   user: { roleName?: string; role?: string; delegatedPermissions?: string[] } | null | undefined,
   allowedRoles: readonly string[],
-  permissionCode?: DelegablePermissionCode,
+  permissionCode?: DelegablePermissionCode | readonly DelegablePermissionCode[],
 ): boolean {
   if (!user) return false;
   const userRole = user.roleName || user.role || '';
@@ -201,7 +201,8 @@ export function hasDelegatedOrRoleAccess(
   if (roleMatches) return true;
 
   if (permissionCode && Array.isArray(user.delegatedPermissions)) {
-    return user.delegatedPermissions.includes(permissionCode);
+    const required = Array.isArray(permissionCode) ? permissionCode : [permissionCode];
+    return required.some((code) => user.delegatedPermissions!.includes(code));
   }
 
   return false;

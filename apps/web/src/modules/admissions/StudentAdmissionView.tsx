@@ -73,8 +73,10 @@ const submissionLabels = {
   REJECTED: 'Rejected',
 };
 
-export const StudentAdmissionView: React.FC<{ isSecretary?: boolean }> = ({ isSecretary = false }) => {
-  const canReview = !isSecretary;
+export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?: boolean }> = ({
+  isSecretary = false,
+  canReview = !isSecretary,
+}) => {
   const [loading, setLoading] = useState(true);
   const [classesList, setClassesList] = useState<ClassItem[]>([]);
   const [studentsList, setStudentsList] = useState<any[]>([]);

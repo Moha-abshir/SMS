@@ -32,7 +32,7 @@ interface NavItem {
   label: string;
   group?: (typeof navigationGroups)[number];
   roles?: string[]; // Allowed roles (if omitted, visible to all)
-  permission?: DelegablePermissionCode; // Extra delegated permission granted by Head Teacher
+  permission?: DelegablePermissionCode | readonly DelegablePermissionCode[]; // Extra delegated permission granted by Head Teacher
   isClassTeacherFeature?: boolean; // Visible if user is an active Class Teacher
 }
 
@@ -209,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       label: userRole === 'SECRETARY' ? 'Admissions' : 'Admissions & Students',
       group: userRole === 'SECRETARY' ? 'School Administration' : 'Students',
       roles: ['HEAD_TEACHER', 'SECRETARY'],
-      permission: 'admissions:review',
+      permission: ['admissions:review', 'students:create'],
     },
     {
       path: '/school-events',
@@ -492,7 +492,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     const delegatedPerms: string[] = Array.isArray(user?.delegatedPermissions)
       ? user.delegatedPermissions
       : [];
-    const hasDelegated = Boolean(item.permission && delegatedPerms.includes(item.permission));
+    const requiredPermList = Array.isArray(item.permission)
+      ? item.permission
+      : item.permission
+        ? [item.permission]
+        : [];
+    const hasDelegated = requiredPermList.some((code) => delegatedPerms.includes(code));
     if (item.roles) {
       const hasRole = item.roles.some((role) => {
         if (role === 'DEPUTY_HEAD') {
@@ -514,8 +519,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     }
 
     if (officeTeacher && ['/timetable', '/marks-entry', '/cat-entry'].includes(item.path) &&
-        !isClassTeacher && !hasSubjectAllocations) return false;
-    if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations) return false;
+        !isClassTeacher && !hasSubjectAllocations && !(item.path === '/timetable' && hasDelegated)) return false;
+    if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations && !hasDelegated) return false;
 
     // 3. Assignment-based teaching links
     if (userRole === 'TEACHER' || officeTeacher) {
@@ -535,8 +540,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         return false;
       }
 
-      // My Timetable: Hidden ONLY for Pre-Primary and Lower Primary Class Teachers (PP1 - Grade 3)
-      if (item.path === '/timetable' && isClassTeacher && isLowerPrimaryOrPP) {
+      // My Timetable: Hidden ONLY for Pre-Primary and Lower Primary Class Teachers (PP1 - Grade 3) unless delegated timetable:manage
+      if (item.path === '/timetable' && isClassTeacher && isLowerPrimaryOrPP && !hasDelegated) {
         return false;
       }
     }
