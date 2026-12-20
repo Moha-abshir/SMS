@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users, CheckCircle2, BookOpen, Wallet, UserPlus, FileText, Settings,
-  ShieldCheck, TrendingUp, CalendarCheck, ArrowRight, Clock, Award
+  ShieldCheck, TrendingUp, CalendarCheck, ArrowRight, AlertCircle
 } from 'lucide-react';
 import { apiClient } from '../../lib/apiClient';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
@@ -23,6 +23,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
     totalFeeBilled: number;
     totalOutstandingBalance: number;
     feeCollectionRate: number;
+    pendingAdmissionsCount: number;
+    pendingCarryForwardsCount: number;
     schoolName: string;
     academicYear: number;
     currentTermNumber: number;
@@ -35,6 +37,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
     totalFeeBilled: 0,
     totalOutstandingBalance: 0,
     feeCollectionRate: 0,
+    pendingAdmissionsCount: 0,
+    pendingCarryForwardsCount: 0,
     schoolName: 'Eldoret Muslim Academy',
     academicYear: 2026,
     currentTermNumber: 1,
@@ -172,7 +176,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
                   {data.feeCollectionRate}%
                 </span>
                 <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Fee Collection
+                  Term {data.currentTermNumber} Fee Collection
                 </span>
               </div>
               <span className="text-[10px] text-slate-400 block truncate">
@@ -181,6 +185,43 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             </div>
           </div>
         </div>
+
+        {/* 2b. Pending Head Teacher Actions */}
+        {(data.pendingAdmissionsCount > 0 || data.pendingCarryForwardsCount > 0) && (
+          <section
+            aria-label="Pending Head Teacher Actions"
+            className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 shadow-xs space-y-2"
+          >
+            <div className="flex items-center gap-2 px-1">
+              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                Pending Head Teacher Actions
+              </h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {data.pendingAdmissionsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleGo('admissions', '/admissions?tab=pending')}
+                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                >
+                  <span>{data.pendingAdmissionsCount} Admission{data.pendingAdmissionsCount === 1 ? '' : 's'} awaiting approval</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                </button>
+              )}
+              {data.pendingCarryForwardsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleGo('learner_balances', '/learner-balances')}
+                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                >
+                  <span>{data.pendingCarryForwardsCount} Fee Carry-Forward request{data.pendingCarryForwardsCount === 1 ? '' : 's'} awaiting decision</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                </button>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* 3. Executive Shortcuts & Management Strip */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-3 shadow-xs">
