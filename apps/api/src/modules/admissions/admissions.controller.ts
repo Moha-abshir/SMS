@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { logServerError, publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { AdmissionsService, SecretaryAdmissionAccessError } from './admissions.service.js';
+import { parseExcelWorkbook } from './admissionsExcel.js';
 import { getLearnerDetails, learnerDetailsInput, LearnerDetailsError, updateLearnerDetails } from './learnerDetails.js';
 
 function handleLearnerDetailsError(res: Response, error: unknown) {
@@ -64,18 +65,53 @@ export class AdmissionsController {
     }
   }
 
+  static async getImportTemplateXlsx(_req: Request, res: Response) {
+    try {
+      const buffer = await AdmissionsService.getImportTemplateXlsx();
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="student_admission_template.xlsx"');
+      return res.status(200).send(buffer);
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to generate Excel template') });
+    }
+  }
+
+  static async parseBulkImportExcel(req: Request, res: Response) {
+    try {
+      const file = req.file;
+      if (!file) {
+        return res.status(400).json({ success: false, message: 'Upload an Excel (.xlsx) file to preview.' });
+      }
+      if (!file.originalname.toLowerCase().endsWith('.xlsx')) {
+        return res.status(400).json({ success: false, message: 'Only Excel (.xlsx) files are supported.' });
+      }
+      const data = await AdmissionsService.previewExcelImport(file.buffer);
+      return res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Could not read the Excel file.') });
+    }
+  }
+
   static async bulkImportStudents(req: Request, res: Response) {
     try {
-      const userRole = req.user?.roleName || 'HEAD_TEACHER';
+      let input = req.body;
+      if (req.file) {
+        if (!req.file.originalname.toLowerCase().endsWith('.xlsx')) {
+          return res.status(400).json({ success: false, message: 'Only Excel (.xlsx) files are supported.' });
+        }
+        const parsed = await parseExcelWorkbook(req.file.buffer);
+        input = parsed.rows;
+      }
+      // Both Head Teacher and Secretary bulk imports activate learners immediately
       const result = await AdmissionsService.bulkImportStudents(
-        req.body,
+        input,
         req.user!.id,
-        userRole === 'HEAD_TEACHER'
+        true,
       );
       return res.status(200).json({
         success: true,
         data: result,
-        message: `${result.pendingApproval ? 'Submitted for Head Teacher approval' : 'Imported'}: ${result.insertedCount} student(s)${result.errors.length ? ` with ${result.errors.length} skipped row(s)` : ''}`,
+        message: `Imported ${result.insertedCount} student(s)${result.errors.length ? ` with ${result.errors.length} skipped row(s)` : ''}`,
       });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Bulk import failed') });

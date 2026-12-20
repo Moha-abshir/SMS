@@ -1,5 +1,6 @@
 import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
+import { buildImportTemplateWorkbook, parseExcelWorkbook } from './admissionsExcel.js';
 import { db } from '../../config/db.js';
 import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
 
@@ -222,6 +223,45 @@ export class AdmissionsService {
     return [headers.join(','), sampleRow1.join(','), sampleRow2.join(',')].join('\n');
   }
 
+  static async getImportTemplateXlsx() {
+    const schoolClasses = await this.getClasses();
+    return buildImportTemplateWorkbook(schoolClasses.map((cls) => cls.name));
+  }
+
+  static async previewExcelImport(buffer: Buffer) {
+    const { rows, totalRows } = await parseExcelWorkbook(buffer);
+    if (totalRows === 0) {
+      throw new Error('No learner rows were found in the Excel file. Remove empty rows or check the Learners worksheet.');
+    }
+
+    const existingClasses = await this.getClasses();
+    const classByName = new Map(existingClasses.map((cls) => [cls.name.trim().toLowerCase(), cls]));
+    const warnings: string[] = [];
+
+    rows.forEach((row, index) => {
+      const rowNum = index + 2;
+      const cls = classByName.get(row.className.trim().toLowerCase());
+      if (!row.firstName || !row.lastName) {
+        warnings.push(`Row ${rowNum}: Missing learner first or last name.`);
+      }
+      if (!cls) {
+        warnings.push(`Row ${rowNum}: Unrecognized class '${row.className}'.`);
+      } else if (cls.numericOrder > 6 && !row.assessmentNumber) {
+        warnings.push(`Row ${rowNum}: Assessment number is required for ${cls.name}.`);
+      }
+      if (!row.guardianFullName || !row.guardianPhoneNumber || !row.guardianIdNumber) {
+        warnings.push(`Row ${rowNum}: Missing guardian name, phone number, or ID number.`);
+      }
+    });
+
+    return {
+      totalRows,
+      rows,
+      previewRows: rows.slice(0, 10),
+      warnings,
+    };
+  }
+
   static async bulkImportStudents(
     input: any,
     admittedById: string,
@@ -367,11 +407,24 @@ export class AdmissionsService {
         await tx.insert(students).values(studentValues.slice(offset, offset + 500));
       if (approvedById) await CurrentFeesService.apply(tx, admittedById);
       insertedCount = studentValues.length;
+      await tx.insert(auditLogs).values({
+        actorId: admittedById,
+        userIdentifier: admittedById,
+        action: 'BULK_IMPORT_STUDENTS',
+        entityName: 'students',
+        entityId: admittedById,
+        newValues: {
+          insertedCount,
+          skippedCount: errors.length,
+          activate,
+        },
+      });
     });
 
     return {
       totalRows: rows.length,
       insertedCount,
+      skippedCount: errors.length,
       errors,
       pendingApproval,
     };
