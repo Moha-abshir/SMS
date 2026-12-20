@@ -100,7 +100,6 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
 export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
   HEAD_TEACHER: ['*'],
   DEPUTY_HEAD: [
-    'staff:manage',
     'inventory:manage',
     'leave:manage',
     'allocations:manage',
@@ -110,7 +109,6 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     'marks:entry',
   ],
   DEPUTY_HEAD_TEACHER: [
-    'staff:manage',
     'inventory:manage',
     'leave:manage',
     'allocations:manage',

@@ -13,7 +13,7 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/roles', authorizePermission('staff:manage'), StaffController.getRoles);
-router.get('/', authorizePermission(['staff:manage', 'exams:manage', 'marks:review']), StaffController.getAllStaff);
+router.get('/', authorizePermission(['staff:manage', 'allocations:manage', 'leave:manage', 'inventory:manage', 'exams:manage', 'marks:review']), StaffController.getAllStaff);
 router.use(authorizePermission('staff:manage'), staffMutationScope);
 router.post('/invitations', InvitationsController.createInvitation);
 router.post('/invitations/:id/resend', InvitationsController.resendInvitation);

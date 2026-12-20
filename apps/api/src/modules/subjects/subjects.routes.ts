@@ -7,8 +7,8 @@ const router = Router();
 router.use(authenticate);
 
 router.get('/', SubjectsController.getAllSubjects);
-router.post('/', authorizePermission('staff:manage'), SubjectsController.createSubject);
-router.put('/:id', authorizePermission('staff:manage'), SubjectsController.updateSubject);
-router.delete('/:id', authorizePermission('staff:manage'), SubjectsController.deleteSubject);
+router.post('/', authorizePermission(['staff:manage', 'allocations:manage']), SubjectsController.createSubject);
+router.put('/:id', authorizePermission(['staff:manage', 'allocations:manage']), SubjectsController.updateSubject);
+router.delete('/:id', authorizePermission(['staff:manage', 'allocations:manage']), SubjectsController.deleteSubject);
 
 export default router;
