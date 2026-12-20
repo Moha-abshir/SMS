@@ -37,6 +37,27 @@ export async function initializeDatabaseTables() {
 
   // Ensure leave out sheet specific fields exist
   await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "visitor_logs" (
+      "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+      "full_name" varchar(150) NOT NULL,
+      "phone_number" varchar(30) NOT NULL,
+      "purpose" text NOT NULL,
+      "visit_date" date NOT NULL,
+      "id_number" varchar(50),
+      "organization" varchar(150),
+      "person_visited" varchar(150),
+      "time_in" varchar(20),
+      "time_out" varchar(20),
+      "notes" text,
+      "recorded_by_id" uuid NOT NULL REFERENCES "users"("id"),
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "deleted_at" timestamp with time zone
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS "visitor_logs_visit_date_idx" ON "visitor_logs" ("visit_date")`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS "visitor_logs_created_at_idx" ON "visitor_logs" ("created_at")`);
+  await db.execute(sql`
     ALTER TABLE "teacher_leave_requests"
     ADD COLUMN IF NOT EXISTS "departure_time" varchar(50),
     ADD COLUMN IF NOT EXISTS "duration" varchar(100),

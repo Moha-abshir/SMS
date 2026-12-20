@@ -33,6 +33,7 @@ import parentCommunicationRoutes from './modules/parent-communication/parentComm
 import timetableRoutes from './modules/timetable/timetable.routes.js';
 import { notificationReadiness } from './modules/notifications/notifications.health.js';
 import catsRoutes from './modules/cats/cats.routes.js';
+import visitorsRoutes from './modules/visitors/visitors.routes.js';
 
 const app = express();
 // Railway terminates TLS at its edge. Never trust arbitrary forwarded headers globally.
@@ -129,6 +130,7 @@ app.use('/api/parent-communication', parentCommunicationRoutes);
 app.use('/api/school-events', schoolEventsRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/cats', catsRoutes);
+app.use('/api/visitors', visitorsRoutes);
 
 export default app;
 

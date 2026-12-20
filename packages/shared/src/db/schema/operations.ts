@@ -113,3 +113,24 @@ export const meetingActionItems = pgTable('meeting_action_items', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
 });
+
+export const visitorLogs = pgTable('visitor_logs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  fullName: varchar('full_name', { length: 150 }).notNull(),
+  phoneNumber: varchar('phone_number', { length: 30 }).notNull(),
+  purpose: text('purpose').notNull(),
+  visitDate: date('visit_date').notNull(),
+  idNumber: varchar('id_number', { length: 50 }),
+  organization: varchar('organization', { length: 150 }),
+  personVisited: varchar('person_visited', { length: 150 }),
+  timeIn: varchar('time_in', { length: 20 }),
+  timeOut: varchar('time_out', { length: 20 }),
+  notes: text('notes'),
+  recordedById: uuid('recorded_by_id').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+}, (table) => [
+  index('visitor_logs_visit_date_idx').on(table.visitDate),
+  index('visitor_logs_created_at_idx').on(table.createdAt),
+]);
