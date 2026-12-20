@@ -25,6 +25,7 @@ const TeacherDashboardView = lazy(() => import('./modules/dashboard/TeacherDashb
 const ClassLearnersView = lazy(() => import('./modules/learners/ClassLearnersView').then(module => ({ default: module.ClassLearnersView })));
 const SettingsView = lazy(() => import('./modules/settings/SettingsView').then(module => ({ default: module.SettingsView })));
 const StaffManagementView = lazy(() => import('./modules/staff/StaffManagementView').then(module => ({ default: module.StaffManagementView })));
+const PermissionsManagementView = lazy(() => import('./modules/permissions/PermissionsManagementView').then(module => ({ default: module.PermissionsManagementView })));
 const StudentAdmissionView = lazy(() => import('./modules/admissions/StudentAdmissionView').then(module => ({ default: module.StudentAdmissionView })));
 const SchoolEventsView = lazy(() => import('./modules/school-events/SchoolEventsView').then(module => ({ default: module.SchoolEventsView })));
 const ParentCommunicationView = lazy(() => import('./modules/parent-communication/ParentCommunicationView').then(module => ({ default: module.ParentCommunicationView })));
@@ -118,6 +119,39 @@ const AppContent: React.FC = () => {
     }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const syncAuthUser = () => {
+      try {
+        const saved = localStorage.getItem('auth_user');
+        if (saved && saved !== 'undefined' && saved !== 'null') {
+          setCurrentUser(JSON.parse(saved));
+        }
+      } catch {}
+    };
+    window.addEventListener('auth-user-updated', syncAuthUser);
+    return () => window.removeEventListener('auth-user-updated', syncAuthUser);
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id || !localStorage.getItem('auth_token')) return;
+    let active = true;
+    apiClient.get('/api/auth/me').then((res) => {
+      if (!active) return;
+      const profile = res.data?.data;
+      if (!profile || !Array.isArray(profile.delegatedPermissions)) return;
+      const nextPerms = [...profile.delegatedPermissions].sort();
+      const prevPerms = Array.isArray(currentUser.delegatedPermissions)
+        ? [...currentUser.delegatedPermissions].sort()
+        : [];
+      if (JSON.stringify(prevPerms) !== JSON.stringify(nextPerms)) {
+        const updated = { ...currentUser, delegatedPermissions: nextPerms };
+        localStorage.setItem('auth_user', JSON.stringify(updated));
+        setCurrentUser(updated);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [currentUser?.id]);
+
   const handleLoginSuccess = (user: any, token: string) => {
     localStorage.setItem('auth_user', JSON.stringify(user));
     localStorage.setItem('auth_token', token);
@@ -167,19 +201,26 @@ const AppContent: React.FC = () => {
           {([
             {
               roles: ['BURSAR', 'HEAD_TEACHER'],
+              permission: 'finance:view',
               pages: [
                 ['/learner-balances', 'balances'],
                 ['/outstanding-fees', 'outstanding'],
+              ],
+            },
+            {
+              roles: ['BURSAR', 'HEAD_TEACHER'],
+              permission: 'finance:reports_read',
+              pages: [
                 ['/expenses', 'expenses'],
                 ['/other-income', 'income'],
                 ['/financial-reports', 'reports'],
                 ['/finance-audit', 'audit'],
               ],
             },
-          ] as const).flatMap(({ roles, pages }) =>
+          ] as const).flatMap(({ roles, permission, pages }) =>
             pages.map(([path, page]) => (
               <Route key={path} path={path} element={
-                <RoleGuard allowedRoles={[...roles]} user={currentUser}>
+                <RoleGuard allowedRoles={[...roles]} requiredPermission={permission} user={currentUser}>
                   <BursarWorkspace page={page} />
                 </RoleGuard>
               } />
@@ -203,9 +244,17 @@ const AppContent: React.FC = () => {
             }
           />
           <Route
+            path="/permissions"
+            element={
+              <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
+                <PermissionsManagementView />
+              </RoleGuard>
+            }
+          />
+          <Route
             path="/admissions"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} requiredPermission="admissions:review" user={currentUser}>
                 <StudentAdmissionView isSecretary={isSecretary} />
               </RoleGuard>
             }
@@ -217,7 +266,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/visitors"
             element={
-              <RoleGuard allowedRoles={['SECRETARY', 'HEAD_TEACHER']} user={currentUser}>
+              <RoleGuard allowedRoles={['SECRETARY', 'HEAD_TEACHER']} requiredPermission="visitors:read" user={currentUser}>
                 <VisitorLogbookView readOnly={!isSecretary} />
               </RoleGuard>
             }
@@ -225,7 +274,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/parent-communication"
             element={
-              <RoleGuard allowedRoles={[...parentSmsRoles]} user={currentUser}>
+              <RoleGuard allowedRoles={[...parentSmsRoles]} requiredPermission="parent_sms:send" user={currentUser}>
                 <ParentCommunicationView />
               </RoleGuard>
             }
@@ -241,7 +290,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/fee-structures"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'BURSAR']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'BURSAR']} requiredPermission="finance:view" user={currentUser}>
                 <FeeStructureView />
               </RoleGuard>
             }
@@ -249,8 +298,8 @@ const AppContent: React.FC = () => {
           <Route
             path="/attendance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES]} user={currentUser}>
-                <AttendanceOversightView canNotifyParents={(currentUser?.roleName || currentUser?.role) === 'HEAD_TEACHER'} />
+              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES]} requiredPermission="attendance:oversight" user={currentUser}>
+                <AttendanceOversightView canNotifyParents={(currentUser?.roleName || currentUser?.role) === 'HEAD_TEACHER' || Boolean(currentUser?.delegatedPermissions?.includes?.('parent_sms:send'))} />
               </RoleGuard>
             }
           />
@@ -305,7 +354,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/school-results"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS']} requiredPermission="results:schoolwide" user={currentUser}>
                 <SchoolResultsView />
               </RoleGuard>
             }
@@ -320,11 +369,11 @@ const AppContent: React.FC = () => {
           />
           <Route path="/fee-intake" element={<RoleGuard allowedRoles={['SECRETARY']} user={currentUser}><FeePaymentIntakeView /></RoleGuard>} />
           <Route path="/fee-intake-review" element={<RoleGuard allowedRoles={['BURSAR']} user={currentUser}><FeeIntakeReviewView /></RoleGuard>} />
-          <Route path="/fee-payments" element={<RoleGuard allowedRoles={['HEAD_TEACHER','BURSAR']} user={currentUser}><FeePaymentView/></RoleGuard>}/>
+          <Route path="/fee-payments" element={<RoleGuard allowedRoles={['HEAD_TEACHER','BURSAR']} requiredPermission="finance:record_payment" user={currentUser}><FeePaymentView/></RoleGuard>}/>
           <Route
             path="/finance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', 'BURSAR']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'BURSAR']} requiredPermission="finance:view" user={currentUser}>
                 <FinancialManagementView />
               </RoleGuard>
             }
@@ -334,7 +383,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/allocations"
             element={
-              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} requiredPermission="allocations:manage" user={currentUser}>
                 <AllocationView />
               </RoleGuard>
             }
@@ -342,7 +391,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/timetable"
             element={
-              <RoleGuard allowedRoles={[...DEPUTY_ROLES, 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES, 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} requiredPermission="timetable:manage" user={currentUser}>
                 <TimetableManagementView user={currentUser} />
               </RoleGuard>
             }
@@ -350,7 +399,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/inventory"
             element={
-              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} requiredPermission="inventory:manage" user={currentUser}>
                 <InventoryView />
               </RoleGuard>
             }
@@ -358,7 +407,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/leave-requests"
             element={
-              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} user={currentUser}>
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES]} requiredPermission="leave:manage" user={currentUser}>
                 <LeaveManagementView />
               </RoleGuard>
             }
@@ -419,7 +468,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/mark-review"
             element={
-              <RoleGuard allowedRoles={['DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER']} user={currentUser}>
+              <RoleGuard allowedRoles={['DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER']} requiredPermission="marks:review" user={currentUser}>
                 <MarkReviewView />
               </RoleGuard>
             }

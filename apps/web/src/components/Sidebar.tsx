@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
 import { ThemeToggle } from './ThemeToggle';
-import { isNationalExamClass, isSelfContainedClass, parentSmsRoles } from '@school/shared/types';
+import { isNationalExamClass, isSelfContainedClass, parentSmsRoles, type DelegablePermissionCode } from '@school/shared/types';
 
 const navigationGroups = [
   'Students',
@@ -32,6 +32,7 @@ interface NavItem {
   label: string;
   group?: (typeof navigationGroups)[number];
   roles?: string[]; // Allowed roles (if omitted, visible to all)
+  permission?: DelegablePermissionCode; // Extra delegated permission granted by Head Teacher
   isClassTeacherFeature?: boolean; // Visible if user is an active Class Teacher
 }
 
@@ -198,10 +199,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       roles: ['HEAD_TEACHER'],
     },
     {
+      path: '/permissions',
+      label: 'Staff Permissions',
+      group: 'School Administration',
+      roles: ['HEAD_TEACHER'],
+    },
+    {
       path: '/admissions',
       label: userRole === 'SECRETARY' ? 'Admissions' : 'Admissions & Students',
       group: userRole === 'SECRETARY' ? 'School Administration' : 'Students',
       roles: ['HEAD_TEACHER', 'SECRETARY'],
+      permission: 'admissions:review',
     },
     {
       path: '/school-events',
@@ -213,12 +221,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       label: 'Visitor Logbook',
       group: 'School Administration',
       roles: ['SECRETARY', 'HEAD_TEACHER'],
+      permission: 'visitors:read',
     },
     {
       path: '/parent-communication',
       label: 'Parent Communication',
       group: userRole === 'SECRETARY' ? 'Communication' : 'School Administration',
       roles: [...parentSmsRoles],
+      permission: 'parent_sms:send',
     },
     {
       path: '/letters',
@@ -231,36 +241,45 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       label: 'Fee Structures',
       group: 'Fees & Payments',
       roles: ['HEAD_TEACHER', 'BURSAR'],
+      permission: 'finance:view',
     },
     {
       path: '/allocations',
       label: 'Class & Teacher Allocations',
       group: 'Classes & Teaching',
       roles: ['DEPUTY_HEAD'],
+      permission: 'allocations:manage',
     },
     {
       path: '/timetable',
-      label: isDeputy ? 'School Timetable' : 'My Timetable',
+      label:
+        isDeputy || (Array.isArray(user?.delegatedPermissions) && user.delegatedPermissions.includes('timetable:manage'))
+          ? 'School Timetable'
+          : 'My Timetable',
       group: 'Classes & Teaching',
       roles: ['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY'],
+      permission: 'timetable:manage',
     },
     {
       path: '/inventory',
       label: 'School Inventory',
       group: 'School Administration',
       roles: ['DEPUTY_HEAD'],
+      permission: 'inventory:manage',
     },
     {
       path: '/leave-requests',
       label: 'Teacher Leave-Outs',
       group: 'School Administration',
       roles: ['DEPUTY_HEAD'],
+      permission: 'leave:manage',
     },
     {
       path: '/attendance',
       label: 'Attendance Oversight',
       group: 'Students',
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD'],
+      permission: 'attendance:oversight',
     },
     {
       path: '/class-register',
@@ -335,6 +354,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       label: 'Exam Mark Review',
       group: 'Exams',
       roles: ['DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'],
+      permission: 'marks:review',
     },
     {
       path: '/class-performance',
@@ -382,6 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       label: 'Schoolwide Results',
       group: 'Exams',
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      permission: 'results:schoolwide',
     },
     {
       path: '/cat-entry',
@@ -412,54 +433,66 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       label: 'Record Fee Payment',
       group: 'Fees & Payments',
       roles: ['HEAD_TEACHER', 'BURSAR'],
+      permission: 'finance:record_payment',
     },
     {
       path: '/learner-balances',
       label: 'Learner Balances',
       group: 'Fees & Payments',
       roles: ['HEAD_TEACHER', 'BURSAR'],
+      permission: 'finance:view',
     },
     {
       path: '/expenses',
       label: 'Expenses',
       group: 'Finance & Reporting',
       roles: ['BURSAR', 'HEAD_TEACHER'],
+      permission: 'finance:reports_read',
     },
     {
       path: '/other-income',
       label: 'Non-Fee Income',
       group: 'Finance & Reporting',
       roles: ['BURSAR', 'HEAD_TEACHER'],
+      permission: 'finance:reports_read',
     },
     {
       path: '/outstanding-fees',
       label: 'Outstanding Fees',
       group: 'Fees & Payments',
       roles: ['HEAD_TEACHER', 'BURSAR'],
+      permission: 'finance:view',
     },
     {
       path: '/financial-reports',
       label: 'Financial Reports',
       group: 'Finance & Reporting',
       roles: ['BURSAR', 'HEAD_TEACHER'],
+      permission: 'finance:reports_read',
     },
     {
       path: '/finance-audit',
       label: 'Finance Audit',
       group: 'Finance & Reporting',
       roles: ['BURSAR', 'HEAD_TEACHER'],
+      permission: 'finance:reports_read',
     },
     {
       path: '/finance',
       label: 'Financial Management',
       group: 'Fees & Payments',
       roles: ['HEAD_TEACHER', 'BURSAR'],
+      permission: 'finance:view',
     },
   ];
 
   // Filter items based on logged in user role, active Class Teacher assignment, and class level
   const navItems = allNavItems.filter((item) => {
-    // 1. Role-based check
+    // 1. Role-based or Head Teacher-delegated permission check
+    const delegatedPerms: string[] = Array.isArray(user?.delegatedPermissions)
+      ? user.delegatedPermissions
+      : [];
+    const hasDelegated = Boolean(item.permission && delegatedPerms.includes(item.permission));
     if (item.roles) {
       const hasRole = item.roles.some((role) => {
         if (role === 'DEPUTY_HEAD') {
@@ -469,7 +502,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         }
         return userRole === role;
       });
-      if (!hasRole) return false;
+      if (!hasRole && !hasDelegated) return false;
     }
 
     if (item.path === '/cat-performance' && userRole !== 'DOS' && !hasCatAssignment) return false;
