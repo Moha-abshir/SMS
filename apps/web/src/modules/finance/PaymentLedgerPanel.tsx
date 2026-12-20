@@ -20,7 +20,6 @@ type Payment = {
   paidBy?: string;
   mpesaRefCode?: string | null;
   bankRefNumber?: string | null;
-  isReversed: boolean;
 };
 type PaymentsPage = { items: Payment[]; total: number };
 const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Africa/Nairobi" });
@@ -132,7 +131,6 @@ export function LedgerPanel({ period, periodFields, school }: {
                     <p className="break-words text-xs text-slate-600 dark:text-slate-400">
                       {[methodLabels[payment.paymentMethod] ?? payment.paymentMethod, payment.mpesaRefCode || payment.bankRefNumber].filter(Boolean).join(" · ")}
                     </p>
-                    {payment.isReversed && <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">Reversed</p>}
                   </div>
                   <div className="col-span-2 flex flex-wrap gap-1.5 lg:col-span-1 lg:justify-end">
                     <button type="button" className="workspace-button-secondary !min-h-9" disabled={openingReceipt !== null} onClick={() => openReceipt(payment)}>

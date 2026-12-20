@@ -5,6 +5,7 @@ import { Modal } from '../../components/Modal';
 import { apiClient } from '../../lib/apiClient';
 import { getPublicSettings } from '../../lib/publicSettings';
 import { FeeReceiptModal } from '../finance/FeeReceiptModal';
+import { NonReversiblePaymentNotice } from '../finance/NonReversiblePaymentNotice';
 
 interface ExitBalance {
   studentId: string;
@@ -355,6 +356,7 @@ export const LearnerExitModal: React.FC<{
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   Tracked identically to a Bursar payment with an official printable receipt.
                 </p>
+                <NonReversiblePaymentNotice />
               </div>
             )}
           </div>

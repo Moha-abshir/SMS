@@ -18,7 +18,7 @@ export function ReconciliationPanel({ period }: { period: string }) {
         {report.data && <button type="button" className="workspace-button-secondary !min-h-9" onClick={report.refresh}>Recheck balances</button>}
       </div>
       <p className="text-xs leading-relaxed text-slate-500">
-        Compares bill balances with recorded, unreversed payments. Compare the
+        Compares bill balances with recorded payments. Compare the
         payment ledger against physical cash, bank statements and M-Pesa records
         separately.
       </p>

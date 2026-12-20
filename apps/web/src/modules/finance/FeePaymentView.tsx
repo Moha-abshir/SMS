@@ -21,6 +21,7 @@ import {
   type PaymentCarryDetails,
 } from "./PaymentCarryForwardDialog";
 import { FeeReceiptModal } from "./FeeReceiptModal";
+import { NonReversiblePaymentNotice } from "./NonReversiblePaymentNotice";
 import { Field, fmt, today } from "./FinanceWorkspaceParts";
 const minor = (value: string) =>
   /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN;
@@ -758,6 +759,7 @@ function ParentPaymentModal({
                     : "separate receipts"}
                 </p>
               </div>
+              <NonReversiblePaymentNotice />
               <button
                 type="submit"
                 className="workspace-button-primary min-h-[44px] w-full"

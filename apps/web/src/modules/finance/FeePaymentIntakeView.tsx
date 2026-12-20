@@ -8,6 +8,7 @@ import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { useApiResource } from '../../hooks/useApiResource';
 import { apiClient } from '../../lib/apiClient';
 import { FeeReceiptModal } from './FeeReceiptModal';
+import { NonReversiblePaymentNotice } from './NonReversiblePaymentNotice';
 
 const pageSize = 25;
 const currency = new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES' });
@@ -306,6 +307,7 @@ function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalan
             placeholder={method === 'CASH' ? 'Describe the cash handover or provide its receipt reference.' : 'Add any details the bursar needs to verify the reference.'} maxLength={1000} disabled={saving} />
         </label>
         {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        <NonReversiblePaymentNotice />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="workspace-button-secondary" disabled={saving} onClick={onClose}>Cancel</button>
           <button type="submit" className="workspace-button-primary" disabled={saving || (method === 'CASH' && !reference.trim() && !proof.trim())}>
@@ -376,7 +378,7 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
         {entries.data.slice(0, pageSize).map((row) => <li key={row.id} className="space-y-2 py-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <h3 className="text-sm font-semibold">{row.learnerName} · {row.className}</h3>
-            <span className="rounded bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{row.receiptReversed ? 'Receipt inactive' : statusLabel[row.status]}</span>
+            <span className="rounded bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{statusLabel[row.status]}</span>
           </div>
           <p className="text-sm"><strong>{formatMoney(row.amount)}</strong> · {methodLabel[row.paymentMethod]} · {displayDate(row.paymentDate)}</p>
           <p className="text-xs text-slate-600 dark:text-slate-400">{row.termYear} · Term {row.termNumber}{review ? ` · Submitted by ${row.submittedByName}` : ''}</p>
@@ -449,6 +451,7 @@ function ReviewIntake({ row, decision, onClose, onDone }: { row: FeeIntakeEntry;
           <textarea className="workspace-input w-full" rows={3} value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} required />
         </label>}
         {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {posting && <NonReversiblePaymentNotice />}
         <div className="flex flex-wrap justify-end gap-2">
           <button className="workspace-button-secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button>
           <button className="workspace-button-primary" type="submit" disabled={saving || (posting ? !verified || !canPost : !reason.trim())}>

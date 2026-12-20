@@ -30,7 +30,6 @@ interface FeeReceipt {
   paymentMethod: string;
   mpesaRefCode?: string | null;
   bankRefNumber?: string | null;
-  isReversed?: boolean;
   allocations?: ReceiptAllocation[];
 }
 
@@ -205,11 +204,6 @@ export function FeeReceiptModal({
             {Number.isNaN(date.getTime()) ? "—" : receiptDate.format(date)}
           </ReceiptLine>
         </div>
-        {receipt.isReversed && (
-          <p className="fee-receipt-reversed">
-            REVERSED · Retained for audit history
-          </p>
-        )}
 
         <div className="fee-receipt-details">
           <div className="fee-receipt-pair">

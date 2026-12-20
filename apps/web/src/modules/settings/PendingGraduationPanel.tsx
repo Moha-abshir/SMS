@@ -8,6 +8,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { apiClient } from '../../lib/apiClient';
 import { getPublicSettings } from '../../lib/publicSettings';
 import { FeeReceiptModal } from '../finance/FeeReceiptModal';
+import { NonReversiblePaymentNotice } from '../finance/NonReversiblePaymentNotice';
 
 const endpoint = '/api/academic-terms/pending-graduations';
 
@@ -247,6 +248,7 @@ export const PendingGraduationPanel: React.FC = () => {
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-[#091326]"
               />
             </div>
+            <NonReversiblePaymentNotice />
             <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
               <button type="button" className="workspace-button-secondary" onClick={() => setSelected(null)} disabled={!!busyId}>Cancel</button>
               <button type="button" className="workspace-button-primary" onClick={submitSettlement} disabled={!canSettle}>
