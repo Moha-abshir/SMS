@@ -95,6 +95,41 @@ const migrations = [
       await db.execute(sql`CREATE INDEX IF NOT EXISTS visitor_logs_created_at_idx ON visitor_logs(created_at)`);
     },
   },
+  {
+    version: '010-student-transfer-requests',
+    run: async () => {
+      await db.execute(sql`
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'transfer_request_status') THEN
+            CREATE TYPE transfer_request_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
+          END IF;
+        END $$
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS student_transfer_requests (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          student_id uuid NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+          requested_by_id uuid NOT NULL REFERENCES users(id),
+          reason text NOT NULL,
+          destination_school varchar(150),
+          status transfer_request_status NOT NULL DEFAULT 'PENDING',
+          reviewed_by_id uuid REFERENCES users(id),
+          reviewed_at timestamptz,
+          decision_reason text,
+          created_at timestamptz NOT NULL DEFAULT now(),
+          updated_at timestamptz NOT NULL DEFAULT now(),
+          deleted_at timestamptz
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS student_transfer_requests_status_idx ON student_transfer_requests(status)`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS student_transfer_requests_student_id_idx ON student_transfer_requests(student_id)`);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS student_transfer_requests_single_pending_uq
+          ON student_transfer_requests(student_id)
+          WHERE status = 'PENDING' AND deleted_at IS NULL
+      `);
+    },
+  },
 ];
 
 async function migrate() {

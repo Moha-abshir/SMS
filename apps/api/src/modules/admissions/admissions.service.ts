@@ -1,11 +1,22 @@
+import { z } from 'zod';
 import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { feeAccountProjection } from '../finance/feeAccounts.js';
-import { cents, currentFinanceTerm, money } from '../finance/financeRules.js';
+import { cents, currentFinanceTerm, money, type FinanceTransaction } from '../finance/financeRules.js';
 import { recordSingleLearnerSettlementInTx } from '../finance/parentPayments.service.js';
 import { buildImportTemplateWorkbook, parseExcelWorkbook } from './admissionsExcel.js';
 import { db } from '../../config/db.js';
-import { students, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
+import { students, studentTransferRequests, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
+
+export const createTransferRequestInput = z.object({
+  studentId: z.uuid('Select a valid learner.'),
+  reason: z.string().trim().min(3, 'Enter the reason for the transfer request.').max(1000),
+  destinationSchool: z.string().trim().max(150).optional().nullable().transform((val) => (val && val.length > 0 ? val : null)),
+});
+
+export const rejectTransferRequestInput = z.object({
+  reason: z.string().trim().min(3, 'Enter a reason for declining this transfer request.').max(1000),
+});
 
 export interface LearnerExitOptions {
   allowWithBalance?: boolean;
@@ -540,6 +551,115 @@ export class AdmissionsService {
     };
   }
 
+  private static async processLearnerExitInTx(
+    tx: FinanceTransaction,
+    studentId: string,
+    targetStatus: 'EXPELLED' | 'TRANSFERRED',
+    reason: string,
+    actorId: string,
+    options?: LearnerExitOptions,
+  ) {
+    await CurrentFeesService.lock(tx);
+    await captureStartedExamRosters(tx);
+    await CurrentFeesService.apply(tx, actorId);
+
+    const [existing] = await tx
+      .select()
+      .from(students)
+      .where(and(eq(students.id, studentId), isNull(students.deletedAt)))
+      .for('update');
+    if (!existing) throw new Error('Learner not found.');
+    if (existing.status !== 'ACTIVE') {
+      throw new Error('Only an active learner can be transferred or expelled.');
+    }
+
+    const term = await currentFinanceTerm(tx, true);
+    const { base } = await feeAccountProjection(
+      { academicYear: term.year, termNumber: term.termNumber },
+      tx as unknown as typeof db,
+    );
+    const [account] = await tx.execute<{ outstanding: string }>(sql`
+      ${base}
+      SELECT outstanding::text FROM accounts WHERE id = ${studentId}::uuid
+    `);
+    const outstandingMinor = account ? Math.max(0, cents(account.outstanding)) : 0;
+
+    let settledPayment: { paymentId: string; receiptNumber: string; amountPaid: string } | null = null;
+    let remainingBalance = money(outstandingMinor);
+
+    if (outstandingMinor > 0) {
+      if (options?.settlement?.settleBalance) {
+        const enteredMinor = cents(options.settlement.amountPaid);
+        if (enteredMinor !== outstandingMinor) {
+          throw new Error(
+            `Enter the exact remaining fee balance of KES ${money(outstandingMinor)} to proceed.`,
+          );
+        }
+        if (options.settlement.paymentMethod === 'MANUAL_MPESA' && !options.settlement.mpesaRefCode?.trim()) {
+          throw new Error('An M-Pesa reference code is required.');
+        }
+        settledPayment = await recordSingleLearnerSettlementInTx(
+          tx,
+          {
+            studentId,
+            guardianId: existing.primaryGuardianId,
+            amountPaid: money(outstandingMinor),
+            paymentMethod: options.settlement.paymentMethod,
+            mpesaRefCode: options.settlement.mpesaRefCode,
+            notes:
+              options.settlement.notes?.trim() ||
+              `${targetStatus === 'EXPELLED' ? 'Expulsion' : 'Transfer'} clearance settlement`,
+            requestKey: options.settlement.requestKey,
+          },
+          actorId,
+        );
+        remainingBalance = '0.00';
+      } else if (!options?.allowWithBalance) {
+        throw new Error(
+          `Learner has an outstanding fee balance of KES ${money(outstandingMinor)}. Confirm whether to continue with the balance or settle it first.`,
+        );
+      }
+    }
+
+    const [updated] = await tx
+      .update(students)
+      .set({
+        status: targetStatus,
+        approvedById: actorId,
+        updatedBy: actorId,
+        updatedAt: new Date(),
+      })
+      .where(eq(students.id, studentId))
+      .returning();
+
+    await tx.insert(auditLogs).values({
+      actorId,
+      userIdentifier: actorId,
+      entityName: 'students',
+      entityId: studentId,
+      action: targetStatus === 'EXPELLED' ? 'STUDENT_EXPELLED' : 'STUDENT_TRANSFERRED',
+      oldValues: { status: existing.status, classId: existing.classId },
+      newValues: {
+        status: targetStatus,
+        reason: reason?.trim() || null,
+        previousClassId: existing.classId,
+        settledAmount: settledPayment?.amountPaid ?? null,
+        remainingBalance,
+        paymentId: settledPayment?.paymentId ?? null,
+        receiptNumber: settledPayment?.receiptNumber ?? null,
+      },
+    });
+
+    await CurrentFeesService.apply(tx, actorId);
+    return {
+      student: updated,
+      paymentId: settledPayment?.paymentId ?? null,
+      receiptNumber: settledPayment?.receiptNumber ?? null,
+      settledAmount: settledPayment?.amountPaid ?? null,
+      remainingBalance,
+    };
+  }
+
   private static async processLearnerExit(
     studentId: string,
     targetStatus: 'EXPELLED' | 'TRANSFERRED',
@@ -547,106 +667,264 @@ export class AdmissionsService {
     actorId: string,
     options?: LearnerExitOptions,
   ) {
+    return db.transaction((tx) =>
+      this.processLearnerExitInTx(tx, studentId, targetStatus, reason, actorId, options),
+    );
+  }
+
+  static async requestStudentTransfer(
+    input: z.infer<typeof createTransferRequestInput>,
+    secretaryId: string,
+  ) {
     return db.transaction(async (tx) => {
-      await CurrentFeesService.lock(tx);
-      await captureStartedExamRosters(tx);
-      await CurrentFeesService.apply(tx, actorId);
+      const [account] = await tx.select({ id: users.id }).from(users)
+        .innerJoin(roles, eq(roles.id, users.roleId))
+        .where(and(eq(users.id, secretaryId), eq(roles.name, 'SECRETARY'),
+          eq(users.isActive, true), isNull(users.deletedAt), isNull(roles.deletedAt)))
+        .for('update', { of: users });
+      if (!account) throw new SecretaryAdmissionAccessError('An active Secretary account is required.');
 
-      const [existing] = await tx
-        .select()
-        .from(students)
-        .where(and(eq(students.id, studentId), isNull(students.deletedAt)))
+      const [student] = await tx.select().from(students)
+        .where(and(eq(students.id, input.studentId), isNull(students.deletedAt)))
         .for('update');
-      if (!existing) throw new Error('Learner not found.');
-      if (existing.status !== 'ACTIVE') {
-        throw new Error('Only an active learner can be transferred or expelled.');
+      if (!student) throw new Error('Learner not found.');
+      if (student.status !== 'ACTIVE') {
+        throw new Error('Only an active learner can be submitted for transfer.');
       }
 
-      const term = await currentFinanceTerm(tx, true);
-      const { base } = await feeAccountProjection(
-        { academicYear: term.year, termNumber: term.termNumber },
-        tx as unknown as typeof db,
-      );
-      const [account] = await tx.execute<{ outstanding: string }>(sql`
-        ${base}
-        SELECT outstanding::text FROM accounts WHERE id = ${studentId}::uuid
-      `);
-      const outstandingMinor = account ? Math.max(0, cents(account.outstanding)) : 0;
-
-      let settledPayment: { paymentId: string; receiptNumber: string; amountPaid: string } | null = null;
-      let remainingBalance = money(outstandingMinor);
-
-      if (outstandingMinor > 0) {
-        if (options?.settlement?.settleBalance) {
-          const enteredMinor = cents(options.settlement.amountPaid);
-          if (enteredMinor !== outstandingMinor) {
-            throw new Error(
-              `Enter the exact remaining fee balance of KES ${money(outstandingMinor)} to proceed.`,
-            );
-          }
-          if (options.settlement.paymentMethod === 'MANUAL_MPESA' && !options.settlement.mpesaRefCode?.trim()) {
-            throw new Error('An M-Pesa reference code is required.');
-          }
-          settledPayment = await recordSingleLearnerSettlementInTx(
-            tx,
-            {
-              studentId,
-              guardianId: existing.primaryGuardianId,
-              amountPaid: money(outstandingMinor),
-              paymentMethod: options.settlement.paymentMethod,
-              mpesaRefCode: options.settlement.mpesaRefCode,
-              notes:
-                options.settlement.notes?.trim() ||
-                `${targetStatus === 'EXPELLED' ? 'Expulsion' : 'Transfer'} clearance settlement`,
-              requestKey: options.settlement.requestKey,
-            },
-            actorId,
-          );
-          remainingBalance = '0.00';
-        } else if (!options?.allowWithBalance) {
-          throw new Error(
-            `Learner has an outstanding fee balance of KES ${money(outstandingMinor)}. Confirm whether to continue with the balance or settle it first.`,
-          );
-        }
+      const [existingPending] = await tx.select({ id: studentTransferRequests.id })
+        .from(studentTransferRequests)
+        .where(and(
+          eq(studentTransferRequests.studentId, input.studentId),
+          eq(studentTransferRequests.status, 'PENDING'),
+          isNull(studentTransferRequests.deletedAt),
+        ));
+      if (existingPending) {
+        throw new Error('A transfer request for this learner is already awaiting Head Teacher approval.');
       }
 
-      const [updated] = await tx
-        .update(students)
-        .set({
-          status: targetStatus,
-          approvedById: actorId,
-          updatedBy: actorId,
-          updatedAt: new Date(),
-        })
-        .where(eq(students.id, studentId))
-        .returning();
+      const [created] = await tx.insert(studentTransferRequests).values({
+        studentId: input.studentId,
+        requestedById: secretaryId,
+        reason: input.reason,
+        destinationSchool: input.destinationSchool ?? null,
+        status: 'PENDING',
+      }).returning();
 
       await tx.insert(auditLogs).values({
-        actorId,
-        userIdentifier: actorId,
-        entityName: 'students',
-        entityId: studentId,
-        action: targetStatus === 'EXPELLED' ? 'STUDENT_EXPELLED' : 'STUDENT_TRANSFERRED',
-        oldValues: { status: existing.status, classId: existing.classId },
+        actorId: secretaryId,
+        userIdentifier: secretaryId,
+        entityName: 'student_transfer_requests',
+        entityId: created.id,
+        action: 'TRANSFER_REQUEST_SUBMITTED',
         newValues: {
-          status: targetStatus,
-          reason: reason?.trim() || null,
-          previousClassId: existing.classId,
-          settledAmount: settledPayment?.amountPaid ?? null,
-          remainingBalance,
-          paymentId: settledPayment?.paymentId ?? null,
-          receiptNumber: settledPayment?.receiptNumber ?? null,
+          studentId: input.studentId,
+          reason: input.reason,
+          destinationSchool: input.destinationSchool ?? null,
+          status: 'PENDING',
         },
       });
 
-      await CurrentFeesService.apply(tx, actorId);
-      return {
-        student: updated,
-        paymentId: settledPayment?.paymentId ?? null,
-        receiptNumber: settledPayment?.receiptNumber ?? null,
-        settledAmount: settledPayment?.amountPaid ?? null,
-        remainingBalance,
-      };
+      return created;
+    });
+  }
+
+  static async getPendingTransferRequests() {
+    const rows = await db
+      .select({
+        id: studentTransferRequests.id,
+        studentId: studentTransferRequests.studentId,
+        reason: studentTransferRequests.reason,
+        destinationSchool: studentTransferRequests.destinationSchool,
+        status: studentTransferRequests.status,
+        createdAt: studentTransferRequests.createdAt,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+        assessmentNumber: students.assessmentNumber,
+        className: classes.name,
+        guardianName: guardians.fullName,
+        guardianPhone: guardians.phoneNumber,
+        requestedByFirstName: users.firstName,
+        requestedByLastName: users.lastName,
+      })
+      .from(studentTransferRequests)
+      .innerJoin(students, eq(studentTransferRequests.studentId, students.id))
+      .innerJoin(classes, eq(students.classId, classes.id))
+      .innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
+      .innerJoin(users, eq(studentTransferRequests.requestedById, users.id))
+      .where(and(
+        eq(studentTransferRequests.status, 'PENDING'),
+        isNull(studentTransferRequests.deletedAt),
+        isNull(students.deletedAt),
+      ))
+      .orderBy(desc(studentTransferRequests.createdAt));
+
+    if (!rows.length) return [];
+
+    const term = await currentFinanceTerm().catch(() => null);
+    const balanceMap = new Map<string, string>();
+    if (term) {
+      const projection = await feeAccountProjection({ academicYear: term.year, termNumber: term.termNumber });
+      const studentIds = [...new Set(rows.map((r) => r.studentId))];
+      const balances = await db.execute<{ id: string; outstanding: string }>(sql`
+        ${projection.base}
+        SELECT id, outstanding::text FROM accounts
+        WHERE id IN (${sql.join(studentIds.map((id) => sql`${id}::uuid`), sql`,`)})
+      `);
+      for (const b of balances) balanceMap.set(b.id, b.outstanding);
+    }
+
+    return rows.map((row) => ({
+      id: row.id,
+      studentId: row.studentId,
+      studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(' '),
+      assessmentNumber: row.assessmentNumber,
+      className: row.className,
+      guardianName: row.guardianName,
+      guardianPhone: row.guardianPhone,
+      reason: row.reason,
+      destinationSchool: row.destinationSchool,
+      status: row.status,
+      requestedByName: [row.requestedByFirstName, row.requestedByLastName].filter(Boolean).join(' '),
+      createdAt: row.createdAt,
+      outstandingBalance: balanceMap.get(row.studentId) ?? '0.00',
+    }));
+  }
+
+  static async getSecretaryTransferRequests(secretaryId: string) {
+    const rows = await db
+      .select({
+        id: studentTransferRequests.id,
+        studentId: studentTransferRequests.studentId,
+        firstName: students.firstName,
+        middleName: students.middleName,
+        lastName: students.lastName,
+        className: classes.name,
+        reason: studentTransferRequests.reason,
+        destinationSchool: studentTransferRequests.destinationSchool,
+        status: studentTransferRequests.status,
+        decisionReason: studentTransferRequests.decisionReason,
+        createdAt: studentTransferRequests.createdAt,
+        reviewedAt: studentTransferRequests.reviewedAt,
+      })
+      .from(studentTransferRequests)
+      .innerJoin(students, eq(studentTransferRequests.studentId, students.id))
+      .innerJoin(classes, eq(students.classId, classes.id))
+      .where(and(
+        eq(studentTransferRequests.requestedById, secretaryId),
+        isNull(studentTransferRequests.deletedAt),
+      ))
+      .orderBy(desc(studentTransferRequests.createdAt));
+
+    return rows.map((row) => ({
+      id: row.id,
+      studentId: row.studentId,
+      studentName: [row.firstName, row.middleName, row.lastName].filter(Boolean).join(' '),
+      className: row.className,
+      reason: row.reason,
+      destinationSchool: row.destinationSchool,
+      status: row.status,
+      decisionReason: row.decisionReason,
+      createdAt: row.createdAt,
+      reviewedAt: row.reviewedAt,
+    }));
+  }
+
+  static async approveTransferRequest(
+    requestId: string,
+    headTeacherId: string,
+    options?: LearnerExitOptions,
+  ) {
+    return db.transaction(async (tx) => {
+      const [request] = await tx
+        .select()
+        .from(studentTransferRequests)
+        .where(and(eq(studentTransferRequests.id, requestId), isNull(studentTransferRequests.deletedAt)))
+        .for('update');
+      if (!request) throw new Error('Transfer request not found.');
+      if (request.status !== 'PENDING') {
+        throw new Error('This transfer request has already been reviewed.');
+      }
+
+      const combinedReason = [
+        request.reason,
+        request.destinationSchool ? `Destination: ${request.destinationSchool}` : null,
+      ].filter(Boolean).join(' · ');
+
+      const exitResult = await this.processLearnerExitInTx(
+        tx,
+        request.studentId,
+        'TRANSFERRED',
+        combinedReason,
+        headTeacherId,
+        options,
+      );
+
+      const [updatedRequest] = await tx
+        .update(studentTransferRequests)
+        .set({
+          status: 'APPROVED',
+          reviewedById: headTeacherId,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(studentTransferRequests.id, requestId))
+        .returning();
+
+      await tx.insert(auditLogs).values({
+        actorId: headTeacherId,
+        userIdentifier: headTeacherId,
+        entityName: 'student_transfer_requests',
+        entityId: requestId,
+        action: 'TRANSFER_REQUEST_APPROVED',
+        oldValues: { status: 'PENDING' },
+        newValues: { status: 'APPROVED', studentId: request.studentId, paymentId: exitResult.paymentId },
+      });
+
+      return { request: updatedRequest, ...exitResult };
+    });
+  }
+
+  static async rejectTransferRequest(
+    requestId: string,
+    reason: string,
+    headTeacherId: string,
+  ) {
+    return db.transaction(async (tx) => {
+      const [request] = await tx
+        .select()
+        .from(studentTransferRequests)
+        .where(and(eq(studentTransferRequests.id, requestId), isNull(studentTransferRequests.deletedAt)))
+        .for('update');
+      if (!request) throw new Error('Transfer request not found.');
+      if (request.status !== 'PENDING') {
+        throw new Error('This transfer request has already been reviewed.');
+      }
+
+      const [updated] = await tx
+        .update(studentTransferRequests)
+        .set({
+          status: 'REJECTED',
+          decisionReason: reason,
+          reviewedById: headTeacherId,
+          reviewedAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(studentTransferRequests.id, requestId))
+        .returning();
+
+      await tx.insert(auditLogs).values({
+        actorId: headTeacherId,
+        userIdentifier: headTeacherId,
+        entityName: 'student_transfer_requests',
+        entityId: requestId,
+        action: 'TRANSFER_REQUEST_REJECTED',
+        oldValues: { status: 'PENDING' },
+        newValues: { status: 'REJECTED', studentId: request.studentId, decisionReason: reason },
+      });
+
+      return updated;
     });
   }
 

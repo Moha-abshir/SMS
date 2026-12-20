@@ -103,7 +103,35 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
     $fn$
   `);
 
+  await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_transfer_request_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    DECLARE learner_name text; cohort text;
+    BEGIN
+      SELECT btrim(concat_ws(' ', s.first_name, s.last_name)), c.name
+        INTO learner_name, cohort
+        FROM students s JOIN classes c ON c.id = s.class_id
+        WHERE s.id = NEW.student_id;
+      IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
+        PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'transfer-request:' || NEW.id || ':pending',
+          'admissions', 'Transfer request awaiting approval',
+          format('The Secretary requested a transfer for %s (%s).', coalesce(learner_name, 'a learner'), coalesce(cohort, '')),
+          '/admissions?tab=transfers');
+      ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED', 'REJECTED') THEN
+        PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'transfer-request:' || NEW.id || ':' || NEW.status,
+          'admissions',
+          CASE WHEN NEW.status = 'APPROVED' THEN 'Transfer request approved' ELSE 'Transfer request declined' END,
+          format('The Head Teacher %s your transfer request for %s.',
+            CASE WHEN NEW.status = 'APPROVED' THEN 'approved' ELSE 'declined' END,
+            coalesce(learner_name, 'a learner')),
+          '/admissions?tab=submissions');
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+  `);
+
   await installNotificationTrigger(tx, 'students', 'INSERT OR UPDATE OF status', 'notify_admission_change');
+  await installNotificationTrigger(tx, 'student_transfer_requests', 'INSERT OR UPDATE OF status', 'notify_transfer_request_change');
   await installNotificationTrigger(tx, 'fee_payment_intakes', 'INSERT OR UPDATE OF status', 'notify_fee_intake_change');
   await installNotificationTrigger(tx, 'fee_deferrals', 'INSERT OR UPDATE OF status', 'notify_carry_forward_change');
   await installNotificationTrigger(tx, 'academic_terms', 'UPDATE OF is_current, start_date, end_date', 'notify_academic_period_change');

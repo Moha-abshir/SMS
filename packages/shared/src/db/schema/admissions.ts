@@ -1,9 +1,11 @@
-import { pgTable, uuid, varchar, text, timestamp, date, integer, pgEnum, unique, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, date, integer, pgEnum, unique, uniqueIndex, index } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { users } from './users.js';
 
 export const levelCategoryEnum = pgEnum('level_category', ['PPE', 'PRIMARY', 'LOWER_PRIMARY', 'UPPER_PRIMARY', 'JUNIOR']);
 export const studentStatusEnum = pgEnum('student_status', ['PENDING', 'ACTIVE', 'TRANSFERRED', 'EXPELLED', 'GRADUATED', 'PENDING_GRADUATION']);
 export const genderEnum = pgEnum('gender', ['MALE', 'FEMALE']);
+export const transferRequestStatusEnum = pgEnum('transfer_request_status', ['PENDING', 'APPROVED', 'REJECTED']);
 
 export const guardians = pgTable('guardians', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -74,4 +76,25 @@ export const students = pgTable('students', {
   index('students_class_id_idx').on(table.classId),
   index('students_primary_guardian_id_idx').on(table.primaryGuardianId),
   index('students_status_idx').on(table.status),
+]);
+
+export const studentTransferRequests = pgTable('student_transfer_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  studentId: uuid('student_id').notNull().references(() => students.id, { onDelete: 'cascade' }),
+  requestedById: uuid('requested_by_id').notNull().references(() => users.id),
+  reason: text('reason').notNull(),
+  destinationSchool: varchar('destination_school', { length: 150 }),
+  status: transferRequestStatusEnum('status').default('PENDING').notNull(),
+  reviewedById: uuid('reviewed_by_id').references(() => users.id),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true, mode: 'date' }),
+  decisionReason: text('decision_reason'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+}, (table) => [
+  index('student_transfer_requests_status_idx').on(table.status),
+  index('student_transfer_requests_student_id_idx').on(table.studentId),
+  uniqueIndex('student_transfer_requests_single_pending_uq')
+    .on(table.studentId)
+    .where(sql`${table.status} = 'PENDING' AND ${table.deletedAt} IS NULL`),
 ]);

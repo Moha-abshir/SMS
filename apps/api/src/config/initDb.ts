@@ -58,6 +58,36 @@ export async function initializeDatabaseTables() {
   await db.execute(sql`CREATE INDEX IF NOT EXISTS "visitor_logs_visit_date_idx" ON "visitor_logs" ("visit_date")`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS "visitor_logs_created_at_idx" ON "visitor_logs" ("created_at")`);
   await db.execute(sql`
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'transfer_request_status') THEN
+        CREATE TYPE transfer_request_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
+      END IF;
+    END $$;
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "student_transfer_requests" (
+      "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+      "student_id" uuid NOT NULL REFERENCES "students"("id") ON DELETE CASCADE,
+      "requested_by_id" uuid NOT NULL REFERENCES "users"("id"),
+      "reason" text NOT NULL,
+      "destination_school" varchar(150),
+      "status" transfer_request_status DEFAULT 'PENDING' NOT NULL,
+      "reviewed_by_id" uuid REFERENCES "users"("id"),
+      "reviewed_at" timestamp with time zone,
+      "decision_reason" text,
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+      "deleted_at" timestamp with time zone
+    );
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS "student_transfer_requests_status_idx" ON "student_transfer_requests" ("status")`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS "student_transfer_requests_student_id_idx" ON "student_transfer_requests" ("student_id")`);
+  await db.execute(sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS "student_transfer_requests_single_pending_uq"
+      ON "student_transfer_requests" ("student_id")
+      WHERE status = 'PENDING' AND deleted_at IS NULL
+  `);
+  await db.execute(sql`
     ALTER TABLE "teacher_leave_requests"
     ADD COLUMN IF NOT EXISTS "departure_time" varchar(50),
     ADD COLUMN IF NOT EXISTS "duration" varchar(100),

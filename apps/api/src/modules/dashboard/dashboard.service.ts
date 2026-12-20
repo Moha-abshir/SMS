@@ -4,6 +4,7 @@ import { isClassIncludedInExam } from '../exams/examScope.js';
 import { feeAccountProjection } from '../finance/feeAccounts.js';
 import {
   students,
+  studentTransferRequests,
   users,
   classes,
   subjects,
@@ -41,7 +42,7 @@ const nairobiToday = () =>
 export class DashboardService {
   static async getHeadTeacherOverview() {
     // 1. System settings, active term, and pending governance counts
-    const [[settings], currentTerm, [studentsResult], [staffResult], [pendingAdmissionsResult], [pendingCarryForwardsResult], [pendingGraduationsResult]] = await Promise.all([
+    const [[settings], currentTerm, [studentsResult], [staffResult], [pendingAdmissionsResult], [pendingCarryForwardsResult], [pendingGraduationsResult], [pendingTransfersResult]] = await Promise.all([
       db.select().from(systemSettings).limit(1),
       AcademicTermsService.getActiveTerm(),
       db.select({ total: count() }).from(students).where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt))),
@@ -49,6 +50,7 @@ export class DashboardService {
       db.select({ total: count() }).from(students).where(and(eq(students.status, 'PENDING'), isNull(students.deletedAt))),
       db.select({ total: count() }).from(feeDeferrals).where(eq(feeDeferrals.status, 'PENDING')),
       db.select({ total: count() }).from(students).where(and(eq(students.status, 'PENDING_GRADUATION'), isNull(students.deletedAt))),
+      db.select({ total: count() }).from(studentTransferRequests).where(and(eq(studentTransferRequests.status, 'PENDING'), isNull(studentTransferRequests.deletedAt))).catch(() => [{ total: 0 }]),
     ]);
 
     // 2. Today's Attendance % calculation (Africa/Nairobi date)
@@ -142,6 +144,7 @@ export class DashboardService {
       pendingAdmissionsCount: Number(pendingAdmissionsResult?.total || 0),
       pendingCarryForwardsCount: Number(pendingCarryForwardsResult?.total || 0),
       pendingGraduationsCount: Number(pendingGraduationsResult?.total || 0),
+      pendingTransfersCount: Number(pendingTransfersResult?.total || 0),
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
       academicYear: activeYear,
       currentTermNumber: activeTermNumber,

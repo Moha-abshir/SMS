@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { logServerError, publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
-import { AdmissionsService, SecretaryAdmissionAccessError } from './admissions.service.js';
+import {
+  AdmissionsService,
+  SecretaryAdmissionAccessError,
+  createTransferRequestInput,
+  rejectTransferRequestInput,
+} from './admissions.service.js';
 import { parseExcelWorkbook } from './admissionsExcel.js';
 import { getLearnerDetails, learnerDetailsInput, LearnerDetailsError, updateLearnerDetails } from './learnerDetails.js';
 
@@ -256,6 +261,87 @@ export class AdmissionsController {
       return res.json({ success: true, message: 'Learner details updated.' });
     } catch (error) {
       return handleLearnerDetailsError(res, error);
+    }
+  }
+
+  static async requestTransfer(req: Request, res: Response) {
+    try {
+      const input = createTransferRequestInput.parse(req.body);
+      const data = await AdmissionsService.requestStudentTransfer(input, req.user!.id);
+      return res.status(201).json({
+        success: true,
+        data,
+        message: 'Transfer request submitted for Head Teacher approval.',
+      });
+    } catch (error: any) {
+      if (error instanceof SecretaryAdmissionAccessError) {
+        return res.status(403).json({ success: false, message: error.message });
+      }
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ success: false, message: error.issues[0]?.message || 'Check transfer details.' });
+      }
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Could not submit transfer request.') });
+    }
+  }
+
+  static async getPendingTransferRequests(_req: Request, res: Response) {
+    try {
+      const data = await AdmissionsService.getPendingTransferRequests();
+      return res.json({ success: true, data });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Could not load pending transfer requests.') });
+    }
+  }
+
+  static async getMyTransferRequests(req: Request, res: Response) {
+    try {
+      const data = await AdmissionsService.getSecretaryTransferRequests(req.user!.id);
+      return res.json({ success: true, data });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Could not load your transfer requests.') });
+    }
+  }
+
+  static async approveTransferRequest(req: Request, res: Response) {
+    try {
+      const id = z.uuid().parse(req.params.id);
+      const { allowWithBalance, settlement } = req.body || {};
+      const result = await AdmissionsService.approveTransferRequest(id, req.user!.id, {
+        allowWithBalance: Boolean(allowWithBalance),
+        settlement: settlement?.settleBalance
+          ? {
+              settleBalance: true,
+              amountPaid: settlement.amountPaid,
+              paymentMethod: settlement.paymentMethod,
+              mpesaRefCode: settlement.mpesaRefCode,
+              notes: settlement.notes,
+              requestKey: settlement.requestKey,
+            }
+          : undefined,
+      });
+      return res.json({
+        success: true,
+        data: result,
+        message: result.paymentId
+          ? `Fee balance settled (Receipt ${result.receiptNumber}) and transfer approved.`
+          : 'Transfer request approved and finalized.',
+      });
+    } catch (error: any) {
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Could not approve transfer request.') });
+    }
+  }
+
+  static async rejectTransferRequest(req: Request, res: Response) {
+    try {
+      const id = z.uuid().parse(req.params.id);
+      const { reason } = rejectTransferRequestInput.parse(req.body);
+      const data = await AdmissionsService.rejectTransferRequest(id, reason, req.user!.id);
+      return res.json({ success: true, data, message: 'Transfer request declined.' });
+    } catch (error: any) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ success: false, message: error.issues[0]?.message || 'Enter a decline reason.' });
+      }
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Could not decline transfer request.') });
     }
   }
 

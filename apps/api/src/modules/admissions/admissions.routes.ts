@@ -36,18 +36,25 @@ const editLearnerAccess: RequestHandler = (req, res, next) => {
   res.status(403).json({ success: false, message: 'Learner details can be edited by the Secretary or Head Teacher.' });
 };
 
+const secretaryOnly: RequestHandler = (req, res, next) => {
+  if (req.user!.roleName === 'SECRETARY') return next();
+  res.status(403).json({ success: false, message: 'This action is available to the Secretary.' });
+};
+
 router.get('/guardians/search', officeAccess(createAccess), AdmissionsController.searchGuardians);
 router.get('/classes', AdmissionsController.getClasses);
 router.get('/template.xlsx', officeAccess(createAccess), AdmissionsController.getImportTemplateXlsx);
 router.get('/template.csv', officeAccess(createAccess), AdmissionsController.getImportTemplateCsv);
 router.get('/pending', reviewAccess, AdmissionsController.getPendingAdmissions);
-router.get('/my-submissions', (req, res, next) => {
-  if (req.user!.roleName === 'SECRETARY') return next();
-  res.status(403).json({ success: false, message: 'This list is available to the Secretary.' });
-}, AdmissionsController.getMySubmissions);
+router.get('/my-submissions', secretaryOnly, AdmissionsController.getMySubmissions);
+router.post('/transfer-requests', secretaryOnly, AdmissionsController.requestTransfer);
+router.get('/transfer-requests/pending', reviewAccess, AdmissionsController.getPendingTransferRequests);
+router.get('/transfer-requests/my-submissions', secretaryOnly, AdmissionsController.getMyTransferRequests);
+router.put('/transfer-requests/:id/approve', reviewAccess, AdmissionsController.approveTransferRequest);
+router.put('/transfer-requests/:id/reject', reviewAccess, AdmissionsController.rejectTransferRequest);
 router.get('/students', officeAccess(readAccess), AdmissionsController.getStudents);
 router.get('/archived-students', editLearnerAccess, AdmissionsController.getArchivedStudents);
-router.get('/students/:id/exit-balance', reviewAccess, AdmissionsController.getLearnerExitBalance);
+router.get('/students/:id/exit-balance', editLearnerAccess, AdmissionsController.getLearnerExitBalance);
 router.get('/students/:id/details', editLearnerAccess, AdmissionsController.getLearnerDetails);
 router.patch('/students/:id/details', editLearnerAccess, AdmissionsController.updateLearnerDetails);
 router.post('/bulk-import/parse', officeAccess(createAccess), excelUploadMiddleware, AdmissionsController.parseBulkImportExcel);
