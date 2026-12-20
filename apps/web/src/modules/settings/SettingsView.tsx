@@ -9,6 +9,7 @@ import { Modal } from '../../components/Modal';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { TermTransitionDialog } from './TermTransitionDialog';
 import { YearEndPromotionDialog } from './YearEndPromotionDialog';
+import { PendingGraduationPanel } from './PendingGraduationPanel';
 
 export const SettingsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -464,6 +465,8 @@ export const SettingsView: React.FC = () => {
           }}
         />
       )}
+
+      <PendingGraduationPanel />
 
       {showPromotion && <YearEndPromotionDialog onClose={() => setShowPromotion(false)} onConfirmed={(summary) => {
         setShowPromotion(false);
