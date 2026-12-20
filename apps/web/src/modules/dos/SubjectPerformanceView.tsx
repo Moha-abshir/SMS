@@ -302,7 +302,6 @@ export const SubjectPerformanceView: React.FC = () => {
       'Exam Score (%)',
       'vs Prev Exam (%)',
       isJunior ? 'Points Scale' : 'CBC Rubric',
-      'Teacher Remarks',
     ];
     const rows = data.studentsMarksheet.map((s: any) => [
       s.rank ?? '—',
@@ -311,7 +310,6 @@ export const SubjectPerformanceView: React.FC = () => {
       s.marksObtained !== null ? `${s.marksObtained}%` : 'Absent',
       s.deltaMarks !== null ? `${s.deltaMarks > 0 ? '+' : ''}${s.deltaMarks}%` : '—',
       isJunior ? (s.pointsLabel || '—') : (s.rubric ? `${s.rubric} (${s.rubricLabel})` : '—'),
-      `"${s.remarks || '—'}"`,
     ]);
 
     const csvContent =
@@ -877,7 +875,6 @@ export const SubjectPerformanceView: React.FC = () => {
                   <div><dt className="text-slate-500">Previous exam change</dt><dd className="mt-1 font-semibold">{student.deltaMarks == null ? '—' : `${student.deltaMarks > 0 ? '+' : ''}${student.deltaMarks}%`}</dd></div>
                   <div className="col-span-2"><dt className="text-slate-500">{isJunior ? 'Points' : 'CBC rating'}</dt><dd className="mt-1">{student.isPending || student.isAbsent ? '—' : isJunior ? student.pointsLabel : `${student.rubric || '—'} · ${student.rubricLabel || ''}`}</dd></div>
                 </dl>
-                {student.remarks && !student.isPending && <p className="break-words border-t border-slate-100 pt-2 text-xs leading-relaxed text-slate-500 dark:border-slate-800">{student.remarks}</p>}
               </article>
             ))}
           </div>
@@ -890,7 +887,6 @@ export const SubjectPerformanceView: React.FC = () => {
                   <th className="py-2.5 px-3 text-center">Exam Score</th>
                   <th className="py-2.5 px-3 text-center">vs Prev</th>
                   <th className="py-2.5 px-3">CBC Rating</th>
-                  <th className="py-2.5 px-3 min-w-[180px]">Teacher Remarks</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -916,15 +912,12 @@ export const SubjectPerformanceView: React.FC = () => {
                       <td className="py-2.5 px-3">
                         <div className="h-4 w-36 bg-slate-200 dark:bg-slate-800/80 rounded" />
                       </td>
-                      <td className="py-2.5 px-3">
-                        <div className="h-3.5 w-40 bg-slate-200 dark:bg-slate-800/80 rounded" />
-                      </td>
                     </tr>
                   ))
                 ) : filteredMarksheet.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="py-8 text-center text-slate-400 text-xs italic"
                     >
                       No learners match the selected filter criteria.
@@ -1053,20 +1046,6 @@ export const SubjectPerformanceView: React.FC = () => {
                               <span className="text-slate-700 dark:text-slate-300 font-medium">
                                 {student.rubricLabel}
                               </span>
-                            </div>
-                          )}
-                        </td>
-
-                        {/* 6. Teacher Remarks */}
-                        <td className="py-2 px-3 text-slate-500 dark:text-slate-400">
-                          {student.isPending ? (
-                            <span className="text-slate-400">—</span>
-                          ) : (
-                            <div
-                              className="max-w-xs truncate"
-                              title={student.remarks || 'No remarks recorded'}
-                            >
-                              {student.remarks || '—'}
                             </div>
                           )}
                         </td>

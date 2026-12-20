@@ -25,7 +25,6 @@ interface LearnerScoreItem {
   fullName: string;
   gender: string;
   marksObtained: number | null;
-  remarks: string;
   percentage: number | null;
   rubric: 'EE' | 'ME' | 'AE' | 'BE' | null;
   juniorPoints: number | null;
@@ -80,7 +79,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
   const [data, setData] = useState<CatMarksheetData | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [scoresState, setScoresState] = useState<
-    Record<string, { marksObtained: string; remarks: string }>
+    Record<string, { marksObtained: string }>
   >({});
   const [isDirty, setIsDirty] = useState(false);
 
@@ -108,14 +107,13 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       setData(payload);
 
       // Populate local input state
-      const initialMap: Record<string, { marksObtained: string; remarks: string }> = {};
+      const initialMap: Record<string, { marksObtained: string }> = {};
       for (const l of payload.learners) {
         initialMap[l.studentId] = {
           marksObtained:
             l.marksObtained !== null && l.marksObtained !== undefined
               ? String(l.marksObtained)
               : '',
-          remarks: l.remarks || '',
         };
       }
       setScoresState(initialMap);
@@ -163,18 +161,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
     setIsDirty(true);
   };
 
-  // Handle remark change
-  const handleRemarkChange = (studentId: string, val: string) => {
-    setScoresState((prev) => ({
-      ...prev,
-      [studentId]: {
-        ...prev[studentId],
-        remarks: val,
-      },
-    }));
-    setIsDirty(true);
-  };
-
   // Save all scores
   const handleSave = async () => {
     if (!catId || !data) return;
@@ -184,7 +170,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       const scoresPayload = Object.entries(scoresState).map(([studentId, item]) => ({
         studentId,
         marksObtained: item.marksObtained !== '' ? Number(item.marksObtained) : null,
-        remarks: item.remarks || null,
       }));
 
       await apiClient.put(`/api/cats/${catId}/scores`, { scores: scoresPayload });
@@ -216,9 +201,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       setShowDeleteConfirm(false);
     }
   };
-
-  // Quick remarks suggestion
-  const remarkPresets = ['Good effort', 'Exemplary mastery', 'Needs remedial help', 'Incomplete work'];
 
   // Filter learners by search
   const filteredLearners = (data?.learners || []).filter((l) => {
@@ -419,20 +401,19 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                       SCORE (/{data?.cat.maxMarks || 100})
                     </th>
                     <th className="px-3 py-2 w-28 text-center">CBC RUBRIC</th>
-                    <th className="px-3 py-2 min-w-[180px]">TEACHER REMARKS</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-slate-100 dark:divide-[#162b4d]/60 font-medium">
                   {filteredLearners.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                         No learners match your search criteria.
                       </td>
                     </tr>
                   ) : (
                     filteredLearners.map((learner, idx) => {
-                      const entry = scoresState[learner.studentId] || { marksObtained: '', remarks: '' };
+                      const entry = scoresState[learner.studentId] || { marksObtained: '' };
                       const rawVal = entry.marksObtained;
                       const hasVal = rawVal !== '' && !isNaN(Number(rawVal));
                       const markNum = hasVal ? Number(rawVal) : null;
@@ -508,17 +489,6 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                             ) : (
                               <span className="text-slate-400 text-xs">—</span>
                             )}
-                          </td>
-
-                          {/* Teacher Remarks */}
-                          <td className="px-3 py-1.5">
-                            <input
-                              type="text"
-                              value={entry.remarks}
-                              onChange={(e) => handleRemarkChange(learner.studentId, e.target.value)}
-                              placeholder="Add optional remarks..."
-                              className="w-full h-7 px-2.5 text-xs rounded-md border border-slate-200 dark:border-[#162b4d] bg-white dark:bg-[#081024] text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-hidden focus:ring-1 focus:ring-sky-500"
-                            />
                           </td>
                         </tr>
                       );

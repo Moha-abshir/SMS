@@ -25,7 +25,6 @@ interface StudentScoreRow {
   maxMarks: number;
   cbcRubricLevel: 'EE' | 'ME' | 'AE' | 'BE' | null;
   juniorPoints: number | null;
-  teacherRemarks: string;
 }
 
 interface MarksheetData {
@@ -92,7 +91,6 @@ interface LocalDraftData {
     string,
     {
       marksObtained: number | string | null;
-      teacherRemarks: string;
     }
   >;
 }
@@ -126,14 +124,12 @@ const saveDraftToStorage = (
       string,
       {
         marksObtained: number | string | null;
-        teacherRemarks: string;
       }
     > = {};
 
     for (const r of rows) {
       scoreMap[r.studentId] = {
         marksObtained: r.marksObtained,
-        teacherRemarks: r.teacherRemarks || '',
       };
     }
 
@@ -282,8 +278,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
             marksObtained,
             cbcRubricLevel: rubric,
             juniorPoints: points,
-            teacherRemarks:
-              draftRow.teacherRemarks !== undefined ? draftRow.teacherRemarks : row.teacherRemarks,
           };
         });
 
@@ -365,16 +359,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
     }
   };
 
-  const handleRemarkChange = (originalIndex: number, val: string) => {
-    const copy = [...studentRows];
-    copy[originalIndex] = { ...copy[originalIndex], teacherRemarks: val };
-    setStudentRows(copy);
-
-    if (examId && classId && subjectId) {
-      saveDraftToStorage(examId, classId, subjectId, copy);
-    }
-  };
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, visibleIdx: number) => {
     if (e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();
@@ -404,7 +388,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
           studentId: s.studentId,
           marksObtained: s.marksObtained === '' ? null : s.marksObtained,
           maxMarks: s.maxMarks,
-          teacherRemarks: s.teacherRemarks,
         })),
       };
 
@@ -452,7 +435,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
           studentId: s.studentId,
           marksObtained: s.marksObtained,
           maxMarks: s.maxMarks,
-          teacherRemarks: s.teacherRemarks,
         })),
       };
 
@@ -726,7 +708,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                           <th className="py-2.5 px-3 w-32 text-center">
                             {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                           </th>
-                          <th className="py-2.5 px-3 min-w-[200px]">Teacher Remarks</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-[#112038]">
@@ -744,9 +725,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                             </td>
                             <td className="py-2.5 px-3 text-center">
                               <div className="h-5 w-14 bg-slate-100 dark:bg-slate-800 rounded-full mx-auto" />
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="h-7 bg-slate-100 dark:bg-slate-800 rounded-md w-full" />
                             </td>
                           </tr>
                         ))}
@@ -948,7 +926,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                             <th scope="col" className="py-3 px-3 w-32 text-center whitespace-nowrap">
                               {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                             </th>
-                            <th scope="col" className="py-3 px-3 min-w-[200px]">Teacher Remarks</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-[#112038]">
@@ -1038,23 +1015,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                                   ) : (
                                     <span className="text-slate-300 dark:text-slate-600 text-xs">—</span>
                                   )
-                                )}
-                              </td>
-
-                              {/* Remarks */}
-                              <td className="py-2.5 px-3">
-                                {!isEditable ? (
-                                  <span className="text-xs text-slate-700 dark:text-slate-300 truncate block max-w-xs">
-                                    {row.teacherRemarks || '—'}
-                                  </span>
-                                ) : (
-                                  <input
-                                    type="text"
-                                    value={row.teacherRemarks || ''}
-                                    onChange={(e) => handleRemarkChange(originalIndex, e.target.value)}
-                                    placeholder="Remarks (e.g. Good progress)..."
-                                    className="w-full bg-slate-50 dark:bg-[#0c1830] border border-sky-100 dark:border-[#162b4d] rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:bg-white dark:focus:bg-[#091326] focus:border-sky-400 outline-none transition-all"
-                                  />
                                 )}
                               </td>
                             </tr>
@@ -1284,7 +1244,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                     <th className="py-1.5 px-2 border w-24 text-center">
                       {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                     </th>
-                    <th className="py-1.5 px-2 border">Teacher Remarks</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1302,7 +1261,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                             : '—'
                           : r.cbcRubricLevel || '—'}
                       </td>
-                      <td className="py-1.5 px-2 text-[11px] border">{r.teacherRemarks || ''}</td>
                     </tr>
                   ))}
                 </tbody>

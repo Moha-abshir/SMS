@@ -94,7 +94,6 @@ interface ScoreItem {
   percentage: number;
   cbcRubricLevel: 'EE' | 'ME' | 'AE' | 'BE' | null;
   juniorPoints: number | null;
-  teacherRemarks?: string | null;
 }
 
 export const MarkReviewView: React.FC = () => {
@@ -707,7 +706,6 @@ export const MarkReviewView: React.FC = () => {
                             <th scope="col" className="py-3 px-3.5 text-center whitespace-nowrap w-28">
                               {isSelectedJunior ? 'Points' : 'CBC Rubric'}
                             </th>
-                            <th scope="col" className="py-3 px-3.5 min-w-[220px]">Teacher Remarks</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-[#162b4d]/60 bg-white dark:bg-[#081020]">
@@ -757,9 +755,6 @@ export const MarkReviewView: React.FC = () => {
                                 ) : (
                                   <span className="text-slate-400">—</span>
                                 )}
-                              </td>
-                              <td className="py-2.5 px-3.5 text-slate-500 dark:text-slate-400 text-xs">
-                                {score.teacherRemarks || <span className="italic text-slate-300 dark:text-slate-600">—</span>}
                               </td>
                             </tr>
                           ))}
