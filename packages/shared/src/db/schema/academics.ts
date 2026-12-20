@@ -5,7 +5,6 @@ import { users } from './users.js';
 import { classes, students, subjects } from './admissions.js';
 
 export const examStatusEnum = pgEnum('exam_status', ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'APPROVED', 'LOCKED']);
-export const unlockRequestStatusEnum = pgEnum('unlock_request_status', ['PENDING', 'APPROVED', 'REJECTED']);
 
 export const academicTerms = pgTable('academic_terms', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -183,37 +182,6 @@ export const markingAllocations = pgTable('marking_allocations', {
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
 });
-
-export const reportCardLocks = pgTable('report_card_locks', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  termId: uuid('term_id').notNull().references(() => academicTerms.id),
-  classId: uuid('class_id').notNull().references(() => classes.id),
-  isLocked: boolean('is_locked').default(false).notNull(),
-  lockedById: uuid('locked_by_id').references(() => users.id),
-  lockedAt: timestamp('locked_at', { withTimezone: true, mode: 'date' }),
-  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
-  deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
-}, (table) => [
-  unique('term_class_lock_uq').on(table.termId, table.classId),
-  index('report_card_locks_term_class_idx').on(table.termId, table.classId),
-]);
-
-export const reportUnlockRequests = pgTable('report_unlock_requests', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  classId: uuid('class_id').notNull().references(() => classes.id),
-  termId: uuid('term_id').notNull().references(() => academicTerms.id),
-  requestedById: uuid('requested_by_id').notNull().references(() => users.id),
-  reason: text('reason').notNull(),
-  approvedById: uuid('approved_by_id').references(() => users.id),
-  status: unlockRequestStatusEnum('status').default('PENDING').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
-  deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
-}, (table) => [
-  index('report_unlock_requests_class_term_idx').on(table.classId, table.termId),
-  index('report_unlock_requests_status_idx').on(table.status),
-]);
 
 export const reportCardRemarks = pgTable('report_card_remarks', {
   id: uuid('id').defaultRandom().primaryKey(),

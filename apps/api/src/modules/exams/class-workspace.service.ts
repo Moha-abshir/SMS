@@ -14,7 +14,6 @@ import {
   markSubmissions,
   catAssessments,
   catScores,
-  reportCardLocks,
   classExamTargets,
   yearEndPromotions,
   isNationalExamClass,
@@ -409,25 +408,6 @@ export class ClassWorkspaceService {
       if (!subjectCatMap.has(cat.subjectId)) subjectCatMap.set(cat.subjectId, []);
       subjectCatMap.get(cat.subjectId)!.push(normalizedPct);
     }
-
-    // 11. Fetch Report Card Locks
-    const reportLocks = await db
-      .select({
-        isLocked: reportCardLocks.isLocked,
-        lockedAt: reportCardLocks.lockedAt,
-      })
-      .from(reportCardLocks)
-      .where(
-        and(
-          eq(reportCardLocks.termId, selectedExam.termId),
-          eq(reportCardLocks.classId, classId),
-          isNull(reportCardLocks.deletedAt)
-        )
-      )
-      .limit(1);
-
-    const isLocked = reportLocks.length > 0 ? reportLocks[0].isLocked : false;
-    const lockedAt = reportLocks.length > 0 && reportLocks[0].lockedAt ? reportLocks[0].lockedAt.toISOString() : null;
 
     // -------------------------------------------------------------
     // CALCULATIONS & AGGREGATIONS
@@ -1016,10 +996,6 @@ export class ClassWorkspaceService {
         improvedCount,
         stableCount,
         droppedCount,
-      },
-      reportLockStatus: {
-        isLocked,
-        lockedAt,
       },
       learners,
       subjects: subjectAnalysisList,

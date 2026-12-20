@@ -142,22 +142,6 @@ export async function installExamNotifications(tx: FinanceTransaction) {
     $fn$
   `);
   await tx.execute(sql`
-    CREATE OR REPLACE FUNCTION notify_report_lock_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
-    DECLARE cohort text; allocated uuid[];
-    BEGIN
-      IF TG_OP='UPDATE' AND OLD.is_locked=NEW.is_locked THEN RETURN NEW; END IF;
-      SELECT c.name INTO cohort FROM classes c WHERE c.id=NEW.class_id;
-      SELECT array_agg(DISTINCT a.teacher_id) INTO allocated FROM teacher_subject_allocations a
-        JOIN academic_terms t ON t.id=NEW.term_id AND t.year=a.academic_year
-        WHERE a.class_id=NEW.class_id AND a.deleted_at IS NULL;
-      PERFORM notify_staff(notification_class_teachers(NEW.class_id,(now() AT TIME ZONE 'Africa/Nairobi')::date) || allocated,
-        'report-lock:' || NEW.id || ':' || txid_current(), 'exams', CASE WHEN NEW.is_locked THEN 'Class reports locked' ELSE 'Class reports unlocked' END,
-        format('Report editing for %s has been %s.', cohort, CASE WHEN NEW.is_locked THEN 'closed' ELSE 'reopened' END), '/class-performance');
-      RETURN NEW;
-    END
-    $fn$
-  `);
-  await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_invigilation_schedule_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
     BEGIN
       IF EXISTS (SELECT 1 FROM examinations WHERE id=NEW.exam_id AND status='APPROVED' AND deleted_at IS NULL) THEN
@@ -173,5 +157,12 @@ export async function installExamNotifications(tx: FinanceTransaction) {
   await installNotificationTrigger(tx, 'invigilator_allocations', 'INSERT OR UPDATE OF deleted_at', 'notify_exam_assignment');
   await installNotificationTrigger(tx, 'marking_allocations', 'INSERT OR UPDATE OF deleted_at', 'notify_exam_assignment');
   await installNotificationTrigger(tx, 'mark_submissions', 'INSERT OR UPDATE OF status, forwarded_to_deputy_at', 'notify_marksheet_change');
-  await installNotificationTrigger(tx, 'report_card_locks', 'INSERT OR UPDATE OF is_locked', 'notify_report_lock_change');
+  await tx.execute(sql`
+    DO $$ BEGIN
+      IF to_regclass('public.report_card_locks') IS NOT NULL THEN
+        DROP TRIGGER IF EXISTS staff_notification_workflow ON report_card_locks;
+      END IF;
+    END $$
+  `);
+  await tx.execute(sql`DROP FUNCTION IF EXISTS notify_report_lock_change()`);
 }

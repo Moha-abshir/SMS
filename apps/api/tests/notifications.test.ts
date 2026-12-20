@@ -213,8 +213,6 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   assert.ok((await titles(teacher.id)).includes('Class marks need to be forwarded again'));
   await db.update(s.examinations).set({ status: 'LOCKED' }).where(s.eq(s.examinations.id, exam.id));
   assert.ok((await titles(head.id)).includes('Examination concluded'));
-  await db.insert(s.reportCardLocks).values({ termId: term.id, classId: cohort.id, isLocked: true, lockedById: dos.id });
-  assert.ok((await titles(teacher.id)).includes('Class reports locked'));
   await db.insert(s.examResultSmsJobs).values({ examId: exam.id, requestedBy: head.id });
   await db.update(s.examResultSmsJobs).set({ state: 'COMPLETED' }).where(s.eq(s.examResultSmsJobs.examId, exam.id));
   assert.ok((await titles(head.id)).includes('Exam result SMS dispatch complete'));

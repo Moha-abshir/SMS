@@ -20,7 +20,6 @@ import {
   examSessions,
   invigilatorAllocations,
   markingAllocations,
-  reportCardLocks,
   examScores,
   catAssessments,
   catScores,

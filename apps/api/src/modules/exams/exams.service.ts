@@ -328,14 +328,6 @@ export class ExamsService {
     return { success: true, message: 'Examination concluded. It cannot be reopened.' };
   }
 
-  static async activateExamPeriod(
-    _examId?: string,
-  ): Promise<{ success: boolean; message: string }> {
-    throw new Error(
-      'Examination periods cannot be reactivated. Create and publish a new examination instead.',
-    );
-  }
-
   static async getExamSessions(examId: string, classId?: string) {
     const whereConditions = [
       eq(examSessions.examId, examId),
