@@ -1,7 +1,7 @@
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { FileText, Printer, Plus, Trash2, Eye, School } from 'lucide-react';
+import { FileText, Printer, Plus, Trash2, Eye, Pencil } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { formatDate } from '../../lib/formatters';
@@ -23,6 +23,7 @@ export const OfficialLetterView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [letters, setLetters] = useState<LetterItem[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [editingLetter, setEditingLetter] = useState<LetterItem | null>(null);
   const [printModalData, setPrintModalData] = useState<{ letter: LetterItem; settings: any } | null>(null);
 
   const [form, setForm] = useState({
@@ -52,18 +53,45 @@ export const OfficialLetterView: React.FC = () => {
     fetchLetters();
   }, []);
 
-  const handleCreateLetter = async (e: React.FormEvent) => {
+  const handleCloseLetterModal = () => {
+    setShowCreateModal(false);
+    setEditingLetter(null);
+    setForm({ title: '', recipientName: '', recipientAddress: '', body: '' });
+  };
+
+  const handleOpenCreateModal = () => {
+    setEditingLetter(null);
+    setForm({ title: '', recipientName: '', recipientAddress: '', body: '' });
+    setShowCreateModal(true);
+  };
+
+  const handleOpenEditModal = (letter: LetterItem) => {
+    setEditingLetter(letter);
+    setForm({
+      title: letter.title,
+      recipientName: letter.recipientName || '',
+      recipientAddress: letter.recipientAddress || '',
+      body: letter.body,
+    });
+    setShowCreateModal(true);
+  };
+
+  const handleSaveLetter = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     try {
       setSubmitting(true);
-      await apiClient.post('/api/official-letters', form);
-      toast.success('Official letter generated and archived');
-      setShowCreateModal(false);
-      setForm({ title: '', recipientName: '', recipientAddress: '', body: '' });
+      if (editingLetter) {
+        await apiClient.put(`/api/official-letters/${editingLetter.id}`, form);
+        toast.success('Official letter updated');
+      } else {
+        await apiClient.post('/api/official-letters', form);
+        toast.success('Official letter generated and archived');
+      }
+      handleCloseLetterModal();
       fetchLetters();
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to generate letter');
+      toast.error(error.response?.data?.message || (editingLetter ? 'Failed to update letter' : 'Failed to generate letter'));
     } finally {
       setSubmitting(false);
     }
@@ -117,7 +145,7 @@ export const OfficialLetterView: React.FC = () => {
       {/* Header Banner */}
       <WorkspaceHeader icon={FileText} title="Official Letters" description="Draft school letters and browse saved correspondence.">
         <button
-          onClick={() => setShowCreateModal(true)}
+          onClick={handleOpenCreateModal}
           className="w-full sm:w-auto justify-center min-h-[42px] px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-sm transition-all shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -180,6 +208,14 @@ export const OfficialLetterView: React.FC = () => {
                           {loadingPreviewId === letItem.id ? 'Loading...' : 'Preview / Print'}
                         </button>
                         <button
+                          onClick={() => handleOpenEditModal(letItem)}
+                          className="p-1.5 text-slate-400 hover:text-sky-600 rounded-lg transition-colors cursor-pointer"
+                          title="Edit Letter"
+                          aria-label={`Edit ${letItem.title}`}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
                           onClick={() => handleDeleteLetter(letItem.id)}
                           disabled={deletingLetterId === letItem.id}
                           className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -201,9 +237,14 @@ export const OfficialLetterView: React.FC = () => {
         </div>
       </div>
 
-      {/* Generate Letter Modal */}
-      <Modal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} title="Generate Official Letter" maxWidth="max-w-2xl">
-        <form onSubmit={handleCreateLetter} className="workspace-page">
+      {/* Generate / Edit Letter Modal */}
+      <Modal
+        isOpen={showCreateModal}
+        onClose={handleCloseLetterModal}
+        title={editingLetter ? 'Edit Official Letter' : 'Generate Official Letter'}
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSaveLetter} className="workspace-page">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Letter Title / Subject Line *
@@ -263,7 +304,7 @@ export const OfficialLetterView: React.FC = () => {
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-200">
             <button
               type="button"
-              onClick={() => setShowCreateModal(false)}
+              onClick={handleCloseLetterModal}
               className="px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors"
             >
               Cancel
@@ -274,7 +315,7 @@ export const OfficialLetterView: React.FC = () => {
               className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {submitting && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />}
-              {submitting ? 'Generating...' : 'Generate & Archive'}
+              {submitting ? (editingLetter ? 'Saving...' : 'Generating...') : (editingLetter ? 'Save Changes' : 'Generate & Archive')}
             </button>
           </div>
         </form>
@@ -309,11 +350,16 @@ export const OfficialLetterView: React.FC = () => {
                 {/* Header Letterhead */}
                 <div className="flex items-center gap-4 sm:gap-5 border-b-2 border-slate-900 pb-4 text-left">
                   <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 flex items-center justify-center">
-                    {printModalData.settings.logoUrl ? (
-                      <img src={printModalData.settings.logoUrl} alt="Logo" className="w-full h-full object-contain" />
-                    ) : (
-                      <School className="w-10 h-10 sm:w-12 sm:h-12 text-sky-600" />
-                    )}
+                    <img
+                      src={printModalData.settings.logoUrl || '/logo.svg'}
+                      alt={`${printModalData.settings.schoolName || 'School'} Logo`}
+                      className="w-full h-full object-contain"
+                      onError={(e) => {
+                        if (!e.currentTarget.src.endsWith('/logo.svg')) {
+                          e.currentTarget.src = '/logo.svg';
+                        }
+                      }}
+                    />
                   </div>
                   <div className="flex-1">
                     <h1 className="text-lg sm:text-2xl font-black uppercase tracking-wider text-slate-900 leading-tight">
