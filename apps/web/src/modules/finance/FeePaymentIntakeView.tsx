@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { useRef, useState, type ComponentProps, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react';
 import { ChevronRight, ClipboardCheck, History, Plus, Search, Wallet } from 'lucide-react';
 import type { FeeIntakeBalance, FeeIntakeCarryForward, FeeIntakeEntry, FeeIntakeLearner, FeeIntakeStatus, IntakePaymentMethod, LearnerPaymentHistoryEntry } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
@@ -69,6 +69,11 @@ const officeSections = [
 export function FeePaymentIntakeView() {
   const [searchParams] = useSearchParams();
   const [section, setSection] = useState<(typeof officeSections)[number]['id']>(searchParams.get('tab') === 'submissions' ? 'submissions' : 'account');
+  useEffect(() => {
+    if (searchParams.get('tab') === 'submissions') {
+      setSection('submissions');
+    }
+  }, [searchParams]);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [learner, setLearner] = useState<FeeIntakeLearner | null>(null);

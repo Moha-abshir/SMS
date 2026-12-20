@@ -25,6 +25,10 @@ export const SchoolResultsView: React.FC = () => {
   // Exam Selection & Baseline Selection
   const [searchParams] = useSearchParams();
   const [selectedExamId, setSelectedExamId] = useState<string>(searchParams.get('examId') || '');
+  useEffect(() => {
+    const id = searchParams.get('examId');
+    if (id) setSelectedExamId(id);
+  }, [searchParams]);
   const [compareExamId, setCompareExamId] = useState<string>('auto');
 
   // Level Filter Pills: ALL | PRIMARY | JUNIOR

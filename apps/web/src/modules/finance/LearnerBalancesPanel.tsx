@@ -55,6 +55,11 @@ export function Balances({
     [carry, setCarry] = useState<any>(null),
     [revision, setRevision] = useState(0);
   useEffect(() => {
+    if (paramsFromLink.get("tab") === "carry") {
+      setSection("carry");
+    }
+  }, [paramsFromLink]);
+  useEffect(() => {
     const timer = setTimeout(() => {
       setQuery(search.trim());
       setPage(0);

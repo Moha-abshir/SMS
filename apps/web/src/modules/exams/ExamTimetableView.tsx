@@ -63,6 +63,10 @@ export const ExamTimetableView: React.FC = () => {
   const settings = useApiResource<any>('/api/settings/public');
   const [searchParams] = useSearchParams();
   const [examSelection, setExamSelection] = useState(searchParams.get('examId') || '');
+  useEffect(() => {
+    const id = searchParams.get('examId');
+    if (id) setExamSelection(id);
+  }, [searchParams]);
   const [classSelection, setClassSelection] = useState('');
   const [wizardOpen, setWizardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, Check, ChevronRight, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, ChevronRight, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { isStaffChatChange, type NotificationInbox, type StaffNotification } from '@school/shared/types';
 import { apiClient } from '../lib/apiClient';
@@ -14,6 +14,26 @@ const NotificationsContext = createContext<{
   toggle: (button: HTMLButtonElement) => void;
 } | null>(null);
 const dateLabel = new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Nairobi' });
+const HIDDEN_TAB_PAUSE_MS = 60_000;
+
+function fallbackCtaLabel(href: string): string {
+  if (href.startsWith('/admissions?tab=transfers')) return 'Approve transfer';
+  if (href.startsWith('/admissions?tab=pending')) return 'Review & approve';
+  if (href.startsWith('/admissions?tab=submissions')) return 'View submissions';
+  if (href.startsWith('/fee-intake-review')) return 'Verify payment';
+  if (href.startsWith('/fee-intake?tab=submissions')) return 'View submissions';
+  if (href.startsWith('/learner-balances?tab=carry')) return 'Review & approve';
+  if (href.startsWith('/class-register')) return 'Submit register';
+  if (href.startsWith('/mark-review')) return 'Review marks';
+  if (href.startsWith('/marks-entry')) return 'Enter marks';
+  if (href.startsWith('/class-exam-progress')) return 'Review marks';
+  if (href.startsWith('/school-results')) return 'View results';
+  if (href.startsWith('/exam-timetables')) return 'View timetable';
+  if (href.startsWith('/inventory')) return 'View inventory';
+  if (href.startsWith('/attendance')) return 'View attendance';
+  if (href.startsWith('/exams')) return 'Open exams';
+  return 'Open';
+}
 
 export function NotificationsButton() {
   const inbox = useContext(NotificationsContext);
@@ -64,6 +84,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     let controller: AbortController | undefined;
     let refresh: ReturnType<typeof setTimeout> | undefined;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let hiddenPause: ReturnType<typeof setTimeout> | undefined;
+    let pausedWhileHidden = false;
     let disposed = false;
     let connectedBefore = false;
 
@@ -73,7 +95,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
 
     async function connect(failures = 0) {
-      if (controller || disposed || navigator.onLine === false) return;
+      if (controller || disposed || pausedWhileHidden || navigator.onLine === false) return;
       const token = localStorage.getItem('auth_token');
       if (!token) return;
       if (reconnect) clearTimeout(reconnect);
@@ -128,14 +150,40 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       } finally {
         controller = undefined;
         const wasStable = establishedAt != null && Date.now() - establishedAt >= 15_000;
-        if (!disposed && retry && (wasStable || failures < 3)) {
+        if (!disposed && !pausedWhileHidden && retry && (wasStable || failures < 3)) {
           const next = wasStable ? 0 : failures + 1;
           reconnect = setTimeout(() => void connect(next), next === 0 ? 1200 : 1000 * 2 ** next);
         }
       }
     }
 
-    const resume = () => { if (document.visibilityState === 'visible') void connect(); };
+    const resume = () => {
+      if (document.visibilityState === 'hidden') {
+        if (hiddenPause) clearTimeout(hiddenPause);
+        // Pause SSE for idle hidden tabs so Neon compute can auto-suspend overnight.
+        hiddenPause = setTimeout(() => {
+          hiddenPause = undefined;
+          if (disposed || document.visibilityState !== 'hidden') return;
+          pausedWhileHidden = true;
+          if (reconnect) {
+            clearTimeout(reconnect);
+            reconnect = undefined;
+          }
+          controller?.abort();
+        }, HIDDEN_TAB_PAUSE_MS);
+        return;
+      }
+      if (hiddenPause) {
+        clearTimeout(hiddenPause);
+        hiddenPause = undefined;
+      }
+      const wasPaused = pausedWhileHidden;
+      pausedWhileHidden = false;
+      if (wasPaused) {
+        void load();
+      }
+      void connect();
+    };
     void load();
     void connect();
     window.addEventListener('online', resume);
@@ -146,6 +194,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       controller?.abort();
       if (refresh) clearTimeout(refresh);
       if (reconnect) clearTimeout(reconnect);
+      if (hiddenPause) clearTimeout(hiddenPause);
       window.removeEventListener('online', resume);
       document.removeEventListener('visibilitychange', resume);
     };
@@ -251,12 +300,18 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           {!!inbox.items.length && <ul className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
             {inbox.items.map((item) => (
               <li key={item.id}>
-                <button type="button" onClick={() => select(item)} disabled={mutating} className={`flex w-full min-w-0 items-start gap-3 p-3 text-left hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-500 dark:hover:bg-slate-800 ${item.readAt ? '' : 'bg-sky-50/70 dark:bg-sky-950/40'}`}>
+                <button type="button" onClick={() => select(item)} disabled={mutating} className={`group flex w-full min-w-0 items-start gap-3 p-3 text-left hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-500 dark:hover:bg-slate-800 ${item.readAt ? '' : 'bg-sky-50/70 dark:bg-sky-950/40'}`}>
                   <span aria-label={item.readAt ? 'Read' : 'Unread'} className={`mt-1.5 size-2 shrink-0 rounded-full ${item.readAt ? 'bg-transparent' : 'bg-sky-500'}`} />
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-sm font-semibold text-slate-900 dark:text-slate-100">{item.title}</span>
                     <span className="mt-0.5 block break-words text-sm text-slate-600 dark:text-slate-300">{item.message}</span>
                     <time dateTime={item.createdAt} className="mt-1 block text-xs text-slate-500 dark:text-slate-400">{dateLabel.format(new Date(item.createdAt))}</time>
+                    {item.href && (
+                      <span className="mt-2 inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700 transition-colors group-hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                        {item.actionLabel || fallbackCtaLabel(item.href)}
+                        <ArrowRight size={12} aria-hidden="true" />
+                      </span>
+                    )}
                   </span>
                   {item.href && <ChevronRight size={16} className="mt-1 shrink-0 text-slate-500" aria-hidden="true" />}
                 </button>
