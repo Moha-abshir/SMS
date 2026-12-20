@@ -209,6 +209,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       roles: ['SECRETARY'],
     },
     {
+      path: '/visitors',
+      label: 'Visitor Logbook',
+      group: 'School Administration',
+      roles: ['SECRETARY'],
+    },
+    {
       path: '/parent-communication',
       label: 'Parent Communication',
       group: userRole === 'SECRETARY' ? 'Communication' : 'School Administration',

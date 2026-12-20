@@ -16,6 +16,7 @@ import { AppLayout } from './components/AppLayout';
 import { Forbidden403Page } from './components/Forbidden403Page';
 import { RoleGuard } from './components/RoleGuard';
 const SecretaryOverview = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
+const VisitorLogbookView = lazy(() => import('./modules/secretary/VisitorLogbookView').then(module => ({ default: module.VisitorLogbookView })));
 const StaffAttendancePlaceholder = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.StaffAttendancePlaceholder })));
 const OverviewView = lazy(() => import('./modules/dashboard/OverviewView').then(module => ({ default: module.OverviewView })));
 const DeputyDashboardView = lazy(() => import('./modules/dashboard/DeputyDashboardView').then(module => ({ default: module.DeputyDashboardView })));
@@ -215,6 +216,14 @@ const AppContent: React.FC = () => {
             element={
               <RoleGuard allowedRoles={['SECRETARY']} user={currentUser}>
                 <SchoolEventsView />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/visitors"
+            element={
+              <RoleGuard allowedRoles={['SECRETARY']} user={currentUser}>
+                <VisitorLogbookView />
               </RoleGuard>
             }
           />

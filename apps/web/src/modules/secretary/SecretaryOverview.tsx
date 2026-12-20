@@ -1,4 +1,4 @@
-import { ArrowRight, CalendarCheck, CalendarDays, CheckCircle2, ClipboardList, Clock, FileText, MessageSquare, Users, Wallet, XCircle } from 'lucide-react';
+import { ArrowRight, BookUser, CalendarCheck, CalendarDays, CheckCircle2, ClipboardList, Clock, FileText, MessageSquare, Users, Wallet, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
@@ -11,6 +11,7 @@ const officeLinks = [
   { path: '/admissions?tab=submissions', label: 'My Submissions', description: 'Review your admission history', icon: ClipboardList },
   { path: '/fee-intake', label: 'Fee Enquiries & Payment Intake', description: 'Check balances and submit payment details', icon: Wallet },
   { path: '/school-events', label: 'School Events', description: 'Create events and announce them', icon: CalendarDays },
+  { path: '/visitors', label: 'Visitor Logbook', description: 'Record special visitors and check-out times', icon: BookUser },
   { path: '/parent-communication', label: 'Parent Communication', description: 'Send SMS and check delivery', icon: MessageSquare },
 ];
 
