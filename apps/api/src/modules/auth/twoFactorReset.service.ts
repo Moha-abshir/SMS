@@ -7,21 +7,36 @@ import { invalidateUserSessionCache } from '../../middleware/auth.js';
 
 export class TwoFactorResetService {
   /**
-   * Initiates a 2FA reset for a staff member (Head Teacher Initiated)
-   * Requires Head Teacher password re-authentication for high-security authorization.
+   * Initiates a 2FA reset for a staff member (Head Teacher or self-service).
+   * Requires password re-authentication for high-security authorization.
    */
-  static async initiate2FaReset(targetUserId: string, adminUserId: string, adminPasswordConfirm: string) {
-    // 1. Verify Head Teacher credentials
-    const [adminUser] = await db.select().from(users).where(eq(users.id, adminUserId));
-    if (!adminUser) throw new Error('Administrator session not found.');
-    
-    if (!adminPasswordConfirm) {
-      throw new Error('Administrator password re-authentication is required to confirm 2FA reset.');
+  static async initiate2FaReset(
+    targetUserId: string,
+    actorUserId: string,
+    passwordConfirm: string,
+    mode: 'admin' | 'self' = 'admin'
+  ) {
+    const isSelf = mode === 'self';
+
+    // 1. Verify actor credentials
+    const [actorUser] = await db.select().from(users).where(eq(users.id, actorUserId));
+    if (!actorUser) throw new Error(isSelf ? 'User session not found.' : 'Administrator session not found.');
+
+    if (!passwordConfirm) {
+      throw new Error(
+        isSelf
+          ? 'Your current password is required to reset 2FA.'
+          : 'Administrator password re-authentication is required to confirm 2FA reset.'
+      );
     }
 
-    const isValidAdminPassword = await argon2.verify(adminUser.passwordHash, adminPasswordConfirm);
-    if (!isValidAdminPassword) {
-      throw new Error('Incorrect administrator password. 2FA reset authorization denied.');
+    const isValidPassword = await argon2.verify(actorUser.passwordHash, passwordConfirm);
+    if (!isValidPassword) {
+      throw new Error(
+        isSelf
+          ? 'Incorrect current password. Please try again.'
+          : 'Incorrect administrator password. 2FA reset authorization denied.'
+      );
     }
 
     // 2. Fetch target user
@@ -42,11 +57,11 @@ export class TwoFactorResetService {
 
     // 4. Audit Log
     await AuditService.log({
-      actorId: adminUser.id,
-      action: 'ADMIN_INITIATED_2FA_RESET',
+      actorId: actorUser.id,
+      action: isSelf ? 'SELF_INITIATED_2FA_RESET' : 'ADMIN_INITIATED_2FA_RESET',
       entityName: 'users',
       entityId: targetUser.id,
-      userIdentifier: adminUser.email,
+      userIdentifier: actorUser.email,
     });
 
     // 5. Send notification email to staff member

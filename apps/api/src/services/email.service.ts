@@ -182,7 +182,18 @@ export class EmailService {
     });
   }
 
-  static async sendEmailChangeVerificationEmail(toNewEmail: string, recipientName: string, oldEmail: string, verificationUrl: string, expiryMinutes: number): Promise<boolean> {
+  static async sendEmailChangeVerificationEmail(
+    toNewEmail: string,
+    recipientName: string,
+    oldEmail: string,
+    verificationUrl: string,
+    expiryMinutes: number,
+    selfInitiated = false
+  ): Promise<boolean> {
+    const heading = selfInitiated ? 'Verify Your New Email Address' : 'Email Address Recovery & Update';
+    const requestSummary = selfInitiated
+      ? `You requested an email address update for your account from <strong>${oldEmail}</strong> to <strong>${toNewEmail}</strong>.`
+      : `Your school administrator requested an email address update for your account from <strong>${oldEmail}</strong> to <strong>${toNewEmail}</strong>.`;
 
     return this.sendMail({
       to: toNewEmail,
@@ -191,9 +202,9 @@ export class EmailService {
       htmlContent: `
         <div style="font-family: Arial, sans-serif; padding: 20px; color: #0F172A; background-color: #F8FAFC;">
           <div style="max-width: 480px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; border: 1px solid #E2E8F0;">
-            <h2 style="color: #2563EB; margin-top: 0;">Email Address Recovery & Update</h2>
+            <h2 style="color: #2563EB; margin-top: 0;">${heading}</h2>
             <p>Hello ${recipientName},</p>
-            <p>Your school administrator requested an email address update for your account from <strong>${oldEmail}</strong> to <strong>${toNewEmail}</strong>.</p>
+            <p>${requestSummary}</p>
             <div style="text-align: center; margin: 30px 0;">
               <a href="${verificationUrl}" style="background-color: #2563EB; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Verify & Update Email</a>
             </div>

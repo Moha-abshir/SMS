@@ -24,28 +24,42 @@ export class EmailChangeService {
   }
 
   /**
-   * Head Teacher initiates email recovery link to NEW email address.
+   * Initiates email verification link to NEW email address (Head Teacher or self-service).
    */
   static async initiateEmailChange(
     targetUserId: string,
-    adminUserId: string,
+    actorUserId: string,
     newEmailInput: string,
-    adminPasswordConfirm: string,
-    frontendUrl: string
+    passwordConfirm: string,
+    frontendUrl: string,
+    mode: 'admin' | 'self' = 'admin'
   ) {
     const newEmail = newEmailInput.trim().toLowerCase();
+    const isSelf = mode === 'self';
 
-    // 1. Re-authenticate Head Teacher
-    const [adminUser] = await db.select().from(users).where(eq(users.id, adminUserId));
-    if (!adminUser) throw new Error('Administrator session not found.');
-    
-    if (!adminPasswordConfirm) {
-      throw new Error('Administrator password re-authentication is required to authorize an email change.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+      throw new Error('Please enter a valid email address.');
     }
 
-    const isValidAdminPassword = await argon2.verify(adminUser.passwordHash, adminPasswordConfirm);
-    if (!isValidAdminPassword) {
-      throw new Error('Incorrect administrator password. Authorization denied.');
+    // 1. Re-authenticate actor
+    const [actorUser] = await db.select().from(users).where(eq(users.id, actorUserId));
+    if (!actorUser) throw new Error(isSelf ? 'User session not found.' : 'Administrator session not found.');
+
+    if (!passwordConfirm) {
+      throw new Error(
+        isSelf
+          ? 'Your current password is required to authorize an email change.'
+          : 'Administrator password re-authentication is required to authorize an email change.'
+      );
+    }
+
+    const isValidPassword = await argon2.verify(actorUser.passwordHash, passwordConfirm);
+    if (!isValidPassword) {
+      throw new Error(
+        isSelf
+          ? 'Incorrect current password. Please try again.'
+          : 'Incorrect administrator password. Authorization denied.'
+      );
     }
 
     // 2. Fetch target user
@@ -82,23 +96,30 @@ export class EmailChangeService {
       newEmail,
       tokenHash,
       expiresAt,
-      createdBy: adminUser.id,
+      createdBy: actorUser.id,
     });
 
     // 6. Dispatch Brevo verification email to the NEW email address
     const verificationUrl = `${frontendUrl}/verify-email-change?email=${encodeURIComponent(newEmail)}&token=${rawToken}`;
     const recipientName = `${targetUser.firstName} ${targetUser.lastName}`;
-    const emailSent = await EmailService.sendEmailChangeVerificationEmail(newEmail, recipientName, targetUser.email, verificationUrl, expiryMinutes);
+    const emailSent = await EmailService.sendEmailChangeVerificationEmail(
+      newEmail,
+      recipientName,
+      targetUser.email,
+      verificationUrl,
+      expiryMinutes,
+      isSelf
+    );
 
     // 7. Audit Log
     await AuditService.log({
-      actorId: adminUser.id,
-      action: 'ADMIN_INITIATED_EMAIL_CHANGE',
+      actorId: actorUser.id,
+      action: isSelf ? 'SELF_INITIATED_EMAIL_CHANGE' : 'ADMIN_INITIATED_EMAIL_CHANGE',
       entityName: 'users',
       entityId: targetUser.id,
       oldValues: { email: targetUser.email },
       newValues: { email: newEmail },
-      userIdentifier: adminUser.email,
+      userIdentifier: actorUser.email,
     });
 
     return { success: true, emailSent, newEmail, oldEmail: targetUser.email };

@@ -1,6 +1,7 @@
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { EmailChangeService } from './emailChange.service.js';
+import { validateSelfEmailChangeInput } from './accountValidation.js';
 import { resolveFrontendUrl } from '../../config/env.js';
 
 export class EmailChangeController {
@@ -38,6 +39,36 @@ export class EmailChangeController {
       });
     } catch (error: any) {
       logServerError('Error initiating email change:', error);
+      res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to initiate email change') });
+    }
+  }
+
+  static async requestSelfEmailChange(req: Request, res: Response) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: 'Unauthorized' });
+      }
+
+      const { newEmail, currentPassword } = validateSelfEmailChangeInput(req.body);
+      const frontendUrl = resolveFrontendUrl(req);
+
+      const result = await EmailChangeService.initiateEmailChange(
+        userId,
+        userId,
+        newEmail,
+        currentPassword,
+        frontendUrl,
+        'self'
+      );
+
+      res.status(200).json({
+        success: true,
+        message: `Verification link sent to '${newEmail}'. Open your new inbox and click the link within 60 minutes to complete the update.`,
+        data: result,
+      });
+    } catch (error: any) {
+      logServerError('Error initiating self email change:', error);
       res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to initiate email change') });
     }
   }

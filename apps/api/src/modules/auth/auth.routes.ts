@@ -1,7 +1,11 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { AuthController } from './auth.controller.js';
-import { userRateLimiter } from '../../middleware/auth.js';
+import { authenticate, userRateLimiter } from '../../middleware/auth.js';
+import { InvitationsController } from '../staff/invitations.controller.js';
+import { PasswordResetController } from './passwordReset.controller.js';
+import { EmailChangeController } from './emailChange.controller.js';
+import { TwoFactorResetController } from './twoFactorReset.controller.js';
 
 const router = Router();
 // Bound aggregate auth traffic as well as per-account attempts, including email rotation.
@@ -11,9 +15,10 @@ router.post('/login', userRateLimiter, AuthController.login);
 router.post('/verify-2fa', userRateLimiter, AuthController.verify2FA);
 router.post('/resend-otp', userRateLimiter, AuthController.resendOtp);
 
-import { InvitationsController } from '../staff/invitations.controller.js';
-import { PasswordResetController } from './passwordReset.controller.js';
-import { EmailChangeController } from './emailChange.controller.js';
+router.get('/me', authenticate, AuthController.getMe);
+router.post('/change-password', authenticate, userRateLimiter, AuthController.changePassword);
+router.post('/email-change/request', authenticate, userRateLimiter, EmailChangeController.requestSelfEmailChange);
+router.post('/2fa-reset/self', authenticate, userRateLimiter, TwoFactorResetController.requestSelf2FaReset);
 
 router.post('/invitations/validate', userRateLimiter, InvitationsController.validateInvitation);
 router.post('/invitations/accept', userRateLimiter, InvitationsController.acceptInvitation);

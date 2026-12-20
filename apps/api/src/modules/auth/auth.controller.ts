@@ -7,7 +7,9 @@ import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { users, roles, loginSchema, verifyOtpSchema, eq, and, sql } from '@school/shared';
 import { EmailService } from '../../services/email.service.js';
-import { ROLE_DEFAULT_PERMISSIONS, setUserSessionCache } from '../../middleware/auth.js';
+import { AuditService } from '../../services/audit.service.js';
+import { ROLE_DEFAULT_PERMISSIONS, invalidateUserSessionCache, setUserSessionCache } from '../../middleware/auth.js';
+import { validateChangePasswordInput } from './accountValidation.js';
 
 export class AuthController {
   static async login(req: Request, res: Response) {
@@ -179,6 +181,121 @@ export class AuthController {
     } catch (error: any) {
       logServerError('Resend OTP error:', error);
       return res.status(500).json({ success: false, message: 'Internal server error' });
+    }
+  }
+
+  static async getMe(req: Request, res: Response) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: 'Unauthorized' });
+      }
+
+      const [profile] = await db
+        .select({
+          id: users.id,
+          email: users.email,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          phoneNumber: users.phoneNumber,
+          isActive: users.isActive,
+          twoFactorResetRequired: users.twoFactorResetRequired,
+          lastLoginAt: users.lastLoginAt,
+          createdAt: users.createdAt,
+          roleName: roles.name,
+        })
+        .from(users)
+        .leftJoin(roles, eq(users.roleId, roles.id))
+        .where(eq(users.id, userId));
+
+      if (!profile) {
+        return res.status(404).json({ success: false, message: 'User account not found.' });
+      }
+
+      return res.status(200).json({ success: true, data: profile });
+    } catch (error: any) {
+      logServerError('Get profile error:', error);
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Could not load account profile.') });
+    }
+  }
+
+  static async changePassword(req: Request, res: Response) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        return res.status(401).json({ success: false, message: 'Unauthorized' });
+      }
+
+      let parsed: { currentPassword: string; newPassword: string };
+      try {
+        parsed = validateChangePasswordInput(req.body);
+      } catch (validationError: any) {
+        return res.status(400).json({ success: false, message: validationError.message });
+      }
+
+      const [user] = await db.select().from(users).where(eq(users.id, userId));
+      if (!user) {
+        return res.status(404).json({ success: false, message: 'User account not found.' });
+      }
+      if (!user.isActive) {
+        return res.status(403).json({ success: false, message: 'Account is deactivated. Contact Head Teacher.' });
+      }
+
+      const isValidCurrent = await argon2.verify(user.passwordHash, parsed.currentPassword);
+      if (!isValidCurrent) {
+        return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
+      }
+
+      const newPasswordHash = await argon2.hash(parsed.newPassword);
+      const nextTokenVersion = (user.tokenVersion ?? 1) + 1;
+
+      await db.update(users)
+        .set({
+          passwordHash: newPasswordHash,
+          tokenVersion: nextTokenVersion,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, user.id));
+
+      invalidateUserSessionCache(user.id);
+      setUserSessionCache(user.id, {
+        tokenVersion: nextTokenVersion,
+        isActive: true,
+      });
+
+      const [roleRecord] = await db.select({ name: roles.name }).from(roles).where(eq(roles.id, user.roleId));
+      const roleName = roleRecord?.name || req.user?.roleName || 'STAFF';
+      const payload = {
+        id: user.id,
+        email: user.email,
+        roleId: user.roleId,
+        roleName,
+        tokenVersion: nextTokenVersion,
+        permissions: ROLE_DEFAULT_PERMISSIONS[roleName] || [],
+      };
+      const freshToken = jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN as any });
+
+      await AuditService.log({
+        actorId: user.id,
+        action: 'SELF_PASSWORD_CHANGED',
+        entityName: 'users',
+        entityId: user.id,
+        userIdentifier: user.email,
+      });
+
+      await EmailService.sendPasswordResetConfirmationEmail(
+        user.email,
+        `${user.firstName} ${user.lastName}`
+      ).catch(() => {});
+
+      return res.status(200).json({
+        success: true,
+        message: 'Password changed successfully. All other active sessions have been signed out.',
+        token: freshToken,
+      });
+    } catch (error: any) {
+      logServerError('Change password error:', error);
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to change password.') });
     }
   }
 }
