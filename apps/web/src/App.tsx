@@ -207,11 +207,7 @@ const AppContent: React.FC = () => {
           />
           <Route
             path="/school-events"
-            element={
-              <RoleGuard allowedRoles={['SECRETARY']} user={currentUser}>
-                <SchoolEventsView />
-              </RoleGuard>
-            }
+            element={<SchoolEventsView canManage={isSecretary} />}
           />
           <Route
             path="/visitors"

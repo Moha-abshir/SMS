@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarDays, ChevronRight, Clock, MapPin, Plus } from 'lucide-react';
 import { schoolEventTypes, type SchoolEvent, type SchoolEventType } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
@@ -16,7 +16,7 @@ const emptyEvent = {
   startTime: '', endTime: '', location: '', description: '',
 };
 
-function SelectedEvent({ event }: { event: SchoolEvent }) {
+function SelectedEvent({ event, canManage }: { event: SchoolEvent; canManage: boolean }) {
   const [newNotice, setNewNotice] = useState<string | null>(null);
   return (
     <div className="min-w-0 space-y-4">
@@ -45,22 +45,36 @@ function SelectedEvent({ event }: { event: SchoolEvent }) {
           </div>}
         </dl>
         {event.description && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-slate-600 dark:text-slate-300">{event.description}</p>}
+        {!canManage && (
+          <p className="mt-4 border-t border-sky-100 pt-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            School events and SMS announcements are managed by the School Secretary.
+          </p>
+        )}
       </section>
-      <EventSmsComposer event={event} onQueued={setNewNotice} />
-      <EventAnnouncements eventId={event.id} newNoticeId={newNotice} />
+      {canManage && (
+        <>
+          <EventSmsComposer event={event} onQueued={setNewNotice} />
+          <EventAnnouncements eventId={event.id} newNoticeId={newNotice} />
+        </>
+      )}
     </div>
   );
 }
 
-export function SchoolEventsView() {
+export function SchoolEventsView({ canManage = false }: { canManage?: boolean }) {
   const events = useApiResource<SchoolEvent[]>('/api/school-events', Array.isArray, true);
   const [searchParams] = useSearchParams();
-  const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('eventId'));
+  const eventIdParam = searchParams.get('eventId');
+  const [selectedId, setSelectedId] = useState<string | null>(eventIdParam);
   const [draft, setDraft] = useState(emptyEvent);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [createError, setCreateError] = useState('');
   const selected = events.data?.find((event) => event.id === selectedId) ?? events.data?.[0];
+
+  useEffect(() => {
+    if (eventIdParam) setSelectedId(eventIdParam);
+  }, [eventIdParam]);
 
   async function createEvent() {
     if (saving) return;
@@ -83,12 +97,18 @@ export function SchoolEventsView() {
 
   return (
     <div className="workspace-page">
-      <WorkspaceHeader icon={CalendarDays} title="School Events" description="Plan events and send SMS announcements to staff or parents.">
-        <button className="workspace-button-primary" type="button" onClick={() => {
-          setDraft({ ...emptyEvent, id: crypto.randomUUID() });
-          setCreateError('');
-          setCreating(true);
-        }}><Plus size={16} aria-hidden="true" /> Create event</button>
+      <WorkspaceHeader
+        icon={CalendarDays}
+        title="School Events"
+        description={canManage ? 'Plan events and send SMS announcements to staff or parents.' : 'View school events, dates, venues, and schedule notes.'}
+      >
+        {canManage && (
+          <button className="workspace-button-primary" type="button" onClick={() => {
+            setDraft({ ...emptyEvent, id: crypto.randomUUID() });
+            setCreateError('');
+            setCreating(true);
+          }}><Plus size={16} aria-hidden="true" /> Create event</button>
+        )}
       </WorkspaceHeader>
       {events.error && <RequestError message={events.error} onRetry={events.refresh} />}
       {events.loading && <p role="status" className="workspace-panel text-sm">Loading events…</p>}
@@ -116,10 +136,11 @@ export function SchoolEventsView() {
               </li>)}
             </ul>
           </section>
-          <SelectedEvent key={selected.id} event={selected} />
+          <SelectedEvent key={selected.id} event={selected} canManage={canManage} />
         </div>
       )}
 
+      {canManage && (
       <Modal title="Create school event" maxWidth="max-w-xl" isOpen={creating} onClose={() => { if (!saving) setCreating(false); }}>
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void createEvent(); }}>
           <label className="block space-y-1 text-sm"><span>Event title</span>
@@ -154,6 +175,7 @@ export function SchoolEventsView() {
           </div>
         </form>
       </Modal>
+      )}
     </div>
   );
 }
