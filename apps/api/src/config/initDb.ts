@@ -58,6 +58,17 @@ export async function initializeDatabaseTables() {
   await db.execute(sql`CREATE INDEX IF NOT EXISTS "visitor_logs_visit_date_idx" ON "visitor_logs" ("visit_date")`);
   await db.execute(sql`CREATE INDEX IF NOT EXISTS "visitor_logs_created_at_idx" ON "visitor_logs" ("created_at")`);
   await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "user_delegated_permissions" (
+      "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+      "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+      "permission_code" varchar(100) NOT NULL,
+      "granted_by_id" uuid NOT NULL REFERENCES "users"("id"),
+      "created_at" timestamp with time zone DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS "user_delegated_permissions_user_code_uq" ON "user_delegated_permissions" ("user_id", "permission_code")`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS "user_delegated_permissions_user_id_idx" ON "user_delegated_permissions" ("user_id")`);
+  await db.execute(sql`
     DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'transfer_request_status') THEN
         CREATE TYPE transfer_request_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED');

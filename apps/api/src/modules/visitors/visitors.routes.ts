@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express';
-import { authenticate } from '../../middleware/auth.js';
+import { authenticate, hasDelegatedPermission } from '../../middleware/auth.js';
 import { VisitorsController } from './visitors.controller.js';
 
 const router = Router();
@@ -7,7 +7,11 @@ const router = Router();
 router.use(authenticate);
 
 const requireVisitorRead: RequestHandler = (req, res, next) => {
-  if (req.user?.roleName === 'SECRETARY' || req.user?.roleName === 'HEAD_TEACHER') {
+  if (
+    req.user?.roleName === 'SECRETARY' ||
+    req.user?.roleName === 'HEAD_TEACHER' ||
+    hasDelegatedPermission(req, 'visitors:read')
+  ) {
     return next();
   }
   res.status(403).json({

@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import multer from 'multer';
-import { authenticate, authorizePermission } from '../../middleware/auth.js';
+import { authenticate, authorizePermission, hasDelegatedPermission } from '../../middleware/auth.js';
 import { AdmissionsController } from './admissions.controller.js';
 
 const router = Router();
@@ -27,12 +27,17 @@ const excelUploadMiddleware: RequestHandler = (req, res, next) => {
   });
 };
 const reviewAccess: RequestHandler = (req, res, next) => {
-  if (req.user!.roleName === 'HEAD_TEACHER') return next();
+  if (req.user!.roleName === 'HEAD_TEACHER' || hasDelegatedPermission(req, 'admissions:review')) return next();
   res.status(403).json({ success: false, message: 'Only the Head Teacher can review admissions.' });
 };
 
 const editLearnerAccess: RequestHandler = (req, res, next) => {
-  if (req.user!.roleName === 'SECRETARY' || req.user!.roleName === 'HEAD_TEACHER') return next();
+  if (
+    req.user!.roleName === 'SECRETARY' ||
+    req.user!.roleName === 'HEAD_TEACHER' ||
+    hasDelegatedPermission(req, 'students:create') ||
+    hasDelegatedPermission(req, 'admissions:review')
+  ) return next();
   res.status(403).json({ success: false, message: 'Learner details can be edited by the Secretary or Head Teacher.' });
 };
 

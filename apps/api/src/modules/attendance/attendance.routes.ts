@@ -1,7 +1,7 @@
 import { isAssignedTeachingRole } from '@school/shared';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 import { Router } from 'express';
-import { authenticate, authorizePermission } from '../../middleware/auth.js';
+import { authenticate, authorizePermission, hasDelegatedPermission } from '../../middleware/auth.js';
 import { requireParentSmsAccess } from '../../middleware/parentSmsAccess.js';
 import { AttendanceController } from './attendance.controller.js';
 
@@ -9,7 +9,10 @@ const router = Router();
 
 router.use(authenticate);
 const leaders = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'];
-const leadershipOnly = (req: any, res: any, next: any) => leaders.includes(req.user.roleName) ? next() : res.status(403).json({ success: false, message: 'Attendance oversight access denied' });
+const leadershipOnly = (req: any, res: any, next: any) =>
+  leaders.includes(req.user.roleName) || hasDelegatedPermission(req, 'attendance:oversight')
+    ? next()
+    : res.status(403).json({ success: false, message: 'Attendance oversight access denied' });
 router.use('/classes/:classId', async (req, res, next) => {
   try {
     if (leaders.includes(req.user!.roleName) || (isAssignedTeachingRole(req.user!.roleName) && await LeaveRequestsService.isEffectiveClassTeacher(req.user!.id, req.params.classId))) return next();

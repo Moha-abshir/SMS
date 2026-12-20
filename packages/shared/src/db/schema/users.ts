@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, boolean, timestamp, decimal, primaryKey, integer, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, boolean, timestamp, decimal, primaryKey, integer, index, uniqueIndex } from 'drizzle-orm/pg-core';
 import { subjects } from './admissions.js';
 
 export const roles = pgTable('roles', {
@@ -157,4 +157,15 @@ export const invitationSubjects = pgTable('invitation_subjects', {
   primaryKey({ columns: [table.invitationId, table.subjectId] }),
   index('invitation_subjects_invitation_id_idx').on(table.invitationId),
   index('invitation_subjects_subject_id_idx').on(table.subjectId),
+]);
+
+export const userDelegatedPermissions = pgTable('user_delegated_permissions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  permissionCode: varchar('permission_code', { length: 100 }).notNull(),
+  grantedById: uuid('granted_by_id').notNull().references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex('user_delegated_permissions_user_code_uq').on(table.userId, table.permissionCode),
+  index('user_delegated_permissions_user_id_idx').on(table.userId),
 ]);

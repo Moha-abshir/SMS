@@ -1,15 +1,15 @@
 import { Router } from 'express';
-import { authenticate } from '../../middleware/auth.js';
+import { authenticate, hasDelegatedPermission } from '../../middleware/auth.js';
 import { TimetableController } from './timetable.controller.js';
 
 const router = Router();
 
 router.use(authenticate);
 
-// Middleware to restrict timetable setup & management exclusively to Deputy Head Teacher
+// Middleware to restrict timetable setup & management to Deputy Head Teacher or explicitly delegated staff
 const requireDeputyHead = (req: any, res: any, next: any) => {
   const role = req.user?.roleName;
-  if (role === 'DEPUTY_HEAD' || role === 'DEPUTY_HEAD_TEACHER') {
+  if (role === 'DEPUTY_HEAD' || role === 'DEPUTY_HEAD_TEACHER' || hasDelegatedPermission(req, 'timetable:manage')) {
     return next();
   }
   return res.status(403).json({

@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { db } from '../config/db.js';
-import { users, eq } from '@school/shared';
+import { users, userDelegatedPermissions, eq } from '@school/shared';
 
 export interface AuthenticatedUser {
   id: string;
@@ -12,6 +12,7 @@ export interface AuthenticatedUser {
   roleName: string;
   tokenVersion: number;
   permissions: string[];
+  delegatedPermissions?: string[];
 }
 
 declare global {
@@ -39,6 +40,7 @@ export const userRateLimiter = rateLimit({
 interface CachedSession {
   tokenVersion: number;
   isActive: boolean;
+  delegatedPermissions: string[];
   cachedAt: number;
 }
 const userSessionCache = new Map<string, CachedSession>();
@@ -47,9 +49,37 @@ export function invalidateUserSessionCache(userId: string) {
   userSessionCache.delete(userId);
 }
 
-export function setUserSessionCache(userId: string, session: { tokenVersion: number; isActive: boolean }) {
+export function setUserSessionCache(
+  userId: string,
+  session: { tokenVersion: number; isActive: boolean; delegatedPermissions?: string[] }
+) {
   if (userSessionCache.size >= 1000) userSessionCache.delete(userSessionCache.keys().next().value!);
-  userSessionCache.set(userId, { ...session, cachedAt: Date.now() });
+  userSessionCache.set(userId, {
+    tokenVersion: session.tokenVersion,
+    isActive: session.isActive,
+    delegatedPermissions: session.delegatedPermissions ?? [],
+    cachedAt: Date.now(),
+  });
+}
+
+export function hasDelegatedPermission(req: Request, code: string): boolean {
+  return Boolean(req.user?.delegatedPermissions?.includes(code));
+}
+
+async function fetchDelegatedPermissions(userId: string): Promise<string[]> {
+  try {
+    const rows = await db
+      .select({ permissionCode: userDelegatedPermissions.permissionCode })
+      .from(userDelegatedPermissions)
+      .where(eq(userDelegatedPermissions.userId, userId));
+    return rows
+      .map((row) => row.permissionCode)
+      .filter((code): code is string => typeof code === 'string');
+  } catch (err: any) {
+    const pgCode = err?.code || err?.cause?.code;
+    if (pgCode === '42P01') return [];
+    throw err;
+  }
 }
 
 export async function authenticate(req: Request, res: Response, next: NextFunction) {
@@ -81,7 +111,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       if (!dbUser) {
         return res.status(401).json({ success: false, message: 'User account not found' });
       }
-      userRecord = { tokenVersion: dbUser.tokenVersion, isActive: dbUser.isActive, cachedAt: now };
+      const delegatedPermissions = await fetchDelegatedPermissions(decoded.id);
+      userRecord = {
+        tokenVersion: dbUser.tokenVersion,
+        isActive: dbUser.isActive,
+        delegatedPermissions,
+        cachedAt: now,
+      };
       setUserSessionCache(decoded.id, userRecord);
     } catch (dbError) {
       return res.status(503).json({ success: false, message: 'Session validation temporarily unavailable. Please retry.' });
@@ -93,7 +129,11 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     return res.status(401).json({ success: false, message: 'Session revoked or expired. Please log in again.' });
   }
 
-  req.user = decoded;
+  req.user = {
+    ...decoded,
+    delegatedPermissions: userRecord.delegatedPermissions,
+    permissions: [...new Set([...(decoded.permissions || []), ...userRecord.delegatedPermissions])],
+  };
   next();
 }
 
@@ -150,8 +190,12 @@ export function authorizePermission(permissionCode: string | string[]) {
     }
 
     const defaultRolePerms = ROLE_DEFAULT_PERMISSIONS[roleName] || [];
-    // Secretary office access is granted by the specific routes that support the role.
-    const userPerms = roleName === 'SECRETARY' ? [] : [...(req.user.permissions || []), ...defaultRolePerms];
+    const delegatedPerms = req.user.delegatedPermissions || [];
+    // Secretary office access is granted by explicit routes plus any delegated permissions from Head Teacher.
+    const userPerms =
+      roleName === 'SECRETARY'
+        ? delegatedPerms
+        : [...(req.user.permissions || []), ...defaultRolePerms, ...delegatedPerms];
 
     if (userPerms.includes('*')) {
       return next();

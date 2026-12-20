@@ -5,7 +5,7 @@ import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
-import { users, roles, loginSchema, verifyOtpSchema, eq, and, sql } from '@school/shared';
+import { users, roles, userDelegatedPermissions, loginSchema, verifyOtpSchema, eq, and, sql } from '@school/shared';
 import { EmailService } from '../../services/email.service.js';
 import { AuditService } from '../../services/audit.service.js';
 import { ROLE_DEFAULT_PERMISSIONS, invalidateUserSessionCache, setUserSessionCache } from '../../middleware/auth.js';
@@ -115,10 +115,18 @@ export class AuthController {
 
       const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN as any });
 
+      const delegatedRows = await db
+        .select({ permissionCode: userDelegatedPermissions.permissionCode })
+        .from(userDelegatedPermissions)
+        .where(eq(userDelegatedPermissions.userId, user.id))
+        .catch(() => []);
+      const delegatedPermissions = delegatedRows.map((row) => row.permissionCode).sort();
+
       // Pre-seed session cache so initial requests immediately pass authentication without DB latency
       setUserSessionCache(user.id, {
         tokenVersion,
         isActive: true,
+        delegatedPermissions,
       });
 
       return res.status(200).json({
@@ -132,6 +140,7 @@ export class AuthController {
           firstName: user.firstName,
           lastName: user.lastName,
           role: roleName,
+          delegatedPermissions,
         },
       });
     } catch (error: any) {
@@ -212,7 +221,14 @@ export class AuthController {
         return res.status(404).json({ success: false, message: 'User account not found.' });
       }
 
-      return res.status(200).json({ success: true, data: profile });
+      const delegatedRows = await db
+        .select({ permissionCode: userDelegatedPermissions.permissionCode })
+        .from(userDelegatedPermissions)
+        .where(eq(userDelegatedPermissions.userId, userId))
+        .catch(() => []);
+      const delegatedPermissions = delegatedRows.map((row) => row.permissionCode).sort();
+
+      return res.status(200).json({ success: true, data: { ...profile, delegatedPermissions } });
     } catch (error: any) {
       logServerError('Get profile error:', error);
       return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Could not load account profile.') });
@@ -257,10 +273,18 @@ export class AuthController {
         })
         .where(eq(users.id, user.id));
 
+      const delegatedRows = await db
+        .select({ permissionCode: userDelegatedPermissions.permissionCode })
+        .from(userDelegatedPermissions)
+        .where(eq(userDelegatedPermissions.userId, user.id))
+        .catch(() => []);
+      const delegatedPermissions = delegatedRows.map((row) => row.permissionCode).sort();
+
       invalidateUserSessionCache(user.id);
       setUserSessionCache(user.id, {
         tokenVersion: nextTokenVersion,
         isActive: true,
+        delegatedPermissions,
       });
 
       const [roleRecord] = await db.select({ name: roles.name }).from(roles).where(eq(roles.id, user.roleId));
