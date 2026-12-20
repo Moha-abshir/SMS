@@ -427,7 +427,6 @@ export const ClassPerformanceView: React.FC = () => {
         nextExamTarget={workspace.nextExamTarget}
         submissionStatus={workspace.submissionStatus}
         trajectoryCounts={workspace.trajectoryCounts}
-        reportLockStatus={workspace.reportLockStatus}
         availableExams={workspace.availableExams}
         selectedExamId={selectedExamId}
         onSelectExam={handleSelectExam}

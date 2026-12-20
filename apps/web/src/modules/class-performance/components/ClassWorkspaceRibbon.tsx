@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Target,
   AlertTriangle,
-  Lock,
 } from 'lucide-react';
 
 export interface ClassWorkspaceRibbonProps {
@@ -77,10 +76,6 @@ export interface ClassWorkspaceRibbonProps {
     stableCount: number;
     droppedCount: number;
   };
-  reportLockStatus: {
-    isLocked: boolean;
-    lockedAt: string | null;
-  };
   availableExams: Array<{ id: string; title: string; termNumber: number; year: number; label: string; startDate?: string | null; status?: string }>;
   selectedExamId: string;
   onSelectExam: (examId: string) => void;
@@ -106,7 +101,6 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
   nextExamTarget,
   submissionStatus,
   trajectoryCounts,
-  reportLockStatus,
   availableExams,
   selectedExamId,
   onSelectExam,
@@ -128,7 +122,6 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
   const { meanPct, deltaPct, modeRubric, meanPoints, deltaPoints, masteryRatePct, beLearnerCount } = academicSummary;
   const { submittedSubjectsCount, totalSubjectsCount, pendingSubjects } = submissionStatus;
   const { improvedCount, stableCount, droppedCount } = trajectoryCounts;
-  const { isLocked } = reportLockStatus;
 
   const isAllSubmitted = totalSubjectsCount > 0 && submittedSubjectsCount >= totalSubjectsCount;
   const hasPriorExam = compareExamId !== 'none' && deltaPct !== null && (improvedCount > 0 || stableCount > 0 || droppedCount > 0);
@@ -178,13 +171,6 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
           <span className="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap">
             · Class Teacher: <strong className="text-slate-700 dark:text-slate-300 font-medium">{classTeacherName}</strong>
           </span>
-
-          {isLocked && (
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 whitespace-nowrap">
-              <Lock className="w-3 h-3" />
-              <span>Locked</span>
-            </span>
-          )}
         </div>
 
         {/* Right side */}
