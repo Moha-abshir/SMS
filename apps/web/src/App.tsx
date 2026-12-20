@@ -167,11 +167,14 @@ const AppContent: React.FC = () => {
           {([
             {
               roles: ['BURSAR', 'HEAD_TEACHER'],
-              pages: [['/learner-balances', 'balances'], ['/outstanding-fees', 'outstanding']],
-            },
-            {
-              roles: ['BURSAR'],
-              pages: [['/expenses', 'expenses'], ['/other-income', 'income'], ['/financial-reports', 'reports'], ['/finance-audit', 'audit']],
+              pages: [
+                ['/learner-balances', 'balances'],
+                ['/outstanding-fees', 'outstanding'],
+                ['/expenses', 'expenses'],
+                ['/other-income', 'income'],
+                ['/financial-reports', 'reports'],
+                ['/finance-audit', 'audit'],
+              ],
             },
           ] as const).flatMap(({ roles, pages }) =>
             pages.map(([path, page]) => (

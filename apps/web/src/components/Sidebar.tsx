@@ -423,13 +423,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       path: '/expenses',
       label: 'Expenses',
       group: 'Finance & Reporting',
-      roles: ['BURSAR'],
+      roles: ['BURSAR', 'HEAD_TEACHER'],
     },
     {
       path: '/other-income',
       label: 'Non-Fee Income',
       group: 'Finance & Reporting',
-      roles: ['BURSAR'],
+      roles: ['BURSAR', 'HEAD_TEACHER'],
     },
     {
       path: '/outstanding-fees',
@@ -441,13 +441,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       path: '/financial-reports',
       label: 'Financial Reports',
       group: 'Finance & Reporting',
-      roles: ['BURSAR'],
+      roles: ['BURSAR', 'HEAD_TEACHER'],
     },
     {
       path: '/finance-audit',
       label: 'Finance Audit',
       group: 'Finance & Reporting',
-      roles: ['BURSAR'],
+      roles: ['BURSAR', 'HEAD_TEACHER'],
     },
     {
       path: '/finance',
