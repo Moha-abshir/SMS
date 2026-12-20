@@ -74,7 +74,7 @@ export const ExamTimetableView: React.FC = () => {
   const [hoursOpen, setHoursOpen] = useState(false);
   const [moveDate, setMoveDate] = useState<string | undefined>();
   const exams = Array.isArray(examsResource.data) ? examsResource.data : [];
-  const classes = useMemo(
+  const allNonPlaygroupClasses = useMemo(
     () =>
       (Array.isArray(classesResource.data) ? classesResource.data : []).filter(
         (row) => row.name.toLowerCase() !== 'playgroup',
@@ -85,6 +85,17 @@ export const ExamTimetableView: React.FC = () => {
     exams.find((row) => row.exam.id === examSelection) ||
     exams.find((row) => row.exam.status === 'APPROVED') ||
     exams[0];
+  const excludedClassIds: string[] = Array.isArray(selectedExam?.exam?.excludedClassIds)
+    ? selectedExam.exam.excludedClassIds
+    : [];
+  const classes = useMemo(
+    () => allNonPlaygroupClasses.filter((row) => !excludedClassIds.includes(row.id)),
+    [allNonPlaygroupClasses, excludedClassIds],
+  );
+  const excludedClassNames = useMemo(
+    () => allNonPlaygroupClasses.filter((row) => excludedClassIds.includes(row.id)).map((row) => row.name),
+    [allNonPlaygroupClasses, excludedClassIds],
+  );
   const selectedClass =
     classes.find((row) => row.id === classSelection) || classes[0];
   const examId = selectedExam?.exam.id;
@@ -300,6 +311,11 @@ export const ExamTimetableView: React.FC = () => {
                   <Archive className="h-4 w-4" /> Exam archive
                 </button>
               </div>
+              {excludedClassNames.length > 0 && (
+                <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs font-medium text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200">
+                  Excluded from this Term 3 examination (national exams): <strong>{excludedClassNames.join(', ')}</strong>
+                </p>
+              )}
             </section>
             {selectedExam && (
               <>

@@ -256,29 +256,48 @@ export const MarkingAllocationView: React.FC = () => {
     }
   };
 
-  // Filter upper primary and junior secondary classes (Grades 4-9)
+  const excludedClassIds: string[] = Array.isArray(activeExam?.exam?.excludedClassIds)
+    ? activeExam.exam.excludedClassIds
+    : [];
+
+  // Filter upper primary and junior secondary classes (Grades 4-9), excluding Term 3 excluded cohorts
   const upperClasses = useMemo(() => {
-    const list = classesList.filter((c) => isSubjectTeacherClass(c.class || c));
+    const list = classesList.filter((c) => {
+      const cls = c.class || c;
+      return isSubjectTeacherClass(cls) && !excludedClassIds.includes(cls.id);
+    });
     if (!searchGrade.trim()) return list;
     const q = searchGrade.toLowerCase();
     return list.filter((c) => {
       const cls = c.class || c;
       return cls.name.toLowerCase().includes(q);
     });
-  }, [classesList, searchGrade]);
+  }, [classesList, searchGrade, excludedClassIds]);
+
+  const excludedClassNames = useMemo(
+    () =>
+      classesList
+        .map((c) => c.class || c)
+        .filter((cls) => excludedClassIds.includes(cls.id))
+        .map((cls) => cls.name),
+    [classesList, excludedClassIds],
+  );
 
   // Overall metrics for Upper Primary & Junior Secondary
   const totalUpperSubjects = useMemo(() => {
     let count = 0;
     classesList
-      .filter((c) => isSubjectTeacherClass(c.class || c))
+      .filter((c) => {
+        const cls = c.class || c;
+        return isSubjectTeacherClass(cls) && !excludedClassIds.includes(cls.id);
+      })
       .forEach((c) => {
         const cls = c.class || c;
         const subs = subjectsList.filter((s) => s.levelCategory === cls.levelCategory);
         count += subs.length;
       });
     return count;
-  }, [classesList, subjectsList]);
+  }, [classesList, subjectsList, excludedClassIds]);
 
   const allocatedUpperSubjects = useMemo(() => {
     if (!activeExamId) return 0;
@@ -317,6 +336,11 @@ export const MarkingAllocationView: React.FC = () => {
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium max-w-xl leading-relaxed">
             Assign and manage specialist subject examiners for Upper Primary & Junior Secondary grades (Grades 4–9) for the active examination period.
           </p>
+          {excludedClassNames.length > 0 && (
+            <p className="mt-2 inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200">
+              Excluded from {activeExamName} (national exams): {excludedClassNames.join(', ')}
+            </p>
+          )}
         </div>
 
         {/* Minimalist Summary Status Pill */}

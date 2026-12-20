@@ -90,6 +90,13 @@ export const SchoolResultsView: React.FC = () => {
   const allGradesList = allGradeRows.map((g) => ({ id: g.classId, name: g.gradeName }));
 
   const isLeadershipOrDos = ['DOS', 'HEAD_TEACHER'].includes(currentUserRole);
+  const readiness = useApiResource<{ canConclude: boolean; reason: string; pendingClassIds: string[] }>(
+    isLeadershipOrDos && selectedExam?.id && selectedExam.status !== 'LOCKED'
+      ? `/api/exams/${selectedExam.id}/termination-readiness`
+      : null,
+    (value: any) => typeof value?.canConclude === 'boolean' && typeof value?.reason === 'string',
+  );
+  const excludedCount = Array.isArray(selectedExam?.excludedClassIds) ? selectedExam.excludedClassIds.length : 0;
 
   const handleTerminateExamPeriod = async () => {
     if (!selectedExam?.id) return;
@@ -125,6 +132,11 @@ export const SchoolResultsView: React.FC = () => {
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Curriculum-aware CBC analytics: Pre-Primary & Primary 4-tier rubric and Junior Secondary 8-point scale
+            {excludedCount > 0 && (
+              <span className="ml-2 inline-flex rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                {excludedCount} national-exam class{excludedCount === 1 ? '' : 'es'} excluded
+              </span>
+            )}
           </p>
         </div>
 
@@ -311,6 +323,29 @@ export const SchoolResultsView: React.FC = () => {
               </p>
             </div>
 
+            {readiness.loading && (
+              <p role="status" className="text-xs text-slate-500 dark:text-slate-400">
+                Checking whether all class marksheets are ready…
+              </p>
+            )}
+            {readiness.error && (
+              <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+                {readiness.error}
+              </p>
+            )}
+            {!readiness.loading && readiness.data && (
+              <p
+                role="status"
+                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                  readiness.data.canConclude
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                    : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                }`}
+              >
+                {readiness.data.reason}
+              </p>
+            )}
+
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Are you sure you want to conclude and lock this examination cycle?
             </p>
@@ -327,8 +362,8 @@ export const SchoolResultsView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleTerminateExamPeriod}
-                disabled={isTerminating}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                disabled={isTerminating || readiness.loading || !readiness.data?.canConclude}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {isTerminating ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

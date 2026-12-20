@@ -18,6 +18,7 @@ import {
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { RequestError } from '../../components/RequestError';
+import { isNationalExamClass } from '@school/shared/types';
 
 interface ExamTimetableWizardModalProps {
   isOpen: boolean;
@@ -188,6 +189,32 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
   // Step 3: Class Invigilators: { [classId]: teacherId }
   const [classInvigilators, setClassInvigilators] = useState<Record<string, string>>({});
 
+  // Term 3 National Exam Cohort Exclusions (Grades 3, 6, 9)
+  const [excludedClassIds, setExcludedClassIds] = useState<string[]>([]);
+  const isTerm3 = activeTerm?.termNumber === 3;
+  const nationalClasses = useMemo(
+    () => classesList.filter((c) => isNationalExamClass(c)),
+    [classesList],
+  );
+  const participatingClasses = useMemo(
+    () =>
+      classesList.filter((c) => !isTerm3 || !excludedClassIds.includes(c.id)),
+    [classesList, isTerm3, excludedClassIds],
+  );
+  const excludedClassNames = useMemo(
+    () =>
+      isTerm3
+        ? classesList.filter((c) => excludedClassIds.includes(c.id)).map((c) => c.name)
+        : [],
+    [classesList, isTerm3, excludedClassIds],
+  );
+
+  const toggleExcludedClass = (classId: string) => {
+    setExcludedClassIds((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId],
+    );
+  };
+
   // Load initial data
   useEffect(() => {
     if (!isOpen) return;
@@ -213,6 +240,18 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
         // Filter out Playgroup (examinations are for PP1 to Grade 9)
         const classes = rawClasses.filter((c: any) => c.name.toLowerCase() !== 'playgroup');
         setClassesList(classes);
+        setExcludedClassIds([]);
+
+        if (existingExamId) {
+          try {
+            const exRes = await apiClient.get('/api/exams', { signal: controller.signal });
+            const matched = (exRes.data?.data || []).find((row: any) => row.exam?.id === existingExamId);
+            if (matched?.term) setActiveTerm(matched.term);
+            if (Array.isArray(matched?.exam?.excludedClassIds)) {
+              setExcludedClassIds(matched.exam.excludedClassIds);
+            }
+          } catch {}
+        }
 
         const subjects = Array.isArray(subRes.data?.data)
           ? subRes.data.data
@@ -340,7 +379,9 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
 
   const endDate = calculatedEndDate;
   const calculatedDays = scheduledWeekdays.length;
-  const isStep1Invalid = currentStep === 1 && (!startDate || isStartOnWeekend || examDurationDays < 1 || !calculatedEndDate);
+  const isStep1Invalid =
+    currentStep === 1 &&
+    (!startDate || isStartOnWeekend || examDurationDays < 1 || !calculatedEndDate || participatingClasses.length === 0);
 
   const handleAddBreak = () => {
     const id = `b_${Date.now()}`;
@@ -375,6 +416,8 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
 
       let examId = existingExamId;
 
+      const appliedExcludedClassIds = isTerm3 ? excludedClassIds : [];
+
       // If no existing exam, create exam series first
       if (!examId) {
         const createRes = await apiClient.post('/api/exams', {
@@ -382,6 +425,7 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
           termId: activeTerm.id,
           startDate,
           endDate: finalEndDate,
+          excludedClassIds: appliedExcludedClassIds,
           status: 'DRAFT',
         });
         examId = createRes.data.data.id;
@@ -397,6 +441,7 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
         breaks,
         gradeSubjectDurations: subjectDurations,
         classInvigilators,
+        ...(isTerm3 ? { excludedClassIds: appliedExcludedClassIds } : {}),
       }, { timeout: 120_000 });
 
       toast.success(genRes.data.message || 'Exam timetable generated successfully!');
@@ -479,6 +524,66 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                       Synchronized
                     </span>
                   </div>
+
+                  {isTerm3 && nationalClasses.length > 0 && (
+                    <div className="p-3.5 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-amber-900 dark:text-amber-200">
+                            Term 3 National Examination Cohorts (Grades 3, 6 &amp; 9)
+                          </p>
+                          <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 mt-0.5">
+                            Select which national-exam classes are sitting this school examination. Uncheck classes revising for national assessments (KEYA/KPSEA/KJSEA).
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setExcludedClassIds([])}
+                            className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-white dark:bg-[#0c1830] text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 cursor-pointer"
+                          >
+                            Include all 3
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExcludedClassIds(nationalClasses.map((c) => c.id))}
+                            className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white dark:bg-[#0c1830] text-[11px] font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100/60 cursor-pointer"
+                          >
+                            Exclude all 3
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {nationalClasses.map((cls) => {
+                          const included = !excludedClassIds.includes(cls.id);
+                          return (
+                            <label
+                              key={cls.id}
+                              className={`flex items-center gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors ${
+                                included
+                                  ? 'border-emerald-300 bg-white dark:bg-[#0c1830] text-slate-800 dark:text-slate-100'
+                                  : 'border-amber-300 bg-amber-100/50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={included}
+                                onChange={() => toggleExcludedClass(cls.id)}
+                                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                              />
+                              <div className="min-w-0">
+                                <span className="block font-bold">{cls.name}</span>
+                                <span className="block text-[10px] font-medium opacity-80">
+                                  {included ? 'Included in exam' : 'Excluded (national exam)'}
+                                </span>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -775,15 +880,17 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                   </div>
 
                   {/* Grade Selector Pills */}
-                  {classesList.length === 0 ? (
+                  {participatingClasses.length === 0 ? (
                     <div className="p-8 text-center text-xs text-slate-400 italic rounded-xl border border-slate-200 dark:border-[#162b4d]">
-                      No classes found. Please ensure classes are registered in the school.
+                      No participating classes selected. Return to Step 1 to include classes.
                     </div>
                   ) : (
                     <>
                       <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
-                        {classesList.map((c) => {
-                          const activeName = selectedGradeTab || classesList[0]?.name;
+                        {participatingClasses.map((c) => {
+                          const activeName = participatingClasses.some((pc) => pc.name === selectedGradeTab)
+                            ? selectedGradeTab
+                            : participatingClasses[0]?.name;
                           return (
                             <button
                               key={c.id}
@@ -803,8 +910,10 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
 
                       {/* Subjects for the selected grade */}
                       {(() => {
-                        const activeName = selectedGradeTab || classesList[0]?.name;
-                        const cls = classesList.find((c) => c.name === activeName) || classesList[0];
+                        const activeName = participatingClasses.some((pc) => pc.name === selectedGradeTab)
+                          ? selectedGradeTab
+                          : participatingClasses[0]?.name;
+                        const cls = participatingClasses.find((c) => c.name === activeName) || participatingClasses[0];
                         if (!cls) return null;
                         const subs = subjectsList.filter((s) => s.levelCategory === cls.levelCategory);
 
@@ -906,7 +1015,7 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                   </div>
 
                   <div className="rounded-xl border border-slate-200 dark:border-[#162b4d] overflow-hidden divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto">
-                    {classesList.map((c) => {
+                    {participatingClasses.map((c) => {
                       const teacherOptions = teachersList.map((t) => ({
                         id: t.id,
                         label: `${t.firstName} ${t.lastName}`,
@@ -962,7 +1071,12 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                       <div className="p-2.5 bg-white dark:bg-[#0c1830] rounded-xl border border-slate-200 dark:border-[#162b4d]">
                         <span className="text-slate-400 block text-[10px]">Classes Covered</span>
                         <span className="font-bold text-slate-800 dark:text-slate-200">
-                          {classesList.length} Classes (PP1–G9)
+                          {participatingClasses.length} Classes
+                          {excludedClassNames.length > 0 && (
+                            <span className="block text-[10px] font-medium text-amber-700 dark:text-amber-300 mt-0.5">
+                              Excl: {excludedClassNames.join(', ')}
+                            </span>
+                          )}
                         </span>
                       </div>
 
