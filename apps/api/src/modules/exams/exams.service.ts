@@ -1,4 +1,5 @@
 import { captureExamRoster, getExamRoster } from './examRoster.js';
+import { isClassIncludedInExam, validateExcludedClassIds } from './examScope.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { randomUUID } from 'node:crypto';
 import { parseISO, format, isWeekend, eachDayOfInterval } from 'date-fns';
@@ -17,6 +18,7 @@ import {
   academicTerms,
   subjects,
   invigilatorAllocations,
+  markingAllocations,
   classes,
   users,
   teacherSubjectAllocations,
@@ -47,7 +49,18 @@ export class ExamsService {
     return list;
   }
 
-  static async createExam(data: { termId: string; title: string; startDate?: string; endDate?: string }) {
+  static async createExam(data: {
+    termId: string;
+    title: string;
+    startDate?: string;
+    endDate?: string;
+    excludedClassIds?: string[];
+  }) {
+    const excludedClassIds = await validateExcludedClassIds(
+      db,
+      data.termId,
+      data.excludedClassIds,
+    );
     const [created] = await db
       .insert(examinations)
       .values({
@@ -55,6 +68,7 @@ export class ExamsService {
         title: data.title,
         startDate: data.startDate || null,
         endDate: data.endDate || null,
+        excludedClassIds,
         status: 'DRAFT',
       })
       .returning();
@@ -70,6 +84,7 @@ export class ExamsService {
       startDate?: string;
       endDate?: string;
       scheduleConfig?: ExamScheduleConfig;
+      excludedClassIds?: string[];
     },
   ) {
     return db.transaction(async (tx) => {
@@ -82,12 +97,74 @@ export class ExamsService {
           throw new Error('Examination title is required');
         fields.title = data.title.trim();
       }
+      const nextTermId = data.termId || existing.termId;
       if (data.termId) fields.termId = data.termId;
       if (data.startDate !== undefined)
         fields.startDate = data.startDate || null;
       if (data.endDate !== undefined) fields.endDate = data.endDate || null;
       if (data.scheduleConfig !== undefined)
         fields.scheduleConfig = validateExamSchedule(data.scheduleConfig);
+      if (data.excludedClassIds !== undefined) {
+        if (existing.status !== 'DRAFT') {
+          throw new Error(
+            'Excluded classes can only be changed while the examination is a Draft.',
+          );
+        }
+        const validatedExcluded = await validateExcludedClassIds(
+          tx as unknown as typeof db,
+          nextTermId,
+          data.excludedClassIds,
+        );
+        fields.excludedClassIds = validatedExcluded;
+        if (validatedExcluded.length > 0) {
+          const removedSessions = await tx
+            .select({ id: examSessions.id })
+            .from(examSessions)
+            .where(
+              and(
+                eq(examSessions.examId, id),
+                inArray(examSessions.classId, validatedExcluded),
+                isNull(examSessions.deletedAt),
+              ),
+            );
+          if (removedSessions.length) {
+            await tx
+              .update(invigilatorAllocations)
+              .set({ deletedAt: new Date() })
+              .where(
+                and(
+                  inArray(
+                    invigilatorAllocations.examSessionId,
+                    removedSessions.map((r) => r.id),
+                  ),
+                  isNull(invigilatorAllocations.deletedAt),
+                ),
+              );
+            await tx
+              .update(examSessions)
+              .set({ deletedAt: new Date() })
+              .where(
+                and(
+                  inArray(
+                    examSessions.id,
+                    removedSessions.map((r) => r.id),
+                  ),
+                  isNull(examSessions.deletedAt),
+                ),
+              );
+          }
+          await tx
+            .update(markingAllocations)
+            .set({ deletedAt: new Date() })
+            .where(
+              and(
+                eq(markingAllocations.examId, id),
+                inArray(markingAllocations.classId, validatedExcluded),
+                isNull(markingAllocations.deletedAt),
+              ),
+            );
+        }
+      }
       if (
         existing.status === 'APPROVED' &&
         (data.scheduleConfig !== undefined ||
@@ -212,8 +289,14 @@ export class ExamsService {
   static async terminationReadiness(examId: string, reader: Pick<typeof db, 'select'> = db) {
     const [exam] = await reader.select().from(examinations).where(and(eq(examinations.id, examId), isNull(examinations.deletedAt)));
     if (!exam) throw new Error('Examination series not found');
-    const papers = await reader.select({ classId: examSessions.classId, subjectId: examSessions.subjectId })
-      .from(examSessions).where(and(eq(examSessions.examId, examId), isNull(examSessions.deletedAt)));
+    const allClasses = await reader.select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder })
+      .from(classes).where(isNull(classes.deletedAt));
+    const includedClassIds = new Set(
+      allClasses.filter((cls) => isClassIncludedInExam(cls, exam.excludedClassIds)).map((cls) => cls.id),
+    );
+    const papers = (await reader.select({ classId: examSessions.classId, subjectId: examSessions.subjectId })
+      .from(examSessions).where(and(eq(examSessions.examId, examId), isNull(examSessions.deletedAt))))
+      .filter((paper) => !paper.classId || includedClassIds.has(paper.classId));
     const submissions = await reader.select().from(markSubmissions)
       .where(and(eq(markSubmissions.examId, examId), isNull(markSubmissions.deletedAt)));
     const byPair = new Map(submissions.map(row => [`${row.classId}:${row.subjectId}`, row]));
@@ -368,6 +451,7 @@ export class ExamsService {
     breaks: Array<{ name: string; startTime: string; endTime: string }>;
     gradeSubjectDurations?: Record<string, Record<string, number>>;
     classInvigilators?: Record<string, string>;
+    excludedClassIds?: string[];
   }) {
     const [exam] = await db
       .select()
@@ -434,9 +518,22 @@ export class ExamsService {
       .from(subjects)
       .where(isNull(subjects.deletedAt))
       .orderBy(subjects.name);
-    const targetClasses = schoolClasses.filter(
-      (c) => c.name.toLowerCase() !== 'playgroup',
+    const excludedClassIds =
+      data.excludedClassIds !== undefined
+        ? exam.status === 'DRAFT'
+          ? await validateExcludedClassIds(db, exam.termId, data.excludedClassIds)
+          : (() => {
+              throw new Error(
+                'Excluded classes can only be changed while the examination is a Draft.',
+              );
+            })()
+        : exam.excludedClassIds ?? [];
+    const targetClasses = schoolClasses.filter((c) =>
+      isClassIncludedInExam(c, excludedClassIds),
     );
+    if (targetClasses.length === 0) {
+      throw new Error('At least one participating class is required to generate an examination timetable.');
+    }
 
     // Fit every full paper into a testing window. Shared invigilators are booked
     // across classes; papers never wrap back onto an occupied date or cross breaks.
@@ -575,6 +672,7 @@ export class ExamsService {
           startDate: data.startDate,
           endDate: data.endDate,
           scheduleConfig,
+          excludedClassIds,
           updatedAt: new Date(),
         })
         .where(eq(examinations.id, data.examId));
@@ -664,6 +762,14 @@ export class ExamsService {
       const exam = await lockExamSchedule(tx, data.examId);
       if (!data.classId)
         throw new Error('A class is required for an examination paper.');
+      const [targetClass] = await tx
+        .select()
+        .from(classes)
+        .where(and(eq(classes.id, data.classId), isNull(classes.deletedAt)));
+      if (!targetClass) throw new Error('Selected class was not found.');
+      if (!isClassIncludedInExam(targetClass, exam.excludedClassIds)) {
+        throw new Error(`${targetClass.name} is excluded from this examination.`);
+      }
       const range = examTimeRange(data.sessionTime);
       const paper = {
         id: randomUUID(),
@@ -753,12 +859,15 @@ export class ExamsService {
 
     const academicYear = examWithTerm.term.year;
 
-    // 1. Get all active classes
-    const allClasses = await db
+    // 1. Get participating active classes (excludes Playgroup and any Term 3 excluded national-exam classes)
+    const rawClasses = await db
       .select()
       .from(classes)
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder, classes.name);
+    const allClasses = rawClasses.filter((cls) =>
+      isClassIncludedInExam(cls, examWithTerm.exam.excludedClassIds),
+    );
 
     const roster = await getExamRoster(examId);
     const classByCandidate = new Map(roster.map((learner) => [learner.id, learner.classId]));

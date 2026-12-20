@@ -1,18 +1,23 @@
-import { and, classes, eq, examResultSmsItems, examScores, guardians, inArray, isNull, markSubmissions, subjects } from '@school/shared';
+import { and, classes, eq, examResultSmsItems, examinations, examScores, guardians, inArray, isNull, markSubmissions, subjects } from '@school/shared';
 import { db } from '../../config/db.js';
 import { formatKenyanSmsNumber } from '../../services/hostpinnacle.service.js';
 import { formatExamResultSms } from './examResultSmsFormat.js';
 import { getExamRoster } from './examRoster.js';
+import { isClassIncludedInExam } from './examScope.js';
 import { getJuniorPointScale, getPrimaryRubric, isJuniorGrade } from './schoolwide-overview.service.js';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function prepareExamSmsRecipients(tx: Transaction, examId: string) {
+  const [examRow] = await tx.select({ excludedClassIds: examinations.excludedClassIds })
+    .from(examinations).where(eq(examinations.id, examId));
   const roster = await getExamRoster(examId, undefined, tx);
   if (!roster.length) return;
   const classIds = [...new Set(roster.map((learner) => learner.classId))];
   const guardianIds = [...new Set(roster.map((learner) => learner.primaryGuardianId))];
-  const gradeRows = await tx.select().from(classes).where(inArray(classes.id, classIds)).orderBy(classes.numericOrder, classes.name, classes.id);
+  const gradeRows = (await tx.select().from(classes).where(inArray(classes.id, classIds)).orderBy(classes.numericOrder, classes.name, classes.id))
+    .filter((grade) => isClassIncludedInExam(grade, examRow?.excludedClassIds));
+  if (!gradeRows.length) return;
   const guardianRows = await tx.select({ id: guardians.id, phone: guardians.phoneNumber }).from(guardians)
     .where(and(inArray(guardians.id, guardianIds), isNull(guardians.deletedAt)));
   const phoneByGuardian = new Map(guardianRows.map((guardian) => [guardian.id, formatKenyanSmsNumber(guardian.phone)]));

@@ -15,6 +15,7 @@ export async function initializeDatabaseTables() {
   // Required schema must be ready before the API accepts requests. Do not
   // silently start a new deployment that cannot read its examination records.
   await db.execute(sql`ALTER TABLE "examinations" ADD COLUMN IF NOT EXISTS "schedule_config" jsonb`);
+  await db.execute(sql`ALTER TABLE "examinations" ADD COLUMN IF NOT EXISTS "excluded_class_ids" jsonb NOT NULL DEFAULT '[]'::jsonb`);
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS exam_candidate_rosters (
       exam_id uuid PRIMARY KEY REFERENCES examinations(id) ON DELETE CASCADE,

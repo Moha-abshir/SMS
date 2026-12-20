@@ -90,6 +90,7 @@ export const examinations = pgTable('examinations', {
   termId: uuid('term_id').notNull().references(() => academicTerms.id),
   title: varchar('title', { length: 100 }).notNull(),
   scheduleConfig: jsonb('schedule_config').$type<ExamScheduleConfig>(),
+  excludedClassIds: jsonb('excluded_class_ids').$type<string[]>().default([]).notNull(),
   startDate: date('start_date'),
   endDate: date('end_date'),
   status: examStatusEnum('status').default('DRAFT').notNull(),

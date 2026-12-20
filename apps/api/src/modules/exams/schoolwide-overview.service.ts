@@ -1,4 +1,5 @@
 import { getExamRoster } from './examRoster.js';
+import { isClassIncludedInExam } from './examScope.js';
 import { publishedExam } from './examAccess.js';
 import { db } from '../../config/db.js';
 import {
@@ -76,6 +77,7 @@ export class SchoolwideOverviewService {
         title: examinations.title,
         startDate: examinations.startDate,
         endDate: examinations.endDate,
+        excludedClassIds: examinations.excludedClassIds,
         status: examinations.status,
         createdAt: examinations.createdAt,
         termId: examinations.termId,
@@ -147,6 +149,7 @@ export class SchoolwideOverviewService {
         startDate: e.startDate,
         endDate: e.endDate,
         status: e.status,
+        excludedClassIds: e.excludedClassIds ?? [],
         hasScores,
         label: `${e.title} (Term ${e.termNumber} ${e.year})${!hasScores ? ' [Pending Marks]' : ''}`,
       };
@@ -227,8 +230,8 @@ export class SchoolwideOverviewService {
       };
     }
 
-    // 1. Fetch Classes with Teachers
-    const allClasses = await db
+    // 1. Fetch participating Classes with Teachers (excludes Playgroup and Term 3 excluded classes)
+    const rawClasses = await db
       .select({
         id: classes.id,
         name: classes.name,
@@ -242,6 +245,9 @@ export class SchoolwideOverviewService {
       .leftJoin(users, eq(classes.classTeacherId, users.id))
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder, classes.name);
+    const allClasses = rawClasses.filter((cls) =>
+      isClassIncludedInExam(cls, selectedExam.excludedClassIds),
+    );
 
     const allStudents = await getExamRoster(selectedExam.id);
     const previousStudentsByClass = new Map<string, typeof allStudents>();

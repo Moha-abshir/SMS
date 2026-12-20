@@ -62,6 +62,13 @@ const migrations = [
       ALTER TYPE student_status ADD VALUE IF NOT EXISTS 'PENDING_GRADUATION'
     `),
   },
+  {
+    version: '008-exam-excluded-classes',
+    run: () => db.execute(sql`
+      ALTER TABLE examinations
+        ADD COLUMN IF NOT EXISTS excluded_class_ids jsonb NOT NULL DEFAULT '[]'::jsonb
+    `),
+  },
 ];
 
 async function migrate() {

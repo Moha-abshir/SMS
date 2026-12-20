@@ -1,4 +1,5 @@
 import { getExamRoster } from './examRoster.js';
+import { isClassIncludedInExam } from './examScope.js';
 import { recordedAttendance, summarizeAttendance } from '../attendance/recordedAttendance.js';
 import { publishedExam } from './examAccess.js';
 import { db } from '../../config/db.js';
@@ -90,7 +91,7 @@ export class ClassWorkspaceService {
     user?: AuthenticatedUser
   ) {
     const userScope = await this.resolveUserScope(user, classId);
-    const { selectedExam, compareExam, availableExams, allExams } = await SchoolwideOverviewService.resolveExams(
+    let { selectedExam, compareExam, availableExams, allExams } = await SchoolwideOverviewService.resolveExams(
       examId,
       compareExamId
     );
@@ -99,6 +100,20 @@ export class ClassWorkspaceService {
       const err: any = new Error('No examinations found in the system.');
       err.statusCode = 404;
       throw err;
+    }
+    if ((!examId || examId === 'latest') && (selectedExam.excludedClassIds ?? []).includes(classId)) {
+      const fallback = allExams.find((exam) => !(exam.excludedClassIds ?? []).includes(classId));
+      if (fallback) {
+        ({ selectedExam, compareExam, availableExams, allExams } = await SchoolwideOverviewService.resolveExams(
+          fallback.id,
+          compareExamId,
+        ));
+        if (!selectedExam) {
+          const err: any = new Error('No examinations found for this class.');
+          err.statusCode = 404;
+          throw err;
+        }
+      }
     }
     const [archive] = await db.select({ teachers: yearEndPromotions.classTeachers })
       .from(yearEndPromotions).where(eq(yearEndPromotions.fromYear, selectedExam.year));
@@ -190,16 +205,19 @@ export class ClassWorkspaceService {
     const targetClass = targetClassRows[0];
     const isJunior = isJuniorGrade(targetClass);
 
-    // 4. Resolve all classes (for navigation dropdown)
-    const allDbClasses = await db
+    // 4. Resolve participating classes (for navigation dropdown)
+    const allDbClasses = (await db
       .select({
         id: classes.id,
         name: classes.name,
         levelCategory: classes.levelCategory,
+        numericOrder: classes.numericOrder,
       })
       .from(classes)
       .where(isNull(classes.deletedAt))
-      .orderBy(classes.numericOrder);
+      .orderBy(classes.numericOrder)).filter((cls) =>
+      isClassIncludedInExam(cls, selectedExam!.excludedClassIds),
+    );
 
     const examRoster = await getExamRoster(selectedExam.id);
     const enrolledStudents = examRoster.filter((candidate) => candidate.classId === classId);

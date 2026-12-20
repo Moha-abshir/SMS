@@ -1,4 +1,5 @@
 import { getExamRoster } from '../exams/examRoster.js';
+import { isClassIncludedInExam } from '../exams/examScope.js';
 import { isAssignedTeachingRole } from '@school/shared';
 import { publishedExam, writableExam } from '../exams/examAccess.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
@@ -108,8 +109,8 @@ export class MarkSubmissionsService {
     if (delegation) allowedClassIds.push(delegation.assignedClass.id);
     if (classId && !leadership && !allowedClassIds.includes(classId)) return [];
     const classScope = classId ? [classId] : leadership ? undefined : allowedClassIds;
-    // 1. Fetch all classes ordered by numericOrder
-    const allClasses = await db
+    // 1. Fetch participating classes ordered by numericOrder (excludes Playgroup and Term 3 excluded classes)
+    const rawClasses = await db
       .select({
         class: classes,
         classTeacher: {
@@ -124,6 +125,9 @@ export class MarkSubmissionsService {
       .leftJoin(users, eq(classes.classTeacherId, users.id))
       .where(and(isNull(classes.deletedAt), classScope && inArray(classes.id, classScope)))
       .orderBy(classes.numericOrder);
+    const allClasses = rawClasses.filter((row) =>
+      isClassIncludedInExam(row.class, examination.excludedClassIds),
+    );
 
     // 2. Fetch all subjects
     const allSubjects = await db
@@ -350,9 +354,13 @@ export class MarkSubmissionsService {
 
   static async lockClassSubmissions(classId: string, examId: string, reviewedById: string, userRole?: string) {
     return db.transaction(async tx => {
-      await writableExam(tx, examId);
+      const exam = await writableExam(tx, examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
+      const [scopeClass] = await tx.select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder }).from(classes).where(eq(classes.id, classId));
+      if (!scopeClass || !isClassIncludedInExam(scopeClass, exam.excludedClassIds)) {
+        throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
+      }
 
       const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
       if (!isPrivileged) {
@@ -383,9 +391,13 @@ export class MarkSubmissionsService {
 
   static async approveClassSubmissions(classId: string, examId: string, reviewedById: string) {
     return db.transaction(async tx => {
-      await writableExam(tx, examId);
+      const exam = await writableExam(tx, examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
+      const [scopeClass] = await tx.select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder }).from(classes).where(eq(classes.id, classId));
+      if (!scopeClass || !isClassIncludedInExam(scopeClass, exam.excludedClassIds)) {
+        throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
+      }
 
       const updated = await tx
         .update(markSubmissions)
@@ -626,6 +638,9 @@ export class MarkSubmissionsService {
 
     const [targetClass] = await db.select().from(classes).where(eq(classes.id, classId));
     if (!targetClass) throw new Error('Class not found');
+    if (!isClassIncludedInExam(targetClass, examination.excludedClassIds)) {
+      throw new Error(`${targetClass.name} is excluded from this examination.`);
+    }
 
     const [subject] = await db.select().from(subjects).where(eq(subjects.id, subjectId));
     if (!subject) throw new Error('Subject not found');
@@ -861,9 +876,13 @@ export class MarkSubmissionsService {
     userRole?: string
   ) {
     return db.transaction(async tx => {
-      await writableExam(tx, examId);
+      const exam = await writableExam(tx, examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
+      const [scopeClass] = await tx.select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder }).from(classes).where(eq(classes.id, classId));
+      if (!scopeClass || !isClassIncludedInExam(scopeClass, exam.excludedClassIds)) {
+        throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
+      }
 
       const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
       if (!isPrivileged) {
@@ -939,9 +958,13 @@ export class MarkSubmissionsService {
     userRole?: string
   ) {
     return db.transaction(async tx => {
-      await writableExam(tx, examId);
+      const exam = await writableExam(tx, examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
+      const [scopeClass] = await tx.select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder }).from(classes).where(eq(classes.id, classId));
+      if (!scopeClass || !isClassIncludedInExam(scopeClass, exam.excludedClassIds)) {
+        throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
+      }
 
       const [state] = await tx.select().from(markSubmissions).where(and(eq(markSubmissions.examId, examId), eq(markSubmissions.classId, classId), eq(markSubmissions.subjectId, subjectId)));
       if (state && state.status !== 'DRAFT') throw new Error('Marksheet must be explicitly unlocked before resubmission');
@@ -1036,9 +1059,13 @@ export class MarkSubmissionsService {
     userId: string
   ) {
     return db.transaction(async tx => {
-      await writableExam(tx, examId);
+      const exam = await writableExam(tx, examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
+      const [scopeClass] = await tx.select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder }).from(classes).where(eq(classes.id, classId));
+      if (!scopeClass || !isClassIncludedInExam(scopeClass, exam.excludedClassIds)) {
+        throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
+      }
 
       if (!await this.verifyTeacherEligibility(examId, classId, subjectId, userId, tx)) throw new Error('Not authorized to request corrections for this marksheet');
 

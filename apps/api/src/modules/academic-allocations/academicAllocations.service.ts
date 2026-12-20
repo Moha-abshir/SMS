@@ -1,4 +1,5 @@
 import { db } from '../../config/db.js';
+import { isClassIncludedInExam } from '../exams/examScope.js';
 import {
   invigilatorAllocations,
   markingAllocations,
@@ -429,6 +430,17 @@ export class AcademicAllocationsService {
 
     if (!targetClass) {
       throw new Error('Class not found');
+    }
+
+    const [targetExam] = await db
+      .select({ id: examinations.id, excludedClassIds: examinations.excludedClassIds })
+      .from(examinations)
+      .where(and(eq(examinations.id, data.examId), isNull(examinations.deletedAt)));
+    if (!targetExam) {
+      throw new Error('Examination not found');
+    }
+    if (!isClassIncludedInExam(targetClass, targetExam.excludedClassIds)) {
+      throw new Error(`${targetClass.name} is excluded from this examination.`);
     }
 
     if (isSelfContainedClass(targetClass)) {

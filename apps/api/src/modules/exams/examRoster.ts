@@ -1,5 +1,6 @@
-import { and, eq, examCandidateRosters, inArray, isNull, lte, sql, students } from '@school/shared';
+import { and, classes, eq, examCandidateRosters, examinations, inArray, isNull, lte, sql, students } from '@school/shared';
 import { db } from '../../config/db.js';
+import { isClassIncludedInExam } from './examScope.js';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -20,11 +21,27 @@ const examCutoffs = sql`
 `;
 const started = sql`status = 'LOCKED' OR (status = 'APPROVED' AND starts_at <= now() AT TIME ZONE 'Africa/Nairobi')`;
 
+async function includedClassIdSet(tx: Transaction, examId: string): Promise<Set<string>> {
+  const [examRow] = await tx
+    .select({ excludedClassIds: examinations.excludedClassIds })
+    .from(examinations)
+    .where(and(eq(examinations.id, examId), isNull(examinations.deletedAt)));
+  const excluded = examRow?.excludedClassIds ?? [];
+  const allClasses = await tx
+    .select({ id: classes.id, name: classes.name, numericOrder: classes.numericOrder })
+    .from(classes)
+    .where(isNull(classes.deletedAt));
+  return new Set(allClasses.filter((cls) => isClassIncludedInExam(cls, excluded)).map((cls) => cls.id));
+}
+
 async function rosterCandidates(tx: Transaction, examId: string, forceCapture = false) {
+  const includedIds = await includedClassIdSet(tx, examId);
   const read = () => tx.select({ candidates: examCandidateRosters.candidates })
     .from(examCandidateRosters).where(eq(examCandidateRosters.examId, examId));
   const [existing] = await read();
-  if (existing) return existing.candidates;
+  if (existing) {
+    return existing.candidates.filter((candidate) => includedIds.has(candidate.classId));
+  }
 
   const [exam] = await tx.execute<{ cutoff: string; started: boolean }>(sql`
     ${examCutoffs}
@@ -36,22 +53,25 @@ async function rosterCandidates(tx: Transaction, examId: string, forceCapture = 
   if (capture) {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-roster:${examId}`}, 0))`);
     const [captured] = await read();
-    if (captured) return captured.candidates;
+    if (captured) {
+      return captured.candidates.filter((candidate) => includedIds.has(candidate.classId));
+    }
   }
 
   // Older exams predate snapshots. A recorded withdrawal after the cutoff
   // still leaves that learner eligible for the historical exam.
-  const candidates = await tx.select({ studentId: students.id, classId: students.classId })
+  const rawCandidates = await tx.select({ studentId: students.id, classId: students.classId })
     .from(students)
     .where(and(
       isNull(students.deletedAt),
       lte(students.admissionDate, exam.cutoff),
       capture
-        ? sql`(${students.status} = 'ACTIVE' OR (${students.status} IN ('TRANSFERRED', 'EXPELLED', 'GRADUATED')
+        ? sql`(${students.status} = 'ACTIVE' OR (${students.status} IN ('TRANSFERRED', 'EXPELLED', 'GRADUATED', 'PENDING_GRADUATION')
             AND (${students.updatedAt} AT TIME ZONE 'Africa/Nairobi')::date > ${exam.cutoff}::date))`
         : eq(students.status, 'ACTIVE'),
     ))
     .orderBy(students.id);
+  const candidates = rawCandidates.filter((candidate) => includedIds.has(candidate.classId));
 
   if (capture) await tx.insert(examCandidateRosters).values({ examId, candidates });
   return candidates;
