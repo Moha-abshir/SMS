@@ -219,10 +219,14 @@ test('previewExcelImport and bulkImportStudents enforce minimum 20 learners and 
     { id: 'cls-g6', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY', numericOrder: 9 } as any,
   ];
   (db as any).select = () => ({
-    from: () => {
+    from: (table: any) => {
+      const isClasses = Boolean(table && table.numericOrder);
+      const result = isClasses
+        ? [{ id: 'cls-g6', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY', numericOrder: 9 }]
+        : [];
       const chain: any = {
-        where: async () => [{ id: 'cls-g6', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY', numericOrder: 9 }],
-        then: (resolve: any, reject: any) => Promise.resolve([]).then(resolve, reject),
+        where: async () => result,
+        then: (resolve: any, reject: any) => Promise.resolve(result).then(resolve, reject),
       };
       return chain;
     },
@@ -243,6 +247,81 @@ test('previewExcelImport and bulkImportStudents enforce minimum 20 learners and 
       () => AdmissionsService.bulkImportStudents(paddedRows, '00000000-0000-4000-8000-000000000001'),
       /at least 20 valid learner rows/i,
     );
+  } finally {
+    AdmissionsService.getClasses = origGetClasses;
+    (db as any).select = origSelect;
+  }
+});
+
+test('previewExcelImport flags guardian ID/name/phone conflicts inside the file and against DB', async () => {
+  const classes = ['Grade 6'];
+  const makeRow = (i: number, overrides: Partial<Record<string, string>> = {}) => ({
+    assessmentNumber: `GC${String(i + 1).padStart(3, '0')}`,
+    firstName: `Learner${i + 1}`,
+    middleName: '',
+    lastName: 'Check',
+    gender: 'FEMALE',
+    className: 'Grade 6',
+    admissionDate: '2026-01-10',
+    previousGrade: '',
+    guardianFullName: `Parent ${i + 1}`,
+    guardianPhoneNumber: `07120001${String(i + 1).padStart(2, '0')}`,
+    guardianIdNumber: `300000${String(i + 1).padStart(2, '0')}`,
+    guardianRelationship: 'Parent',
+    guardianAddress: '',
+    emergencyContact: '',
+    ...overrides,
+  });
+
+  const rows = Array.from({ length: 20 }, (_, i) => makeRow(i));
+  // Row 3 (index 1): same ID as row 2 (index 0) but misspelled name
+  rows[1] = makeRow(1, {
+    guardianIdNumber: rows[0].guardianIdNumber,
+    guardianFullName: 'Parnt 1 Typo',
+    guardianPhoneNumber: rows[0].guardianPhoneNumber,
+  });
+  // Row 5 (index 3): same normalized phone as row 4 (index 2) (+254 vs 07) but different ID
+  rows[3] = makeRow(3, {
+    guardianPhoneNumber: `+254${rows[2].guardianPhoneNumber.slice(1)}`,
+    guardianIdNumber: '39999999',
+  });
+  // Row 7 (index 5): matches existing DB guardian ID with different name
+  rows[5] = makeRow(5, {
+    guardianIdNumber: 'EXISTING-ID-1',
+    guardianFullName: 'Amina Wrong Spelling',
+    guardianPhoneNumber: '0722111222',
+  });
+
+  const db = (await import('../src/config/db.js')).db;
+  const origGetClasses = AdmissionsService.getClasses;
+  const origSelect = db.select;
+  AdmissionsService.getClasses = async () => [
+    { id: 'cls-g6', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY', numericOrder: 9 } as any,
+  ];
+  (db as any).select = () => ({
+    from: (table: any) => {
+      const isGuardians = Boolean(table && table.idNumber && table.fullName);
+      const result = isGuardians
+        ? [{ idNumber: 'EXISTING-ID-1', fullName: 'Amina Hassan', phoneNumber: '0722111222' }]
+        : [];
+      const chain: any = {
+        where: async () => result,
+        then: (resolve: any, reject: any) => Promise.resolve(result).then(resolve, reject),
+      };
+      return chain;
+    },
+  });
+
+  try {
+    const buf = await buildStudentExportWorkbook(rows, classes);
+    const preview = await AdmissionsService.previewExcelImport(buf);
+    assert.equal(preview.totalRows, 20);
+    assert.equal(preview.validRowCount, 20);
+    assert.equal(preview.guardianWarnings.length, 3);
+    assert.match(preview.guardianWarnings[0], /shares Guardian ID/i);
+    assert.match(preview.guardianWarnings[1], /matches existing Guardian ID|same phone/i);
+    assert.ok(preview.guardianWarnings.some((w) => /same phone/i.test(w) && /39999999/.test(w)));
+    assert.ok(preview.guardianWarnings.some((w) => /matches existing Guardian ID 'EXISTING-ID-1'/i.test(w)));
   } finally {
     AdmissionsService.getClasses = origGetClasses;
     (db as any).select = origSelect;

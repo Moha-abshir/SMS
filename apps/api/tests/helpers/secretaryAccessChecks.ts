@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { auditLogs, classes, eq, invitations, officialLetters, roles, secretaryActivitySettings, studentBills, students, users, userSubjects, subjects } from '@school/shared';
+import { auditLogs, classes, eq, guardians, invitations, officialLetters, roles, secretaryActivitySettings, studentBills, students, users, userSubjects, subjects } from '@school/shared';
 import { db } from '../../src/config/db.js';
 import { env } from '../../src/config/env.js';
 import { initializeSecretarySchema } from '../../src/config/secretaryMigration.js';
@@ -87,6 +87,8 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
 
   const detailsPath = `/admissions/students/${admitted.id}/details`;
   const currentDetails = (await (await request(staff, detailsPath)).json()).data;
+  assert.equal('idNumber' in currentDetails.guardian, false);
+  assert.equal(currentDetails.canManageGuardianIdentity, false);
   const edits = {
     studentUpdatedAt: currentDetails.student.updatedAt,
     guardianUpdatedAt: currentDetails.guardian.updatedAt,
@@ -101,18 +103,61 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.equal((await request(outsider, detailsPath, 'PATCH', edits)).status, 403);
   assert.equal((await request(staff, `/admissions/students/${pendingStudent.id}/details`)).status, 404);
   assert.equal((await request(staff, detailsPath, 'PATCH', { ...edits, student: { ...edits.student, status: 'PENDING' } })).status, 400);
+  // Secretary cannot update guardian ID numbers or re-link learners
+  assert.equal((await request(staff, detailsPath, 'PATCH', { ...edits, guardian: { ...edits.guardian, idNumber: `SEC-${suffix}` } })).status, 403);
+  assert.equal((await request(staff, detailsPath, 'PATCH', { ...edits, relinkGuardianId: guardianId })).status, 403);
   const saved = await request(staff, detailsPath, 'PATCH', edits);
   assert.equal(saved.status, 200, await saved.text());
   assert.equal((await request(head, detailsPath, 'PATCH', edits)).status, 409);
   const editedDetails = (await (await request(head, detailsPath)).json()).data;
   assert.equal(editedDetails.student.firstName, 'Corrected');
+  assert.equal(editedDetails.canManageGuardianIdentity, true);
+  assert.ok(editedDetails.guardian.idNumber);
   const sibling = (await (await request(head, `/admissions/students/${pendingStudent.id}/details`)).json()).data;
   assert.equal(sibling.guardian.phoneNumber, edits.guardian.phoneNumber);
   assert.equal(sibling.guardian.fullName, edits.guardian.fullName);
-  assert.equal((await request(head, detailsPath, 'PATCH', {
+  const headUpdatedRes = await request(head, detailsPath, 'PATCH', {
     ...edits, studentUpdatedAt: editedDetails.student.updatedAt, guardianUpdatedAt: editedDetails.guardian.updatedAt,
     student: { ...edits.student, middleName: 'Updated by Head Teacher' },
+  });
+  assert.equal(headUpdatedRes.status, 200);
+
+  // Head Teacher can correct guardian ID number, gets 409 on collision, and can re-link a learner
+  const [otherGuardian] = await db.insert(guardians).values({
+    fullName: 'Existing Sibling Guardian',
+    phoneNumber: '0799888777',
+    idNumber: `ALT-${suffix}`,
+  }).returning();
+  const afterMiddle = (await (await request(head, detailsPath)).json()).data;
+  // Colliding ID must return 409
+  assert.equal((await request(head, detailsPath, 'PATCH', {
+    studentUpdatedAt: afterMiddle.student.updatedAt,
+    guardianUpdatedAt: afterMiddle.guardian.updatedAt,
+    student: { firstName: afterMiddle.student.firstName, middleName: afterMiddle.student.middleName ?? '', lastName: afterMiddle.student.lastName },
+    guardian: { ...edits.guardian, idNumber: `ALT-${suffix}` },
+  })).status, 409);
+  // Updating to a unique ID succeeds
+  const fixedId = `FIX-${suffix}`;
+  assert.equal((await request(head, detailsPath, 'PATCH', {
+    studentUpdatedAt: afterMiddle.student.updatedAt,
+    guardianUpdatedAt: afterMiddle.guardian.updatedAt,
+    student: { firstName: afterMiddle.student.firstName, middleName: afterMiddle.student.middleName ?? '', lastName: afterMiddle.student.lastName },
+    guardian: { ...edits.guardian, idNumber: fixedId },
   })).status, 200);
+  const afterIdFix = (await (await request(head, detailsPath)).json()).data;
+  assert.equal(afterIdFix.guardian.idNumber, fixedId);
+  // Re-linking learner to another existing guardian updates primaryGuardianId & logs audit
+  assert.equal((await request(head, detailsPath, 'PATCH', {
+    studentUpdatedAt: afterIdFix.student.updatedAt,
+    guardianUpdatedAt: afterIdFix.guardian.updatedAt,
+    student: { firstName: afterIdFix.student.firstName, middleName: afterIdFix.student.middleName ?? '', lastName: afterIdFix.student.lastName },
+    guardian: { ...edits.guardian },
+    relinkGuardianId: otherGuardian.id,
+  })).status, 200);
+  const [relinkedStudent] = await db.select().from(students).where(eq(students.id, admitted.id));
+  assert.equal(relinkedStudent.primaryGuardianId, otherGuardian.id);
+  const relinkAudits = await db.select().from(auditLogs).where(eq(auditLogs.entityId, admitted.id));
+  assert.ok(relinkAudits.some(({ action }) => action === 'LEARNER_GUARDIAN_RELINKED'));
 
   // A saved legacy policy cannot alter the new role's access.
   await db.insert(secretaryActivitySettings).values({
