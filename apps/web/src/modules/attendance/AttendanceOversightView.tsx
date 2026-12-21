@@ -364,7 +364,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
         >
           <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
             {/* DD/MM/YY Date Navigator */}
-            <div className="flex items-center gap-1 p-1 rounded-full bg-white dark:bg-[#0a1528] border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="flex items-center gap-1 p-1 rounded-full bg-white dark:bg-[#0c1830] border border-slate-200 dark:border-slate-800 shadow-sm">
               <button
                 type="button"
                 onClick={() => handleStepDate(-1)}
@@ -446,7 +446,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                 className={`px-5 font-semibold text-sm rounded-full flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   unnotifiedCount === 0 && data.absentStudents.length > 0
                     ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/30'
-                    : 'bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white shadow-lg shadow-sky-500/20'
+                    : 'bg-sky-500 hover:bg-sky-600 text-white shadow-sm'
                 }`}
                 title="Dispatch SMS notifications to all unnotified parents of absent learners"
               >
@@ -470,7 +470,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
         {/* Summary */}
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {/* Registers progress */}
-          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4 flex items-center gap-4">
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4 flex items-center gap-4">
             <div className="relative w-14 h-14 shrink-0">
               <svg viewBox="0 0 56 56" className="w-14 h-14 -rotate-90">
                 <circle cx="28" cy="28" r={ringRadius} fill="none" strokeWidth="5" className="stroke-slate-100 dark:stroke-slate-800" />
@@ -503,8 +503,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
           </div>
 
           {/* Present */}
-          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4">
-            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-emerald-500/10 blur-2xl" aria-hidden="true" />
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Present</p>
               <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -516,8 +515,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
           </div>
 
           {/* Absent */}
-          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4">
-            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-rose-500/10 blur-2xl" aria-hidden="true" />
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Absent</p>
               <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
@@ -535,11 +533,10 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
           </div>
 
           {/* Attendance rate */}
-          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4">
-            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Attendance rate</p>
-              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
                 <Activity className="w-4 h-4" />
               </span>
             </div>
@@ -548,7 +545,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
             </p>
             <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-sky-400 transition-all duration-700"
+                className="h-full rounded-full bg-sky-500 transition-all duration-700"
                 style={{ width: `${attendanceRate ?? 0}%` }}
               />
             </div>
@@ -557,7 +554,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
 
         {/* Tabs Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex w-full sm:w-auto p-1 rounded-2xl bg-slate-100 dark:bg-[#0a1528] border border-slate-200 dark:border-slate-800">
+          <div className="inline-flex w-full sm:w-auto p-1 rounded-2xl bg-slate-100 dark:bg-[#0c1830] border border-slate-200 dark:border-slate-800">
             <button
               onClick={() => handleSelectTab('registers')}
               className={`flex-1 sm:flex-none px-4 rounded-xl text-sm font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
@@ -634,9 +631,9 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                   return (
                     <div
                       key={cls.classId}
-                      className={`group relative overflow-hidden rounded-2xl border bg-white dark:bg-[#0a1528] p-4 flex flex-col gap-4 transition-all duration-200 ${
+                      className={`group relative overflow-hidden rounded-2xl border bg-white dark:bg-[#0c1830] p-4 flex flex-col gap-4 transition-all duration-200 ${
                         isSubmitted
-                          ? 'border-slate-200 dark:border-slate-800 hover:border-emerald-400/60 dark:hover:border-emerald-500/40 hover:shadow-lg hover:shadow-emerald-500/5'
+                          ? 'border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-500/40 hover:shadow-sm'
                           : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
@@ -727,7 +724,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                         <button
                           type="button"
                           onClick={() => handleOpenInspectModal(cls)}
-                          className="mt-auto w-full bg-slate-50 hover:bg-emerald-500 dark:bg-slate-800/60 dark:hover:bg-emerald-500 text-slate-700 hover:text-white dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="mt-auto w-full bg-slate-50 hover:bg-sky-500 dark:bg-slate-800/60 dark:hover:bg-sky-500 text-slate-700 hover:text-white dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           title="Inspect submitted register records"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -746,7 +743,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
 
         {/* TAB 2: Absentee Roster & Parent SMS Action Table */}
         {activeTab === 'absentees' && (
-          <div className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] overflow-hidden">
+          <div className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Absentee Learners &amp; Parent Alerts</h3>
@@ -860,7 +857,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                               className={`px-3.5 font-semibold text-xs rounded-xl inline-flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                                 row.smsSentStatus === 'SENT'
                                   ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
-                                  : 'bg-sky-500 hover:bg-sky-400 text-white shadow-md shadow-sky-500/20'
+                                  : 'bg-sky-500 hover:bg-sky-600 text-white shadow-sm'
                               }`}
                               title={row.smsSentStatus === 'SENT' ? 'Resend absentee SMS' : 'Send absentee SMS'}
                             >
