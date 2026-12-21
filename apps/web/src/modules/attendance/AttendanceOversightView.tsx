@@ -1,6 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
-import { WorkspaceStats } from '../../components/WorkspaceStats';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -17,6 +16,12 @@ import {
   MessageSquare,
   ChevronLeft,
   ChevronRight,
+  UserCheck,
+  UserX,
+  ClipboardCheck,
+  Clock,
+  User,
+  Activity,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -320,6 +325,29 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
   const modalPresentCount = registerRecords.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
   const modalAbsentCount = registerRecords.filter((r) => r.status === 'ABSENT').length;
 
+  const submissionPct =
+    data.totalClassesCount > 0 ? Math.round((data.registersSubmittedCount / data.totalClassesCount) * 100) : 0;
+  const pendingRegisters = Math.max(data.totalClassesCount - data.registersSubmittedCount, 0);
+  const markedTotal = data.totalPresent + data.totalAbsent;
+  const attendanceRate = markedTotal > 0 ? Math.round((data.totalPresent / markedTotal) * 100) : null;
+  const sentCount = data.absentStudents.filter((s) => s.smsSentStatus === 'SENT').length;
+  const prettyDate = new Date(`${targetDate}T00:00:00`).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const initials = (name: string) =>
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase())
+      .join('') || '?';
+
+  const ringRadius = 22;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+
   return (
     <PageLoadingWrapper
       isLoading={initialLoading}
@@ -327,7 +355,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
       subtitle="Synchronizing school-wide class registers, roll call metrics, and absentee notifications..."
       icon={Users}
     >
-      <div className="workspace-page">
+      <div className="workspace-page !space-y-5">
         {/* Header Banner */}
         <WorkspaceHeader
           icon={Users}
@@ -336,17 +364,17 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
         >
           <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
             {/* DD/MM/YY Date Navigator */}
-            <div className="flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-lg">
+            <div className="flex items-center gap-1 p-1 rounded-full bg-white dark:bg-[#0a1528] border border-slate-200 dark:border-slate-800 shadow-sm">
               <button
                 type="button"
                 onClick={() => handleStepDate(-1)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="flex items-center justify-center w-9 rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 title="Previous Day"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
-              <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-[#0c1830] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xs">
+              <div className="flex items-center gap-2 px-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -355,10 +383,10 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                       else datePickerRef.current.focus();
                     }
                   }}
-                  className="text-sky-600 dark:text-sky-400 hover:text-sky-700 cursor-pointer p-0.5"
+                  className="flex items-center justify-center text-sky-500 hover:text-sky-400 cursor-pointer"
                   title="Click to pick date from calendar"
                 >
-                  <Calendar className="w-3.5 h-3.5" />
+                  <Calendar className="w-4 h-4" />
                 </button>
                 <input
                   type="text"
@@ -372,7 +400,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                     }
                   }}
                   placeholder="dd/mm/yy"
-                  className="w-18 bg-transparent text-xs font-mono font-bold text-slate-800 dark:text-slate-100 outline-none text-center"
+                  className="w-20 bg-transparent !text-sm font-semibold tabular-nums tracking-wide text-slate-800 dark:text-slate-100 outline-none text-center"
                   title="Date in dd/mm/yy format (Press Enter to apply)"
                 />
                 <input
@@ -385,12 +413,15 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                   className="sr-only"
                   tabIndex={-1}
                 />
+                {isFetching && (
+                  <div className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin shrink-0" />
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={() => handleStepDate(1)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="flex items-center justify-center w-9 rounded-full text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 title="Next Day"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -400,15 +431,11 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                 <button
                   type="button"
                   onClick={() => setTargetDate(todayIso)}
-                  className="px-2 py-1 text-[11px] font-bold rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-200 transition-colors cursor-pointer"
+                  className="px-3 text-xs font-semibold rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-300 hover:bg-sky-500/20 transition-colors cursor-pointer"
                   title="Jump to Today"
                 >
                   Today
                 </button>
-              )}
-
-              {isFetching && (
-                <div className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin shrink-0 mx-1" />
               )}
             </div>
 
@@ -416,10 +443,10 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
               <button
                 onClick={handleNotifyAllAbsent}
                 disabled={bulkSendingSms || unnotifiedCount === 0}
-                className={`px-4 py-2 font-bold text-xs rounded-xl sm:rounded-lg shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                className={`px-5 font-semibold text-sm rounded-full flex items-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   unnotifiedCount === 0 && data.absentStudents.length > 0
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-sky-500 hover:bg-sky-600 text-white'
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/30'
+                    : 'bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white shadow-lg shadow-sky-500/20'
                 }`}
                 title="Dispatch SMS notifications to all unnotified parents of absent learners"
               >
@@ -440,157 +467,274 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
           </div>
         </WorkspaceHeader>
 
-        {/* 3 crisp stats only */}
-        <WorkspaceStats
-          items={[
-            {
-              label: 'Registers submitted',
-              value: `${data.registersSubmittedCount} / ${data.totalClassesCount}`,
-              detail: `${data.totalClassesCount > 0 ? Math.round((data.registersSubmittedCount / data.totalClassesCount) * 100) : 0}% completed`,
-            },
-            { label: 'Present', value: data.totalPresent, detail: 'Marked present' },
-            { label: 'Absent', value: data.totalAbsent, detail: `${unnotifiedCount} awaiting parent SMS` },
-          ]}
-        />
+        {/* Summary */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          {/* Registers progress */}
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4 flex items-center gap-4">
+            <div className="relative w-14 h-14 shrink-0">
+              <svg viewBox="0 0 56 56" className="w-14 h-14 -rotate-90">
+                <circle cx="28" cy="28" r={ringRadius} fill="none" strokeWidth="5" className="stroke-slate-100 dark:stroke-slate-800" />
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={ringRadius}
+                  fill="none"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  className="stroke-sky-500 transition-all duration-700"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringCircumference * (1 - submissionPct / 100)}
+                />
+              </svg>
+              <span className="absolute inset-0 flex items-center justify-center text-[11px] font-bold tabular-nums text-slate-700 dark:text-slate-200">
+                {submissionPct}%
+              </span>
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Registers submitted</p>
+              <p className="mt-0.5 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
+                {data.registersSubmittedCount}
+                <span className="text-base font-semibold text-slate-400 dark:text-slate-500"> / {data.totalClassesCount}</span>
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {pendingRegisters > 0 ? `${pendingRegisters} still pending` : 'All registers in'}
+              </p>
+            </div>
+          </div>
+
+          {/* Present */}
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4">
+            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-emerald-500/10 blur-2xl" aria-hidden="true" />
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Present</p>
+              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <UserCheck className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">{data.totalPresent}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Learners marked present</p>
+          </div>
+
+          {/* Absent */}
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4">
+            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-rose-500/10 blur-2xl" aria-hidden="true" />
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Absent</p>
+              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                <UserX className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">{data.totalAbsent}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {unnotifiedCount > 0 ? (
+                <span className="text-amber-600 dark:text-amber-400 font-medium">{unnotifiedCount} awaiting parent SMS</span>
+              ) : (
+                'No pending parent SMS'
+              )}
+            </p>
+          </div>
+
+          {/* Attendance rate */}
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] p-4">
+            <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full bg-indigo-500/10 blur-2xl" aria-hidden="true" />
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Attendance rate</p>
+              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                <Activity className="w-4 h-4" />
+              </span>
+            </div>
+            <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
+              {attendanceRate === null ? '—' : `${attendanceRate}%`}
+            </p>
+            <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-sky-400 transition-all duration-700"
+                style={{ width: `${attendanceRate ?? 0}%` }}
+              />
+            </div>
+          </div>
+        </section>
 
         {/* Tabs Switcher */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-[#1a335a] pb-2">
-          <button
-            onClick={() => handleSelectTab('registers')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'registers'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'bg-white/80 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 dark:hover:text-sky-300 border border-sky-100 dark:border-[#1a335a]'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Class Registers ({data.classSummaries?.length || 0})</span>
-          </button>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex w-full sm:w-auto p-1 rounded-2xl bg-slate-100 dark:bg-[#0a1528] border border-slate-200 dark:border-slate-800">
+            <button
+              onClick={() => handleSelectTab('registers')}
+              className={`flex-1 sm:flex-none px-4 rounded-xl text-sm font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                activeTab === 'registers'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              <span>Class Registers</span>
+              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-slate-200/70 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 tabular-nums">
+                {data.classSummaries?.length || 0}
+              </span>
+            </button>
 
-          <button
-            onClick={() => handleSelectTab('absentees')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'absentees'
-                ? 'bg-sky-500 text-white shadow-glass'
-                : 'bg-white/80 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 dark:hover:text-sky-300 border border-sky-100 dark:border-[#1a335a]'
-            }`}
-          >
-            <Phone className="w-4 h-4" />
-            <span>Absentee Parents Hub ({data.absentStudents.length})</span>
-            {unnotifiedCount > 0 ? (
-              <span className="ml-1 px-1.5 py-0.5 text-[10px] bg-amber-500 text-white font-bold rounded-full">
-                {unnotifiedCount}
-              </span>
-            ) : data.absentStudents.length > 0 ? (
-              <span className="ml-1 px-1.5 py-0.5 text-[10px] bg-emerald-500 text-white font-bold rounded-full flex items-center gap-0.5">
-                <CheckCircle className="w-2.5 h-2.5" /> All Sent
-              </span>
-            ) : null}
-          </button>
+            <button
+              onClick={() => handleSelectTab('absentees')}
+              className={`flex-1 sm:flex-none px-4 rounded-xl text-sm font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                activeTab === 'absentees'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Phone className="w-4 h-4" />
+              <span>Absentee Parents</span>
+              {unnotifiedCount > 0 ? (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-amber-500 text-white tabular-nums">
+                  {unnotifiedCount}
+                </span>
+              ) : data.absentStudents.length > 0 ? (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
+                  <CheckCircle className="w-2.5 h-2.5" /> Sent
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-slate-200/70 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 tabular-nums">
+                  0
+                </span>
+              )}
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5" />
+            {prettyDate}
+          </p>
         </div>
 
-        {/* TAB 1: Minimalistic Class Registers Oversight Grid (Read-Only) */}
+        {/* TAB 1: Class Registers Oversight Grid (Read-Only) */}
         {activeTab === 'registers' && (
-          <div className="workspace-panel space-y-4 min-w-0">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-                <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Class Registers ({formatToDdMmYy(targetDate)})
-              </h3>
-              <span className="text-xs text-slate-400 font-medium">
-                {data.classSummaries?.length || 0} Classes
+          <div className="min-w-0 space-y-3">
+            {/* Legend */}
+            <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" /> Submitted ({data.registersSubmittedCount})
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-500" /> Pending ({pendingRegisters})
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
               {data.classSummaries?.length === 0 ? (
-                <div className="col-span-full py-8 text-center text-slate-400 italic text-xs">
-                  No active classes found.
+                <div className="col-span-full flex flex-col items-center justify-center gap-2 py-14 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-400">
+                  <ClipboardCheck className="w-8 h-8 opacity-60" />
+                  <p className="text-sm">No active classes found.</p>
                 </div>
               ) : (
                 data.classSummaries?.map((cls) => {
                   const isSubmitted = Boolean(cls.submitted ?? cls.isSubmitted);
                   const totalLearners = cls.totalStudents ?? cls.totalEnrolled ?? cls.presentCount + cls.absentCount;
+                  const classMarked = cls.presentCount + cls.absentCount;
+                  const presentPct = classMarked > 0 ? (cls.presentCount / classMarked) * 100 : 0;
 
                   return (
                     <div
                       key={cls.classId}
-                      className="rounded-xl border border-slate-200/80 dark:border-[#1a335a] bg-white/80 dark:bg-[#091326]/70 p-4 flex flex-col justify-between gap-3 transition-colors hover:border-slate-300 dark:hover:border-sky-500/40"
+                      className={`group relative overflow-hidden rounded-2xl border bg-white dark:bg-[#0a1528] p-4 flex flex-col gap-4 transition-all duration-200 ${
+                        isSubmitted
+                          ? 'border-slate-200 dark:border-slate-800 hover:border-emerald-400/60 dark:hover:border-emerald-500/40 hover:shadow-lg hover:shadow-emerald-500/5'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
                     >
-                      <div className="space-y-2.5">
-                        {/* Top Row: Class Name + Enrolled + Status Pill */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {cls.className}
-                            </h4>
-                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                              {totalLearners} {totalLearners === 1 ? 'learner' : 'learners'}
-                            </span>
-                          </div>
+                      <span
+                        className={`absolute inset-x-0 top-0 h-0.5 ${isSubmitted ? 'bg-emerald-500' : 'bg-amber-500/70'}`}
+                        aria-hidden="true"
+                      />
+
+                      {/* Top Row */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-semibold rounded-full shrink-0 ${
+                            className={`flex items-center justify-center w-10 h-10 rounded-xl text-sm font-bold shrink-0 ${
                               isSubmitted
-                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                                : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-slate-100 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400'
                             }`}
                           >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                isSubmitted ? 'bg-emerald-500' : 'bg-amber-500'
-                              }`}
-                            />
-                            {isSubmitted ? 'Submitted' : 'Pending'}
+                            {initials(cls.className)}
                           </span>
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-semibold text-slate-900 dark:text-white truncate">{cls.className}</h4>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              {totalLearners} {totalLearners === 1 ? 'learner' : 'learners'}
+                            </p>
+                          </div>
                         </div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md shrink-0 ${
+                            isSubmitted
+                              ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                              : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {isSubmitted ? <CheckCircle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                          {isSubmitted ? 'Submitted' : 'Pending'}
+                        </span>
+                      </div>
 
-                        {/* Middle Row: Minimal Inline Summary */}
-                        {isSubmitted ? (
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2 text-xs font-medium">
-                              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
-                                {cls.presentCount} present
-                              </span>
-                              <span className="text-slate-300 dark:text-slate-700">·</span>
-                              <span
-                                className={
-                                  cls.absentCount > 0
-                                    ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                                    : 'text-slate-500 dark:text-slate-400'
-                                }
-                              >
-                                {cls.absentCount} absent
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              By {cls.submittedByTeacher || 'Class Teacher'}
+                      {/* Body */}
+                      {isSubmitted ? (
+                        <div className="space-y-2">
+                          <div className="flex items-baseline justify-between text-xs">
+                            <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                              {cls.presentCount} present
+                            </span>
+                            <span
+                              className={`tabular-nums ${
+                                cls.absentCount > 0
+                                  ? 'font-semibold text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {cls.absentCount} absent
+                            </span>
+                          </div>
+                          <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-rose-500/20">
+                            <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${presentPct}%` }} />
+                          </div>
+                          <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                            <User className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">
+                              {cls.submittedByTeacher || 'Class Teacher'}
                               {cls.submittedAt
                                 ? ` · ${new Date(cls.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
                                 : ''}
-                            </p>
-                          </div>
-                        ) : (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                            <span className="text-slate-700 dark:text-slate-300 font-medium">
+                            </span>
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800/80" />
+                          <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                            <User className="w-3.5 h-3.5 shrink-0" />
+                            <span
+                              className={`truncate ${
+                                cls.classTeacherName ? 'text-slate-700 dark:text-slate-300' : 'italic'
+                              }`}
+                            >
                               {cls.classTeacherName || 'No class teacher assigned'}
                             </span>
-                            <span className="text-slate-300 dark:text-slate-700 mx-1.5">·</span>
-                            <span>Not submitted yet</span>
                           </p>
-                        )}
-                      </div>
+                        </div>
+                      )}
 
                       {/* Footer Action: Read-only inspection only on submitted classes */}
-                      {isSubmitted && (
+                      {isSubmitted ? (
                         <button
                           type="button"
                           onClick={() => handleOpenInspectModal(cls)}
-                          className="w-full py-1.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/70 dark:hover:bg-slate-700/70 border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="mt-auto w-full bg-slate-50 hover:bg-emerald-500 dark:bg-slate-800/60 dark:hover:bg-emerald-500 text-slate-700 hover:text-white dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                           title="Inspect submitted register records"
                         >
-                          <Eye className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                          <Eye className="w-3.5 h-3.5" />
                           <span>Inspect Register</span>
                         </button>
+                      ) : (
+                        <p className="mt-auto text-[11px] text-slate-400 dark:text-slate-500">Awaiting roll call submission</p>
                       )}
                     </div>
                   );
@@ -602,120 +746,121 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
 
         {/* TAB 2: Absentee Roster & Parent SMS Action Table */}
         {activeTab === 'absentees' && (
-          <div className="workspace-panel space-y-4 min-w-0">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-                <Phone className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                Absentee Learners & Parent Alerts ({filteredAbsentStudents.length})
-              </h3>
+          <div className="min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0a1528] overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Absentee Learners &amp; Parent Alerts</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Showing {filteredAbsentStudents.length} of {data.absentStudents.length}
+                </p>
+              </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
-                <button
-                  onClick={() => setAbsentFilter('ALL')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                    absentFilter === 'ALL'
-                      ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  All ({data.absentStudents.length})
-                </button>
-                <button
-                  onClick={() => setAbsentFilter('UNNOTIFIED')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                    absentFilter === 'UNNOTIFIED'
-                      ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Unnotified ({unnotifiedCount})
-                </button>
-                <button
-                  onClick={() => setAbsentFilter('SENT')}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                    absentFilter === 'SENT'
-                      ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  SMS Sent ({data.absentStudents.filter((s) => s.smsSentStatus === 'SENT').length})
-                </button>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs">
+                {(
+                  [
+                    ['ALL', `All`, data.absentStudents.length],
+                    ['UNNOTIFIED', 'Unnotified', unnotifiedCount],
+                    ['SENT', 'SMS Sent', sentCount],
+                  ] as const
+                ).map(([key, label, count]) => (
+                  <button
+                    key={key}
+                    onClick={() => setAbsentFilter(key)}
+                    className={`px-3 rounded-lg font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                      absentFilter === key
+                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                    <span className="tabular-nums text-slate-400 dark:text-slate-500">{count}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
-              <table className="w-full text-left text-xs min-w-[680px]">
-                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-[#1a335a]">
+            <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll !rounded-none" role="region" aria-label="Scrollable table" tabIndex={0}>
+              <table className="w-full text-left text-xs min-w-[760px]">
+                <thead className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 bg-slate-50/60 dark:bg-slate-900/40">
                   <tr>
-                    <th className="py-2.5 px-4">Student</th>
-                    <th className="py-2.5 px-4">Class</th>
-                    <th className="py-2.5 px-4">Absence Reason</th>
-                    <th className="py-2.5 px-4">Parent / Guardian</th>
-                    <th className="py-2.5 px-4">Phone</th>
-                    <th className="py-2.5 px-4 text-center">SMS Status</th>
-                    {canNotifyParents && <th className="py-2.5 px-4 text-center">Action</th>}
+                    <th className="py-3 px-4 font-semibold">Student</th>
+                    <th className="py-3 px-4 font-semibold">Absence Reason</th>
+                    <th className="py-3 px-4 font-semibold">Parent / Guardian</th>
+                    <th className="py-3 px-4 font-semibold">SMS Status</th>
+                    {canNotifyParents && <th className="py-3 px-4 font-semibold text-right">Action</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                   {filteredAbsentStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={canNotifyParents ? 7 : 6} className="py-8 text-center text-slate-400 dark:text-slate-500 italic">
-                        No absent learners match the selected filter.
+                      <td colSpan={canNotifyParents ? 5 : 4} className="py-14">
+                        <div className="flex flex-col items-center gap-2 text-slate-400 dark:text-slate-500">
+                          <UserCheck className="w-8 h-8 opacity-60" />
+                          <p className="text-sm">No absent learners match the selected filter.</p>
+                        </div>
                       </td>
                     </tr>
                   ) : (
                     filteredAbsentStudents.map((row) => (
-                      <tr key={row.studentId} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
-                        <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">
-                          {row.studentName}
+                      <tr key={row.studentId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <span className="flex items-center justify-center w-9 h-9 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[11px] font-bold shrink-0">
+                              {initials(row.studentName)}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-semibold text-slate-900 dark:text-white truncate">{row.studentName}</p>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">{row.className}</p>
+                            </div>
+                          </div>
                         </td>
-                        <td className="py-2.5 px-4 font-medium text-slate-600 dark:text-slate-400">
-                          {row.className}
-                        </td>
-                        <td className="py-2.5 px-4">
+                        <td className="py-3 px-4">
                           {row.remarks ? (
                             <div
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 font-medium text-[11px] max-w-xs"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium text-[11px] max-w-xs"
                               title={row.remarks}
                             >
-                              <MessageSquare className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                               <span className="truncate">{row.remarks}</span>
                             </div>
                           ) : (
-                            <span className="text-slate-400 dark:text-slate-500 italic text-[11px]">No reason given</span>
+                            <span className="text-slate-400 dark:text-slate-500 text-[11px]">No reason given</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200 font-medium">
-                          {row.guardianName || 'Parent / Guardian'}
+                        <td className="py-3 px-4">
+                          <p className="font-medium text-slate-800 dark:text-slate-200">{row.guardianName || 'Parent / Guardian'}</p>
+                          <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                            {row.guardianPhone || 'No phone registered'}
+                          </p>
                         </td>
-                        <td className="py-2.5 px-4 font-mono text-slate-500 dark:text-slate-400">
-                          {row.guardianPhone || 'No phone registered'}
-                        </td>
-                        <td className="py-2.5 px-4 text-center">
+                        <td className="py-3 px-4">
                           {row.smsSentStatus === 'SENT' ? (
-                            <span className="px-2.5 py-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-emerald-500/20">
-                              <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> SMS Sent
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              <CheckCircle className="w-3.5 h-3.5" /> SMS Sent
                             </span>
                           ) : row.smsSentStatus === 'FAILED' ? (
-                            <span className="px-2.5 py-1 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-rose-500/20">
-                              <AlertCircle className="w-3 h-3 text-rose-500" /> Delivery Failed
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                              <AlertCircle className="w-3.5 h-3.5" /> Delivery Failed
                             </span>
                           ) : (
-                            <span className="px-2.5 py-1 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-[10px] font-bold rounded-full inline-flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              <span className="relative flex w-2 h-2">
+                                <span className="absolute inline-flex w-full h-full rounded-full bg-amber-400 opacity-60 animate-ping" />
+                                <span className="relative inline-flex w-2 h-2 rounded-full bg-amber-500" />
+                              </span>
                               Awaiting SMS
                             </span>
                           )}
                         </td>
                         {canNotifyParents && (
-                          <td className="py-2.5 px-4 text-center">
+                          <td className="py-3 px-4 text-right">
                             <button
                               onClick={() => handleSendSms(row)}
                               disabled={sendingSmsId === row.studentId || !row.guardianPhone}
-                              className={`px-3.5 py-1.5 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 mx-auto transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs ${
+                              className={`px-3.5 font-semibold text-xs rounded-xl inline-flex items-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${
                                 row.smsSentStatus === 'SENT'
-                                  ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                                  : 'bg-sky-500 hover:bg-sky-600 text-white shadow-glass'
+                                  ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+                                  : 'bg-sky-500 hover:bg-sky-400 text-white shadow-md shadow-sky-500/20'
                               }`}
                               title={row.smsSentStatus === 'SENT' ? 'Resend absentee SMS' : 'Send absentee SMS'}
                             >
@@ -724,7 +869,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                               ) : (
                                 <Send className="w-3.5 h-3.5" />
                               )}
-                              {sendingSmsId === row.studentId ? 'Sending...' : row.smsSentStatus === 'SENT' ? 'Resend SMS' : 'Send SMS'}
+                              {sendingSmsId === row.studentId ? 'Sending...' : row.smsSentStatus === 'SENT' ? 'Resend' : 'Send SMS'}
                             </button>
                           </td>
                         )}
