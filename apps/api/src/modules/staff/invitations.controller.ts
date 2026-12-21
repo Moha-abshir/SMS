@@ -10,8 +10,11 @@ export class InvitationsController {
     try {
       const frontendUrl = resolveFrontendUrl(req);
       const invitedById = (req as any).user?.id || '00000000-0000-0000-0000-000000000000';
+      const payload = req.user?.roleName === 'SECRETARY'
+        ? { ...req.body, salaryAmount: undefined, salaryPaymentDay: undefined }
+        : req.body;
       
-      const result = await InvitationsService.createInvitation(req.body, invitedById, frontendUrl);
+      const result = await InvitationsService.createInvitation(payload, invitedById, frontendUrl);
       const { invitationTokenHash, ...invitation } = result.invitation;
       res.status(201).json({ 
         success: true, 

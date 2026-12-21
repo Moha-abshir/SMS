@@ -701,7 +701,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
         'Use row actions to edit staff details, change role, deactivate/reactivate, reset 2FA, send a password reset link, or initiate an email change verification link.',
       ],
       notes: [
-        'Staff Management is strictly non-delegable and exclusive to the Head Teacher.',
+        'The Secretary can also invite teaching staff and manage school subjects directly without approval; editing/deactivating accounts, contracts, salaries, credential recovery, and leadership roles remain exclusive to the Head Teacher.',
       ],
       keywords: ['staff', 'invite', 'teacher', 'role', 'deactivate', 'reset password', 'reset 2fa', 'email recovery'],
     });
@@ -742,6 +742,26 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
         'Official Letters are strictly exclusive to the Head Teacher.',
       ],
       keywords: ['letter', 'official letter', 'letterhead', 'logo', 'print', 'edit', 'bold', 'italic', 'bullets', 'format'],
+    });
+  }
+
+  if (isSecretary) {
+    topics.push({
+      id: 'secretary-staff-subjects',
+      path: '/staff',
+      title: 'Staff & Subjects',
+      summary: 'Invite teaching staff directly without Head Teacher approval, manage pending invitations, and maintain school subjects.',
+      category: 'School Administration',
+      steps: [
+        'Open Staff & Subjects from the sidebar.',
+        'Click Invite Staff to send an onboarding email directly to a new teacher — no Head Teacher approval is required.',
+        'Use the Pending Invitations tab to resend, cancel, or clean up expired/cancelled teaching staff invitations.',
+        'Click Manage Subjects to add, edit, or remove school subjects across all four school levels.',
+      ],
+      notes: [
+        'Leadership roles, salaries, employment contracts, and editing or deactivating existing staff accounts remain exclusive to the Head Teacher.',
+      ],
+      keywords: ['staff', 'invite', 'teacher', 'subjects', 'curriculum', 'invitation', 'secretary'],
     });
   }
 

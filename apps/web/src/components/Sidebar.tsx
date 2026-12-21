@@ -186,9 +186,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     },
     {
       path: '/staff',
-      label: 'Staff Management',
+      label: userRole === 'SECRETARY' ? 'Staff & Subjects' : 'Staff Management',
       group: 'School Administration',
-      roles: ['HEAD_TEACHER'],
+      roles: ['HEAD_TEACHER', 'SECRETARY'],
     },
     {
       path: '/permissions',

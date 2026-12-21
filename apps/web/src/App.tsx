@@ -241,7 +241,7 @@ const AppContent: React.FC = () => {
           <Route
             path="/staff"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER']} user={currentUser}>
+              <RoleGuard allowedRoles={['HEAD_TEACHER', 'SECRETARY']} user={currentUser}>
                 <StaffManagementView />
               </RoleGuard>
             }

@@ -1,5 +1,5 @@
 import { staffMutationScope } from '../../middleware/staffScope.js';
-import { Router } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
 import { InvitationsController } from './invitations.controller.js';
 import { StaffController } from './staff.controller.js';
 import { PasswordResetController } from '../auth/passwordReset.controller.js';
@@ -9,16 +9,28 @@ import { authenticate, authorizePermission } from '../../middleware/auth.js';
 
 const router = Router();
 
+function allowSecretaryOr(permissionCode: string | string[]) {
+  const guard = authorizePermission(permissionCode);
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.user?.roleName === 'SECRETARY') return next();
+    return guard(req, res, next);
+  };
+}
+
 // Apply auth middleware to all staff routes
 router.use(authenticate);
 
-router.get('/roles', authorizePermission('staff:manage'), StaffController.getRoles);
-router.get('/', authorizePermission(['staff:manage', 'allocations:manage', 'leave:manage', 'inventory:manage', 'exams:manage', 'marks:review']), StaffController.getAllStaff);
+router.get('/roles', allowSecretaryOr('staff:manage'), StaffController.getRoles);
+router.get('/', allowSecretaryOr(['staff:manage', 'allocations:manage', 'leave:manage', 'inventory:manage', 'exams:manage', 'marks:review']), StaffController.getAllStaff);
+
+// Secretaries can invite teaching staff and manage teaching invitations directly (no Head Teacher approval).
+router.post('/invitations', allowSecretaryOr('staff:manage'), staffMutationScope, InvitationsController.createInvitation);
+router.post('/invitations/:id/resend', allowSecretaryOr('staff:manage'), staffMutationScope, InvitationsController.resendInvitation);
+router.post('/invitations/:id/cancel', allowSecretaryOr('staff:manage'), staffMutationScope, InvitationsController.cancelInvitation);
+router.delete('/invitations/:id', allowSecretaryOr('staff:manage'), staffMutationScope, InvitationsController.deleteInvitation);
+
+// Existing staff account mutations and credential recovery remain protected by staff:manage.
 router.use(authorizePermission('staff:manage'), staffMutationScope);
-router.post('/invitations', InvitationsController.createInvitation);
-router.post('/invitations/:id/resend', InvitationsController.resendInvitation);
-router.post('/invitations/:id/cancel', InvitationsController.cancelInvitation);
-router.delete('/invitations/:id', InvitationsController.deleteInvitation);
 
 // Administrator-Initiated Password, 2FA, & Email Recovery Reset
 router.post('/:id/password-reset-request', authorizePermission('users.password_reset'), PasswordResetController.initiatePasswordReset);

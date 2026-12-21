@@ -9,6 +9,7 @@ import { RoleGuideBanner } from '../guide/RoleGuideBanner';
 const officeLinks = [
   { path: '/admissions', label: 'Admissions & Learners', description: 'Find learners and submit applications', icon: Users },
   { path: '/admissions?tab=submissions', label: 'My Submissions', description: 'Review your admission history', icon: ClipboardList },
+  { path: '/staff', label: 'Staff & Subjects', description: 'Invite teaching staff and manage school subjects', icon: Users },
   { path: '/fee-intake', label: 'Fee Enquiries & Payment Intake', description: 'Check balances and submit payment details', icon: Wallet },
   { path: '/school-events', label: 'School Events', description: 'Create events and announce them', icon: CalendarDays },
   { path: '/visitors', label: 'Visitor Logbook', description: 'Record special visitors and check-out times', icon: BookUser },

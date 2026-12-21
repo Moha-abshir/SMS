@@ -1,6 +1,7 @@
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { ROLE_DEFAULT_PERMISSIONS } from '../../middleware/auth.js';
+import { TEACHING_STAFF_ROLES } from '../../middleware/staffScope.js';
 import { LeadershipSeatError } from './leadershipSeats.js';
 import { StaffService } from './staff.service.js';
 import { InvalidSalaryPaymentDayError } from './salaryPaymentDay.js';
@@ -9,7 +10,14 @@ export class StaffController {
   static async getRoles(req: Request, res: Response) {
     try {
       const roles = await StaffService.getAllRoles();
-      res.json({ success: true, data: roles });
+      const canManageAll = req.user?.roleName === 'HEAD_TEACHER' || [
+        ...(req.user?.delegatedPermissions || []),
+        ...(req.user?.roleName === 'SECRETARY' ? [] : [...(req.user?.permissions || []), ...(ROLE_DEFAULT_PERMISSIONS[req.user?.roleName || ''] || [])]),
+      ].includes('staff:manage');
+      const data = !canManageAll && req.user?.roleName === 'SECRETARY'
+        ? roles.filter((role: any) => TEACHING_STAFF_ROLES.has(role.name))
+        : roles;
+      res.json({ success: true, data });
     } catch (error) {
       logServerError('Error fetching roles:', error);
       res.status(500).json({ success: false, message: 'Failed to fetch roles' });
@@ -19,12 +27,58 @@ export class StaffController {
   static async getAllStaff(req: Request, res: Response) {
     try {
       const staff = await StaffService.getAllStaff();
-      const canManage = req.user?.roleName === 'HEAD_TEACHER' || [...(req.user?.permissions || []), ...(ROLE_DEFAULT_PERMISSIONS[req.user?.roleName || ''] || [])].includes('staff:manage');
-      const data = canManage ? staff : staff.filter((person: any) => !person.isInvitation).map((person: any) => ({
-        id: person.id, firstName: person.firstName, lastName: person.lastName, email: person.email,
-        roleName: person.roleName, roleId: person.roleId, isActive: person.isActive,
-        qualifiedSubjects: person.qualifiedSubjects, assignedSubjects: person.assignedSubjects,
-      }));
+      const isSecretary = req.user?.roleName === 'SECRETARY';
+      const canManage = req.user?.roleName === 'HEAD_TEACHER' || [
+        ...(req.user?.delegatedPermissions || []),
+        ...(isSecretary ? [] : [...(req.user?.permissions || []), ...(ROLE_DEFAULT_PERMISSIONS[req.user?.roleName || ''] || [])]),
+      ].includes('staff:manage');
+      const data = canManage
+        ? staff
+        : isSecretary
+          ? staff
+              .filter((person: any) =>
+                person.isInvitation
+                  ? TEACHING_STAFF_ROLES.has(person.roleName)
+                  : Boolean(person.isActive),
+              )
+              .map((person: any) =>
+                person.isInvitation
+                  ? {
+                      id: person.id,
+                      firstName: person.firstName,
+                      lastName: person.lastName,
+                      email: person.email,
+                      phoneNumber: person.phoneNumber,
+                      tscNumber: person.tscNumber,
+                      roleName: person.roleName,
+                      roleId: person.roleId,
+                      isInvitation: true,
+                      invitationStatus: person.invitationStatus,
+                      emailDeliveryStatus: person.emailDeliveryStatus,
+                      expiresAt: person.expiresAt,
+                      qualifiedSubjects: person.qualifiedSubjects,
+                      createdAt: person.createdAt,
+                    }
+                  : {
+                      id: person.id,
+                      firstName: person.firstName,
+                      lastName: person.lastName,
+                      email: person.email,
+                      phoneNumber: person.phoneNumber,
+                      tscNumber: person.tscNumber,
+                      roleName: person.roleName,
+                      roleId: person.roleId,
+                      isActive: person.isActive,
+                      classTeacherFor: person.classTeacherFor,
+                      qualifiedSubjects: person.qualifiedSubjects,
+                      assignedSubjects: person.assignedSubjects,
+                    },
+              )
+          : staff.filter((person: any) => !person.isInvitation).map((person: any) => ({
+              id: person.id, firstName: person.firstName, lastName: person.lastName, email: person.email,
+              roleName: person.roleName, roleId: person.roleId, isActive: person.isActive,
+              qualifiedSubjects: person.qualifiedSubjects, assignedSubjects: person.assignedSubjects,
+            }));
       res.json({ success: true, data });
     } catch (error) {
       logServerError('Error fetching staff:', error);

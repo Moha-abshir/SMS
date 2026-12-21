@@ -62,6 +62,14 @@ export const StaffManagementView: React.FC = () => {
       return null;
     }
   })();
+  const isHeadTeacher = currentUser?.roleName === 'HEAD_TEACHER';
+  const isSecretary = currentUser?.roleName === 'SECRETARY';
+  const canManageExistingStaff =
+    isHeadTeacher ||
+    Boolean(
+      currentUser?.permissions?.includes?.('staff:manage') ||
+      currentUser?.delegatedPermissions?.includes?.('staff:manage'),
+    );
   const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('');
   const [submitting2Fa, setSubmitting2Fa] = useState(false);
   const [submittingInvite, setSubmittingInvite] = useState(false);
@@ -336,7 +344,7 @@ export const StaffManagementView: React.FC = () => {
     setFormData({ 
       firstName: '', middleName: '', lastName: '', 
       email: '', phoneNumber: '', nationalId: '', address: '', tscNumber: '',
-      roleId: '',
+      roleId: !canManageExistingStaff ? (teacherRole?.id || roles[0]?.id || '') : '',
       salaryAmount: '', salaryPaymentDay: '' 
     });
   };
@@ -661,7 +669,15 @@ export const StaffManagementView: React.FC = () => {
       icon={Users}
     >
       <div className="workspace-page">
-        <WorkspaceHeader icon={Users} title="Staff Directory" description="Manage staff, teaching qualifications, invitations, and contracts.">
+        <WorkspaceHeader
+          icon={Users}
+          title={isSecretary ? 'Staff & Subjects' : 'Staff Directory'}
+          description={
+            isSecretary
+              ? 'Invite teaching staff, track invitations, and manage school subjects.'
+              : 'Manage staff, teaching qualifications, invitations, and contracts.'
+          }
+        >
 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto shrink-0">
           <button
             onClick={() => setShowSubjectModal(true)}
@@ -710,18 +726,20 @@ export const StaffManagementView: React.FC = () => {
             <span>Pending Invitations ({pendingInvitations.length})</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('DEACTIVATED')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeTab === 'DEACTIVATED'
-                ? 'bg-rose-500 text-white shadow-glass'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-rose-50/50 dark:hover:bg-slate-800/50'
-            } `}
-          >
-            <UserX className="w-4 h-4 text-rose-400" />
-            <span>Deactivated Staff ({deactivatedStaff.length})</span>
-          </button>
+          {canManageExistingStaff && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('DEACTIVATED')}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeTab === 'DEACTIVATED'
+                  ? 'bg-rose-500 text-white shadow-glass'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-rose-50/50 dark:hover:bg-slate-800/50'
+              } `}
+            >
+              <UserX className="w-4 h-4 text-rose-400" />
+              <span>Deactivated Staff ({deactivatedStaff.length})</span>
+            </button>
+          )}
         </div>
 
         <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
@@ -813,12 +831,14 @@ export const StaffManagementView: React.FC = () => {
                 </div>
 
                 {/* Actions row */}
-                <div className="pt-2 border-t border-sky-100/60 dark:border-[#162b4d]/60 flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-                    Quick Actions
-                  </span>
-                  {renderActionButtons(s)}
-                </div>
+                {(canManageExistingStaff || activeTab === 'INVITATIONS') && (
+                  <div className="pt-2 border-t border-sky-100/60 dark:border-[#162b4d]/60 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                      Quick Actions
+                    </span>
+                    {renderActionButtons(s)}
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -833,13 +853,15 @@ export const StaffManagementView: React.FC = () => {
                 <th className="p-3.5 sm:p-4 min-w-[130px]">Role</th>
                 <th className="p-3.5 sm:p-4 min-w-[220px]">Contact Info</th>
                 <th className="p-3.5 sm:p-4 min-w-[150px]">Status</th>
-                <th className="p-3.5 sm:p-4 min-w-[160px] text-right">Actions</th>
+                {(canManageExistingStaff || activeTab === 'INVITATIONS') && (
+                  <th className="p-3.5 sm:p-4 min-w-[160px] text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-sky-50 dark:divide-[#162b4d] text-sm">
               {displayedList.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-8 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={canManageExistingStaff || activeTab === 'INVITATIONS' ? 5 : 4} className="p-8 text-center text-slate-500 dark:text-slate-400">
                     {activeTab === 'ACTIVE' && 'No active staff members found.'}
                     {activeTab === 'DEACTIVATED' && 'No deactivated staff accounts. All registered staff are currently active.'}
                     {activeTab === 'INVITATIONS' && 'No pending invitations. Click "Invite Staff" above to invite new team members.'}
@@ -892,11 +914,13 @@ export const StaffManagementView: React.FC = () => {
                     <td className="p-4 whitespace-nowrap">
                       {getStatusBadge(s)}
                     </td>
-                    <td className="p-4 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end">
-                        {renderActionButtons(s)}
-                      </div>
-                    </td>
+                    {(canManageExistingStaff || activeTab === 'INVITATIONS') && (
+                      <td className="p-4 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end">
+                          {renderActionButtons(s)}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -959,6 +983,11 @@ export const StaffManagementView: React.FC = () => {
                 searchPlaceholder="Search role..."
                 options={roleOptions()}
               />
+              {isSecretary && (
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  Teaching staff invitations are sent immediately without Head Teacher approval. Leadership roles are managed by the Head Teacher.
+                </p>
+              )}
             </div>
             <div className="flex flex-col justify-end">
               <label htmlFor="invite-tsc-number" className="block text-xs font-bold text-slate-500 mb-1">TSC Number <span className="font-normal text-slate-500 dark:text-slate-400 text-[11px]">(Optional, recommended for teachers)</span></label>
@@ -973,27 +1002,33 @@ export const StaffManagementView: React.FC = () => {
               onClearAll={() => setSelectedSubjectIds([])}
             />
 
-          <div className="pb-2 pt-4 border-b border-slate-200">
-            <h3 className="text-sm font-bold text-slate-800">Financial Details</h3>
-          </div>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-500 mb-1">Salary Amount (KSH)</label>
-              <input type="number" value={formData.salaryAmount} onChange={e => setFormData({...formData, salaryAmount: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
-            </div>
-            <SalaryPaymentDayField id="invite-payment-day" value={formData.salaryPaymentDay} onChange={salaryPaymentDay => setFormData({ ...formData, salaryPaymentDay })} />
-          </div>
+          {canManageExistingStaff && (
+            <>
+              <div className="pb-2 pt-4 border-b border-slate-200">
+                <h3 className="text-sm font-bold text-slate-800">Financial Details</h3>
+              </div>
+              
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 mb-1">Salary Amount (KSH)</label>
+                  <input type="number" value={formData.salaryAmount} onChange={e => setFormData({...formData, salaryAmount: e.target.value})} className="w-full bg-white border border-sky-200 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-sky-500 outline-none transition-colors" />
+                </div>
+                <SalaryPaymentDayField id="invite-payment-day" value={formData.salaryPaymentDay} onChange={salaryPaymentDay => setFormData({ ...formData, salaryPaymentDay })} />
+              </div>
+            </>
+          )}
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 sm:gap-3 pt-3 sm:pt-4 mt-4 sm:mt-6 border-t border-slate-200 sticky bottom-0 bg-white">
             <button type="button" onClick={() => setShowInviteModal(false)} className="w-full sm:w-auto px-4 py-2 text-xs font-bold text-slate-600 bg-white border border-sky-200 hover:bg-sky-50 rounded-xl shadow-xs min-h-[40px] transition-colors">Cancel</button>
-            <button
-              type="button"
-              onClick={handlePreviewContractFromInvite}
-              className="w-full sm:w-auto px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors min-h-[40px]"
-            >
-              <FileText className="w-4 h-4 text-sky-600" /> Preview Contract
-            </button>
+            {canManageExistingStaff && (
+              <button
+                type="button"
+                onClick={handlePreviewContractFromInvite}
+                className="w-full sm:w-auto px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors min-h-[40px]"
+              >
+                <FileText className="w-4 h-4 text-sky-600" /> Preview Contract
+              </button>
+            )}
             <button
               type="submit"
               disabled={submittingInvite}
@@ -1015,6 +1050,9 @@ export const StaffManagementView: React.FC = () => {
         </form>
       </Modal>
 
+      {/* Head Teacher-only Staff Account Modals */}
+      {canManageExistingStaff && (
+        <>
       {/* Edit Staff Modal */}
       <Modal isOpen={showEditModal} onClose={() => setShowEditModal(false)} title="Edit Staff Details" maxWidth="max-w-2xl lg:max-w-3xl">
         <form onSubmit={handleEditSubmit} className="space-y-4 max-h-[75vh] overflow-y-auto px-1 sm:px-2 min-w-0">
@@ -1298,6 +1336,8 @@ export const StaffManagementView: React.FC = () => {
         staff={selectedStaff}
         currentUser={currentUser}
       />
+        </>
+      )}
 
       {/* School Subject Management Modal */}
       <SubjectManagementModal
