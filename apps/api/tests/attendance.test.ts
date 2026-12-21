@@ -25,20 +25,24 @@ test('attendance batches preserve IDs, reject invalid rosters, and lock submissi
     await client`INSERT INTO students VALUES (${learner},${classId},'ACTIVE','2026-11-18',NULL)`;
     db.transaction = local.transaction.bind(local) as any;
     db.select = local.select.bind(local) as typeof db.select;
-    await AttendanceService.saveClassRegister(classId, '2026-11-18', [{ studentId: learner, status: 'PRESENT' }], teacher);
+    await AttendanceService.saveClassRegister(classId, '2026-11-18', [{ studentId: learner, status: 'PRESENT', remarks: 'stale note' }], teacher);
     await assert.rejects(() => AttendanceService.saveClassRegister(classId, '2026-11-18', [], teacher), /locked/);
-    const [before] = await client`SELECT id FROM attendance_records`;
+    const [before] = await client`SELECT id, remarks FROM attendance_records`;
+    assert.equal(before.remarks, null);
     await client`UPDATE attendance_registers SET is_submitted=false`;
-    await AttendanceService.saveClassRegister(classId, '2026-11-18', [{ studentId: learner, status: 'LATE' }], teacher);
-    const [after] = await client`SELECT id,status FROM attendance_records`;
+    await assert.rejects(() => AttendanceService.saveClassRegister(classId, '2026-11-18', [{ studentId: learner, status: 'EXCUSED' as any }], teacher), /PRESENT or ABSENT/);
+    await assert.rejects(() => AttendanceService.saveClassRegister(classId, '2026-11-18', [{ studentId: learner, status: 'LATE' as any }], teacher), /PRESENT or ABSENT/);
+    await AttendanceService.saveClassRegister(classId, '2026-11-18', [{ studentId: learner, status: 'ABSENT', remarks: '  Sick leave  ' }], teacher);
+    const [after] = await client`SELECT id,status,remarks FROM attendance_records`;
     assert.equal(after.id, before.id);
-    assert.equal(after.status, 'LATE');
+    assert.equal(after.status, 'ABSENT');
+    assert.equal(after.remarks, 'Sick leave');
     await assert.rejects(() => AttendanceService.saveClassRegister(classId, '2026-11-19', [{ studentId: teacher, status: 'PRESENT' }], teacher), /outside/);
     await assert.rejects(() => AttendanceService.saveClassRegister(classId, '2026-11-19', [], teacher), /roster has changed/);
     await assert.rejects(() => AttendanceService.saveClassRegister(classId, '2026-11-17', [{ studentId: learner, status: 'PRESENT' }], teacher), /outside/);
     const [{ count }] = await client`SELECT count(*)::int AS count FROM attendance_registers`;
     assert.equal(count, 1); // invalid roster rolls back the register too
-    await AttendanceService.saveClassRegister(classId, '2026-11-20', [{ studentId: learner, status: 'ABSENT' }], teacher);
+    await AttendanceService.saveClassRegister(classId, '2026-11-20', [{ studentId: learner, status: 'PRESENT' }], teacher);
     let stats = summarizeAttendance((await recordedAttendance(classId)).get(learner));
     assert.equal(stats.totalDays, 2);
     assert.equal(stats.attendanceRate, 50);
@@ -47,7 +51,7 @@ test('attendance batches preserve IDs, reject invalid rosters, and lock submissi
     assert.equal(stats.totalDays, 3);
     assert.equal(stats.attendanceRate, 67);
     await client`UPDATE attendance_registers SET is_submitted = false WHERE date = '2026-11-18'`;
-    assert.equal(summarizeAttendance((await recordedAttendance(classId)).get(learner)).attendanceRate, 50);
+    assert.equal(summarizeAttendance((await recordedAttendance(classId)).get(learner)).attendanceRate, 100);
     assert.equal(summarizeAttendance().attendanceRate, null);
   } finally {
     db.transaction = original;

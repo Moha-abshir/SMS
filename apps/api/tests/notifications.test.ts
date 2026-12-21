@@ -178,7 +178,7 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   // The term trigger schedules real-time attendance jobs. Use only explicit
   // deadlines in this disposable fixture so the stages don't depend on Nairobi time.
   await client`DELETE FROM staff_notification_deadlines
-    WHERE kind IN ('attendance-teacher', 'attendance-deputy')`;
+    WHERE kind IN ('attendance-teacher', 'attendance-deputy', 'attendance-headteacher-2pm')`;
   await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
     VALUES (${'attendance-test:' + tag},'attendance-teacher',now()-interval '5 seconds',${today})`;
   await processNotificationDeadlines();
@@ -188,8 +188,38 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
     VALUES (${'attendance-escalate-test:' + tag},'attendance-deputy',now()-interval '5 seconds',${today})`;
   await processNotificationDeadlines();
   assert.ok((await titles(deputy.id)).includes('Class register overdue'));
-  await db.insert(s.attendanceRegisters).values({ classId: cohort.id, takenById: cover.id, date: today, isSubmitted: true });
+  await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
+    VALUES (${'attendance-headteacher-2pm-missing-test:' + tag},'attendance-headteacher-2pm',now()-interval '5 seconds',${today})`;
+  await processNotificationDeadlines();
+  const [missingNotice] = await client`SELECT title, message, href, action_label FROM staff_notifications
+    WHERE recipient_id=${head.id} AND title='Class register not completed'`;
+  assert.ok(missingNotice, 'Expected 2pm missing register alert for head teacher');
+  assert.ok(missingNotice.message.includes(cohort.name));
+  assert.ok(missingNotice.message.includes(cover.firstName));
+  assert.equal(missingNotice.href, `/attendance?date=${today}`);
+  const [submittedReg] = await db.insert(s.attendanceRegisters).values({ classId: cohort.id, takenById: cover.id, date: today, isSubmitted: true }).returning();
   assert.ok((await titles(deputy.id)).includes('Overdue register submitted'));
+  await db.insert(s.attendanceRecords).values({ registerId: submittedReg.id, studentId: learner.id, status: 'ABSENT', remarks: 'Family trip' });
+  await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
+    VALUES (${'attendance-headteacher-2pm-sms-test:' + tag},'attendance-headteacher-2pm',now()-interval '5 seconds',${today})`;
+  await processNotificationDeadlines();
+  const [absentSmsNotice] = await client`SELECT title, message, href, action_label FROM staff_notifications
+    WHERE recipient_id=${head.id} AND title='Absent learners awaiting parent SMS'`;
+  assert.ok(absentSmsNotice, 'Expected 2pm absent SMS alert for head teacher');
+  assert.ok(absentSmsNotice.message.includes('1 absent learner is today awaiting parent SMS notification'));
+  assert.equal(absentSmsNotice.href, `/attendance?date=${today}&tab=absentees`);
+  assert.equal(absentSmsNotice.action_label, 'Send parent SMS');
+  await db.insert(s.absenceSmsLogs).values({
+    studentId: learner.id, guardianId: guardian.id, phoneNumber: '0712345679',
+    consecutiveAbsences: 1, smsMessage: 'Sent alert', status: 'SENT', sentAt: new Date(),
+  });
+  await client`DELETE FROM staff_notifications WHERE recipient_id=${head.id} AND title='Absent learners awaiting parent SMS'`;
+  await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
+    VALUES (${'attendance-headteacher-2pm-sms-sent-test:' + tag},'attendance-headteacher-2pm',now()-interval '5 seconds',${today})`;
+  await processNotificationDeadlines();
+  const [shouldBeEmpty] = await client`SELECT id FROM staff_notifications
+    WHERE recipient_id=${head.id} AND title='Absent learners awaiting parent SMS'`;
+  assert.equal(shouldBeEmpty, undefined, 'Expected no absent SMS alert once SMS is SENT');
   await db.update(s.teacherLeaveRequests).set({ notes: JSON.stringify({ standingInTeacherId: cover.id, isReturned: true }) }).where(s.eq(s.teacherLeaveRequests.id, leave.id));
   assert.ok((await titles(teacher.id)).includes('Class cover ended'));
   await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
