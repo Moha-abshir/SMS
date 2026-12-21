@@ -36,6 +36,7 @@ jobs:
       FEE_ACCOUNT_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_fee_accounts
       SCHOOL_EVENTS_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_school_events
       NOTIFICATIONS_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_notifications
+      EXAM_LIFECYCLE_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_exam_lifecycle
       EXAM_ROSTER_TEST_DATABASE_URL: postgres://postgres:test-only-password@localhost:5432/sms_exam_roster
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -66,6 +67,7 @@ jobs:
             await client.unsafe('CREATE DATABASE sms_parent_payments');
             await client.unsafe('CREATE DATABASE sms_automatic_fees');
             await client.unsafe('CREATE DATABASE sms_exam_roster');
+            await client.unsafe('CREATE DATABASE sms_exam_lifecycle');
             await client.unsafe('CREATE DATABASE sms_notifications');
             await client.unsafe('CREATE DATABASE sms_school_events');
             await client.unsafe('CREATE DATABASE sms_upgrade');
@@ -78,6 +80,7 @@ jobs:
           DATABASE_URL="$PARENT_PAYMENT_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$AUTOMATIC_FEE_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$EXAM_ROSTER_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
+          DATABASE_URL="$EXAM_LIFECYCLE_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$NOTIFICATIONS_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
           DATABASE_URL="$SCHOOL_EVENTS_TEST_DATABASE_URL" npm --workspace=@school/shared run db:push -- --force
       - name: Verify database restore and repeatable upgrade

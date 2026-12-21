@@ -175,6 +175,10 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
     reason: 'Fixture only', notes: JSON.stringify({ standingInTeacherId: cover.id }),
   }).returning();
   assert.ok((await titles(cover.id)).includes('Class cover assigned'));
+  // The term trigger schedules real-time attendance jobs. Use only explicit
+  // deadlines in this disposable fixture so the stages don't depend on Nairobi time.
+  await client`DELETE FROM staff_notification_deadlines
+    WHERE kind IN ('attendance-teacher', 'attendance-deputy')`;
   await client`INSERT INTO staff_notification_deadlines (key,kind,due_at,school_date)
     VALUES (${'attendance-test:' + tag},'attendance-teacher',now()-interval '5 seconds',${today})`;
   await processNotificationDeadlines();

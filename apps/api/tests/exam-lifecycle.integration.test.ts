@@ -13,11 +13,15 @@ import { env } from '../src/config/env.js';
 import { db } from '../src/config/db.js';
 import { ExamsService } from '../src/modules/exams/exams.service.js';
 import { CatPerformanceService } from '../src/modules/cats/catPerformance.service.js';
+
+// The current-exam lookup is school-wide, so this test needs its own database.
+const fixtureUrl = process.env.EXAM_LIFECYCLE_TEST_DATABASE_URL;
+
 test(
   'closed exams, safe rescheduling, concurrent edits, generation and CAT authorization',
-  { skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 60000 },
+  { skip: !fixtureUrl, timeout: 60000 },
   async () => {
-    const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, {
+    const client = postgres(fixtureUrl!, {
       max: 4,
     });
     let queries = 0;
