@@ -82,6 +82,8 @@ export const BulkExcelImportModal: React.FC<{
   const [validRows, setValidRows] = useState<ImportRow[]>([]);
   const [previewRows, setPreviewRows] = useState<ImportRow[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [guardianWarnings, setGuardianWarnings] = useState<string[]>([]);
+  const [acknowledgedGuardianWarnings, setAcknowledgedGuardianWarnings] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [processedCount, setProcessedCount] = useState(0);
   const [insertedCount, setInsertedCount] = useState(0);
@@ -104,6 +106,8 @@ export const BulkExcelImportModal: React.FC<{
     setValidRows([]);
     setPreviewRows([]);
     setWarnings([]);
+    setGuardianWarnings([]);
+    setAcknowledgedGuardianWarnings(false);
     setParseError(null);
     setProcessedCount(0);
     setInsertedCount(0);
@@ -155,6 +159,8 @@ export const BulkExcelImportModal: React.FC<{
       setValidRows(loadedValidRows);
       setPreviewRows(Array.isArray(data?.previewRows) ? data.previewRows : []);
       setWarnings(Array.isArray(data?.warnings) ? data.warnings : []);
+      setGuardianWarnings(Array.isArray(data?.guardianWarnings) ? data.guardianWarnings : []);
+      setAcknowledgedGuardianWarnings(false);
       toast.success(`Loaded ${loadedValidRows.length} valid learner row(s) from ${file.name}`);
     } catch (error: any) {
       const message = error.response?.data?.message || 'Could not read the Excel workbook.';
@@ -168,7 +174,11 @@ export const BulkExcelImportModal: React.FC<{
   };
 
   const handleStartImport = async () => {
-    if (importing || validRows.length < MIN_BULK_IMPORT_STUDENTS) return;
+    if (
+      importing ||
+      validRows.length < MIN_BULK_IMPORT_STUDENTS ||
+      (guardianWarnings.length > 0 && !acknowledgedGuardianWarnings)
+    ) return;
 
     setImporting(true);
     setProcessedCount(0);
@@ -372,6 +382,39 @@ export const BulkExcelImportModal: React.FC<{
             </div>
           )}
 
+          {/* Guardian conflict warnings from parse */}
+          {!summary && !importing && guardianWarnings.length > 0 && (
+            <div
+              role="alert"
+              className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <p className="flex items-center gap-1.5 font-bold">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                {guardianWarnings.length} potential guardian conflict{guardianWarnings.length === 1 ? '' : 's'} detected
+              </p>
+              <p className="text-[11px] leading-snug text-amber-900/90 dark:text-amber-200/90">
+                Check for misspelled parent names, wrong phone numbers, or mistyped ID numbers before importing.
+              </p>
+              <ul className="max-h-32 list-disc space-y-1 overflow-y-auto pl-5 text-[11px]">
+                {guardianWarnings.slice(0, 25).map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+                {guardianWarnings.length > 25 && (
+                  <li>…and {guardianWarnings.length - 25} more</li>
+                )}
+              </ul>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-300/80 bg-white/80 p-2 text-[11px] font-semibold text-slate-800 dark:border-amber-700/60 dark:bg-[#091326] dark:text-slate-100">
+                <input
+                  type="checkbox"
+                  checked={acknowledgedGuardianWarnings}
+                  onChange={(e) => setAcknowledgedGuardianWarnings(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 accent-amber-600"
+                />
+                <span>I have reviewed the guardian conflict warnings and want to proceed anyway.</span>
+              </label>
+            </div>
+          )}
+
           {/* Preview Table */}
           {!summary && !importing && previewRows.length > 0 && (
             <div className="space-y-2">
@@ -494,7 +537,12 @@ export const BulkExcelImportModal: React.FC<{
                 <button
                   type="button"
                   onClick={handleStartImport}
-                  disabled={importing || parsing || validRows.length < MIN_BULK_IMPORT_STUDENTS}
+                  disabled={
+                    importing ||
+                    parsing ||
+                    validRows.length < MIN_BULK_IMPORT_STUDENTS ||
+                    (guardianWarnings.length > 0 && !acknowledgedGuardianWarnings)
+                  }
                   className="workspace-button-primary disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {importing ? (

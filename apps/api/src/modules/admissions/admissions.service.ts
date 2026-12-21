@@ -30,6 +30,17 @@ export interface LearnerExitOptions {
   };
 }
 
+function normalizeGuardianPhone(phone: string): string {
+  const digits = phone.replace(/[^\d+]/g, '');
+  if (digits.startsWith('+254')) return `0${digits.slice(4)}`;
+  if (digits.startsWith('254') && digits.length >= 12) return `0${digits.slice(3)}`;
+  return digits.replace(/\D/g, '');
+}
+
+function normalizeGuardianName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export class SecretaryAdmissionAccessError extends Error {}
 
 export class AdmissionsService {
@@ -270,8 +281,31 @@ export class AdmissionsService {
     const classById = new Map(existingClasses.map((cls) => [cls.id, cls]));
     const existingStudents = await db.select({ assessmentNumber: students.assessmentNumber }).from(students);
     const existingAssessments = new Set(existingStudents.map((s) => s.assessmentNumber?.trim().toLowerCase()));
+    const existingGuardians = await db
+      .select({
+        idNumber: guardians.idNumber,
+        fullName: guardians.fullName,
+        phoneNumber: guardians.phoneNumber,
+      })
+      .from(guardians)
+      .where(isNull(guardians.deletedAt));
+
+    const dbGuardianById = new Map(
+      existingGuardians.map((g) => [g.idNumber.trim().toLowerCase(), g]),
+    );
+    const dbGuardianByPhone = new Map<string, (typeof existingGuardians)[number]>();
+    for (const g of existingGuardians) {
+      const normalized = normalizeGuardianPhone(g.phoneNumber);
+      if (normalized.length >= 7 && !dbGuardianByPhone.has(normalized)) {
+        dbGuardianByPhone.set(normalized, g);
+      }
+    }
+
     const seenInFile = new Set<string>();
+    const fileGuardianById = new Map<string, { rowNum: number; fullName: string; phoneNumber: string; idNumber: string }>();
+    const fileGuardianByPhone = new Map<string, { rowNum: number; fullName: string; phoneNumber: string; idNumber: string }>();
     const warnings: string[] = [];
+    const guardianWarnings: string[] = [];
     const validRows: typeof rows = [];
 
     rows.forEach((row, index) => {
@@ -313,6 +347,54 @@ export class AdmissionsService {
         return;
       }
       if (assessmentNo) seenInFile.add(assessmentNo.toLowerCase());
+
+      // Detect potential guardian typos or split siblings (warnings do not skip valid rows)
+      const idKey = guardianIdNumber.toLowerCase();
+      const normName = normalizeGuardianName(guardianFullName);
+      const normPhone = normalizeGuardianPhone(guardianPhoneNumber);
+
+      const earlierById = fileGuardianById.get(idKey);
+      if (earlierById) {
+        const diffName = normalizeGuardianName(earlierById.fullName) !== normName;
+        const diffPhone = normalizeGuardianPhone(earlierById.phoneNumber) !== normPhone;
+        if (diffName || diffPhone) {
+          guardianWarnings.push(
+            `Row ${rowNum} shares Guardian ID '${guardianIdNumber}' with Row ${earlierById.rowNum} (${earlierById.fullName}, ${earlierById.phoneNumber}) but has different details (${guardianFullName}, ${guardianPhoneNumber}). Import will keep Row ${earlierById.rowNum}'s details.`,
+          );
+        }
+      } else {
+        fileGuardianById.set(idKey, { rowNum, fullName: guardianFullName, phoneNumber: guardianPhoneNumber, idNumber: guardianIdNumber });
+      }
+
+      const existingById = dbGuardianById.get(idKey);
+      if (existingById) {
+        const diffName = normalizeGuardianName(existingById.fullName) !== normName;
+        const diffPhone = normalizeGuardianPhone(existingById.phoneNumber) !== normPhone;
+        if (diffName || diffPhone) {
+          guardianWarnings.push(
+            `Row ${rowNum} matches existing Guardian ID '${guardianIdNumber}' (${existingById.fullName}, ${existingById.phoneNumber}) in the system, but has different details (${guardianFullName}, ${guardianPhoneNumber}). Check for a typo before importing.`,
+          );
+        }
+      }
+
+      if (normPhone.length >= 7) {
+        const earlierByPhone = fileGuardianByPhone.get(normPhone);
+        if (earlierByPhone && earlierByPhone.idNumber.trim().toLowerCase() !== idKey) {
+          guardianWarnings.push(
+            `Row ${rowNum} uses the same phone (${guardianPhoneNumber}) as Row ${earlierByPhone.rowNum} (${earlierByPhone.fullName}) but a different Guardian ID ('${guardianIdNumber}' vs '${earlierByPhone.idNumber}'). This may be an ID typo that splits siblings.`,
+          );
+        } else if (!earlierByPhone) {
+          fileGuardianByPhone.set(normPhone, { rowNum, fullName: guardianFullName, phoneNumber: guardianPhoneNumber, idNumber: guardianIdNumber });
+        }
+
+        const existingByPhone = dbGuardianByPhone.get(normPhone);
+        if (existingByPhone && existingByPhone.idNumber.trim().toLowerCase() !== idKey) {
+          guardianWarnings.push(
+            `Row ${rowNum} uses the same phone (${guardianPhoneNumber}) as existing guardian ${existingByPhone.fullName} (ID '${existingByPhone.idNumber}') but specifies ID '${guardianIdNumber}'. Check if this is an ID typo.`,
+          );
+        }
+      }
+
       validRows.push(row);
     });
 
@@ -330,6 +412,7 @@ export class AdmissionsService {
       validRows,
       previewRows: rows.slice(0, 10),
       warnings,
+      guardianWarnings,
     };
   }
 

@@ -248,7 +248,11 @@ export class AdmissionsController {
 
   static async getLearnerDetails(req: Request, res: Response) {
     try {
-      const data = await getLearnerDetails(z.uuid().parse(req.params.id), req.user!.roleName === 'SECRETARY');
+      const data = await getLearnerDetails(
+        z.uuid().parse(req.params.id),
+        req.user!.roleName === 'SECRETARY',
+        req.user!.roleName === 'HEAD_TEACHER',
+      );
       return res.json({ success: true, data });
     } catch (error) {
       return handleLearnerDetailsError(res, error);
