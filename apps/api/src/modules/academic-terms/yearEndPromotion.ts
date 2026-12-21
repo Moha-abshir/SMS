@@ -142,8 +142,7 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
   }
   unpaidGrade9Learners.sort((a, b) => a.fullName.localeCompare(b.fullName));
 
-  const staffingGaps = cohorts.filter(cohort => !groups.some(group => group.destinationId === cohort.id && group.teacherId))
-    .map(cohort => cohort.name);
+  const staffingGaps = cohorts.map(cohort => cohort.name);
   const classTeachers = cohorts.map(({ id, teacherId }) => ({ classId: id, teacherId }));
   const token = createHash('sha256').update(JSON.stringify({
     fromYear, toYear, end, next, groups, classTeachers, blockers,
@@ -222,24 +221,16 @@ export async function runYearEndPromotion(input: {
         }
       }
     }
-    for (const { classId, teacherId } of classTeachers) {
-      const nextTeacher = groups.find(group => group.destinationId === classId)?.teacherId ?? null;
-      if (nextTeacher !== teacherId) {
-        await tx.update(classes).set({ classTeacherId: nextTeacher }).where(eq(classes.id, classId));
-      }
-    }
+    // Unlink all classes from their outgoing class teachers so the Deputy Head can confirm
+    // new-year assignments (with previous-year suggestions surfaced in Allocations).
+    await tx.update(classes)
+      .set({ classTeacherId: null, updatedAt: new Date() })
+      .where(isNull(classes.deletedAt));
     await tx.execute(sql`
       UPDATE teacher_subject_allocations a SET deleted_at=now(), updated_at=now()
       FROM classes c WHERE c.id=a.class_id AND c.deleted_at IS NULL
       AND c.level_category IN ('PPE','LOWER_PRIMARY') AND a.academic_year=${preview.toYear}
-      AND a.deleted_at IS NULL AND a.teacher_id IS DISTINCT FROM c.class_teacher_id
-    `);
-    await tx.execute(sql`
-      INSERT INTO teacher_subject_allocations (academic_year,class_id,subject_id,teacher_id)
-      SELECT ${preview.toYear}, c.id, s.id, c.class_teacher_id
-      FROM classes c JOIN subjects s ON s.level_category=c.level_category AND s.deleted_at IS NULL
-      WHERE c.deleted_at IS NULL AND c.level_category IN ('PPE','LOWER_PRIMARY') AND c.class_teacher_id IS NOT NULL
-      ON CONFLICT (academic_year,class_id,subject_id,teacher_id) DO UPDATE SET deleted_at=NULL,updated_at=now()
+      AND a.deleted_at IS NULL
     `);
     await tx.update(academicTerms).set({ isCurrent: false })
       .where(and(eq(academicTerms.isCurrent, true), isNull(academicTerms.deletedAt)));
@@ -247,6 +238,25 @@ export async function runYearEndPromotion(input: {
     await tx.update(systemSettings).set({ currentAcademicYear: preview.toYear }).where(eq(systemSettings.id, settings.id));
     // PENDING_GRADUATION learners are excluded from activeFeeLearner(), so they are NOT billed for toYear Term 1.
     await CurrentFeesService.apply(tx, actorId);
+    const [notifCheck] = await tx.execute<{ ok: boolean }>(sql`
+      SELECT (
+        to_regprocedure('notify_staff(uuid[],text,text,text,text,text,text)') IS NOT NULL
+        AND to_regprocedure('notification_role_users(text[])') IS NOT NULL
+      ) AS ok
+    `);
+    if (notifCheck?.ok) {
+      await tx.execute(sql`
+        SELECT notify_staff(
+          notification_role_users('DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'),
+          ${`year-end-promotion-allocations:${preview.toYear}`},
+          'allocations',
+          'Assign class teachers for new year',
+          ${`Academic year ${preview.toYear} has started. All classes were unlinked during promotion—review suggested class teachers and confirm assignments.`},
+          '/allocations',
+          'Assign class teachers'
+        )
+      `);
+    }
     const result = {
       toYear: preview.toYear,
       promoted: placements.filter(row => row.destinationId).length,

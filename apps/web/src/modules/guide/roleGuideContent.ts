@@ -163,6 +163,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       ],
       notes: [
         'Pre-Primary and Lower Primary (PP1–Grade 3) are self-contained classes where the Class Teacher handles all subjects.',
+        'After year-end promotion, all classes are unlinked and previous-year class teachers appear as one-click suggestions so you can confirm each new-year assignment (including across Grade 3 → Grade 4 boundaries).',
         'This school uses one class per grade level (no East/West or A/B streams).',
       ],
       keywords: ['allocation', 'class teacher', 'subject teacher', 'assign', 'subject', 'stream'],
@@ -684,6 +685,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       ],
       notes: [
         'A Grade 9 learner cannot graduate with an outstanding fee balance.',
+        'Year-end promotion unlinks all class teachers and notifies the Deputy Head to reassign them for the new year (with previous-year suggestions in Class & Teacher Allocations).',
         'School Settings and Year-End Promotion are protected Head Teacher-only tools and cannot be delegated.',
       ],
       keywords: ['settings', 'logo', 'branding', 'term', 'academic year', 'promotion', 'graduation', 'grade 9', 'pending graduation'],

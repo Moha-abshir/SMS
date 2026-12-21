@@ -1,5 +1,18 @@
 import { db } from '../../config/db.js';
-import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, eq, and, isNull, sql } from '@school/shared';
+import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, yearEndPromotions, eq, and, isNull, sql } from '@school/shared';
+
+const GRADE_PROGRESSION = ['playgroup', 'pp1', 'pp2', ...Array.from({ length: 9 }, (_, i) => `grade${i + 1}`)];
+const gradeKey = (name: string) => name.toLowerCase().replace(/\s+/g, '');
+
+export interface SuggestedClassTeacher {
+  teacherId: string;
+  teacherName: string;
+  previousClassId: string;
+  previousClassName: string;
+  previousLevelCategory: string;
+  fromYear: number;
+  crossesSectionBoundary: boolean;
+}
 
 const assignableClassTeacher = and(
   eq(users.isActive, true), isNull(users.deletedAt),
@@ -83,6 +96,65 @@ export class AllocationsService {
         )
       );
 
+    // 6. Compute suggested class teachers from the promotion record entering this academic year
+    const [promotion] = await db
+      .select({
+        fromYear: yearEndPromotions.fromYear,
+        toYear: yearEndPromotions.toYear,
+        placements: yearEndPromotions.placements,
+        classTeachers: yearEndPromotions.classTeachers,
+      })
+      .from(yearEndPromotions)
+      .where(eq(yearEndPromotions.toYear, year))
+      .limit(1);
+
+    const suggestedClassTeachers: Record<string, SuggestedClassTeacher> = {};
+    if (promotion) {
+      const assignedTeacherIds = new Set(
+        classList.map((row) => row.class.classTeacherId).filter((id): id is string => Boolean(id)),
+      );
+      const teacherById = new Map(teachersList.map((t) => [t.id, t]));
+      const classById = new Map(classList.map((row) => [row.class.id, row.class]));
+      const classIdByKey = new Map(classList.map((row) => [gradeKey(row.class.name), row.class.id]));
+      const prevTeacherByClassId = new Map(
+        (promotion.classTeachers ?? []).map((entry) => [entry.classId, entry.teacherId]),
+      );
+      const sourceByDestination = new Map<string, string>();
+      for (const placement of promotion.placements ?? []) {
+        if (placement.destinationId && !sourceByDestination.has(placement.destinationId)) {
+          sourceByDestination.set(placement.destinationId, placement.classId);
+        }
+      }
+      for (const row of classList) {
+        if (sourceByDestination.has(row.class.id)) continue;
+        const pos = GRADE_PROGRESSION.indexOf(gradeKey(row.class.name));
+        if (pos > 0) {
+          const prevId = classIdByKey.get(GRADE_PROGRESSION[pos - 1]);
+          if (prevId) sourceByDestination.set(row.class.id, prevId);
+        }
+      }
+
+      for (const row of classList) {
+        if (row.class.classTeacherId) continue;
+        const sourceClassId = sourceByDestination.get(row.class.id);
+        if (!sourceClassId) continue;
+        const prevTeacherId = prevTeacherByClassId.get(sourceClassId);
+        if (!prevTeacherId || assignedTeacherIds.has(prevTeacherId)) continue;
+        const teacher = teacherById.get(prevTeacherId);
+        if (!teacher) continue;
+        const sourceClass = classById.get(sourceClassId);
+        suggestedClassTeachers[row.class.id] = {
+          teacherId: teacher.id,
+          teacherName: `${teacher.firstName} ${teacher.lastName}`.trim(),
+          previousClassId: sourceClassId,
+          previousClassName: sourceClass?.name || 'Previous grade',
+          previousLevelCategory: sourceClass?.levelCategory || '',
+          fromYear: promotion.fromYear,
+          crossesSectionBoundary: Boolean(sourceClass && sourceClass.levelCategory !== row.class.levelCategory),
+        };
+      }
+    }
+
     return {
       academicYear: year,
       classes: classList,
@@ -90,6 +162,7 @@ export class AllocationsService {
       subjects: subjectsList,
       qualifications,
       subjectAllocations,
+      suggestedClassTeachers,
     };
   }
 

@@ -64,7 +64,11 @@ export function YearEndPromotionDialog({ onClose, onConfirmed }: {
                 <span className="font-medium">{group.className} → {group.destinationName || (group.leavingSchool ? 'Graduation (Grade 9)' : 'Destination needed')}</span>
                 <span>{group.learners} learners</span>
                 <span className="col-span-2 text-xs text-slate-600 dark:text-slate-400">
-                  {group.leavingSchool ? 'No destination class for this teacher' : group.teacherName ? `${group.teacherName} follows the cohort` : 'Class teacher unassigned'}
+                  {group.leavingSchool
+                    ? 'Graduating cohort — class teacher will be unlinked'
+                    : group.teacherName
+                      ? `${group.teacherName} will be unlinked (suggested for ${group.destinationName || 'next grade'})`
+                      : 'Class teacher unassigned'}
                 </span>
               </li>
             ))}
@@ -120,7 +124,11 @@ export function YearEndPromotionDialog({ onClose, onConfirmed }: {
             </div>
           )}
 
-          {!!data.staffingGaps.length && <p>Classes needing a teacher after promotion: {data.staffingGaps.join(', ')}.</p>}
+          {!!data.staffingGaps.length && (
+            <p className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/30 dark:text-sky-200">
+              All classes will be unlinked from their previous class teachers on promotion. The Deputy Head will be notified to assign class teachers for {data.toYear} with previous-year suggestions.
+            </p>
+          )}
           {!!data.futureAdmissions && <p>{data.futureAdmissions} learners admitted after the outgoing term keep their current placements.</p>}
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} disabled={saving || !!data.blockers.length} />

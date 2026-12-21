@@ -11,6 +11,16 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { ClassSubjectAllocationSlideOver } from './ClassSubjectAllocationSlideOver';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
+interface SuggestedClassTeacher {
+  teacherId: string;
+  teacherName: string;
+  previousClassId: string;
+  previousClassName: string;
+  previousLevelCategory: string;
+  fromYear: number;
+  crossesSectionBoundary: boolean;
+}
+
 export const AllocationView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{
@@ -20,6 +30,7 @@ export const AllocationView: React.FC = () => {
     subjects: any[];
     qualifications: any[];
     subjectAllocations: any[];
+    suggestedClassTeachers?: Record<string, SuggestedClassTeacher>;
   }>({
     academicYear: 2026,
     classes: [],
@@ -27,6 +38,7 @@ export const AllocationView: React.FC = () => {
     subjects: [],
     qualifications: [],
     subjectAllocations: [],
+    suggestedClassTeachers: {},
   });
 
   const [savingClassId, setSavingClassId] = useState<string | null>(null);
@@ -302,6 +314,23 @@ export const AllocationView: React.FC = () => {
           </span>
         </div>
 
+        {/* Suggested Class Teachers Banner (post-promotion) */}
+        {(() => {
+          const suggestions = Object.values(data.suggestedClassTeachers ?? {});
+          if (suggestions.length === 0) return null;
+          const fromYear = suggestions[0].fromYear;
+          return (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>
+                  <strong>{suggestions.length} unassigned {suggestions.length === 1 ? 'class has a' : 'classes have'} suggested class {suggestions.length === 1 ? 'teacher' : 'teachers'}</strong> carried forward from the {fromYear} promotion. Click <strong>Assign</strong> to confirm or choose another teacher below.
+                </span>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* 4. Section 1: Class Teacher Assignments (High-Density Table) */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] overflow-hidden shadow-xs">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60">
@@ -331,6 +360,28 @@ export const AllocationView: React.FC = () => {
                   const cls = cRow.class;
                   const currentTeacher = cRow.classTeacher;
                   const isLowerCbc = cls.levelCategory === 'PPE' || cls.levelCategory === 'LOWER_PRIMARY';
+                  const suggestion = !currentTeacher ? data.suggestedClassTeachers?.[cls.id] : undefined;
+                  const teacherOptions = [
+                    { value: '', label: '-- Unassign / None --' },
+                    ...[...data.teachers]
+                      .sort((a, b) => {
+                        if (suggestion) {
+                          if (a.id === suggestion.teacherId) return -1;
+                          if (b.id === suggestion.teacherId) return 1;
+                        }
+                        return 0;
+                      })
+                      .map((t) => ({
+                        value: t.id,
+                        label: `${t.firstName} ${t.lastName}`,
+                        sublabel:
+                          suggestion && suggestion.teacherId === t.id
+                            ? `Suggested (${suggestion.fromYear} ${suggestion.previousClassName} CT${suggestion.crossesSectionBoundary ? ' · crosses level' : ''})`
+                            : t.phoneNumber
+                              ? `Phone: ${t.phoneNumber}`
+                              : (t.email || undefined),
+                      })),
+                  ];
 
                   return (
                     <tr key={cls.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
@@ -346,7 +397,32 @@ export const AllocationView: React.FC = () => {
                         {currentTeacher ? (
                           `${currentTeacher.firstName} ${currentTeacher.lastName}`
                         ) : (
-                          <span className="text-slate-400 italic">Unassigned</span>
+                          <div className="space-y-1">
+                            <span className="text-slate-400 italic block">Unassigned</span>
+                            {suggestion && (
+                              <div
+                                className={`inline-flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium ${
+                                  suggestion.crossesSectionBoundary
+                                    ? 'border-amber-200 bg-amber-50/80 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
+                                    : 'border-sky-200 bg-sky-50/80 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200'
+                                }`}
+                              >
+                                <Sparkles className="w-3 h-3 shrink-0" />
+                                <span>
+                                  Suggested: <strong>{suggestion.teacherName}</strong> ({suggestion.fromYear} {suggestion.previousClassName}
+                                  {suggestion.crossesSectionBoundary ? ' · crosses level' : ''})
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={savingClassId === cls.id}
+                                  onClick={() => handleAssignClassTeacher(cls.id, suggestion.teacherId)}
+                                  className="ml-0.5 rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer"
+                                >
+                                  Assign
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </td>
                       <td className="py-2 px-3.5 text-left">
@@ -358,14 +434,7 @@ export const AllocationView: React.FC = () => {
                               onChange={(val) => handleAssignClassTeacher(cls.id, val)}
                               placeholder="-- Assign Class Teacher --"
                               searchPlaceholder="Search teacher..."
-                              options={[
-                                { value: '', label: '-- Unassign / None --' },
-                                ...data.teachers.map((t) => ({
-                                  value: t.id,
-                                  label: `${t.firstName} ${t.lastName}`,
-                                  sublabel: t.phoneNumber ? `Phone: ${t.phoneNumber}` : (t.email || undefined),
-                                })),
-                              ]}
+                              options={teacherOptions}
                             />
                           </div>
                           {savingClassId === cls.id && (
