@@ -11,8 +11,8 @@ import { EmailService } from '../../src/services/email.service.js';
 import { AllocationsService } from '../../src/modules/allocations/allocations.service.js';
 import { TeacherService } from '../../src/modules/teacher/teacher.service.js';
 
-export async function secretaryAccessChecks({ port, suffix, headId, classId, guardianId }: {
-  port: number; suffix: string; headId: string; classId: string; guardianId: string;
+export async function secretaryAccessChecks({ port, suffix, headId, classId, guardianId, academicYear = 2080 }: {
+  port: number; suffix: string; headId: string; classId: string; guardianId: string; academicYear?: number;
 }) {
   await initializeSecretarySchema();
   await initializeSecretarySchema();
@@ -59,7 +59,7 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.equal(admitted.createdBy, secretary.id);
   assert.equal(admitted.approvedById, null);
   assert.equal((await db.select().from(studentBills).where(eq(studentBills.studentId, admitted.id))).length, 0);
-  const statementPath = `/finance/students/${admitted.id}/statement?academicYear=2080&termNumber=1`;
+  const statementPath = `/finance/students/${admitted.id}/statement?academicYear=${academicYear}&termNumber=1`;
   assert.equal((await request(head, statementPath)).status, 404);
   for (const account of [staff, head]) {
     const roster = (await (await request(account, '/admissions/students')).json()).data;
@@ -123,8 +123,8 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   assert.ok(roster.data.some(({ student }: { student: { id: string } }) => student.id === admitted.id));
   assert.ok(roster.data.every(({ student, guardian }: { student: { status: string }; guardian: object }) =>
     student.status === 'ACTIVE' && !('idNumber' in guardian)));
-  assert.equal((await request(staff, '/admissions/template.csv')).status, 403);
-  assert.equal((await request(staff, '/admissions/bulk-import', 'POST', [])).status, 403);
+  assert.equal((await request(staff, '/admissions/template.xlsx')).status, 200);
+  assert.equal((await request(staff, '/admissions/bulk-import', 'POST', [])).status, 400);
   assert.equal((await request(staff, '/admissions/pending')).status, 403);
   assert.equal((await request(staff, '/dashboard/head-teacher')).status, 403);
   assert.equal((await request(staff, '/finance/parents?search=test')).status, 403);

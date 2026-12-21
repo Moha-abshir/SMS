@@ -21,6 +21,7 @@ import { MarkSubmissionsService } from '../src/modules/mark-submissions/markSubm
 
 // Schema must be installed in a disposable database. Never use application credentials here.
 test('CAT object scopes, learner membership, marks locks and concurrent transitions', { skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 30_000 }, async () => {
+  const lockClient = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 1 });
   const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4, connection: { statement_timeout: 10_000, lock_timeout: 10_000 } });
   let queries = 0;
   const local = schema.drizzle(client, { logger: { logQuery() { queries++; } } });
@@ -29,6 +30,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
   for (const key of methods) (db as any)[key] = (local[key] as Function).bind(local);
   const suffix = randomUUID().slice(0, 8);
   try {
+    await lockClient`SELECT pg_advisory_lock(982341)`;
     const [role] = await db.insert(schema.roles).values({ name: `TEST_${suffix}` }).returning();
     const makeUser = async (label: string) => (await db.insert(schema.users).values({ email: `${label}${suffix}@example.test`, passwordHash: 'test-only', firstName: label, lastName: 'Test', nationalId: label+suffix, phoneNumber: label+suffix, roleId: role.id }).returning())[0];
     const teacher = await makeUser('teacher'), outsider = await makeUser('outsider');
@@ -39,6 +41,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     const [subject] = await db.insert(schema.subjects).values({ name: 'Math', code: suffix, levelCategory: 'JUNIOR' }).returning();
     await db.insert(schema.teacherSubjectAllocations).values({ academicYear: 2080, classId: cls.id, subjectId: subject.id, teacherId: teacher.id });
     const [{ nextYear }] = await db.select({ nextYear: schema.sql<number>`coalesce(max(${schema.academicTerms.year}), 2079)::int + 1` }).from(schema.academicTerms);
+    await db.update(schema.academicTerms).set({ isCurrent: false }).where(schema.eq(schema.academicTerms.isCurrent, true));
     const [term] = await db.insert(schema.academicTerms).values({ year: nextYear, termNumber: 1, isCurrent:true, startDate: '2080-01-01', endDate: '2080-04-01' }).returning();
     const [guardian] = await db.insert(schema.guardians).values({ fullName: 'Test', phoneNumber: suffix, idNumber: suffix }).returning();
     const [learner] = await db.insert(schema.students).values({ assessmentNumber: suffix, firstName: 'Learner', lastName: 'Test', gender: 'MALE', classId: cls.id, primaryGuardianId: guardian.id, admissionDate: '2080-01-01', status: 'ACTIVE' }).returning();
@@ -195,7 +198,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       });
       assert.equal(privilegedInvitation.status, 403);
       await secretaryAccessChecks({
-        port, suffix, headId: outsider.id, classId: cls.id, guardianId: guardian.id,
+        port, suffix, headId: outsider.id, classId: cls.id, guardianId: guardian.id, academicYear: term.year,
       });
       const invalidLogin = await fetch(`http://127.0.0.1:${port}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'invalid', password: '' }) });
       assert.equal(invalidLogin.status, 400);
@@ -234,6 +237,6 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     console.log(`Academic integration fixture: ${queries} SQL statements across all checks`);
   } finally {
     for (const [key,value] of saved) (db as any)[key] = value;
-    await client.end();
+    await Promise.allSettled([client.end(), lockClient.end({ timeout: 1 })]);
   }
 });

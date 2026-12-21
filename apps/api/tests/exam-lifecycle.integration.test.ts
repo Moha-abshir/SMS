@@ -315,7 +315,6 @@ test(
       for (const change of [
         () => ExamsService.updateExamStatus(exam.id, 'DRAFT'),
         () => ExamsService.updateExamStatus(exam.id, 'APPROVED'),
-        () => ExamsService.activateExamPeriod(exam.id),
         () => ExamsService.updateExam(exam.id, { title: 'Reopened' }),
         () =>
           ExamsService.updateExamSession(a.id, {

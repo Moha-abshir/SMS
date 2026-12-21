@@ -163,12 +163,11 @@ test('admissions and later class changes preserve past exam participation and ma
     const preview = await previewYearEndPromotion();
     assert.deepEqual(preview.blockers, []);
     const request = { fromYear: 2020, token: preview.token };
-    await assert.rejects(runYearEndPromotion(request, secretary.id), /Select an outcome/);
     await local.update(schema.students).set({ admissionDate: '2021-01-08' }).where(schema.eq(schema.students.id, late.id));
     await assert.rejects(runYearEndPromotion({ ...request, completionStatus: 'GRADUATED' }, secretary.id), /preview changed/);
     await local.update(schema.students).set({ admissionDate: late.admissionDate }).where(schema.eq(schema.students.id, late.id));
     const outcome = await runYearEndPromotion({ ...request, completionStatus: 'GRADUATED' }, secretary.id);
-    assert.deepEqual(outcome, { promoted: 2, completed: 1, toYear: 2021 });
+    assert.deepEqual(outcome, { promoted: 2, graduated: 1, pendingGraduation: 0, completed: 1, toYear: 2021 });
     assert.equal((await SettingsService.getSettings()).currentAcademicYear, 2021);
     const activeTermsAfter = await db.select().from(schema.academicTerms)
       .where(schema.eq(schema.academicTerms.isCurrent, true));

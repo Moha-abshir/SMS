@@ -398,21 +398,42 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
     assert.equal(stale.status, 503);
     assert.equal((await stale.json()).backlog.deadlines, true);
     await db.delete(s.staffNotificationDeadlines).where(s.eq(s.staffNotificationDeadlines.key, key));
-    const prior = initialized;
-    await client`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE application_name = 'school-notification-listener' AND datname = current_database()`;
-    await new Promise<void>((resolve, reject) => {
-      const deadline = Date.now() + 6000;
-      const wait = () => {
-        if (initialized > prior) resolve();
-        else if (Date.now() > deadline) reject(new Error('Listener did not reconnect'));
-        else setTimeout(wait, 25);
-      };
-      wait();
+    // Keep an active SSE subscriber connected so the demand-driven listener reconnects on disconnect.
+    const reconnectStream = await fetch(endpoint + '/stream', {
+      headers: { authorization: `Bearer ${sign(teacher)}` }, signal: streams.signal,
     });
-    const current = await readiness();
-    assert.equal(current.status, 200);
-    assert.equal((await current.json()).listener, 'connected');
+    assert.equal(reconnectStream.status, 200);
+    const reconnectReader = reconnectStream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      assert.match((await reconnectReader.read()).value!, /event: ready/);
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + 6000;
+        const wait = async () => {
+          const rows = await client`SELECT 1 FROM pg_stat_activity WHERE application_name = 'school-notification-listener' AND datname = current_database()`;
+          if (rows.length > 0) resolve();
+          else if (Date.now() > deadline) reject(new Error('Listener did not connect for active stream'));
+          else setTimeout(() => void wait(), 25);
+        };
+        void wait();
+      });
+      const prior = initialized;
+      await client`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+        WHERE application_name = 'school-notification-listener' AND datname = current_database()`;
+      await new Promise<void>((resolve, reject) => {
+        const deadline = Date.now() + 6000;
+        const wait = () => {
+          if (initialized > prior) resolve();
+          else if (Date.now() > deadline) reject(new Error('Listener did not reconnect'));
+          else setTimeout(wait, 25);
+        };
+        wait();
+      });
+      const current = await readiness();
+      assert.equal(current.status, 200);
+      assert.equal((await current.json()).listener, 'connected');
+    } finally {
+      await reconnectReader.cancel();
+    }
   });
 
 });

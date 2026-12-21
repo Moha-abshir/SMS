@@ -515,9 +515,10 @@ test(
             learner.id,
             f,
           );
-          assert.equal(corrected.ledger.length, 3);
+          assert.equal(corrected.ledger.length, 1);
           assert.equal(corrected.ledger.at(-1)?.balance, 100);
           assert.equal(corrected.summary.totalBalance, 100);
+          assert.equal(corrected.summary.ledgerReconciles, true);
         },
       );
       await t.test(
@@ -956,9 +957,10 @@ test(
           });
           assert.equal(res.status, 403);
           res = await fetch(`${incomeUrl}/${attachedReceipt.id}/attachment`, { headers: headTeacherHeaders });
-          assert.equal(res.status, 403);
+          assert.equal(res.status, 200);
 
-          await client`UPDATE academic_terms SET is_current=(term_number=2) WHERE year=${year}`;
+          await client`UPDATE academic_terms SET is_current=false WHERE year=${year} AND term_number<>2`;
+          await client`UPDATE academic_terms SET is_current=true WHERE year=${year} AND term_number=2`;
           res = await postIncome({ ...income, requestKey: randomUUID() });
           assert.equal(res.status, 400);
           res = await postIncome(income);

@@ -12,6 +12,7 @@ test(
   'exit balance enforcement, exact Cash/M-Pesa settlement, and archived learners listing',
   { skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 60000 },
   async () => {
+    const lockClient = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 1 });
     const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4 });
     const local = s.drizzle(client);
     const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
@@ -19,6 +20,7 @@ test(
     for (const key of methods) (db as any)[key] = (local[key] as Function).bind(local);
 
     try {
+      await lockClient`SELECT pg_advisory_lock(982341)`;
       const suffix = randomUUID().slice(0, 8);
       const [role] = await db.insert(s.roles).values({ name: `HT_EXIT_${suffix}` }).returning();
       const [actor] = await db.insert(s.users).values({
@@ -30,10 +32,29 @@ test(
         phoneNumber: `0700${suffix.slice(0, 6)}`,
         roleId: role.id,
       }).returning();
-      const [settings] = await db.select().from(s.systemSettings).limit(1);
-      const year = settings?.currentAcademicYear ?? 2026;
-      const [term] = await db.select().from(s.academicTerms)
-        .where(s.and(s.eq(s.academicTerms.year, year), s.eq(s.academicTerms.isCurrent, true)));
+      let [term] = await db.select().from(s.academicTerms)
+        .where(s.eq(s.academicTerms.isCurrent, true))
+        .limit(1);
+      let [settings] = await db.select().from(s.systemSettings).limit(1);
+      if (!term) {
+        const year = settings?.currentAcademicYear ?? 2026;
+        [term] = await db.insert(s.academicTerms).values({
+          year,
+          termNumber: 1,
+          startDate: `${year}-01-05`,
+          endDate: `${year}-04-10`,
+          isCurrent: true,
+        }).returning();
+      }
+      if (!settings) {
+        [settings] = await db.insert(s.systemSettings).values({
+          currentAcademicYear: term.year,
+        }).returning();
+      } else if (settings.currentAcademicYear !== term.year) {
+        await db.update(s.systemSettings)
+          .set({ currentAcademicYear: term.year })
+          .where(s.eq(s.systemSettings.id, settings.id));
+      }
       assert.ok(term, 'Current active term required for exit finance integration test');
 
       const [cls] = await db.insert(s.classes).values({
@@ -41,6 +62,14 @@ test(
         levelCategory: 'LOWER_PRIMARY',
         numericOrder: 90,
       }).returning();
+      await db.insert(s.feeStructures).values({
+        termId: term.id,
+        classId: cls.id,
+        levelCategory: 'LOWER_PRIMARY',
+        totalAmount: '5000.00',
+        approvedById: actor.id,
+        approvedAt: new Date(),
+      });
       const [guardian] = await db.insert(s.guardians).values({
         fullName: `Parent ${suffix}`,
         phoneNumber: '0712000111',
@@ -115,7 +144,7 @@ test(
       assert.ok(archived.some((r) => r.id === studentB.id && r.status === 'EXPELLED'));
     } finally {
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await Promise.allSettled([client.end({ timeout: 1 }), lockClient.end({ timeout: 1 })]);
     }
   },
 );
