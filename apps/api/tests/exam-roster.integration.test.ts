@@ -14,6 +14,7 @@ import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import type { AuthenticatedUser } from '../src/middleware/auth.js';
 import { AcademicTermsService } from '../src/modules/academic-terms/academicTerms.service.js';
 import { previewYearEndPromotion, runYearEndPromotion } from '../src/modules/academic-terms/yearEndPromotion.js';
+import { AllocationsService } from '../src/modules/allocations/allocations.service.js';
 import { SettingsService } from '../src/modules/settings/settings.service.js';
 
 test('admissions and later class changes preserve past exam participation and marksheets', {
@@ -159,6 +160,7 @@ test('admissions and later class changes preserve past exam participation and ma
     // Warm the settings cache before promotion to verify promotion invalidates it.
     assert.equal((await SettingsService.getSettings()).currentAcademicYear, 2020);
     await local.update(schema.examinations).set({ status: 'LOCKED' }).where(schema.eq(schema.examinations.id, past.id));
+    await local.insert(schema.userSubjects).values({ userId: secretary.id, subjectId: subject.id });
     await local.update(schema.classes).set({ classTeacherId: secretary.id }).where(schema.eq(schema.classes.id, grade.id));
     const preview = await previewYearEndPromotion();
     assert.deepEqual(preview.blockers, []);
@@ -183,8 +185,22 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.equal(promoted.assessmentNumber, late.assessmentNumber);
     const [graduate] = await db.select().from(schema.students).where(schema.eq(schema.students.id, leaving.id));
     assert.equal(graduate.status, 'GRADUATED');
+    const [originAfterPromo] = await db.select().from(schema.classes).where(schema.eq(schema.classes.id, grade.id));
     const [destination] = await db.select().from(schema.classes).where(schema.eq(schema.classes.id, nextGrade.id));
-    assert.equal(destination.classTeacherId, secretary.id);
+    assert.equal(originAfterPromo.classTeacherId, null);
+    assert.equal(destination.classTeacherId, null);
+    const allocationsBefore = await AllocationsService.getAllocations(2021);
+    const suggested = allocationsBefore.suggestedClassTeachers[nextGrade.id];
+    assert.ok(suggested, 'Expected previous-year class teacher suggestion for promoted class');
+    assert.equal(suggested.teacherId, secretary.id);
+    assert.equal(suggested.previousClassId, grade.id);
+    assert.equal(suggested.previousClassName, grade.name);
+    assert.equal(suggested.fromYear, 2020);
+    await AllocationsService.assignClassTeacher(nextGrade.id, secretary.id, 2021);
+    const allocationsAfter = await AllocationsService.getAllocations(2021);
+    assert.equal(allocationsAfter.suggestedClassTeachers[nextGrade.id], undefined);
+    const [reassigned] = await db.select().from(schema.classes).where(schema.eq(schema.classes.id, nextGrade.id));
+    assert.equal(reassigned.classTeacherId, secretary.id);
     const teacher = { ...head, roleName: 'TEACHER' } as AuthenticatedUser;
     const archived = await ClassWorkspaceService.getClassWorkspace(nextGrade.id, past.id, 'none', teacher);
     assert.equal(archived.classInfo.id, grade.id);
