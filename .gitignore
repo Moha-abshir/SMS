@@ -6,3 +6,6 @@ dev-dist
 
 # Local Seed Script
 apps/api/src/scripts/seed.ts
+
+# Local database backups & exports (contain PII — never commit)
+backups/

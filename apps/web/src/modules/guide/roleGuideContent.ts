@@ -106,7 +106,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
         ? [
             'Open Admissions from the sidebar and choose the learner roster, My Submissions, or Transferred/Expelled tab.',
             'To admit one learner, click Admit Learner, fill in the learner and guardian details, and submit for Head Teacher approval.',
-            'To bulk import many learners, download the Excel (.xlsx) template, fill the Learners sheet, upload it, and wait for the progress bar to finish before closing or navigating away.',
+            'To bulk import many learners, download the Excel (.xlsx) template, fill at least 20 valid learner rows in the Learners sheet (use Admit Learner for fewer than 20), upload it, and wait for the progress bar to finish before closing or navigating away.',
             'To request a learner transfer, open the active learner’s actions, submit a transfer request with reason and optional destination school, and track its status under My Submissions.',
             'Use the Transferred / Expelled tab to inspect archived learner details (exam results are omitted there).',
           ]

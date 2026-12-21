@@ -35,7 +35,21 @@ interface ImportSummary {
   errors: string[];
 }
 
+const MIN_BULK_IMPORT_STUDENTS = 20;
 const BATCH_SIZE = 20;
+
+function partitionImportBatches<T>(items: T[], batchSize = BATCH_SIZE): T[][] {
+  if (items.length === 0) return [];
+  if (items.length < batchSize * 2) return [items];
+  const batches: T[][] = [];
+  let offset = 0;
+  while (items.length - offset >= batchSize * 2) {
+    batches.push(items.slice(offset, offset + batchSize));
+    offset += batchSize;
+  }
+  batches.push(items.slice(offset));
+  return batches;
+}
 
 export async function downloadExcelAdmissionTemplate() {
   const res = await apiClient.get('/api/admissions/template.xlsx', {
@@ -64,9 +78,11 @@ export const BulkExcelImportModal: React.FC<{
   const [parsing, setParsing] = useState(false);
   const [importing, setImporting] = useState(false);
   const [fileName, setFileName] = useState('');
-  const [parsedRows, setParsedRows] = useState<ImportRow[]>([]);
+  const [totalFileRows, setTotalFileRows] = useState(0);
+  const [validRows, setValidRows] = useState<ImportRow[]>([]);
   const [previewRows, setPreviewRows] = useState<ImportRow[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [parseError, setParseError] = useState<string | null>(null);
   const [processedCount, setProcessedCount] = useState(0);
   const [insertedCount, setInsertedCount] = useState(0);
   const [skippedCount, setSkippedCount] = useState(0);
@@ -84,9 +100,11 @@ export const BulkExcelImportModal: React.FC<{
 
   const resetState = () => {
     setFileName('');
-    setParsedRows([]);
+    setTotalFileRows(0);
+    setValidRows([]);
     setPreviewRows([]);
     setWarnings([]);
+    setParseError(null);
     setProcessedCount(0);
     setInsertedCount(0);
     setSkippedCount(0);
@@ -131,13 +149,18 @@ export const BulkExcelImportModal: React.FC<{
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       const data = res.data?.data;
-      setParsedRows(Array.isArray(data?.rows) ? data.rows : []);
+      const loadedRows: ImportRow[] = Array.isArray(data?.rows) ? data.rows : [];
+      const loadedValidRows: ImportRow[] = Array.isArray(data?.validRows) ? data.validRows : loadedRows;
+      setTotalFileRows(Number(data?.totalRows ?? loadedRows.length));
+      setValidRows(loadedValidRows);
       setPreviewRows(Array.isArray(data?.previewRows) ? data.previewRows : []);
       setWarnings(Array.isArray(data?.warnings) ? data.warnings : []);
-      toast.success(`Loaded ${data?.totalRows ?? 0} learner row(s) from ${file.name}`);
+      toast.success(`Loaded ${loadedValidRows.length} valid learner row(s) from ${file.name}`);
     } catch (error: any) {
+      const message = error.response?.data?.message || 'Could not read the Excel workbook.';
       setFileName('');
-      toast.error(error.response?.data?.message || 'Could not read the Excel workbook.');
+      setParseError(message);
+      toast.error(message);
     } finally {
       setParsing(false);
       event.target.value = '';
@@ -145,22 +168,23 @@ export const BulkExcelImportModal: React.FC<{
   };
 
   const handleStartImport = async () => {
-    if (importing || parsedRows.length === 0) return;
+    if (importing || validRows.length < MIN_BULK_IMPORT_STUDENTS) return;
 
     setImporting(true);
     setProcessedCount(0);
     setInsertedCount(0);
-    setSkippedCount(0);
+    setSkippedCount(warnings.length);
     setSummary(null);
 
     let totalInserted = 0;
-    let totalSkipped = 0;
+    let totalSkipped = warnings.length;
     let processed = 0;
-    const allErrors: string[] = [];
+    const allErrors: string[] = [...warnings];
+    const batches = partitionImportBatches(validRows, BATCH_SIZE);
 
     try {
-      for (let offset = 0; offset < parsedRows.length; offset += BATCH_SIZE) {
-        const batch = parsedRows.slice(offset, offset + BATCH_SIZE);
+      let offset = 0;
+      for (const batch of batches) {
         try {
           const res = await apiClient.post('/api/admissions/bulk-import', {
             rows: batch,
@@ -172,7 +196,7 @@ export const BulkExcelImportModal: React.FC<{
 
           totalInserted += batchInserted;
           totalSkipped += batchSkipped;
-          // Offset row numbers in error messages so they reflect Excel row positions
+          // Offset row numbers in error messages so they reflect batch positions
           batchErrors.forEach((err) => {
             allErrors.push(
               err.replace(/^Row\s+(\d+):/i, (_, n) => `Row ${offset + Number(n) + 1}:`),
@@ -187,6 +211,7 @@ export const BulkExcelImportModal: React.FC<{
           );
         }
 
+        offset += batch.length;
         processed += batch.length;
         setProcessedCount(processed);
         setInsertedCount(totalInserted);
@@ -194,7 +219,7 @@ export const BulkExcelImportModal: React.FC<{
       }
 
       setSummary({
-        totalRows: parsedRows.length,
+        totalRows: totalFileRows || validRows.length,
         insertedCount: totalInserted,
         skippedCount: totalSkipped,
         errors: allErrors,
@@ -219,7 +244,7 @@ export const BulkExcelImportModal: React.FC<{
   };
 
   const progressPct =
-    parsedRows.length > 0 ? Math.min(100, Math.round((processedCount / parsedRows.length) * 100)) : 0;
+    validRows.length > 0 ? Math.min(100, Math.round((processedCount / validRows.length) * 100)) : 0;
 
   return (
     <>
@@ -247,8 +272,8 @@ export const BulkExcelImportModal: React.FC<{
               },
               {
                 step: 2,
-                title: 'Fill in learner & parent details',
-                body: 'Open in Excel, delete the blue sample rows, and repeat the same Guardian ID for siblings.',
+                title: 'Fill in at least 20 valid learners',
+                body: 'Delete the blue sample rows, repeat the same Guardian ID for siblings, and use single Admit Learner for fewer than 20.',
               },
               {
                 step: 3,
@@ -299,7 +324,7 @@ export const BulkExcelImportModal: React.FC<{
           {!summary && (
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Choose Excel File (.xlsx)
+                Choose Excel File (.xlsx) — minimum {MIN_BULK_IMPORT_STUDENTS} valid learners
               </label>
               <input
                 type="file"
@@ -313,9 +338,19 @@ export const BulkExcelImportModal: React.FC<{
                   Reading Excel workbook…
                 </p>
               )}
+              {!parsing && parseError && (
+                <div
+                  role="alert"
+                  className="mt-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/90 p-3 text-xs text-rose-800 dark:border-rose-800/70 dark:bg-rose-950/30 dark:text-rose-200"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <span>{parseError}</span>
+                </div>
+              )}
               {!parsing && fileName && (
                 <p className="mt-1.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                  Loaded: {fileName} ({parsedRows.length} learner row{parsedRows.length === 1 ? '' : 's'})
+                  Loaded: {fileName} ({validRows.length} valid learner row{validRows.length === 1 ? '' : 's'}
+                  {totalFileRows > validRows.length ? ` of ${totalFileRows}` : ''})
                 </p>
               )}
             </div>
@@ -341,7 +376,7 @@ export const BulkExcelImportModal: React.FC<{
           {!summary && !importing && previewRows.length > 0 && (
             <div className="space-y-2">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Data Preview (First {previewRows.length} of {parsedRows.length} Rows)
+                Data Preview (First {previewRows.length} of {totalFileRows} Rows)
               </h4>
               <div
                 className="workspace-table-scroll max-h-48 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#091326]"
@@ -402,7 +437,7 @@ export const BulkExcelImportModal: React.FC<{
                 />
               </div>
               <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                Processed <strong>{processedCount}</strong> of <strong>{parsedRows.length}</strong> rows ·{' '}
+                Processed <strong>{processedCount}</strong> of <strong>{validRows.length}</strong> valid rows ·{' '}
                 <span className="text-emerald-700 dark:text-emerald-400">{insertedCount} imported</span> ·{' '}
                 <span className="text-amber-700 dark:text-amber-400">{skippedCount} skipped</span>
               </p>
@@ -459,7 +494,7 @@ export const BulkExcelImportModal: React.FC<{
                 <button
                   type="button"
                   onClick={handleStartImport}
-                  disabled={importing || parsing || parsedRows.length === 0}
+                  disabled={importing || parsing || validRows.length < MIN_BULK_IMPORT_STUDENTS}
                   className="workspace-button-primary disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {importing ? (
@@ -467,7 +502,7 @@ export const BulkExcelImportModal: React.FC<{
                   ) : (
                     <Upload className="h-3.5 w-3.5" />
                   )}
-                  {importing ? 'Importing…' : `Start Import (${parsedRows.length})`}
+                  {importing ? 'Importing…' : `Start Import (${validRows.length})`}
                 </button>
               </>
             )}

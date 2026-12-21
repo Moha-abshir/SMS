@@ -1,5 +1,7 @@
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
+export const MIN_BULK_IMPORT_STUDENTS = 20;
+
 export interface ParsedImportRow {
   assessmentNumber: string;
   firstName: string;
@@ -534,48 +536,14 @@ function buildStylesXml(): string {
 </styleSheet>`;
 }
 
-export async function buildImportTemplateWorkbook(classNames: string[]): Promise<Buffer> {
-  const sampleDate = new Date().toISOString().slice(0, 10);
-  const firstUpper = classNames.find((name) => /grade\s*6/i.test(name)) || classNames[0] || 'Grade 6';
-  const firstEarly = classNames.find((name) => /^pp2$/i.test(name)) || classNames[0] || 'PP2';
+async function buildWorkbook(
+  rows: ParsedImportRow[],
+  classNames: string[],
+  rowStyle: number,
+): Promise<Buffer> {
   const validClasses = classNames.length
     ? classNames
     : ['Playgroup', 'PP1', 'PP2', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9'];
-
-  const sampleRows: ParsedImportRow[] = [
-    {
-      assessmentNumber: 'A001234567',
-      firstName: 'Amina',
-      middleName: 'Hassan',
-      lastName: 'Ali',
-      gender: 'FEMALE',
-      className: firstUpper,
-      admissionDate: sampleDate,
-      previousGrade: 'Grade 5',
-      guardianFullName: 'Hassan Ali Mohamed',
-      guardianPhoneNumber: '0712345678',
-      guardianIdNumber: '12345678',
-      guardianRelationship: 'Father',
-      guardianAddress: 'Eldoret',
-      emergencyContact: '0722334455',
-    },
-    {
-      assessmentNumber: '',
-      firstName: 'Brian',
-      middleName: '',
-      lastName: 'Ochieng',
-      gender: 'MALE',
-      className: firstEarly,
-      admissionDate: sampleDate,
-      previousGrade: 'PP1',
-      guardianFullName: 'Grace Ochieng',
-      guardianPhoneNumber: '0733445566',
-      guardianIdNumber: '23456789',
-      guardianRelationship: 'Mother',
-      guardianAddress: 'Eldoret',
-      emergencyContact: '',
-    },
-  ];
 
   const colsXml = COLUMNS.map(
     (col, i) => `<col min="${i + 1}" max="${i + 1}" width="${col.width}" style="0" customWidth="1"/>`,
@@ -585,16 +553,17 @@ export async function buildImportTemplateWorkbook(classNames: string[]): Promise
     inlineCell(`${columnNumberToLetter(i + 1)}1`, col.header, 1),
   ).join('');
 
-  const sampleRowsXml = sampleRows
-    .map((sample, rowIdx) => {
+  const dataRowsXml = rows
+    .map((record, rowIdx) => {
       const excelRow = rowIdx + 2;
       const cells = COLUMNS.map((col, colIdx) =>
-        inlineCell(`${columnNumberToLetter(colIdx + 1)}${excelRow}`, sample[col.key], 2),
+        inlineCell(`${columnNumberToLetter(colIdx + 1)}${excelRow}`, record[col.key] ?? '', rowStyle),
       ).join('');
       return `<row r="${excelRow}">${cells}</row>`;
     })
     .join('');
 
+  const validationEndRow = Math.max(500, rows.length + 50);
   const genderColLetter = columnNumberToLetter(COLUMNS.findIndex((c) => c.key === 'gender') + 1);
   const classColLetter = columnNumberToLetter(COLUMNS.findIndex((c) => c.key === 'className') + 1);
 
@@ -604,11 +573,11 @@ export async function buildImportTemplateWorkbook(classNames: string[]): Promise
   <cols>${colsXml}</cols>
   <sheetData>
     <row r="1" ht="24" customHeight="1">${headerCells}</row>
-    ${sampleRowsXml}
+    ${dataRowsXml}
   </sheetData>
   <dataValidations count="2">
-    <dataValidation type="list" allowBlank="0" showErrorMessage="1" errorTitle="Invalid gender" error="Choose MALE or FEMALE from the dropdown." sqref="${genderColLetter}2:${genderColLetter}500"><formula1>"MALE,FEMALE"</formula1></dataValidation>
-    <dataValidation type="list" allowBlank="0" showErrorMessage="1" errorTitle="Invalid class" error="Choose a valid class from the school list." sqref="${classColLetter}2:${classColLetter}500"><formula1>ClassList!$A$1:$A$${validClasses.length}</formula1></dataValidation>
+    <dataValidation type="list" allowBlank="0" showErrorMessage="1" errorTitle="Invalid gender" error="Choose MALE or FEMALE from the dropdown." sqref="${genderColLetter}2:${genderColLetter}${validationEndRow}"><formula1>"MALE,FEMALE"</formula1></dataValidation>
+    <dataValidation type="list" allowBlank="0" showErrorMessage="1" errorTitle="Invalid class" error="Choose a valid class from the school list." sqref="${classColLetter}2:${classColLetter}${validationEndRow}"><formula1>ClassList!$A$1:$A$${validClasses.length}</formula1></dataValidation>
   </dataValidations>
 </worksheet>`;
 
@@ -622,10 +591,11 @@ export async function buildImportTemplateWorkbook(classNames: string[]): Promise
 </worksheet>`;
 
   const instructionRows: Array<[string, string, string]> = [
-    ['Step 1', '', 'Open the "Learners" sheet and DELETE the two blue sample rows (rows 2 and 3) before entering your real learners.'],
+    ['Step 1', '', 'Open the "Learners" sheet and DELETE the two blue sample rows (rows 2 and 3) before entering your real learners (when starting from the blank template).'],
     ['Step 2', '', 'Enter one learner per row. Phone numbers and ID numbers are formatted as text so leading zeros are preserved.'],
     ['Step 3', '', 'To link siblings under the same parent/guardian, repeat the exact same guardianIdNumber on each sibling row.'],
     ['Step 4', '', 'Save the workbook as .xlsx (do not rename columns in row 1) and upload it in Admissions > Bulk Excel Import.'],
+    ['Minimum rule', 'Required', `Bulk import requires at least ${MIN_BULK_IMPORT_STUDENTS} valid learner rows. For fewer than ${MIN_BULK_IMPORT_STUDENTS} learners, use single Student Admission.`],
     ['', '', ''],
     ...COLUMNS.map((col): [string, string, string] => [
       col.header,
@@ -697,6 +667,56 @@ export async function buildImportTemplateWorkbook(classNames: string[]): Promise
     { name: 'xl/worksheets/sheet2.xml', content: classListSheetXml },
     { name: 'xl/worksheets/sheet3.xml', content: instructionsSheetXml },
   ]);
+}
+
+export async function buildStudentExportWorkbook(
+  rows: ParsedImportRow[],
+  classNames: string[],
+): Promise<Buffer> {
+  return buildWorkbook(rows, classNames, 0);
+}
+
+export async function buildImportTemplateWorkbook(classNames: string[]): Promise<Buffer> {
+  const sampleDate = new Date().toISOString().slice(0, 10);
+  const firstUpper = classNames.find((name) => /grade\s*6/i.test(name)) || classNames[0] || 'Grade 6';
+  const firstEarly = classNames.find((name) => /^pp2$/i.test(name)) || classNames[0] || 'PP2';
+
+  const sampleRows: ParsedImportRow[] = [
+    {
+      assessmentNumber: 'A001234567',
+      firstName: 'Amina',
+      middleName: 'Hassan',
+      lastName: 'Ali',
+      gender: 'FEMALE',
+      className: firstUpper,
+      admissionDate: sampleDate,
+      previousGrade: 'Grade 5',
+      guardianFullName: 'Hassan Ali Mohamed',
+      guardianPhoneNumber: '0712345678',
+      guardianIdNumber: '12345678',
+      guardianRelationship: 'Father',
+      guardianAddress: 'Eldoret',
+      emergencyContact: '0722334455',
+    },
+    {
+      assessmentNumber: '',
+      firstName: 'Brian',
+      middleName: '',
+      lastName: 'Ochieng',
+      gender: 'MALE',
+      className: firstEarly,
+      admissionDate: sampleDate,
+      previousGrade: 'PP1',
+      guardianFullName: 'Grace Ochieng',
+      guardianPhoneNumber: '0733445566',
+      guardianIdNumber: '23456789',
+      guardianRelationship: 'Mother',
+      guardianAddress: 'Eldoret',
+      emergencyContact: '',
+    },
+  ];
+
+  return buildWorkbook(sampleRows, classNames, 2);
 }
 
 export function listWorkbookSheets(buffer: Buffer): string[] {

@@ -4,7 +4,7 @@ import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { feeAccountProjection } from '../finance/feeAccounts.js';
 import { cents, currentFinanceTerm, FinanceValidationError, money, outstandingCents, type FinanceTransaction } from '../finance/financeRules.js';
 import { recordSingleLearnerSettlementInTx } from '../finance/parentPayments.service.js';
-import { buildImportTemplateWorkbook, parseExcelWorkbook } from './admissionsExcel.js';
+import { buildImportTemplateWorkbook, MIN_BULK_IMPORT_STUDENTS, parseExcelWorkbook } from './admissionsExcel.js';
 import { db } from '../../config/db.js';
 import { students, studentTransferRequests, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
 
@@ -259,30 +259,75 @@ export class AdmissionsService {
     if (totalRows === 0) {
       throw new Error('No learner rows were found in the Excel file. Remove empty rows or check the Learners worksheet.');
     }
+    if (totalRows < MIN_BULK_IMPORT_STUDENTS) {
+      throw new Error(
+        `Bulk import requires at least ${MIN_BULK_IMPORT_STUDENTS} learners (this file has ${totalRows}). Use individual Student Admission for fewer than ${MIN_BULK_IMPORT_STUDENTS} learners.`,
+      );
+    }
 
     const existingClasses = await this.getClasses();
     const classByName = new Map(existingClasses.map((cls) => [cls.name.trim().toLowerCase(), cls]));
+    const classById = new Map(existingClasses.map((cls) => [cls.id, cls]));
+    const existingStudents = await db.select({ assessmentNumber: students.assessmentNumber }).from(students);
+    const existingAssessments = new Set(existingStudents.map((s) => s.assessmentNumber?.trim().toLowerCase()));
+    const seenInFile = new Set<string>();
     const warnings: string[] = [];
+    const validRows: typeof rows = [];
 
     rows.forEach((row, index) => {
       const rowNum = index + 2;
-      const cls = classByName.get(row.className.trim().toLowerCase());
-      if (!row.firstName || !row.lastName) {
-        warnings.push(`Row ${rowNum}: Missing learner first or last name.`);
+      const assessmentNo = row.assessmentNumber.trim();
+      const firstName = row.firstName.trim();
+      const lastName = row.lastName.trim();
+      const classKey = row.className.trim().toLowerCase();
+      const cls = classByName.get(classKey) ?? classById.get(row.className.trim());
+      const guardianFullName = row.guardianFullName.trim();
+      const guardianPhoneNumber = row.guardianPhoneNumber.trim();
+      const guardianIdNumber = row.guardianIdNumber.trim();
+
+      const rowErrors: string[] = [];
+      if (!assessmentNo && cls && cls.numericOrder > 6) {
+        rowErrors.push(`Row ${rowNum}: Assessment number is required for ${cls.name}.`);
+      }
+      if (assessmentNo.length > 50) {
+        rowErrors.push(`Row ${rowNum}: Assessment number must be at most 50 characters.`);
+      }
+      if (assessmentNo && existingAssessments.has(assessmentNo.toLowerCase())) {
+        rowErrors.push(`Row ${rowNum}: Assessment number '${assessmentNo}' already exists in the database.`);
+      }
+      if (assessmentNo && seenInFile.has(assessmentNo.toLowerCase())) {
+        rowErrors.push(`Row ${rowNum}: Duplicate assessment number '${assessmentNo}' within import file.`);
+      }
+      if (!firstName || !lastName) {
+        rowErrors.push(`Row ${rowNum}: Missing learner first or last name.`);
       }
       if (!cls) {
-        warnings.push(`Row ${rowNum}: Unrecognized class '${row.className}'.`);
-      } else if (cls.numericOrder > 6 && !row.assessmentNumber) {
-        warnings.push(`Row ${rowNum}: Assessment number is required for ${cls.name}.`);
+        rowErrors.push(`Row ${rowNum}: Unrecognized class '${row.className}'.`);
       }
-      if (!row.guardianFullName || !row.guardianPhoneNumber || !row.guardianIdNumber) {
-        warnings.push(`Row ${rowNum}: Missing guardian name, phone number, or ID number.`);
+      if (!guardianFullName || !guardianPhoneNumber || !guardianIdNumber) {
+        rowErrors.push(`Row ${rowNum}: Missing guardian name, phone number, or ID number.`);
       }
+
+      if (rowErrors.length > 0) {
+        warnings.push(...rowErrors);
+        return;
+      }
+      if (assessmentNo) seenInFile.add(assessmentNo.toLowerCase());
+      validRows.push(row);
     });
+
+    if (validRows.length < MIN_BULK_IMPORT_STUDENTS) {
+      throw new Error(
+        `Bulk import requires at least ${MIN_BULK_IMPORT_STUDENTS} valid learner rows (only ${validRows.length} of ${totalRows} rows are valid). Fix the invalid rows or use individual Student Admission.`,
+      );
+    }
 
     return {
       totalRows,
+      validRowCount: validRows.length,
+      minRequired: MIN_BULK_IMPORT_STUDENTS,
       rows,
+      validRows,
       previewRows: rows.slice(0, 10),
       warnings,
     };
@@ -318,6 +363,11 @@ export class AdmissionsService {
 
     if (rows.length === 0) {
       throw new Error('No student records found in payload');
+    }
+    if (rows.length < MIN_BULK_IMPORT_STUDENTS) {
+      throw new Error(
+        `Bulk import requires at least ${MIN_BULK_IMPORT_STUDENTS} learners (received ${rows.length}). Use individual Student Admission for fewer than ${MIN_BULK_IMPORT_STUDENTS} learners.`,
+      );
     }
 
     const existingClasses = await db.select().from(classes).where(isNull(classes.deletedAt));
@@ -408,8 +458,10 @@ export class AdmissionsService {
       });
     });
 
-    if (validRows.length === 0) {
-      return { totalRows: rows.length, insertedCount: 0, errors, pendingApproval: false };
+    if (validRows.length < MIN_BULK_IMPORT_STUDENTS) {
+      throw new Error(
+        `Bulk import requires at least ${MIN_BULK_IMPORT_STUDENTS} valid learner rows (only ${validRows.length} of ${rows.length} rows passed validation). Fix the errors or use individual Student Admission.`,
+      );
     }
 
     let insertedCount = 0;
