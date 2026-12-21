@@ -217,6 +217,67 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
   const [teacherRole] = await db.insert(roles).values({ name: 'TEACHER' }).onConflictDoNothing().returning();
   const teacherRoleId = teacherRole?.id ?? (await db.select().from(roles).where(eq(roles.name, 'TEACHER')))[0].id;
   const [subject] = await db.select().from(subjects).where(eq(subjects.code, suffix));
+
+  // Secretary can manage subjects and invite teaching staff directly without Head Teacher approval,
+  // while privileged roles, existing staff mutations, and salary fields remain protected.
+  const createdSubjectRes = await request(staff, '/subjects', 'POST', {
+    name: `Secretary Subject ${suffix}`, code: `SS-${suffix.slice(0, 6)}`, levelCategory: 'UPPER_PRIMARY',
+  });
+  assert.equal(createdSubjectRes.status, 201, await createdSubjectRes.clone().text());
+  const createdSubject = (await createdSubjectRes.json()).data;
+  assert.equal((await request(staff, `/subjects/${createdSubject.id}`, 'PUT', {
+    name: `Updated Subject ${suffix}`, code: `SS-${suffix.slice(0, 6)}`, levelCategory: 'JUNIOR',
+  })).status, 200);
+  assert.equal((await request(staff, `/subjects/${createdSubject.id}`, 'DELETE')).status, 200);
+
+  const secRolesRes = await request(staff, '/staff/roles');
+  assert.equal(secRolesRes.status, 200);
+  const secRoles = (await secRolesRes.json()).data as Array<{ id: string; name: string }>;
+  assert.ok(secRoles.some((r) => r.name === 'TEACHER'));
+  assert.ok(!secRoles.some((r) => ['HEAD_TEACHER', 'SECRETARY', 'DEPUTY_HEAD', 'BURSAR'].includes(r.name)));
+
+  const secDirectoryRes = await request(staff, '/staff');
+  assert.equal(secDirectoryRes.status, 200);
+  const secDirectory = (await secDirectoryRes.json()).data as Array<Record<string, unknown>>;
+  assert.ok(secDirectory.every((row) => !('salaryAmount' in row) && !('nationalId' in row)));
+
+  const sendBeforeSecretaryInvite = EmailService.sendInvitationEmail;
+  EmailService.sendInvitationEmail = async () => true;
+  try {
+    const secInviteRes = await request(staff, '/staff/invitations', 'POST', {
+      firstName: 'Direct',
+      lastName: 'Teacher',
+      email: `direct-teacher-${suffix}@example.test`,
+      phoneNumber: `0711${suffix.slice(0, 6)}`,
+      nationalId: `DT-${suffix}`,
+      roleId: teacherRoleId,
+      subjectIds: [subject.id],
+      salaryAmount: 99999,
+      salaryPaymentDay: 15,
+    });
+    assert.equal(secInviteRes.status, 201, await secInviteRes.clone().text());
+    const secInvite = (await secInviteRes.json()).data;
+    assert.equal(secInvite.salaryAmount, null);
+    assert.equal(secInvite.salaryPaymentDay, null);
+    assert.equal(secInvite.status, 'PENDING');
+    const refreshedDir = (await (await request(staff, '/staff')).json()).data as Array<{ id: string; isInvitation?: boolean }>;
+    assert.ok(refreshedDir.some((row) => row.id === secInvite.id && row.isInvitation));
+    assert.equal((await request(staff, `/staff/invitations/${secInvite.id}/cancel`, 'POST')).status, 200);
+    assert.equal((await request(staff, `/staff/invitations/${secInvite.id}`, 'DELETE')).status, 200);
+  } finally {
+    EmailService.sendInvitationEmail = sendBeforeSecretaryInvite;
+  }
+
+  assert.equal((await request(staff, `/staff/${secretary.id}`, 'PUT', { firstName: 'Blocked' })).status, 403);
+  assert.equal((await request(staff, `/staff/${secretary.id}/status`, 'PATCH', { isActive: false })).status, 403);
+  assert.equal((await request(staff, '/staff/invitations', 'POST', {
+    firstName: 'Nope', lastName: 'Role', email: `nope-${suffix}@example.test`,
+    phoneNumber: `0799${suffix.slice(0, 6)}`, nationalId: `NR-${suffix}`, roleId: role.id,
+  })).status, 403);
+  assert.equal((await request(staff, '/staff/invitations', 'POST', {
+    firstName: 'No', lastName: 'Role', email: `norole-${suffix}@example.test`,
+    phoneNumber: `0788${suffix.slice(0, 6)}`, nationalId: `NX-${suffix}`,
+  })).status, 403);
   const [teachingClass] = await db.insert(classes).values({
     name: `Secretary class ${suffix}`, levelCategory: 'JUNIOR', numericOrder: 12,
   }).returning();
