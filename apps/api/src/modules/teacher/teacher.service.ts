@@ -148,7 +148,7 @@ export class TeacherService {
     }
 
     // 3. Fetch Subject Allocations where teacher is allocated
-    const allocations = await db
+    const allYearAllocations = await db
       .select({
         allocationId: teacherSubjectAllocations.id,
         academicYear: teacherSubjectAllocations.academicYear,
@@ -163,16 +163,17 @@ export class TeacherService {
       .from(teacherSubjectAllocations)
       .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
       .innerJoin(subjects, eq(teacherSubjectAllocations.subjectId, subjects.id))
-      // Also keep allocations scoped to active academic year
       .where(
         and(
           eq(teacherSubjectAllocations.teacherId, userId),
-          eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
           isNull(teacherSubjectAllocations.deletedAt),
           isNull(classes.deletedAt)
         )
       )
       .orderBy(classes.numericOrder, subjects.name);
+
+    // Keep returned subjectAllocations scoped to active academic year
+    const allocations = allYearAllocations.filter((a) => a.academicYear === activeAcademicYear);
 
     // If teacher is Class Teacher for PPE or Lower Primary (Grades 1-3),
     // they also teach all subjects for their assigned class
@@ -295,13 +296,20 @@ export class TeacherService {
       .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
       .orderBy(desc(examinations.createdAt));
 
+    const markEntryTeachingAreas: TeachingAreaItem[] = [
+      ...allTeachingAreas,
+      ...allYearAllocations
+        .filter((a) => a.academicYear !== activeAcademicYear)
+        .map((a) => ({ ...a })),
+    ];
+
     const markEntryTasks: any[] = [];
     let pendingCorrectionsCount = 0;
 
-    if (activeExams.length > 0 && allTeachingAreas.length > 0) {
+    if (activeExams.length > 0 && markEntryTeachingAreas.length > 0) {
       const examIds = activeExams.map((e) => e.id);
-      const classIds = Array.from(new Set(allTeachingAreas.map((a) => a.classId)));
-      const subjectIds = Array.from(new Set(allTeachingAreas.map((a) => a.subjectId)));
+      const classIds = Array.from(new Set(markEntryTeachingAreas.map((a) => a.classId)));
+      const subjectIds = Array.from(new Set(markEntryTeachingAreas.map((a) => a.subjectId)));
 
       const classSet = new Set(classIds);
       const classByExamAndStudent = new Map<string, Map<string, string>>();
@@ -349,7 +357,7 @@ export class TeacherService {
 
       const seenTasks = new Set<string>();
       for (const exam of activeExams) {
-        for (const area of allTeachingAreas) {
+        for (const area of markEntryTeachingAreas) {
           // If this area was allocated by DoS specifically for an exam, only generate task for that exam
           if ((area as any).examId && (area as any).examId !== exam.id) {
             continue;

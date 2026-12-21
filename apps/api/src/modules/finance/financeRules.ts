@@ -25,6 +25,11 @@ export function cents(value: unknown, allowZero = false): number {
     );
   return result;
 }
+export function outstandingCents(value: unknown): number {
+  const text = String(value ?? "0").trim();
+  if (!text || text.startsWith("-")) return 0;
+  return cents(text, true);
+}
 export const money = (minor: number) => {
   if (!Number.isSafeInteger(minor))
     throw new FinanceValidationError("Invalid monetary total.");

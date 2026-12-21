@@ -8,7 +8,7 @@ import { db } from '../../config/db.js';
 import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { feeAccountProjection } from '../finance/feeAccounts.js';
-import { cents, currentFinanceTerm, money } from '../finance/financeRules.js';
+import { cents, currentFinanceTerm, money, outstandingCents } from '../finance/financeRules.js';
 import { recordSingleLearnerSettlementInTx } from '../finance/parentPayments.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { TermTransitionError } from './termTransition.js';
@@ -114,7 +114,7 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
       WHERE id IN (${sql.join(grade9Ids.map(id => sql`${id}::uuid`), sql`,`)})
     `);
     for (const row of rows) {
-      balanceByStudent.set(row.id, Math.max(0, cents(row.outstanding)));
+      balanceByStudent.set(row.id, outstandingCents(row.outstanding));
     }
   }
 
@@ -305,7 +305,7 @@ export async function listPendingGraduations(): Promise<PendingGraduationLearner
       WHERE id IN (${sql.join(ids.map(id => sql`${id}::uuid`), sql`,`)})
     `);
     for (const acc of accounts) {
-      balanceByStudent.set(acc.id, money(Math.max(0, cents(acc.outstanding))));
+      balanceByStudent.set(acc.id, money(outstandingCents(acc.outstanding)));
     }
   }
 
@@ -355,7 +355,7 @@ export async function completePendingGraduation(
       ${base}
       SELECT outstanding::text FROM accounts WHERE id = ${studentId}::uuid
     `);
-    const dueMinor = account ? Math.max(0, cents(account.outstanding)) : 0;
+    const dueMinor = account ? outstandingCents(account.outstanding) : 0;
 
     let settledPayment: { paymentId: string; receiptNumber: string; amountPaid: string } | null = null;
     if (dueMinor > 0) {

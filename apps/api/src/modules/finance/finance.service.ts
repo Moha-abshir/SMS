@@ -501,6 +501,7 @@ export class FinanceService {
       .where(
         and(
           eq(feePayments.studentId, studentId),
+          eq(feePayments.isReversed, false),
           isNull(feePayments.deletedAt),
           filters.academicYear
             ? eq(feePayments.academicYear, filters.academicYear)

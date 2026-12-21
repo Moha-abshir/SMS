@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { captureStartedExamRosters } from '../exams/examRoster.js';
 import { CurrentFeesService } from '../finance/currentFees.service.js';
 import { feeAccountProjection } from '../finance/feeAccounts.js';
-import { cents, currentFinanceTerm, money, type FinanceTransaction } from '../finance/financeRules.js';
+import { cents, currentFinanceTerm, FinanceValidationError, money, outstandingCents, type FinanceTransaction } from '../finance/financeRules.js';
 import { recordSingleLearnerSettlementInTx } from '../finance/parentPayments.service.js';
 import { buildImportTemplateWorkbook, parseExcelWorkbook } from './admissionsExcel.js';
 import { db } from '../../config/db.js';
@@ -534,7 +534,7 @@ export class AdmissionsService {
       ${base}
       SELECT outstanding::text FROM accounts WHERE id = ${studentId}::uuid
     `);
-    const outstandingMinor = account ? Math.max(0, cents(account.outstanding)) : 0;
+    const outstandingMinor = account ? outstandingCents(account.outstanding) : 0;
 
     return {
       studentId: row.student.id,
@@ -573,16 +573,22 @@ export class AdmissionsService {
       throw new Error('Only an active learner can be transferred or expelled.');
     }
 
-    const term = await currentFinanceTerm(tx, true);
-    const { base } = await feeAccountProjection(
-      { academicYear: term.year, termNumber: term.termNumber },
-      tx as unknown as typeof db,
-    );
-    const [account] = await tx.execute<{ outstanding: string }>(sql`
-      ${base}
-      SELECT outstanding::text FROM accounts WHERE id = ${studentId}::uuid
-    `);
-    const outstandingMinor = account ? Math.max(0, cents(account.outstanding)) : 0;
+    const term = await currentFinanceTerm(tx, true).catch((err) => {
+      if (err instanceof FinanceValidationError) return null;
+      throw err;
+    });
+    let outstandingMinor = 0;
+    if (term) {
+      const { base } = await feeAccountProjection(
+        { academicYear: term.year, termNumber: term.termNumber },
+        tx as unknown as typeof db,
+      );
+      const [account] = await tx.execute<{ outstanding: string }>(sql`
+        ${base}
+        SELECT outstanding::text FROM accounts WHERE id = ${studentId}::uuid
+      `);
+      outstandingMinor = account ? outstandingCents(account.outstanding) : 0;
+    }
 
     let settledPayment: { paymentId: string; receiptNumber: string; amountPaid: string } | null = null;
     let remainingBalance = money(outstandingMinor);
