@@ -1042,7 +1042,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             Configure School Timetable Schedule
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-6 leading-relaxed">
-            The timetable for Academic Year {academicYear}, Term {term} is ready to be configured. The Setup Wizard will guide you through daily school hours, break times, Friday Jummah return schedule, and subject allocations.
+            Wair for the timetable for Academic Year {academicYear}, Term {term} to be configured by the deputy for it to be viewed schoolwide. You will get a notification once it is configured ready to be configured.
           </p>
           {isDeputy && (
             <button
