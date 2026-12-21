@@ -1,5 +1,5 @@
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { FileText, Printer, Plus, Trash2, Eye, Pencil } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -8,6 +8,25 @@ import { formatDate } from '../../lib/formatters';
 import { Modal } from '../../components/Modal';
 import { printElement } from '../../lib/printElement';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
+import { hasVisibleLetterText, safeSetLetterHtml } from './letterHtml';
+import { RichTextLetterEditor } from './RichTextLetterEditor';
+
+const SafeLetterBody: React.FC<{ html: string }> = ({ html }) => {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    void safeSetLetterHtml(el, html);
+  }, [html]);
+
+  return (
+    <div
+      ref={ref}
+      className="letter-rich-content text-xs sm:text-sm leading-relaxed text-slate-900 min-h-[220px] py-2"
+    />
+  );
+};
 
 interface LetterItem {
   id: string;
@@ -34,6 +53,8 @@ export const OfficialLetterView: React.FC = () => {
   });
 
   const [submitting, setSubmitting] = useState(false);
+  const [bodyError, setBodyError] = useState<string | null>(null);
+  const [editorSession, setEditorSession] = useState(0);
   const [deletingLetterId, setDeletingLetterId] = useState<string | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
 
@@ -56,29 +77,39 @@ export const OfficialLetterView: React.FC = () => {
   const handleCloseLetterModal = () => {
     setShowCreateModal(false);
     setEditingLetter(null);
+    setBodyError(null);
     setForm({ title: '', recipientName: '', recipientAddress: '', body: '' });
   };
 
   const handleOpenCreateModal = () => {
     setEditingLetter(null);
+    setBodyError(null);
     setForm({ title: '', recipientName: '', recipientAddress: '', body: '' });
+    setEditorSession((s) => s + 1);
     setShowCreateModal(true);
   };
 
   const handleOpenEditModal = (letter: LetterItem) => {
     setEditingLetter(letter);
+    setBodyError(null);
     setForm({
       title: letter.title,
       recipientName: letter.recipientName || '',
       recipientAddress: letter.recipientAddress || '',
       body: letter.body,
     });
+    setEditorSession((s) => s + 1);
     setShowCreateModal(true);
   };
 
   const handleSaveLetter = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (!hasVisibleLetterText(form.body)) {
+      setBodyError('Please enter the official letter body.');
+      return;
+    }
+    setBodyError(null);
     try {
       setSubmitting(true);
       if (editingLetter) {
@@ -242,7 +273,7 @@ export const OfficialLetterView: React.FC = () => {
         isOpen={showCreateModal}
         onClose={handleCloseLetterModal}
         title={editingLetter ? 'Edit Official Letter' : 'Generate Official Letter'}
-        maxWidth="max-w-2xl"
+        maxWidth="max-w-3xl"
       >
         <form onSubmit={handleSaveLetter} className="workspace-page">
           <div>
@@ -288,16 +319,24 @@ export const OfficialLetterView: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="official-letter-body-editor"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Official Letter Content / Body *
             </label>
-            <textarea
-              required
-              rows={8}
-              placeholder="Write the official body text of the letter here..."
+            <RichTextLetterEditor
+              editorId="official-letter-body-editor"
+              resetKey={`${editingLetter?.id || 'new'}-${editorSession}`}
               value={form.body}
-              onChange={(e) => setForm({ ...form, body: e.target.value })}
-              className="w-full bg-white border border-slate-200 rounded-xl p-3.5 text-xs text-slate-800 leading-relaxed outline-none focus:border-sky-500 transition-colors"
+              onChange={(html) => {
+                setForm((prev) => ({ ...prev, body: html }));
+                if (bodyError && hasVisibleLetterText(html)) {
+                  setBodyError(null);
+                }
+              }}
+              error={bodyError}
+              placeholder="Write the official body text of the letter here..."
             />
           </div>
 
@@ -399,9 +438,7 @@ export const OfficialLetterView: React.FC = () => {
               </div>
 
               {/* Letter Body */}
-              <div className="text-xs sm:text-sm leading-relaxed text-slate-900 whitespace-pre-wrap min-h-[220px] py-2">
-                {printModalData.letter.body}
-              </div>
+              <SafeLetterBody html={printModalData.letter.body} />
 
               {/* Footer Signature & School Stamp Block */}
               <div className="signature-block pt-8 border-t border-slate-200 grid grid-cols-2 gap-6 text-xs text-slate-900">

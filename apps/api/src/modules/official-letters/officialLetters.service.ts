@@ -1,6 +1,7 @@
 import { db } from '../../config/db.js';
 import { officialLetters, and, eq, isNull, desc } from '@school/shared';
 import { SettingsService } from '../settings/settings.service.js';
+import { hasLetterBodyText, sanitizeLetterBody } from './sanitizeLetterHtml.js';
 
 export class OfficialLettersService {
   static async getLetters() {
@@ -17,13 +18,19 @@ export class OfficialLettersService {
     recipientAddress?: string;
     body: string;
   }, createdById: string) {
+    const title = typeof data.title === 'string' ? data.title.trim() : '';
+    if (!title) throw new Error('Letter title is required');
+
+    const body = sanitizeLetterBody(data.body || '');
+    if (!hasLetterBodyText(body)) throw new Error('Letter body is required');
+
     const [created] = await db
       .insert(officialLetters)
       .values({
-        title: data.title,
-        recipientName: data.recipientName,
-        recipientAddress: data.recipientAddress,
-        body: data.body,
+        title,
+        recipientName: data.recipientName?.trim() || null,
+        recipientAddress: data.recipientAddress?.trim() || null,
+        body,
         createdById,
         status: 'FINALIZED',
       })
@@ -50,9 +57,9 @@ export class OfficialLettersService {
       updates.title = trimmed;
     }
     if (data.body !== undefined) {
-      const trimmed = data.body.trim();
-      if (!trimmed) throw new Error('Letter body is required');
-      updates.body = trimmed;
+      const sanitized = sanitizeLetterBody(data.body);
+      if (!hasLetterBodyText(sanitized)) throw new Error('Letter body is required');
+      updates.body = sanitized;
     }
     if (data.recipientName !== undefined) {
       updates.recipientName = data.recipientName.trim() || null;

@@ -733,14 +733,15 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       category: 'School Administration',
       steps: [
         'Open Official Letters from the sidebar.',
-        'Choose a letter template or start a blank letter, then edit recipient, subject, date, and body text directly.',
+        'Click Generate New Letter (or edit an existing letter) to set the subject, recipient, and formatted body.',
+        'Use the formatting toolbar for bold, italic, underline, section headings, bullet or numbered lists, and text alignment.',
         'Verify the header displays your school logo and contact information pulled from School Settings.',
         'Save the letter and print when ready for signature and school stamp.',
       ],
       notes: [
         'Official Letters are strictly exclusive to the Head Teacher.',
       ],
-      keywords: ['letter', 'official letter', 'letterhead', 'logo', 'print', 'edit'],
+      keywords: ['letter', 'official letter', 'letterhead', 'logo', 'print', 'edit', 'bold', 'italic', 'bullets', 'format'],
     });
   }
 
