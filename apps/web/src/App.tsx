@@ -1,60 +1,61 @@
 import { RouteLoading } from './components/RouteLoading';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
+import { lazyWithRetry } from './lib/lazyWithRetry';
 import { getPublicSettings } from './lib/publicSettings';
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { ThemeProvider } from './context/ThemeContext';
 import { PullToRefresh } from './components/PullToRefresh';
 import { DEPUTY_ROLES, parentSmsRoles } from '@school/shared/types';
-const LoginPage = lazy(() => import('./modules/auth/LoginPage').then(module => ({ default: module.LoginPage })));
-const AcceptInvitationPage = lazy(() => import('./modules/auth/AcceptInvitationPage').then(module => ({ default: module.AcceptInvitationPage })));
-const ResetPasswordPage = lazy(() => import('./modules/auth/ResetPasswordPage').then(module => ({ default: module.ResetPasswordPage })));
-const VerifyEmailChangePage = lazy(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
-const MyAccountView = lazy(() => import('./modules/auth/MyAccountView').then(module => ({ default: module.MyAccountView })));
-const RoleGuideView = lazy(() => import('./modules/guide/RoleGuideView').then(module => ({ default: module.RoleGuideView })));
+const LoginPage = lazyWithRetry(() => import('./modules/auth/LoginPage').then(module => ({ default: module.LoginPage })));
+const AcceptInvitationPage = lazyWithRetry(() => import('./modules/auth/AcceptInvitationPage').then(module => ({ default: module.AcceptInvitationPage })));
+const ResetPasswordPage = lazyWithRetry(() => import('./modules/auth/ResetPasswordPage').then(module => ({ default: module.ResetPasswordPage })));
+const VerifyEmailChangePage = lazyWithRetry(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
+const MyAccountView = lazyWithRetry(() => import('./modules/auth/MyAccountView').then(module => ({ default: module.MyAccountView })));
+const RoleGuideView = lazyWithRetry(() => import('./modules/guide/RoleGuideView').then(module => ({ default: module.RoleGuideView })));
 import { AppLayout } from './components/AppLayout';
 import { Forbidden403Page } from './components/Forbidden403Page';
 import { RoleGuard } from './components/RoleGuard';
-const SecretaryOverview = lazy(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
-const VisitorLogbookView = lazy(() => import('./modules/secretary/VisitorLogbookView').then(module => ({ default: module.VisitorLogbookView })));
-const OverviewView = lazy(() => import('./modules/dashboard/OverviewView').then(module => ({ default: module.OverviewView })));
-const DeputyDashboardView = lazy(() => import('./modules/dashboard/DeputyDashboardView').then(module => ({ default: module.DeputyDashboardView })));
-const DosDashboardView = lazy(() => import('./modules/dashboard/DosDashboardView').then(module => ({ default: module.DosDashboardView })));
-const TeacherDashboardView = lazy(() => import('./modules/dashboard/TeacherDashboardView').then(module => ({ default: module.TeacherDashboardView })));
-const ClassLearnersView = lazy(() => import('./modules/learners/ClassLearnersView').then(module => ({ default: module.ClassLearnersView })));
-const SettingsView = lazy(() => import('./modules/settings/SettingsView').then(module => ({ default: module.SettingsView })));
-const StaffManagementView = lazy(() => import('./modules/staff/StaffManagementView').then(module => ({ default: module.StaffManagementView })));
-const PermissionsManagementView = lazy(() => import('./modules/permissions/PermissionsManagementView').then(module => ({ default: module.PermissionsManagementView })));
-const StudentAdmissionView = lazy(() => import('./modules/admissions/StudentAdmissionView').then(module => ({ default: module.StudentAdmissionView })));
-const SchoolEventsView = lazy(() => import('./modules/school-events/SchoolEventsView').then(module => ({ default: module.SchoolEventsView })));
-const ParentCommunicationView = lazy(() => import('./modules/parent-communication/ParentCommunicationView').then(module => ({ default: module.ParentCommunicationView })));
-const OfficialLetterView = lazy(() => import('./modules/letters/OfficialLetterView').then(module => ({ default: module.OfficialLetterView })));
-const FeeStructureView = lazy(() => import('./modules/finance/FeeStructureView').then(module => ({ default: module.FeeStructureView })));
-const BursarWorkspace = lazy(() => import('./modules/finance/BursarWorkspace').then(module => ({ default: module.BursarWorkspace })));
-const FeePaymentIntakeView = lazy(() => import('./modules/finance/FeePaymentIntakeView').then(module => ({ default: module.FeePaymentIntakeView })));
-const FeeIntakeReviewView = lazy(() => import('./modules/finance/FeePaymentIntakeView').then(module => ({ default: module.FeeIntakeReviewView })));
-const FeePaymentView = lazy(() => import('./modules/finance/FeePaymentView').then(module => ({ default: module.FeePaymentView })));
-const FinancialManagementView = lazy(() => import('./modules/finance/FinancialManagementView').then(module => ({ default: module.FinancialManagementView })));
-const AllocationView = lazy(() => import('./modules/allocations/AllocationView').then(module => ({ default: module.AllocationView })));
-const InventoryView = lazy(() => import('./modules/inventory/InventoryView').then(module => ({ default: module.InventoryView })));
-const LeaveManagementView = lazy(() => import('./modules/leave/LeaveManagementView').then(module => ({ default: module.LeaveManagementView })));
-const AttendanceOversightView = lazy(() => import('./modules/attendance/AttendanceOversightView').then(module => ({ default: module.AttendanceOversightView })));
-const ClassRegisterView = lazy(() => import('./modules/attendance/ClassRegisterView').then(module => ({ default: module.ClassRegisterView })));
-const MarkReviewView = lazy(() => import('./modules/marks/MarkReviewView').then(module => ({ default: module.MarkReviewView })));
-const MarksheetEntryView = lazy(() => import('./modules/marks/MarksheetEntryView').then(module => ({ default: module.MarksheetEntryView })));
-const ClassExamProgressView = lazy(() => import('./modules/marks/ClassExamProgressView').then(module => ({ default: module.ClassExamProgressView })));
-const SubjectPerformanceView = lazy(() => import('./modules/dos/SubjectPerformanceView').then(module => ({ default: module.SubjectPerformanceView })));
-const SchoolResultsView = lazy(() => import('./modules/dos/SchoolResultsView').then(module => ({ default: module.SchoolResultsView })));
-const ClassPerformanceView = lazy(() => import('./modules/class-performance/ClassPerformanceView').then(module => ({ default: module.ClassPerformanceView })));
-const StudentReportsView = lazy(() => import('./modules/class-performance/StudentReportsView').then(module => ({ default: module.StudentReportsView })));
-const CatEntryView = lazy(() => import('./modules/cats/CatEntryView').then(module => ({ default: module.CatEntryView })));
-const CatPerformanceView = lazy(() => import('./modules/cats/CatPerformanceView').then(module => ({ default: module.CatPerformanceView })));
-const PublishedExamTimetableView = lazy(() => import('./modules/exams/PublishedExamTimetableView').then(module => ({ default: module.PublishedExamTimetableView })));
-const ExamTimetableView = lazy(() => import('./modules/exams/ExamTimetableView').then(module => ({ default: module.ExamTimetableView })));
-const MarkingAllocationView = lazy(() => import('./modules/exams/MarkingAllocationView').then(module => ({ default: module.MarkingAllocationView })));
-const TimetableManagementView = lazy(() => import('./modules/timetable/TimetableManagementView').then(module => ({ default: module.TimetableManagementView })));
+const SecretaryOverview = lazyWithRetry(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
+const VisitorLogbookView = lazyWithRetry(() => import('./modules/secretary/VisitorLogbookView').then(module => ({ default: module.VisitorLogbookView })));
+const OverviewView = lazyWithRetry(() => import('./modules/dashboard/OverviewView').then(module => ({ default: module.OverviewView })));
+const DeputyDashboardView = lazyWithRetry(() => import('./modules/dashboard/DeputyDashboardView').then(module => ({ default: module.DeputyDashboardView })));
+const DosDashboardView = lazyWithRetry(() => import('./modules/dashboard/DosDashboardView').then(module => ({ default: module.DosDashboardView })));
+const TeacherDashboardView = lazyWithRetry(() => import('./modules/dashboard/TeacherDashboardView').then(module => ({ default: module.TeacherDashboardView })));
+const ClassLearnersView = lazyWithRetry(() => import('./modules/learners/ClassLearnersView').then(module => ({ default: module.ClassLearnersView })));
+const SettingsView = lazyWithRetry(() => import('./modules/settings/SettingsView').then(module => ({ default: module.SettingsView })));
+const StaffManagementView = lazyWithRetry(() => import('./modules/staff/StaffManagementView').then(module => ({ default: module.StaffManagementView })));
+const PermissionsManagementView = lazyWithRetry(() => import('./modules/permissions/PermissionsManagementView').then(module => ({ default: module.PermissionsManagementView })));
+const StudentAdmissionView = lazyWithRetry(() => import('./modules/admissions/StudentAdmissionView').then(module => ({ default: module.StudentAdmissionView })));
+const SchoolEventsView = lazyWithRetry(() => import('./modules/school-events/SchoolEventsView').then(module => ({ default: module.SchoolEventsView })));
+const ParentCommunicationView = lazyWithRetry(() => import('./modules/parent-communication/ParentCommunicationView').then(module => ({ default: module.ParentCommunicationView })));
+const OfficialLetterView = lazyWithRetry(() => import('./modules/letters/OfficialLetterView').then(module => ({ default: module.OfficialLetterView })));
+const FeeStructureView = lazyWithRetry(() => import('./modules/finance/FeeStructureView').then(module => ({ default: module.FeeStructureView })));
+const BursarWorkspace = lazyWithRetry(() => import('./modules/finance/BursarWorkspace').then(module => ({ default: module.BursarWorkspace })));
+const FeePaymentIntakeView = lazyWithRetry(() => import('./modules/finance/FeePaymentIntakeView').then(module => ({ default: module.FeePaymentIntakeView })));
+const FeeIntakeReviewView = lazyWithRetry(() => import('./modules/finance/FeePaymentIntakeView').then(module => ({ default: module.FeeIntakeReviewView })));
+const FeePaymentView = lazyWithRetry(() => import('./modules/finance/FeePaymentView').then(module => ({ default: module.FeePaymentView })));
+const FinancialManagementView = lazyWithRetry(() => import('./modules/finance/FinancialManagementView').then(module => ({ default: module.FinancialManagementView })));
+const AllocationView = lazyWithRetry(() => import('./modules/allocations/AllocationView').then(module => ({ default: module.AllocationView })));
+const InventoryView = lazyWithRetry(() => import('./modules/inventory/InventoryView').then(module => ({ default: module.InventoryView })));
+const LeaveManagementView = lazyWithRetry(() => import('./modules/leave/LeaveManagementView').then(module => ({ default: module.LeaveManagementView })));
+const AttendanceOversightView = lazyWithRetry(() => import('./modules/attendance/AttendanceOversightView').then(module => ({ default: module.AttendanceOversightView })));
+const ClassRegisterView = lazyWithRetry(() => import('./modules/attendance/ClassRegisterView').then(module => ({ default: module.ClassRegisterView })));
+const MarkReviewView = lazyWithRetry(() => import('./modules/marks/MarkReviewView').then(module => ({ default: module.MarkReviewView })));
+const MarksheetEntryView = lazyWithRetry(() => import('./modules/marks/MarksheetEntryView').then(module => ({ default: module.MarksheetEntryView })));
+const ClassExamProgressView = lazyWithRetry(() => import('./modules/marks/ClassExamProgressView').then(module => ({ default: module.ClassExamProgressView })));
+const SubjectPerformanceView = lazyWithRetry(() => import('./modules/dos/SubjectPerformanceView').then(module => ({ default: module.SubjectPerformanceView })));
+const SchoolResultsView = lazyWithRetry(() => import('./modules/dos/SchoolResultsView').then(module => ({ default: module.SchoolResultsView })));
+const ClassPerformanceView = lazyWithRetry(() => import('./modules/class-performance/ClassPerformanceView').then(module => ({ default: module.ClassPerformanceView })));
+const StudentReportsView = lazyWithRetry(() => import('./modules/class-performance/StudentReportsView').then(module => ({ default: module.StudentReportsView })));
+const CatEntryView = lazyWithRetry(() => import('./modules/cats/CatEntryView').then(module => ({ default: module.CatEntryView })));
+const CatPerformanceView = lazyWithRetry(() => import('./modules/cats/CatPerformanceView').then(module => ({ default: module.CatPerformanceView })));
+const PublishedExamTimetableView = lazyWithRetry(() => import('./modules/exams/PublishedExamTimetableView').then(module => ({ default: module.PublishedExamTimetableView })));
+const ExamTimetableView = lazyWithRetry(() => import('./modules/exams/ExamTimetableView').then(module => ({ default: module.ExamTimetableView })));
+const MarkingAllocationView = lazyWithRetry(() => import('./modules/exams/MarkingAllocationView').then(module => ({ default: module.MarkingAllocationView })));
+const TimetableManagementView = lazyWithRetry(() => import('./modules/timetable/TimetableManagementView').then(module => ({ default: module.TimetableManagementView })));
 import { apiClient } from './lib/apiClient';
 
 // Helper component that selects the appropriate Dashboard Overview based on logged-in role
@@ -95,7 +96,7 @@ const AppContent: React.FC = () => {
   });
 
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
   const role = currentUser?.roleName || currentUser?.role;
   const isSecretary = role === 'SECRETARY';
 
@@ -171,7 +172,7 @@ const AppContent: React.FC = () => {
   return (
     <PullToRefresh>
       <div className="min-h-screen bg-gradient-to-br from-sky-50/40 via-white to-sky-50/30 text-slate-800 antialiased selection:bg-sky-100 selection:text-sky-800 dark:from-[#060c18] dark:via-[#081020] dark:to-[#060c18] dark:text-slate-100 dark:selection:bg-sky-900/60 dark:selection:text-sky-200 transition-colors duration-200">
-        <WorkspaceErrorBoundary><Suspense fallback={<RouteLoading />}><Routes>
+        <WorkspaceErrorBoundary resetKey={pathname}><Suspense fallback={<RouteLoading />}><Routes>
         {/* Public & Invitation Routes */}
         <Route
           path="/login"

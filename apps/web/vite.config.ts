@@ -8,16 +8,24 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
+        cleanupOutdatedCaches: true,
         // Precache the shell; cache route chunks when visited instead of downloading every role on first load.
         globPatterns: ['**/*.{html,css,ico,png,svg}', '**/index-*.js'],
         runtimeCaching: [{
-          urlPattern: ({ request, url }) => request.destination === 'script' && url.origin === self.location.origin,
+          urlPattern: ({ request, url }) =>
+            request.destination === 'script' &&
+            url.origin === self.location.origin &&
+            url.pathname.startsWith('/assets/'),
           handler: 'CacheFirst',
-          options: { cacheName: 'workspace-scripts', expiration: { maxEntries: 100, maxAgeSeconds: 7 * 86400 } },
+          options: {
+            cacheName: 'workspace-scripts',
+            cacheableResponse: { statuses: [200] },
+            expiration: { maxEntries: 100, maxAgeSeconds: 7 * 86400 },
+          },
         }],
       },
       devOptions: {
-        enabled: true,
+        enabled: false,
       },
       manifest: {
         name: 'Eldoret Muslim Academy Staff Portal',
