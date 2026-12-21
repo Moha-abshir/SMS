@@ -1,13 +1,10 @@
-export type GuideCategory =
-  | 'Students'
-  | 'Classes & Teaching'
-  | 'Exams'
-  | 'Continuous Assessment'
-  | 'Fees & Payments'
-  | 'Finance & Reporting'
-  | 'School Administration'
-  | 'Communication'
-  | 'Account & Notifications';
+import {
+  DEFAULT_NAVIGATION_GROUP_ORDER,
+  getNavigationGroupOrder,
+  type NavigationGroup,
+} from '../../lib/navigationOrder';
+
+export type GuideCategory = NavigationGroup | 'Account & Notifications';
 
 export interface GuideUserContext {
   roleName: string;
@@ -31,16 +28,15 @@ export interface GuideTopic {
 }
 
 export const GUIDE_CATEGORY_ORDER: readonly GuideCategory[] = [
-  'Students',
-  'Classes & Teaching',
-  'Exams',
-  'Continuous Assessment',
-  'Fees & Payments',
-  'Finance & Reporting',
-  'School Administration',
-  'Communication',
+  ...DEFAULT_NAVIGATION_GROUP_ORDER,
   'Account & Notifications',
 ];
+
+export function getGuideCategoryOrder(
+  roleName: string | undefined | null,
+): readonly GuideCategory[] {
+  return [...getNavigationGroupOrder(roleName), 'Account & Notifications'];
+}
 
 export function formatGuideRoleTitle(roleName: string | undefined | null): string {
   switch (roleName) {
@@ -843,7 +839,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       category: 'Communication',
       badge: !isHeadTeacher && !isSecretary ? 'Delegated' : undefined,
       steps: [
-        'Open Parent Communication under Communication / School Administration.',
+        'Open Parent Communication under Communication in the sidebar.',
         'Pick the SMS reason and search for the learner to load their primary guardian’s verified phone number.',
         'Compose a clear message within 1 SMS segment and send.',
         'Open message history anytime to refresh delivery status.',

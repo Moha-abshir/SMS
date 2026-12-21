@@ -11,7 +11,7 @@ import { isNationalExamClass, isSelfContainedClass } from '@school/shared/types'
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { apiClient } from '../../lib/apiClient';
 import {
-  GUIDE_CATEGORY_ORDER,
+  getGuideCategoryOrder,
   formatGuideRoleTitle,
   getGuideTopicsForUser,
   type GuideCategory,
@@ -84,16 +84,18 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
     });
   }, [userRole, user?.delegatedPermissions, classTeacher, allocations]);
 
+  const categoryOrder = useMemo(() => getGuideCategoryOrder(userRole), [userRole]);
+
   const availableCategories = useMemo(() => {
     const counts = new Map<GuideCategory, number>();
     for (const topic of allTopics) {
       counts.set(topic.category, (counts.get(topic.category) ?? 0) + 1);
     }
-    return GUIDE_CATEGORY_ORDER.filter((cat) => (counts.get(cat) ?? 0) > 0).map((cat) => ({
+    return categoryOrder.filter((cat) => (counts.get(cat) ?? 0) > 0).map((cat) => ({
       category: cat,
       count: counts.get(cat) ?? 0,
     }));
-  }, [allTopics]);
+  }, [allTopics, categoryOrder]);
 
   const filteredTopics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -121,11 +123,11 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
       list.push(topic);
       groups.set(topic.category, list);
     }
-    return GUIDE_CATEGORY_ORDER.filter((cat) => groups.has(cat)).map((cat) => ({
+    return categoryOrder.filter((cat) => groups.has(cat)).map((cat) => ({
       category: cat,
       items: groups.get(cat)!,
     }));
-  }, [filteredTopics]);
+  }, [filteredTopics, categoryOrder]);
 
   const clearFilters = () => {
     setSearchQuery('');

@@ -14,24 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../lib/apiClient';
+import { getNavigationGroupOrder, type NavigationGroup } from '../lib/navigationOrder';
 import { ThemeToggle } from './ThemeToggle';
 import { isNationalExamClass, isSelfContainedClass, parentSmsRoles, type DelegablePermissionCode } from '@school/shared/types';
-
-const navigationGroups = [
-  'Students',
-  'Classes & Teaching',
-  'Exams',
-  'Continuous Assessment',
-  'Fees & Payments',
-  'Finance & Reporting',
-  'School Administration',
-  'Communication',
-] as const;
 
 interface NavItem {
   path: string;
   label: string;
-  group?: (typeof navigationGroups)[number];
+  group?: NavigationGroup;
   roles?: string[]; // Allowed roles (if omitted, visible to all)
   permission?: DelegablePermissionCode | readonly DelegablePermissionCode[]; // Extra delegated permission granted by Head Teacher
   isClassTeacherFeature?: boolean; // Visible if user is an active Class Teacher
@@ -97,6 +87,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
 
   const location = useLocation();
   const userRole = String(user?.roleName || user?.role || 'TEACHER');
+  const navigationGroups = getNavigationGroupOrder(userRole);
   const officeTeacher = userRole === 'BURSAR' || userRole === 'SECRETARY';
   const isDeputy =
     userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
@@ -227,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     {
       path: '/parent-communication',
       label: 'Parent Communication',
-      group: userRole === 'SECRETARY' ? 'Communication' : 'School Administration',
+      group: 'Communication',
       roles: [...parentSmsRoles],
       permission: 'parent_sms:send',
     },
