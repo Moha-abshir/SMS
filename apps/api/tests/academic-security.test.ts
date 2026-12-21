@@ -104,11 +104,17 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     await assert.rejects(() => TeacherService.getLearnerPerformance(learner.id, other), /access denied/);
     const importRow = { assessmentNumber: `IM${suffix}`, firstName: 'Imported', lastName: 'Learner', gender: 'MALE', className: cls.name,
       admissionDate: '2080-01-01', guardianFullName: 'Imported Parent', guardianPhoneNumber: '0700000000', guardianIdNumber: `P${suffix}` };
-    const imported = await AdmissionsService.bulkImportStudents([importRow, { ...importRow, assessmentNumber: `IM2${suffix}` }], teacher.id);
-    assert.equal(imported.insertedCount, 2);
-    const importedChildren = await db.select().from(schema.students).where(schema.inArray(schema.students.assessmentNumber, [`IM${suffix}`, `IM2${suffix}`]));
+    const batchRows = Array.from({ length: 20 }, (_, i) => ({ ...importRow, assessmentNumber: `IM${i}-${suffix}` }));
+    await assert.rejects(() => AdmissionsService.bulkImportStudents(batchRows.slice(0, 19), teacher.id), /at least 20/i);
+    const imported = await AdmissionsService.bulkImportStudents(batchRows, teacher.id);
+    assert.equal(imported.insertedCount, 20);
+    const importedChildren = await db.select().from(schema.students).where(schema.inArray(schema.students.assessmentNumber, [`IM0-${suffix}`, `IM1-${suffix}`]));
     assert.equal(importedChildren[0].primaryGuardianId, importedChildren[1].primaryGuardianId);
-    await assert.rejects(() => AdmissionsService.bulkImportStudents([{ ...importRow, assessmentNumber: `BAD${suffix}`, guardianIdNumber: `ROLLBACK${suffix}`, admissionDate: 'invalid' }], teacher.id));
+    const rollbackRows = [
+      ...Array.from({ length: 19 }, (_, i) => ({ ...importRow, assessmentNumber: `RB${i}-${suffix}`, guardianIdNumber: `ROLLBACK${suffix}` })),
+      { ...importRow, assessmentNumber: `BAD${suffix}`, guardianIdNumber: `ROLLBACK${suffix}`, admissionDate: 'invalid' },
+    ];
+    await assert.rejects(() => AdmissionsService.bulkImportStudents(rollbackRows, teacher.id));
     assert.equal((await db.select().from(schema.guardians).where(schema.eq(schema.guardians.idNumber, `ROLLBACK${suffix}`))).length, 0);
     await financeChecks({teacherId:teacher.id,headId:outsider.id,learnerId:learner.id,classId:cls.id,term,suffix,billId:bill.id,fees:configuredFees});
     const [otherExam] = await db.insert(schema.examinations).values({ termId: term.id, title: 'Unrelated exam' }).returning();

@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MIN_BULK_IMPORT_STUDENTS,
   buildImportTemplateWorkbook,
+  buildStudentExportWorkbook,
   buildZipBufferForTest,
   listWorkbookSheets,
   parseExcelWorkbook,
 } from '../src/modules/admissions/admissionsExcel.js';
+import { AdmissionsService } from '../src/modules/admissions/admissions.service.js';
 
 function createWorkbook(sheetName: string, sheetXml: string, extra: Array<{ name: string; content: string }> = []): Buffer {
   return buildZipBufferForTest([
@@ -144,4 +147,104 @@ test('parseExcelWorkbook rejects workbook with no recognized headers', async () 
 
   const buf = createWorkbook('Sheet1', sheetXml);
   await assert.rejects(() => parseExcelWorkbook(buf), /No recognized column headers/i);
+});
+
+test('MIN_BULK_IMPORT_STUDENTS is 20 and buildStudentExportWorkbook round-trips 25 rows cleanly', async () => {
+  assert.equal(MIN_BULK_IMPORT_STUDENTS, 20);
+  const classes = ['Playgroup', 'PP1', 'PP2', 'Grade 1', 'Grade 4', 'Grade 6', 'Grade 9'];
+  const rows = Array.from({ length: 25 }, (_, i) => ({
+    assessmentNumber: `EXP${String(i + 1).padStart(3, '0')}`,
+    firstName: `Learner${i + 1}`,
+    middleName: '',
+    lastName: 'Test',
+    gender: i % 2 === 0 ? 'FEMALE' : 'MALE',
+    className: classes[i % classes.length],
+    admissionDate: '2026-01-10',
+    previousGrade: '',
+    guardianFullName: `Parent ${i + 1}`,
+    guardianPhoneNumber: `07120000${String(i + 1).padStart(2, '0')}`,
+    guardianIdNumber: `100000${String(i + 1).padStart(2, '0')}`,
+    guardianRelationship: 'Parent',
+    guardianAddress: 'Eldoret',
+    emergencyContact: '',
+  }));
+
+  const buffer = await buildStudentExportWorkbook(rows, classes);
+  const parsed = await parseExcelWorkbook(buffer);
+  assert.equal(parsed.totalRows, 25);
+  assert.equal(parsed.rows[0].assessmentNumber, 'EXP001');
+  assert.equal(parsed.rows[0].guardianPhoneNumber, '0712000001');
+  assert.equal(parsed.rows[24].assessmentNumber, 'EXP025');
+  assert.equal(parsed.rows[24].className, classes[24 % classes.length]);
+});
+
+test('previewExcelImport and bulkImportStudents enforce minimum 20 learners and block padded payloads', async () => {
+  const classes = ['Grade 6'];
+  const makeRow = (i: number) => ({
+    assessmentNumber: `MIN${String(i + 1).padStart(3, '0')}`,
+    firstName: `Learner${i + 1}`,
+    middleName: '',
+    lastName: 'Rule',
+    gender: 'FEMALE',
+    className: 'Grade 6',
+    admissionDate: '2026-01-10',
+    previousGrade: '',
+    guardianFullName: `Parent ${i + 1}`,
+    guardianPhoneNumber: '0712345678',
+    guardianIdNumber: `200000${String(i + 1).padStart(2, '0')}`,
+    guardianRelationship: 'Parent',
+    guardianAddress: '',
+    emergencyContact: '',
+  });
+
+  // Fewer than 20 rows rejected on both preview and direct import
+  const nineteenBuf = await buildStudentExportWorkbook(
+    Array.from({ length: 19 }, (_, i) => makeRow(i)),
+    classes,
+  );
+  await assert.rejects(
+    () => AdmissionsService.previewExcelImport(nineteenBuf),
+    /at least 20 learners/i,
+  );
+  await assert.rejects(
+    () => AdmissionsService.bulkImportStudents(Array.from({ length: 19 }, (_, i) => makeRow(i)), '00000000-0000-4000-8000-000000000001'),
+    /at least 20 learners/i,
+  );
+
+  // Stub DB reads to test 20+ padded rows where fewer than 20 are valid
+  const origGetClasses = AdmissionsService.getClasses;
+  const origSelect = (await import('../src/config/db.js')).db.select;
+  const db = (await import('../src/config/db.js')).db;
+  AdmissionsService.getClasses = async () => [
+    { id: 'cls-g6', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY', numericOrder: 9 } as any,
+  ];
+  (db as any).select = () => ({
+    from: () => {
+      const chain: any = {
+        where: async () => [{ id: 'cls-g6', name: 'Grade 6', levelCategory: 'UPPER_PRIMARY', numericOrder: 9 }],
+        then: (resolve: any, reject: any) => Promise.resolve([]).then(resolve, reject),
+      };
+      return chain;
+    },
+  });
+  try {
+    // 18 valid + 2 duplicate assessment numbers = 20 total, only 18 valid
+    const paddedRows = [
+      ...Array.from({ length: 18 }, (_, i) => makeRow(i)),
+      makeRow(0),
+      makeRow(1),
+    ];
+    const paddedBuf = await buildStudentExportWorkbook(paddedRows, classes);
+    await assert.rejects(
+      () => AdmissionsService.previewExcelImport(paddedBuf),
+      /at least 20 valid learner rows/i,
+    );
+    await assert.rejects(
+      () => AdmissionsService.bulkImportStudents(paddedRows, '00000000-0000-4000-8000-000000000001'),
+      /at least 20 valid learner rows/i,
+    );
+  } finally {
+    AdmissionsService.getClasses = origGetClasses;
+    (db as any).select = origSelect;
+  }
 });

@@ -729,20 +729,14 @@ test(
       assert.equal(admitted.assessmentNumber, `KNEC-${suffix}`);
       const imported = await AdmissionsService.bulkImportStudents(
         [
-          {
+          ...Array.from({ length: 20 }, (_, i) => ({
             ...studentInput,
+            firstName: `Review${i + 1}`,
             classId: classes[0].id,
             guardianFullName: 'Review',
             guardianPhoneNumber: suffix,
             guardianIdNumber: suffix,
-          },
-          {
-            ...studentInput,
-            classId: classes[0].id,
-            guardianFullName: 'Review',
-            guardianPhoneNumber: suffix,
-            guardianIdNumber: suffix,
-          },
+          })),
           {
             ...studentInput,
             classId: classes[1].id,
@@ -753,7 +747,7 @@ test(
         ],
         user.id,
       );
-      assert.equal(imported.insertedCount, 2);
+      assert.equal(imported.insertedCount, 20);
       assert.equal(imported.errors.length, 1);
       assert.match(imported.errors[0], /Missing Assessment Number/);
     } finally {

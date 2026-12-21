@@ -125,6 +125,18 @@ export async function secretaryAccessChecks({ port, suffix, headId, classId, gua
     student.status === 'ACTIVE' && !('idNumber' in guardian)));
   assert.equal((await request(staff, '/admissions/template.xlsx')).status, 200);
   assert.equal((await request(staff, '/admissions/bulk-import', 'POST', [])).status, 400);
+  const singleBulk = await request(staff, '/admissions/bulk-import', 'POST', [{
+    assessmentNumber: `ONE-${suffix}`,
+    firstName: 'Single',
+    lastName: 'Attempt',
+    gender: 'FEMALE',
+    classId,
+    guardianFullName: 'Test Guardian',
+    guardianPhoneNumber: '0700000000',
+    guardianIdNumber: `ID-${suffix}`,
+  }]);
+  assert.equal(singleBulk.status, 400);
+  assert.match((await singleBulk.json()).message, /at least 20/i);
   assert.equal((await request(staff, '/admissions/pending')).status, 403);
   assert.equal((await request(staff, '/dashboard/head-teacher')).status, 403);
   assert.equal((await request(staff, '/finance/parents?search=test')).status, 403);
