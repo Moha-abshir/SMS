@@ -157,6 +157,10 @@ const migrations = [
       `);
     },
   },
+  {
+    version: '013-attendance-2pm-headteacher-notifications',
+    run: initializeNotificationSchema,
+  },
 ];
 
 async function migrate() {

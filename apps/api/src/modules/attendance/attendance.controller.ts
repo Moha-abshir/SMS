@@ -42,21 +42,12 @@ export class AttendanceController {
       const { classId } = req.params;
       const { date, records } = req.body;
       const userId = req.user!.id;
-      const userRole = req.user?.roleName;
-      const isPrivileged =
-        userRole === 'HEAD_TEACHER' ||
-        userRole === 'DEPUTY_HEAD' ||
-        (!['SECRETARY', 'BURSAR'].includes(userRole ?? '') && req.user?.permissions?.includes('attendance:manage'));
-
-      if (!isPrivileged) {
-        // Verify user is assigned as Class Teacher for this class or active standing-in teacher
-        const isAuthorized = await LeaveRequestsService.isEffectiveClassTeacher(userId, classId);
-        if (!isAuthorized) {
-          return res.status(403).json({
-            success: false,
-            message: 'You are only authorized to mark attendance for your assigned class',
-          });
-        }
+      const isAuthorized = await LeaveRequestsService.isEffectiveClassTeacher(userId, classId);
+      if (!isAuthorized) {
+        return res.status(403).json({
+          success: false,
+          message: 'Only the assigned class teacher or active stand-in teacher can submit this class register',
+        });
       }
 
       if (!records || !Array.isArray(records)) {

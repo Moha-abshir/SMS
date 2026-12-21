@@ -4,7 +4,7 @@ import { logServerError } from '../../utils/publicError.js';
 
 interface Deadline {
   key: string;
-  kind: 'attendance-teacher' | 'attendance-deputy' | 'equipment';
+  kind: 'attendance-teacher' | 'attendance-deputy' | 'attendance-headteacher-2pm' | 'equipment';
   school_date: string | null;
   checkout_id: string | null;
 }
@@ -26,6 +26,64 @@ export async function processNotificationDeadlines() {
           FROM inventory_checkouts i JOIN inventory_items item ON item.id=i.item_id
           WHERE i.id=${job.checkout_id}::uuid AND i.status IN ('CHECKED_OUT','OVERDUE') AND i.deleted_at IS NULL
             AND i.expected_return_date < (now() AT TIME ZONE 'Africa/Nairobi')::date
+        `);
+      } else if (job.kind === 'attendance-headteacher-2pm') {
+        await tx.execute(sql`SELECT c.id FROM classes c WHERE c.deleted_at IS NULL ORDER BY c.id FOR SHARE`);
+        await tx.execute(sql`
+          WITH unnotified AS (
+            SELECT count(DISTINCT s.id)::int AS cnt
+            FROM attendance_registers r
+            JOIN attendance_records ar ON ar.register_id = r.id AND ar.deleted_at IS NULL AND ar.status = 'ABSENT'
+            JOIN students s ON s.id = ar.student_id AND s.status = 'ACTIVE' AND s.deleted_at IS NULL
+            WHERE r.date = ${job.school_date}::date AND r.is_submitted AND r.deleted_at IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM absence_sms_logs l
+                WHERE l.student_id = s.id AND l.deleted_at IS NULL
+                  AND l.status = 'SENT'
+                  AND (l.sent_at AT TIME ZONE 'Africa/Nairobi')::date = ${job.school_date}::date
+              )
+          )
+          SELECT notify_staff(
+            notification_role_users('HEAD_TEACHER'),
+            'attendance-headteacher-absent-sms:' || ${job.school_date}::text,
+            'attendance',
+            'Absent learners awaiting parent SMS',
+            format('%s absent %s today awaiting parent SMS notification. Open Attendance Oversight to review reasons and send alerts.',
+              cnt, CASE WHEN cnt = 1 THEN 'learner is' ELSE 'learners are' END),
+            '/attendance?date=' || ${job.school_date}::text || '&tab=absentees',
+            'Send parent SMS'
+          )
+          FROM unnotified
+          WHERE cnt > 0
+        `);
+        await tx.execute(sql`
+          SELECT notify_staff(
+            notification_role_users('HEAD_TEACHER'),
+            'attendance-headteacher-missing:' || c.id || ':' || ${job.school_date}::text,
+            'attendance',
+            'Class register not completed',
+            CASE
+              WHEN nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), '') IS NOT NULL THEN
+                format('The class teacher of %s, %s, did not complete the register for today. Contact them to do so before the day ends.',
+                  c.name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')))
+              ELSE
+                format('The register for %s was not completed today (no class teacher assigned). Follow up before the day ends.', c.name)
+            END,
+            '/attendance?date=' || ${job.school_date}::text,
+            'View attendance'
+          )
+          FROM classes c
+          CROSS JOIN LATERAL (SELECT notification_class_teachers(c.id, ${job.school_date}::date) AS responsible) teachers
+          LEFT JOIN users u ON u.id = coalesce(teachers.responsible[2], teachers.responsible[1], c.class_teacher_id) AND u.deleted_at IS NULL
+          WHERE c.deleted_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM students s
+              WHERE s.class_id = c.id AND s.status = 'ACTIVE' AND s.deleted_at IS NULL AND s.admission_date <= ${job.school_date}::date
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM attendance_registers r
+              WHERE r.class_id = c.id AND r.date = ${job.school_date}::date AND r.is_submitted AND r.deleted_at IS NULL
+            )
         `);
       } else {
         // Serialize with the existing register submit path so a committed register suppresses its alert.

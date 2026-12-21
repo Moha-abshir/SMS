@@ -127,21 +127,22 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       id: 'attendance-oversight',
       path: '/attendance',
       title: 'Attendance Oversight',
-      summary: 'Monitor daily attendance submissions across all classes and follow up on missing registers or absent learners.',
+      summary: 'Monitor daily register submissions across all classes (read-only), review absence reasons, and notify parents of absent learners.',
       category: 'Students',
       badge: !isHeadTeacher && !isDeputy ? 'Delegated' : undefined,
       steps: [
-        'Open Attendance Oversight to view which classes have submitted today’s roll call and which are still pending.',
-        'Switch dates or select a specific class to inspect present, absent, late, and excused learner counts.',
-        'Review learners marked absent repeatedly so leadership can follow up early.',
+        'Open Attendance Oversight to see which classes have submitted today’s roll call and which class teachers are still pending.',
+        'Click Inspect Register on any submitted class card to review Present/Absent records and any optional absence reasons recorded by the class teacher.',
+        'Switch to the Absentee Parents Hub tab to review absent learners and their teacher-recorded reasons.',
         canSendParentSms
-          ? 'Use the parent notification button to send an absence SMS alert to the guardian where needed.'
-          : 'Escalate repeated absences to the Head Teacher or Secretary if a parent SMS needs to be sent.',
+          ? 'Use Send SMS or Notify All Absent to dispatch parent absence alerts directly from the Absentee Parents Hub.'
+          : 'Escalate unnotified absences to the Head Teacher or Secretary if a parent SMS needs to be sent.',
       ],
       notes: [
-        'Class teachers receive scheduled deadline reminders if a daily register is left unsubmitted.',
+        'Only assigned class teachers (or active stand-in covers) submit registers; leadership oversight is strictly read-only.',
+        'On every academic school day at 2:00 PM, the Head Teacher receives in-app notifications for absent learners awaiting parent SMS and any class whose register has not yet been completed.',
       ],
-      keywords: ['attendance', 'register', 'roll call', 'absent', 'present', 'oversight', 'sms'],
+      keywords: ['attendance', 'register', 'roll call', 'absent', 'present', 'oversight', 'sms', 'reason'],
     });
   }
 
@@ -207,19 +208,20 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       id: 'class-register',
       path: '/class-register',
       title: 'Daily Class Register',
-      summary: 'Take daily roll call for your assigned class and review past attendance history.',
+      summary: 'Take daily Present/Absent roll call for your assigned class, record optional absence reasons, and review past attendance history.',
       category: 'Classes & Teaching',
       badge: 'Class Teacher',
       steps: [
         'Open Daily Class Register from the sidebar.',
-        'Confirm the selected date (defaults to today) and mark each learner as Present, Absent, Late, or Excused.',
-        'Save/submit the register once every learner is marked.',
+        'Confirm the selected date (defaults to today) and mark each learner as Present or Absent.',
+        'When a learner is marked Absent, enter an optional absent-with-reason note in the field that appears (shared with the Head Teacher).',
+        'Submit the register once every learner is marked; submitted registers are locked for audit integrity.',
         'Use the history tab to check attendance trends for previous school days.',
       ],
       notes: [
-        'If you are out on leave, your assigned stand-in teacher can help cover register duties.',
+        'If you are out on leave, your assigned stand-in teacher can submit the register on your behalf.',
       ],
-      keywords: ['register', 'attendance', 'roll call', 'present', 'absent', 'late', 'excused', 'class teacher'],
+      keywords: ['register', 'attendance', 'roll call', 'present', 'absent', 'reason', 'class teacher'],
     });
 
     topics.push({

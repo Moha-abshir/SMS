@@ -17,7 +17,7 @@ export async function installNotificationDeadlines(tx: FinanceTransaction) {
     CREATE OR REPLACE FUNCTION plan_attendance_notifications() RETURNS void LANGUAGE plpgsql AS $fn$
     BEGIN
       PERFORM pg_advisory_xact_lock(hashtextextended('staff-notification-deadlines',0));
-      DELETE FROM staff_notification_deadlines WHERE kind IN ('attendance-teacher','attendance-deputy') AND processed_at IS NULL
+      DELETE FROM staff_notification_deadlines WHERE kind IN ('attendance-teacher','attendance-deputy','attendance-headteacher-2pm') AND processed_at IS NULL
         AND school_date >= (now() AT TIME ZONE 'Africa/Nairobi')::date;
       INSERT INTO staff_notification_deadlines(key, kind, due_at, school_date)
       SELECT stage.kind || ':' || dates.school_date, stage.kind,
@@ -35,6 +35,19 @@ export async function installNotificationDeadlines(tx: FinanceTransaction) {
         WHEN cfg.end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN cfg.end_time::time
         ELSE time '15:40' END AS dismissal) calendar
       CROSS JOIN (VALUES ('attendance-teacher',interval '0'),('attendance-deputy',interval '90 minutes')) stage(kind,delay)
+      WHERE t.is_current AND t.deleted_at IS NULL AND school.deleted_at IS NULL
+        AND coalesce(cfg.school_days,'["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY"]'::jsonb)
+          ? (ARRAY['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'])[extract(isodow FROM day)::int]
+      ON CONFLICT (key) DO NOTHING;
+      INSERT INTO staff_notification_deadlines(key, kind, due_at, school_date)
+      SELECT 'attendance-headteacher-2pm:' || dates.school_date, 'attendance-headteacher-2pm',
+        (dates.school_date + time '14:00') AT TIME ZONE 'Africa/Nairobi', dates.school_date
+      FROM academic_terms t JOIN system_settings school ON school.current_academic_year=t.year
+      LEFT JOIN timetable_settings cfg ON cfg.academic_year=t.year AND cfg.term=t.term_number AND cfg.is_active AND cfg.deleted_at IS NULL
+      CROSS JOIN LATERAL generate_series(
+        greatest(t.start_date,(now() AT TIME ZONE 'Africa/Nairobi')::date), t.end_date, interval '1 day'
+      ) day
+      CROSS JOIN LATERAL (SELECT day::date AS school_date) dates
       WHERE t.is_current AND t.deleted_at IS NULL AND school.deleted_at IS NULL
         AND coalesce(cfg.school_days,'["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY"]'::jsonb)
           ? (ARRAY['MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY','SUNDAY'])[extract(isodow FROM day)::int]

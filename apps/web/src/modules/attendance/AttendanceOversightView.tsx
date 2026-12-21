@@ -3,19 +3,14 @@ import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { WorkspaceStats } from '../../components/WorkspaceStats';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
 import {
   Calendar,
   Send,
   CheckCircle,
   AlertCircle,
   Phone,
-  CheckCheck,
   Users,
   Search,
-  Edit3,
-  Clock,
-  Sparkles,
   Eye,
   ShieldCheck,
   Lock,
@@ -38,11 +33,11 @@ interface ClassSummary {
   totalEnrolled?: number;
   submitted?: boolean;
   isSubmitted?: boolean;
-  submittedAt?: string;
-  submittedByTeacher?: string;
+  submittedAt?: string | null;
+  submittedByTeacher?: string | null;
+  classTeacherName?: string | null;
   presentCount: number;
   absentCount: number;
-  excusedCount: number;
 }
 
 interface AbsentStudent {
@@ -62,11 +57,10 @@ interface AttendanceRecord {
   studentId: string;
   admissionNumber: string;
   studentName: string;
-  status: 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
+  status: string;
   remarks: string;
 }
 
-// Kenya school date helper: dd/mm/yy (e.g. 06/10/26) or dd/mm/yyyy
 const formatToDdMmYy = (iso: string) => {
   if (!iso) return '';
   const [y, m, d] = iso.split('-');
@@ -93,17 +87,23 @@ const parseDdMmYyToIso = (val: string): string | null => {
 
 export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = ({ canNotifyParents }) => {
   const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const linkedDate = searchParams.get('date');
-  const initialDate = linkedDate && /^\d{4}-\d{2}-\d{2}$/.test(linkedDate) && linkedDate <= todayIso &&
-    Number.isFinite(Date.parse(linkedDate)) ? linkedDate : todayIso;
+  const linkedTab = searchParams.get('tab');
+  const initialDate =
+    linkedDate && /^\d{4}-\d{2}-\d{2}$/.test(linkedDate) && linkedDate <= todayIso && Number.isFinite(Date.parse(linkedDate))
+      ? linkedDate
+      : todayIso;
+
   const [initialLoading, setInitialLoading] = useState(true);
   const [isFetching, setIsFetching] = useState(false);
   const [targetDate, setTargetDate] = useState(initialDate);
   const [dateInputValue, setDateInputValue] = useState(formatToDdMmYy(initialDate));
   const datePickerRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'registers' | 'absentees'>('registers');
+  const [activeTab, setActiveTab] = useState<'registers' | 'absentees'>(
+    linkedTab === 'absentees' ? 'absentees' : 'registers'
+  );
   const [absentFilter, setAbsentFilter] = useState<'ALL' | 'UNNOTIFIED' | 'SENT'>('ALL');
 
   const [data, setData] = useState<{
@@ -112,17 +112,14 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
     registersSubmittedCount: number;
     totalPresent: number;
     totalAbsent: number;
-    totalExcused: number;
     absentStudents: AbsentStudent[];
     classSummaries: ClassSummary[];
-    overdueRegisters?: Array<{ date: string; classId: string; className: string }>;
   }>({
     date: todayIso,
     totalClassesCount: 0,
     registersSubmittedCount: 0,
     totalPresent: 0,
     totalAbsent: 0,
-    totalExcused: 0,
     absentStudents: [],
     classSummaries: [],
   });
@@ -130,20 +127,38 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
   const [sendingSmsId, setSendingSmsId] = useState<string | null>(null);
   const [bulkSendingSms, setBulkSendingSms] = useState(false);
 
-  // Register inspection / edit modal state
+  // Read-only register inspection modal state (submitted registers only)
   const [selectedClass, setSelectedClass] = useState<ClassSummary | null>(null);
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
   const registerRequest = useRef<AbortController | null>(null);
   useEffect(() => () => registerRequest.current?.abort(), []);
-  const [registerSaving, setRegisterSaving] = useState(false);
   const [registerRecords, setRegisterRecords] = useState<AttendanceRecord[]>([]);
   const [registerSearch, setRegisterSearch] = useState('');
 
-  // Keep input in sync with targetDate
+  // Keep state synced when clicking notification links while already on /attendance
+  useEffect(() => {
+    if (linkedDate && /^\d{4}-\d{2}-\d{2}$/.test(linkedDate) && linkedDate <= todayIso && Number.isFinite(Date.parse(linkedDate))) {
+      setTargetDate(linkedDate);
+    }
+    if (linkedTab === 'absentees') {
+      setActiveTab('absentees');
+    } else if (linkedTab === 'registers') {
+      setActiveTab('registers');
+    }
+  }, [linkedDate, linkedTab, todayIso]);
+
   useEffect(() => {
     setDateInputValue(formatToDdMmYy(targetDate));
   }, [targetDate]);
+
+  const handleSelectTab = (tab: 'registers' | 'absentees') => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === 'absentees') next.set('tab', 'absentees');
+    else next.delete('tab');
+    setSearchParams(next, { replace: true });
+  };
 
   const fetchAttendance = async (dateStr?: string) => {
     const fetchDate = dateStr || targetDate;
@@ -185,14 +200,8 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
   };
 
   const isToday = targetDate === todayIso;
-  const overdueByDate = new Map<string, number>();
-  const overdueClasses = new Set<string>();
-  for (const register of data.overdueRegisters ?? []) {
-    overdueByDate.set(register.date, (overdueByDate.get(register.date) ?? 0) + 1);
-    if (register.date === targetDate) overdueClasses.add(register.classId);
-  }
 
-  const handleSendSms = async (student: any) => {
+  const handleSendSms = async (student: AbsentStudent) => {
     if (sendingSmsId) return;
     try {
       setSendingSmsId(student.studentId);
@@ -224,7 +233,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
     const notedCount = unnotified.filter((s) => Boolean(s.remarks)).length;
     const confirmMessage =
       notedCount > 0
-        ? `Send automated SMS notifications to all ${unnotified.length} parents of absent learners for ${targetDate}?\n\nNote: ${notedCount} learner(s) have teacher remarks recorded (e.g. sick, doctor visit). Please review their notes in the hub if you wish to exclude them.`
+        ? `Send automated SMS notifications to all ${unnotified.length} parents of absent learners for ${targetDate}?\n\nNote: ${notedCount} learner(s) have absence reasons recorded. Review their reasons in the hub if needed.`
         : `Are you sure you want to send automated SMS notifications to all ${unnotified.length} parents of absent learners for ${targetDate}?`;
 
     if (!confirm(confirmMessage)) {
@@ -243,7 +252,8 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
     }
   };
 
-  const handleOpenRegisterModal = async (cls: ClassSummary) => {
+  const handleOpenInspectModal = async (cls: ClassSummary) => {
+    if (!Boolean(cls.submitted ?? cls.isSubmitted)) return;
     registerRequest.current?.abort();
     const controller = new AbortController();
     registerRequest.current = controller;
@@ -253,7 +263,9 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
     setRegisterSearch('');
     try {
       setRegisterLoading(true);
-      const res = await apiClient.get(`/api/attendance/classes/${cls.classId}/register?date=${targetDate}`, { signal: controller.signal });
+      const res = await apiClient.get(`/api/attendance/classes/${cls.classId}/register?date=${targetDate}`, {
+        signal: controller.signal,
+      });
       if (controller.signal.aborted) return;
       const rawRecords = res.data.data?.records || res.data.data?.students || [];
       const normalized: AttendanceRecord[] = rawRecords.map((r: any) => ({
@@ -265,7 +277,6 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
       }));
       setRegisterRecords(normalized);
 
-      // Hydrate audit metadata from backend response if available
       if (res.data.data) {
         setSelectedClass((prev) =>
           prev
@@ -283,58 +294,6 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
       setRegisterError(error.response?.data?.message || 'Failed to load class register');
     } finally {
       if (!controller.signal.aborted) setRegisterLoading(false);
-    }
-  };
-
-  const handleRecordStatusChange = (studentId: string, newStatus: 'PRESENT' | 'ABSENT' | 'EXCUSED') => {
-    if (selectedClass?.isSubmitted) {
-      toast.warning('Submitted registers cannot be modified under zero-trust policy.');
-      return;
-    }
-    setRegisterRecords((prev) =>
-      prev.map((r) => (r.studentId === studentId ? { ...r, status: newStatus } : r))
-    );
-  };
-
-  const handleRecordRemarkChange = (studentId: string, remark: string) => {
-    if (selectedClass?.isSubmitted) return;
-    setRegisterRecords((prev) =>
-      prev.map((r) => (r.studentId === studentId ? { ...r, remarks: remark } : r))
-    );
-  };
-
-  const handleMarkAllPresent = () => {
-    if (selectedClass?.isSubmitted) {
-      toast.warning('Submitted registers cannot be modified.');
-      return;
-    }
-    setRegisterRecords((prev) => prev.map((r) => ({ ...r, status: 'PRESENT' })));
-    toast.info('Marked all learners as PRESENT');
-  };
-
-  const handleSaveRegister = async () => {
-    if (!selectedClass || registerSaving) return;
-    if (selectedClass.isSubmitted) {
-      toast.warning('This register has already been submitted and locked. Modifications are blocked to preserve audit integrity.');
-      return;
-    }
-    try {
-      setRegisterSaving(true);
-      await apiClient.post(`/api/attendance/classes/${selectedClass.classId}/register`, {
-        date: targetDate,
-        records: registerRecords.map((r) => ({
-          studentId: r.studentId,
-          status: r.status,
-          remarks: r.remarks,
-        })),
-      });
-      toast.success(`Register for ${selectedClass.className} saved successfully`);
-      setSelectedClass(null);
-      fetchAttendance();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to save register');
-    } finally {
-      setRegisterSaving(false);
     }
   };
 
@@ -358,9 +317,8 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
       r.admissionNumber.toLowerCase().includes(registerSearch.toLowerCase())
   );
 
-  const modalPresentCount = registerRecords.filter((r) => r.status === 'PRESENT').length;
+  const modalPresentCount = registerRecords.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
   const modalAbsentCount = registerRecords.filter((r) => r.status === 'ABSENT').length;
-  const modalExcusedCount = registerRecords.filter((r) => r.status === 'EXCUSED').length;
 
   return (
     <PageLoadingWrapper
@@ -370,449 +328,438 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
       icon={Users}
     >
       <div className="workspace-page">
-      {/* Header Banner */}
-      <WorkspaceHeader icon={Users} title="Attendance Oversight" description="Review class registers and follow up with absent learners.">
-{/* Controls Bar: DD/MM/YY Date Navigator & Bulk SMS Action */}
-        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
-          {/* Enhanced Date Navigator in DD/MM/YY format */}
-          <div className="flex items-center gap-1.5 p-1 bg-sky-50/70 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-lg">
-            {/* Prev Day button */}
-            <button
-              type="button"
-              onClick={() => handleStepDate(-1)}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Previous Day"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            {/* Date Input in dd/mm/yy format */}
-            <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-[#0c1830] border border-sky-200 dark:border-slate-700 rounded-lg shadow-xs">
+        {/* Header Banner */}
+        <WorkspaceHeader
+          icon={Users}
+          title="Attendance Oversight"
+          description="Monitor class register submissions, review absence reasons, and notify parents."
+        >
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto shrink-0">
+            {/* DD/MM/YY Date Navigator */}
+            <div className="flex items-center gap-1.5 p-1 bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl sm:rounded-lg">
               <button
                 type="button"
-                onClick={() => {
-                  if (datePickerRef.current) {
-                    if (datePickerRef.current.showPicker) {
-                      datePickerRef.current.showPicker();
-                    } else {
-                      datePickerRef.current.focus();
+                onClick={() => handleStepDate(-1)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Previous Day"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-[#0c1830] border border-slate-200 dark:border-slate-700 rounded-lg shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (datePickerRef.current) {
+                      if (datePickerRef.current.showPicker) datePickerRef.current.showPicker();
+                      else datePickerRef.current.focus();
                     }
-                  }
-                }}
-                className="text-sky-600 dark:text-sky-400 hover:text-sky-700 cursor-pointer p-0.5"
-                title="Click to pick date from calendar"
-              >
-                <Calendar className="w-3.5 h-3.5" />
-              </button>
-              <input
-                type="text"
-                value={dateInputValue}
-                onChange={(e) => setDateInputValue(e.target.value)}
-                onBlur={handleCommitDateInput}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    handleCommitDateInput();
-                    (e.target as HTMLInputElement).blur();
-                  }
-                }}
-                placeholder="dd/mm/yy"
-                className="w-18 bg-transparent text-xs font-mono font-bold text-slate-800 dark:text-slate-100 outline-none text-center"
-                title="Date in dd/mm/yy format (Press Enter to apply)"
-              />
-              {/* Hidden native date input for the calendar popup */}
-              <input
-                type="date"
-                ref={datePickerRef}
-                value={targetDate}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setTargetDate(e.target.value);
-                  }
-                }}
-                className="sr-only"
-                tabIndex={-1}
-              />
-            </div>
+                  }}
+                  className="text-sky-600 dark:text-sky-400 hover:text-sky-700 cursor-pointer p-0.5"
+                  title="Click to pick date from calendar"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="text"
+                  value={dateInputValue}
+                  onChange={(e) => setDateInputValue(e.target.value)}
+                  onBlur={handleCommitDateInput}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleCommitDateInput();
+                      (e.target as HTMLInputElement).blur();
+                    }
+                  }}
+                  placeholder="dd/mm/yy"
+                  className="w-18 bg-transparent text-xs font-mono font-bold text-slate-800 dark:text-slate-100 outline-none text-center"
+                  title="Date in dd/mm/yy format (Press Enter to apply)"
+                />
+                <input
+                  type="date"
+                  ref={datePickerRef}
+                  value={targetDate}
+                  onChange={(e) => {
+                    if (e.target.value) setTargetDate(e.target.value);
+                  }}
+                  className="sr-only"
+                  tabIndex={-1}
+                />
+              </div>
 
-            {/* Next Day button */}
-            <button
-              type="button"
-              onClick={() => handleStepDate(1)}
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Next Day"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-
-            {/* Jump to Today button */}
-            {!isToday && (
               <button
                 type="button"
-                onClick={() => setTargetDate(todayIso)}
-                className="px-2 py-1 text-[11px] font-bold rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-200 transition-colors cursor-pointer"
-                title="Jump to Today"
+                onClick={() => handleStepDate(1)}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Next Day"
               >
-                Today
+                <ChevronRight className="w-4 h-4" />
               </button>
-            )}
 
-            {isFetching && (
-              <div className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin shrink-0 mx-1" />
-            )}
-          </div>
+              {!isToday && (
+                <button
+                  type="button"
+                  onClick={() => setTargetDate(todayIso)}
+                  className="px-2 py-1 text-[11px] font-bold rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 hover:bg-sky-200 transition-colors cursor-pointer"
+                  title="Jump to Today"
+                >
+                  Today
+                </button>
+              )}
 
-          {/* Bulk SMS Action Button */}
-          {canNotifyParents && <button
-            onClick={handleNotifyAllAbsent}
-            disabled={bulkSendingSms || unnotifiedCount === 0}
-            className={`px-4 py-2 font-bold text-xs rounded-xl sm:rounded-lg shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-              unnotifiedCount === 0 && data.absentStudents.length > 0
-                ? 'bg-emerald-600 text-white'
-                : 'bg-sky-500 hover:bg-sky-600 text-white'
-            } `}
-            title="Dispatch SMS notifications to all unnotified parents of absent learners"
-          >
-            {bulkSendingSms ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-            ) : unnotifiedCount === 0 && data.absentStudents.length > 0 ? (
-              <CheckCircle className="w-4 h-4" />
-            ) : (
-              <Send className="w-4 h-4" />
-            )}
-            <span>
-              {unnotifiedCount === 0 && data.absentStudents.length > 0
-                ? 'All SMS Sent'
-                : `Notify All Absent (${unnotifiedCount})`}
-            </span>
-          </button>}
-        </div>
-      </WorkspaceHeader>
-
-      <WorkspaceStats items={[
-        { label: 'Registers submitted', value: `${data.registersSubmittedCount} / ${data.totalClassesCount}`, detail: `${data.totalClassesCount > 0 ? Math.round(data.registersSubmittedCount / data.totalClassesCount * 100) : 0}% completed` },
-        { label: 'Present', value: data.totalPresent, detail: 'Recorded present today' },
-        { label: 'Absent', value: data.totalAbsent, detail: `${unnotifiedCount} awaiting parent notification` },
-        { label: 'Excused', value: data.totalExcused, detail: 'Excused absences' },
-      ]} />
-
-      {/* Tabs Switcher */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-[#1a335a] pb-2">
-        <button
-          onClick={() => setActiveTab('registers')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-            activeTab === 'registers'
-              ? 'bg-sky-500 text-white shadow-glass'
-              : 'bg-white/80 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 dark:hover:text-sky-300 border border-sky-100 dark:border-[#1a335a]'
-          } `}
-        >
-          <Users className="w-4 h-4" />
-          <span>Class Registers ({data.classSummaries?.length || 0})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('absentees')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-            activeTab === 'absentees'
-              ? 'bg-sky-500 text-white shadow-glass'
-              : 'bg-white/80 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 dark:hover:text-sky-300 border border-sky-100 dark:border-[#1a335a]'
-          } `}
-        >
-          <Phone className="w-4 h-4" />
-          <span>Absentee Parents Hub ({data.absentStudents.length})</span>
-          {unnotifiedCount > 0 ? (
-            <span className="ml-1 px-1.5 py-0.5 text-[10px] bg-amber-500 text-white font-bold rounded-full">
-              {unnotifiedCount}
-            </span>
-          ) : data.absentStudents.length > 0 ? (
-            <span className="ml-1 px-1.5 py-0.5 text-[10px] bg-emerald-500 text-white font-bold rounded-full flex items-center gap-0.5">
-              <CheckCircle className="w-2.5 h-2.5" /> All Sent
-            </span>
-          ) : null}
-        </button>
-      </div>
-
-      {/* TAB 1: Class Registers Oversight Grid */}
-      {activeTab === 'registers' && (
-        <div className="workspace-panel space-y-4 min-w-0">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-              <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              Class Registers ({formatToDdMmYy(targetDate)})
-            </h3>
-            <span className="text-xs text-slate-400 font-medium">
-              {data.classSummaries?.length || 0} Classes
-            </span>
-          </div>
-
-          {overdueByDate.size > 0 && (
-            <label className="flex flex-wrap items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
-              Overdue registers
-              <select
-                value={overdueByDate.has(targetDate) ? targetDate : ''}
-                onChange={(event) => setTargetDate(event.target.value)}
-                className="workspace-input"
-              >
-                <option value="" disabled>Jump to a missed date</option>
-                {[...overdueByDate].map(([date, count]) => (
-                  <option key={date} value={date}>{formatToDdMmYy(date)} · {count} {count === 1 ? 'class' : 'classes'}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {data.classSummaries?.length === 0 ? (
-              <div className="col-span-full py-8 text-center text-slate-400 italic">
-                No active classes found.
-              </div>
-            ) : (
-              data.classSummaries?.map((cls) => {
-                const isSubmitted = Boolean(cls.submitted ?? cls.isSubmitted);
-                const overdue = !isSubmitted && overdueClasses.has(cls.classId);
-                const totalLearners = cls.totalStudents ?? cls.totalEnrolled ?? (cls.presentCount + cls.absentCount + cls.excusedCount);
-
-                return (
-                  <div
-                    key={cls.classId}
-                    className="workspace-panel hover:border-sky-300 dark:hover:border-sky-500/50 transition-all shadow-xs flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2 mb-2">
-                        <div>
-                          <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">{cls.className}</h4>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                            {totalLearners} enrolled learners
-                          </span>
-                        </div>
-                        <span
-                          className={`px-2.5 py-0.5 text-[10px] font-extrabold rounded-full border ${
-                            isSubmitted
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                          } `}
-                        >
-                          {isSubmitted ? 'SUBMITTED' : overdue ? 'OVERDUE' : 'PENDING'}
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2 py-2.5 my-2 border-y border-sky-50 dark:border-slate-800 text-center">
-                        <div className="bg-sky-50/60 dark:bg-sky-950/30 rounded-xl p-1.5 border border-sky-100/50 dark:border-sky-900/30">
-                          <span className="text-[10px] uppercase font-bold text-sky-700 dark:text-sky-300 block">Present</span>
-                          <span className="text-sm font-black text-sky-700 dark:text-sky-300">{cls.presentCount}</span>
-                        </div>
-                        <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-1.5 border border-slate-100 dark:border-slate-700/40">
-                          <span className="text-[10px] uppercase font-bold text-slate-600 dark:text-slate-400 block">Absent</span>
-                          <span className="text-sm font-black text-slate-800 dark:text-slate-200">{cls.absentCount}</span>
-                        </div>
-                        <div className="bg-sky-50/40 dark:bg-sky-950/20 rounded-xl p-1.5 border border-sky-100/30 dark:border-sky-900/20">
-                          <span className="text-[10px] uppercase font-bold text-slate-500 dark:text-slate-400 block">Excused</span>
-                          <span className="text-sm font-black text-slate-700 dark:text-slate-300">{cls.excusedCount}</span>
-                        </div>
-                      </div>
-
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-sky-500 shrink-0" />
-                        {isSubmitted ? (
-                          <span>
-                            By <strong className="text-slate-700 dark:text-slate-200">{cls.submittedByTeacher || 'Class Teacher'}</strong> at{' '}
-                            {cls.submittedAt ? new Date(cls.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recorded'}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500 italic">{overdue ? 'Missed register for this date' : 'Not yet submitted'}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {isSubmitted ? (
-                      <button
-                        onClick={() => handleOpenRegisterModal(cls)}
-                        className="mt-3 w-full py-2 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        title="Audit and inspect submitted register records"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                        <span>Inspect Register</span>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleOpenRegisterModal(cls)}
-                        className="mt-3 w-full py-2 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                        title="Complete roll-call for this unsubmitted class register"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Complete Register</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: Absentee Roster & Parent SMS Action Table */}
-      {activeTab === 'absentees' && (
-        <div className="workspace-panel space-y-4 min-w-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-              <Phone className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-              Absentee Learners & Parent Alerts ({filteredAbsentStudents.length})
-            </h3>
-
-            {/* Filter pills */}
-            <div className="flex items-center gap-1.5 bg-sky-50/80 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
-              <button
-                onClick={() => setAbsentFilter('ALL')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                  absentFilter === 'ALL'
-                    ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                } `}
-              >
-                All ({data.absentStudents.length})
-              </button>
-              <button
-                onClick={() => setAbsentFilter('UNNOTIFIED')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                  absentFilter === 'UNNOTIFIED'
-                    ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                } `}
-              >
-                Unnotified ({unnotifiedCount})
-              </button>
-              <button
-                onClick={() => setAbsentFilter('SENT')}
-                className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                  absentFilter === 'SENT'
-                    ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                } `}
-              >
-                SMS Sent ({data.absentStudents.filter((s) => s.smsSentStatus === 'SENT').length})
-              </button>
+              {isFetching && (
+                <div className="w-3.5 h-3.5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin shrink-0 mx-1" />
+              )}
             </div>
-          </div>
 
-          <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
-            <table className="w-full text-left text-xs min-w-[680px]">
-              <thead className="bg-sky-50/80 dark:bg-slate-900 text-sky-900 dark:text-sky-300 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-[#1a335a]">
-                <tr>
-                  <th className="py-2.5 px-4">Student Name</th>
-                  <th className="py-2.5 px-4">Class</th>
-                  <th className="py-2.5 px-4">Teacher Note / Reason</th>
-                  <th className="py-2.5 px-4">Parent / Guardian</th>
-                  <th className="py-2.5 px-4">Parent Phone Number</th>
-                  <th className="py-2.5 px-4 text-center">SMS Status</th>
-                  {canNotifyParents && <th className="py-2.5 px-4 text-center">Action</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                {filteredAbsentStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan={canNotifyParents ? 7 : 6} className="py-8 text-center text-slate-400 dark:text-slate-500 italic">
-                      No absent learners match the selected filter.
-                    </td>
-                  </tr>
+            {canNotifyParents && (
+              <button
+                onClick={handleNotifyAllAbsent}
+                disabled={bulkSendingSms || unnotifiedCount === 0}
+                className={`px-4 py-2 font-bold text-xs rounded-xl sm:rounded-lg shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  unnotifiedCount === 0 && data.absentStudents.length > 0
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-sky-500 hover:bg-sky-600 text-white'
+                }`}
+                title="Dispatch SMS notifications to all unnotified parents of absent learners"
+              >
+                {bulkSendingSms ? (
+                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : unnotifiedCount === 0 && data.absentStudents.length > 0 ? (
+                  <CheckCircle className="w-4 h-4" />
                 ) : (
-                  filteredAbsentStudents.map((row) => (
-                    <tr key={row.studentId} className="hover:bg-sky-50/40 dark:hover:bg-sky-950/20 transition-colors">
-                      <td className="py-2.5 px-4 font-bold text-slate-900 dark:text-slate-100">
-                        {row.studentName}
-                      </td>
-                      <td className="py-2.5 px-4 font-semibold text-slate-600 dark:text-slate-400">
-                        {row.className}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        {row.remarks ? (
-                          <div
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 font-medium text-[11px] max-w-xs"
-                            title={row.remarks}
+                  <Send className="w-4 h-4" />
+                )}
+                <span>
+                  {unnotifiedCount === 0 && data.absentStudents.length > 0
+                    ? 'All SMS Sent'
+                    : `Notify All Absent (${unnotifiedCount})`}
+                </span>
+              </button>
+            )}
+          </div>
+        </WorkspaceHeader>
+
+        {/* 3 crisp stats only */}
+        <WorkspaceStats
+          items={[
+            {
+              label: 'Registers submitted',
+              value: `${data.registersSubmittedCount} / ${data.totalClassesCount}`,
+              detail: `${data.totalClassesCount > 0 ? Math.round((data.registersSubmittedCount / data.totalClassesCount) * 100) : 0}% completed`,
+            },
+            { label: 'Present', value: data.totalPresent, detail: 'Marked present' },
+            { label: 'Absent', value: data.totalAbsent, detail: `${unnotifiedCount} awaiting parent SMS` },
+          ]}
+        />
+
+        {/* Tabs Switcher */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-[#1a335a] pb-2">
+          <button
+            onClick={() => handleSelectTab('registers')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'registers'
+                ? 'bg-sky-500 text-white shadow-glass'
+                : 'bg-white/80 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 dark:hover:text-sky-300 border border-sky-100 dark:border-[#1a335a]'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span>Class Registers ({data.classSummaries?.length || 0})</span>
+          </button>
+
+          <button
+            onClick={() => handleSelectTab('absentees')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'absentees'
+                ? 'bg-sky-500 text-white shadow-glass'
+                : 'bg-white/80 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 hover:text-sky-700 dark:hover:text-sky-300 border border-sky-100 dark:border-[#1a335a]'
+            }`}
+          >
+            <Phone className="w-4 h-4" />
+            <span>Absentee Parents Hub ({data.absentStudents.length})</span>
+            {unnotifiedCount > 0 ? (
+              <span className="ml-1 px-1.5 py-0.5 text-[10px] bg-amber-500 text-white font-bold rounded-full">
+                {unnotifiedCount}
+              </span>
+            ) : data.absentStudents.length > 0 ? (
+              <span className="ml-1 px-1.5 py-0.5 text-[10px] bg-emerald-500 text-white font-bold rounded-full flex items-center gap-0.5">
+                <CheckCircle className="w-2.5 h-2.5" /> All Sent
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        {/* TAB 1: Minimalistic Class Registers Oversight Grid (Read-Only) */}
+        {activeTab === 'registers' && (
+          <div className="workspace-panel space-y-4 min-w-0">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <Users className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Class Registers ({formatToDdMmYy(targetDate)})
+              </h3>
+              <span className="text-xs text-slate-400 font-medium">
+                {data.classSummaries?.length || 0} Classes
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {data.classSummaries?.length === 0 ? (
+                <div className="col-span-full py-8 text-center text-slate-400 italic text-xs">
+                  No active classes found.
+                </div>
+              ) : (
+                data.classSummaries?.map((cls) => {
+                  const isSubmitted = Boolean(cls.submitted ?? cls.isSubmitted);
+                  const totalLearners = cls.totalStudents ?? cls.totalEnrolled ?? cls.presentCount + cls.absentCount;
+
+                  return (
+                    <div
+                      key={cls.classId}
+                      className="rounded-xl border border-slate-200/80 dark:border-[#1a335a] bg-white/80 dark:bg-[#091326]/70 p-4 flex flex-col justify-between gap-3 transition-colors hover:border-slate-300 dark:hover:border-sky-500/40"
+                    >
+                      <div className="space-y-2.5">
+                        {/* Top Row: Class Name + Enrolled + Status Pill */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {cls.className}
+                            </h4>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {totalLearners} {totalLearners === 1 ? 'learner' : 'learners'}
+                            </span>
+                          </div>
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[10px] font-semibold rounded-full shrink-0 ${
+                              isSubmitted
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                            }`}
                           >
-                            <MessageSquare className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                            <span className="truncate">{row.remarks}</span>
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isSubmitted ? 'bg-emerald-500' : 'bg-amber-500'
+                              }`}
+                            />
+                            {isSubmitted ? 'Submitted' : 'Pending'}
+                          </span>
+                        </div>
+
+                        {/* Middle Row: Minimal Inline Summary */}
+                        {isSubmitted ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 text-xs font-medium">
+                              <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                {cls.presentCount} present
+                              </span>
+                              <span className="text-slate-300 dark:text-slate-700">·</span>
+                              <span
+                                className={
+                                  cls.absentCount > 0
+                                    ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }
+                              >
+                                {cls.absentCount} absent
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              By {cls.submittedByTeacher || 'Class Teacher'}
+                              {cls.submittedAt
+                                ? ` · ${new Date(cls.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                : ''}
+                            </p>
                           </div>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-500 italic text-[11px]">No note recorded</span>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                            <span className="text-slate-700 dark:text-slate-300 font-medium">
+                              {cls.classTeacherName || 'No class teacher assigned'}
+                            </span>
+                            <span className="text-slate-300 dark:text-slate-700 mx-1.5">·</span>
+                            <span>Not submitted yet</span>
+                          </p>
                         )}
-                      </td>
-                      <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200 font-bold">
-                        {row.guardianName || 'Parent / Guardian'}
-                      </td>
-                      <td className="py-2.5 px-4 font-mono text-slate-500 dark:text-slate-400">
-                        {row.guardianPhone || 'No phone registered'}
-                      </td>
-                      <td className="py-2.5 px-4 text-center">
-                        {row.smsSentStatus === 'SENT' ? (
-                          <span className="px-2.5 py-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-emerald-500/20">
-                            <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> SMS Submitted
-                          </span>
-                        ) : row.smsSentStatus === 'FAILED' ? (
-                          <span className="px-2.5 py-1 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-rose-500/20">
-                            <AlertCircle className="w-3 h-3 text-rose-500" /> Delivery Failed
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-1 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-[10px] font-bold rounded-full inline-flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                            Awaiting Dispatch
-                          </span>
-                        )}
-                      </td>
-                      {canNotifyParents && <td className="py-2.5 px-4 text-center">
-                        <button
-                          onClick={() => handleSendSms(row)}
-                          disabled={sendingSmsId === row.studentId || !row.guardianPhone}
-                          className={`px-3.5 py-1.5 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 mx-auto transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs ${
-                            row.smsSentStatus === 'SENT'
-                              ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                              : 'bg-sky-500 hover:bg-sky-600 text-white shadow-glass'
-                          } `}
-                          title={row.smsSentStatus === 'SENT' ? 'Resend absentee SMS' : 'Send absentee SMS'}
-                        >
-                          {sendingSmsId === row.studentId ? (
-                            <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
-                          ) : (
-                            <Send className="w-3.5 h-3.5" />
-                          )}
-                          {sendingSmsId === row.studentId ? 'Sending...' : (row.smsSentStatus === 'SENT' ? 'Resend SMS' : 'Send SMS')}
-                        </button>
-                      </td>}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+                      </div>
 
-      {/* Class Register Modal */}
-      {selectedClass && (
-        <Modal
-          isOpen={!!selectedClass}
-          onClose={() => { registerRequest.current?.abort(); setSelectedClass(null); }}
-          title={
-            selectedClass.isSubmitted
-              ? `Register: ${selectedClass.className} (${formatToDdMmYy(targetDate)})`
-              : `Complete Register: ${selectedClass.className} (${formatToDdMmYy(targetDate)})`
-          }
-          maxWidth="max-w-3xl"
-        >
-          <div className="space-y-4 min-w-0">
-            {/* Submitted Notice Banner */}
-            {selectedClass.isSubmitted && (
+                      {/* Footer Action: Read-only inspection only on submitted classes */}
+                      {isSubmitted && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenInspectModal(cls)}
+                          className="w-full py-1.5 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/70 dark:hover:bg-slate-700/70 border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          title="Inspect submitted register records"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                          <span>Inspect Register</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: Absentee Roster & Parent SMS Action Table */}
+        {activeTab === 'absentees' && (
+          <div className="workspace-panel space-y-4 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <Phone className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                Absentee Learners & Parent Alerts ({filteredAbsentStudents.length})
+              </h3>
+
+              <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                <button
+                  onClick={() => setAbsentFilter('ALL')}
+                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                    absentFilter === 'ALL'
+                      ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  All ({data.absentStudents.length})
+                </button>
+                <button
+                  onClick={() => setAbsentFilter('UNNOTIFIED')}
+                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                    absentFilter === 'UNNOTIFIED'
+                      ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  Unnotified ({unnotifiedCount})
+                </button>
+                <button
+                  onClick={() => setAbsentFilter('SENT')}
+                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                    absentFilter === 'SENT'
+                      ? 'bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                  }`}
+                >
+                  SMS Sent ({data.absentStudents.filter((s) => s.smsSentStatus === 'SENT').length})
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto max-w-full overscroll-x-contain workspace-table-scroll" role="region" aria-label="Scrollable table" tabIndex={0}>
+              <table className="w-full text-left text-xs min-w-[680px]">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-[#1a335a]">
+                  <tr>
+                    <th className="py-2.5 px-4">Student</th>
+                    <th className="py-2.5 px-4">Class</th>
+                    <th className="py-2.5 px-4">Absence Reason</th>
+                    <th className="py-2.5 px-4">Parent / Guardian</th>
+                    <th className="py-2.5 px-4">Phone</th>
+                    <th className="py-2.5 px-4 text-center">SMS Status</th>
+                    {canNotifyParents && <th className="py-2.5 px-4 text-center">Action</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {filteredAbsentStudents.length === 0 ? (
+                    <tr>
+                      <td colSpan={canNotifyParents ? 7 : 6} className="py-8 text-center text-slate-400 dark:text-slate-500 italic">
+                        No absent learners match the selected filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAbsentStudents.map((row) => (
+                      <tr key={row.studentId} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                        <td className="py-2.5 px-4 font-semibold text-slate-900 dark:text-slate-100">
+                          {row.studentName}
+                        </td>
+                        <td className="py-2.5 px-4 font-medium text-slate-600 dark:text-slate-400">
+                          {row.className}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          {row.remarks ? (
+                            <div
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 font-medium text-[11px] max-w-xs"
+                              title={row.remarks}
+                            >
+                              <MessageSquare className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                              <span className="truncate">{row.remarks}</span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-500 italic text-[11px]">No reason given</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200 font-medium">
+                          {row.guardianName || 'Parent / Guardian'}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-slate-500 dark:text-slate-400">
+                          {row.guardianPhone || 'No phone registered'}
+                        </td>
+                        <td className="py-2.5 px-4 text-center">
+                          {row.smsSentStatus === 'SENT' ? (
+                            <span className="px-2.5 py-1 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-emerald-500/20">
+                              <CheckCircle className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> SMS Sent
+                            </span>
+                          ) : row.smsSentStatus === 'FAILED' ? (
+                            <span className="px-2.5 py-1 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[10px] font-bold rounded-full inline-flex items-center justify-center gap-1 border border-rose-500/20">
+                              <AlertCircle className="w-3 h-3 text-rose-500" /> Delivery Failed
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-1 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 text-[10px] font-bold rounded-full inline-flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                              Awaiting SMS
+                            </span>
+                          )}
+                        </td>
+                        {canNotifyParents && (
+                          <td className="py-2.5 px-4 text-center">
+                            <button
+                              onClick={() => handleSendSms(row)}
+                              disabled={sendingSmsId === row.studentId || !row.guardianPhone}
+                              className={`px-3.5 py-1.5 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 mx-auto transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs ${
+                                row.smsSentStatus === 'SENT'
+                                  ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                  : 'bg-sky-500 hover:bg-sky-600 text-white shadow-glass'
+                              }`}
+                              title={row.smsSentStatus === 'SENT' ? 'Resend absentee SMS' : 'Send absentee SMS'}
+                            >
+                              {sendingSmsId === row.studentId ? (
+                                <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              {sendingSmsId === row.studentId ? 'Sending...' : row.smsSentStatus === 'SENT' ? 'Resend SMS' : 'Send SMS'}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Read-Only Register Inspection Modal (Submitted Classes Only) */}
+        {selectedClass && (
+          <Modal
+            isOpen={!!selectedClass}
+            onClose={() => {
+              registerRequest.current?.abort();
+              setSelectedClass(null);
+            }}
+            title={`Register: ${selectedClass.className} (${formatToDdMmYy(targetDate)})`}
+            maxWidth="max-w-3xl"
+          >
+            <div className="space-y-4 min-w-0">
               <div className="flex items-center justify-between gap-3 p-3 bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-xs text-emerald-900 dark:text-emerald-200">
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <div>
-                    <div className="font-bold flex items-center gap-1.5">
-                      <span>Submitted Register</span>
-                    </div>
+                    <div className="font-bold">Submitted Register</div>
                     <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
                       Submitted by <strong className="text-emerald-950 dark:text-white">{selectedClass.submittedByTeacher || 'Class Teacher'}</strong>
                       {selectedClass.submittedAt && (
                         <span> at {new Date(selectedClass.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                       )}
-                      . Read-only inspection mode is active.
+                      . Read-only inspection mode.
                     </p>
                   </div>
                 </div>
@@ -820,162 +767,95 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                   <Lock className="w-3 h-3" /> Read-Only
                 </div>
               </div>
-            )}
 
-            {/* Modal Subheader with Stats & Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-sky-50/70 dark:bg-sky-950/40 border border-slate-200 dark:border-sky-900/40 rounded-xl">
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  Total: <strong className="text-slate-900 dark:text-slate-100">{registerRecords.length}</strong>
-                </span>
-                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                  Present: <strong>{modalPresentCount}</strong>
-                </span>
-                <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
-                  Absent: <strong>{modalAbsentCount}</strong>
-                </span>
-                <span className="text-xs font-bold text-sky-700 dark:text-sky-300">
-                  Excused: <strong>{modalExcusedCount}</strong>
-                </span>
-              </div>
-
-              {!selectedClass.isSubmitted ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleMarkAllPresent}
-                    className="px-3 py-1.5 bg-white dark:bg-[#0c1830] border border-sky-200 dark:border-sky-800 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 font-bold text-xs rounded-lg transition-colors cursor-pointer flex items-center gap-1 shadow-xs"
-                  >
-                    <CheckCheck className="w-3.5 h-3.5" />
-                    <span>Mark All Present</span>
-                  </button>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 rounded-xl">
+                <div className="flex items-center gap-3 text-xs font-semibold">
+                  <span className="text-slate-700 dark:text-slate-300">
+                    Total: <strong className="text-slate-900 dark:text-slate-100">{registerRecords.length}</strong>
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400">
+                    Present: <strong>{modalPresentCount}</strong>
+                  </span>
+                  <span className="text-rose-700 dark:text-rose-400">
+                    Absent: <strong>{modalAbsentCount}</strong>
+                  </span>
                 </div>
-              ) : (
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 italic">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 italic">
                   Immutable roll-call record
                 </span>
-              )}
-            </div>
+              </div>
 
-            {/* Search Input */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                placeholder="Search learner by name or admission number..."
-                value={registerSearch}
-                onChange={(e) => setRegisterSearch(e.target.value)}
-                className="w-full bg-white dark:bg-[#0c1830] border border-slate-200 dark:border-[#1a335a] rounded-xl pl-9 pr-3 py-2 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500 transition-colors"
-              />
-            </div>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Search learner by name or admission number..."
+                  value={registerSearch}
+                  onChange={(e) => setRegisterSearch(e.target.value)}
+                  className="w-full bg-white dark:bg-[#0c1830] border border-slate-200 dark:border-[#1a335a] rounded-xl pl-9 pr-3 py-2 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500 transition-colors"
+                />
+              </div>
 
-            {/* Roster Table */}
-            {registerError ? <RequestError message={registerError} onRetry={() => selectedClass && handleOpenRegisterModal(selectedClass)} /> : registerLoading ? (
-              <ContentSkeleton layout="table" rows={6}/>
-            ) : (
-              <div className="max-h-96 overflow-y-auto border border-slate-200 dark:border-[#1a335a] rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-sky-50/90 dark:bg-[#0c1830] text-sky-900 dark:text-sky-300 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-[#1a335a] sticky top-0 z-10">
-                    <tr>
-                      <th className="py-2.5 px-3">Adm #</th>
-                      <th className="py-2.5 px-3">Student Name</th>
-                      <th className="py-2.5 px-3 text-center">Status</th>
-                      <th className="py-2.5 px-3">Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-sky-50 dark:divide-slate-800/60">
-                    {filteredRegisterRecords.length === 0 ? (
+              {registerError ? (
+                <RequestError message={registerError} onRetry={() => selectedClass && handleOpenInspectModal(selectedClass)} />
+              ) : registerLoading ? (
+                <ContentSkeleton layout="table" rows={6} />
+              ) : (
+                <div className="max-h-96 overflow-y-auto border border-slate-200 dark:border-[#1a335a] rounded-xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-[#0c1830] text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider border-b border-slate-200 dark:border-[#1a335a] sticky top-0 z-10">
                       <tr>
-                        <td colSpan={4} className="py-6 text-center text-slate-400 italic">
-                          No students found in this class.
-                        </td>
+                        <th className="py-2.5 px-3">Adm #</th>
+                        <th className="py-2.5 px-3">Student Name</th>
+                        <th className="py-2.5 px-3 text-center">Status</th>
+                        <th className="py-2.5 px-3">Absence Reason</th>
                       </tr>
-                    ) : (
-                      filteredRegisterRecords.map((r) => (
-                        <tr key={r.studentId} className="hover:bg-sky-50/40 dark:hover:bg-sky-950/20 transition-colors">
-                          <td className="py-2.5 px-3 font-mono font-bold text-slate-600 dark:text-slate-400">
-                            {r.admissionNumber}
-                          </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-slate-100">
-                            {r.studentName}
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            {selectedClass.isSubmitted ? (
-                              <span
-                                className={`inline-flex items-center px-2.5 py-1 text-[11px] font-bold rounded-lg ${
-                                  r.status === 'PRESENT'
-                                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                                    : r.status === 'ABSENT'
-                                    ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                                    : 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800'
-                                } `}
-                              >
-                                {r.status}
-                              </span>
-                            ) : (
-                              <div className="inline-flex rounded-lg p-0.5 bg-sky-50/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRecordStatusChange(r.studentId, 'PRESENT')}
-                                  className={`px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                                    r.status === 'PRESENT'
-                                      ? 'bg-sky-500 text-white shadow-xs'
-                                      : 'text-slate-600 dark:text-slate-400 hover:text-sky-700 dark:hover:text-sky-300'
-                                  } `}
-                                >
-                                  Present
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRecordStatusChange(r.studentId, 'ABSENT')}
-                                  className={`px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                                    r.status === 'ABSENT'
-                                      ? 'bg-slate-800 text-white shadow-xs'
-                                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                                  } `}
-                                >
-                                  Absent
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRecordStatusChange(r.studentId, 'EXCUSED')}
-                                  className={`px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
-                                    r.status === 'EXCUSED'
-                                      ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300 font-extrabold border border-sky-200 dark:border-sky-800'
-                                      : 'text-slate-600 dark:text-slate-400 hover:text-sky-700 dark:hover:text-sky-300'
-                                  } `}
-                                >
-                                  Excused
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            {selectedClass.isSubmitted ? (
-                              <span className="text-[11px] text-slate-600 dark:text-slate-400">
-                                {r.remarks || <span className="text-slate-300 dark:text-slate-600 italic">None</span>}
-                              </span>
-                            ) : (
-                              <input
-                                type="text"
-                                placeholder="Reason / Notes..."
-                                value={r.remarks || ''}
-                                onChange={(e) => handleRecordRemarkChange(r.studentId, e.target.value)}
-                                className="w-full bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-lg px-2 py-1 text-[11px] text-slate-700 dark:text-slate-200 outline-none focus:border-sky-400 transition-colors"
-                              />
-                            )}
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                      {filteredRegisterRecords.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="py-6 text-center text-slate-400 italic">
+                            No students found in this class.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                      ) : (
+                        filteredRegisterRecords.map((r) => (
+                          <tr key={r.studentId} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
+                            <td className="py-2.5 px-3 font-mono font-semibold text-slate-600 dark:text-slate-400">
+                              {r.admissionNumber}
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-slate-100">
+                              {r.studentName}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold rounded-full ${
+                                  r.status === 'ABSENT'
+                                    ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                                    : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                                }`}
+                              >
+                                {r.status === 'LATE' ? 'PRESENT' : r.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {r.remarks ? (
+                                <span className="text-[11px] text-amber-800 dark:text-amber-300 font-medium">
+                                  {r.remarks}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-slate-300 dark:text-slate-600 italic">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
-            {/* Modal Actions */}
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
-              {selectedClass.isSubmitted ? (
+              <div className="flex justify-end pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setSelectedClass(null)}
@@ -983,30 +863,10 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                 >
                   Close Inspection
                 </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedClass(null)}
-                    className="px-4 py-2 bg-white dark:bg-slate-900 border border-sky-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveRegister}
-                    disabled={registerLoading || Boolean(registerError) || registerSaving}
-                    className="px-5 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {registerSaving && <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />}
-                    {registerSaving ? 'Saving...' : 'Save Daily Register'}
-                  </button>
-                </>
-              )}
+              </div>
             </div>
-          </div>
-        </Modal>
-      )}
+          </Modal>
+        )}
       </div>
     </PageLoadingWrapper>
   );

@@ -10,10 +10,17 @@ export class AttendanceService {
   static async getSchoolWideAttendance(targetDate?: string) {
     const dateStr = targetDate || schoolDate();
 
-    // 1. Fetch all classes ordered
+    // 1. Fetch all classes ordered with assigned class teacher
     const totalClasses = await db
-      .select()
+      .select({
+        class: classes,
+        classTeacher: {
+          firstName: users.firstName,
+          lastName: users.lastName,
+        },
+      })
       .from(classes)
+      .leftJoin(users, and(eq(classes.classTeacherId, users.id), isNull(users.deletedAt)))
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder);
 
@@ -64,7 +71,6 @@ export class AttendanceService {
 
     const totalPresent = records.filter((r) => ['PRESENT', 'LATE'].includes(r.record.status)).length;
     const totalAbsentRecords = records.filter((r) => r.record.status === 'ABSENT');
-    const totalExcused = records.filter((r) => r.record.status === 'EXCUSED').length;
 
     // Fetch SMS logs and match ONLY logs dispatched for this specific target date
     const smsLogs = await db
@@ -95,15 +101,17 @@ export class AttendanceService {
       };
     });
 
-    // 5. Group by class summary for Deputy overview
-    const classSummaries = totalClasses.map((c) => {
+    // 5. Group by class summary for read-only oversight
+    const classSummaries = totalClasses.map(({ class: c, classTeacher }) => {
       const reg = registers.find((r) => r.class.id === c.id);
       const classRecords = reg ? records.filter((r) => r.class.id === c.id) : [];
       const present = classRecords.filter((r) => ['PRESENT', 'LATE'].includes(r.record.status)).length;
       const absent = classRecords.filter((r) => r.record.status === 'ABSENT').length;
-      const excused = classRecords.filter((r) => r.record.status === 'EXCUSED').length;
       const enrolledCount = reg?.register.isSubmitted ? new Set(classRecords.map(({ record }) => record.studentId)).size : allActiveStudents.filter((s) => s.classId === c.id).length;
       const teacherName = reg?.takenByUser?.firstName ? `${reg.takenByUser.firstName} ${reg.takenByUser.lastName}`.trim() : null;
+      const classTeacherName = classTeacher?.firstName
+        ? `${classTeacher.firstName} ${classTeacher.lastName || ''}`.trim()
+        : null;
 
       return {
         classId: c.id,
@@ -117,9 +125,9 @@ export class AttendanceService {
         totalStudents: enrolledCount,
         presentCount: present,
         absentCount: absent,
-        excusedCount: excused,
         submittedAt: reg?.register.updatedAt || reg?.register.createdAt || null,
         submittedByTeacher: teacherName,
+        classTeacherName,
       };
     }).sort((a, b) => a.numericOrder - b.numericOrder);
 
@@ -129,53 +137,9 @@ export class AttendanceService {
       registersSubmittedCount: registers.filter((r) => r.register.isSubmitted).length,
       totalPresent,
       totalAbsent: totalAbsentRecords.length,
-      totalExcused,
       absentStudents,
       classSummaries,
-      overdueRegisters: await this.getOverdueRegisters(dateStr),
     };
-  }
-
-  static async getOverdueRegisters(
-    targetDate: string,
-    termId?: string,
-    reader: Pick<typeof db, 'execute'> = db,
-  ) {
-    const today = schoolDate();
-    return reader.execute<{ date: string; classId: string; className: string }>(sql`
-      WITH term AS (
-        SELECT * FROM academic_terms
-        WHERE deleted_at IS NULL AND ${termId
-          ? sql`id = ${termId}::uuid`
-          : sql`(is_current OR ${targetDate}::date BETWEEN start_date AND end_date)`}
-        ORDER BY (${targetDate}::date BETWEEN start_date AND end_date) DESC, year DESC, term_number DESC LIMIT 1
-      ), expected_days AS (
-        SELECT day::date AS date
-        FROM term t
-        LEFT JOIN timetable_settings settings
-          ON settings.academic_year = t.year AND settings.term = t.term_number
-          AND settings.is_active AND settings.deleted_at IS NULL
-        CROSS JOIN LATERAL generate_series(
-          t.start_date, least(t.end_date, ${today}::date - 1), interval '1 day'
-        ) AS day
-        WHERE coalesce(settings.school_days, '["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY"]'::jsonb)
-          ? CASE extract(isodow FROM day)
-            WHEN 1 THEN 'MONDAY' WHEN 2 THEN 'TUESDAY' WHEN 3 THEN 'WEDNESDAY'
-            WHEN 4 THEN 'THURSDAY' WHEN 5 THEN 'FRIDAY' WHEN 6 THEN 'SATURDAY' ELSE 'SUNDAY' END
-      ), enrolled_classes AS (
-        SELECT c.id, c.name, c.numeric_order, min(s.admission_date) AS first_admission
-        FROM classes c JOIN students s ON s.class_id = c.id
-        WHERE c.deleted_at IS NULL AND s.deleted_at IS NULL AND s.status = 'ACTIVE'
-        GROUP BY c.id
-      )
-      SELECT d.date::text AS date, c.id AS "classId", c.name AS "className"
-      FROM expected_days d JOIN enrolled_classes c ON c.first_admission <= d.date
-      WHERE NOT EXISTS (
-        SELECT 1 FROM attendance_registers r
-        WHERE r.class_id = c.id AND r.date = d.date AND r.is_submitted AND r.deleted_at IS NULL
-      )
-      ORDER BY d.date DESC, c.numeric_order, c.name, c.id
-    `);
   }
 
   static async getClassRegister(classId: string, targetDate?: string) {
@@ -244,7 +208,6 @@ export class AttendanceService {
 
     const presentCount = studentRows.filter((s) => ['PRESENT', 'LATE'].includes(s.status)).length;
     const absentCount = studentRows.filter((s) => s.status === 'ABSENT').length;
-    const excusedCount = studentRows.filter((s) => s.status === 'EXCUSED').length;
 
     const records = studentRows.map((s) => ({
       studentId: s.studentId,
@@ -271,7 +234,6 @@ export class AttendanceService {
         total: studentRows.length,
         present: presentCount,
         absent: absentCount,
-        excused: excusedCount,
       },
     };
   }
@@ -279,11 +241,17 @@ export class AttendanceService {
   static async saveClassRegister(
     classId: string,
     dateStr: string,
-    records: Array<{ studentId: string; status: 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE'; remarks?: string }>,
+    records: Array<{ studentId: string; status: 'PRESENT' | 'ABSENT'; remarks?: string }>,
     takenById: string
   ) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || dateStr > schoolDate())
       throw new Error('Choose a valid attendance date on or before today.');
+
+    for (const item of records) {
+      if (item.status !== 'PRESENT' && item.status !== 'ABSENT') {
+        throw new Error('Attendance status must be PRESENT or ABSENT.');
+      }
+    }
 
     return await db.transaction(async (tx) => {
       // New admissions take a foreign-key lock on the class. Serialize that
@@ -339,7 +307,11 @@ export class AttendanceService {
       if (records.length) {
         // Keep existing record IDs/audit timestamps, and update all submitted rows in one statement.
         const payload = JSON.stringify(records.map(item => ({
-          student_id: item.studentId, status: item.status, remarks: item.remarks || null,
+          student_id: item.studentId,
+          status: item.status,
+          remarks: item.status === 'ABSENT' && typeof item.remarks === 'string'
+            ? item.remarks.trim().slice(0, 500) || null
+            : null,
         })));
         await tx.execute(sql`
           UPDATE attendance_records AS target
