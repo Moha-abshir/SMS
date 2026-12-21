@@ -80,7 +80,8 @@ export const BulkExcelImportModal: React.FC<{
   const [fileName, setFileName] = useState('');
   const [totalFileRows, setTotalFileRows] = useState(0);
   const [validRows, setValidRows] = useState<ImportRow[]>([]);
-  const [previewRows, setPreviewRows] = useState<ImportRow[]>([]);
+  const [allPreviewRows, setAllPreviewRows] = useState<ImportRow[]>([]);
+  const [visiblePreviewCount, setVisiblePreviewCount] = useState(10);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [guardianWarnings, setGuardianWarnings] = useState<string[]>([]);
   const [acknowledgedGuardianWarnings, setAcknowledgedGuardianWarnings] = useState(false);
@@ -104,7 +105,8 @@ export const BulkExcelImportModal: React.FC<{
     setFileName('');
     setTotalFileRows(0);
     setValidRows([]);
-    setPreviewRows([]);
+    setAllPreviewRows([]);
+    setVisiblePreviewCount(10);
     setWarnings([]);
     setGuardianWarnings([]);
     setAcknowledgedGuardianWarnings(false);
@@ -157,7 +159,8 @@ export const BulkExcelImportModal: React.FC<{
       const loadedValidRows: ImportRow[] = Array.isArray(data?.validRows) ? data.validRows : loadedRows;
       setTotalFileRows(Number(data?.totalRows ?? loadedRows.length));
       setValidRows(loadedValidRows);
-      setPreviewRows(Array.isArray(data?.previewRows) ? data.previewRows : []);
+      setAllPreviewRows(loadedRows.length > 0 ? loadedRows : (Array.isArray(data?.previewRows) ? data.previewRows : []));
+      setVisiblePreviewCount(10);
       setWarnings(Array.isArray(data?.warnings) ? data.warnings : []);
       setGuardianWarnings(Array.isArray(data?.guardianWarnings) ? data.guardianWarnings : []);
       setAcknowledgedGuardianWarnings(false);
@@ -255,6 +258,9 @@ export const BulkExcelImportModal: React.FC<{
 
   const progressPct =
     validRows.length > 0 ? Math.min(100, Math.round((processedCount / validRows.length) * 100)) : 0;
+  const shownPreviewRows = allPreviewRows.slice(0, visiblePreviewCount);
+  const remainingPreviewRows = Math.max(0, allPreviewRows.length - shownPreviewRows.length);
+  const nextBatchCount = Math.min(10, remainingPreviewRows);
 
   return (
     <>
@@ -416,20 +422,21 @@ export const BulkExcelImportModal: React.FC<{
           )}
 
           {/* Preview Table */}
-          {!summary && !importing && previewRows.length > 0 && (
+          {!summary && !importing && shownPreviewRows.length > 0 && (
             <div className="space-y-2">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Data Preview (First {previewRows.length} of {totalFileRows} Rows)
+                Data Preview (Showing {shownPreviewRows.length} of {allPreviewRows.length} Rows)
               </h4>
               <div
-                className="workspace-table-scroll max-h-48 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#091326]"
+                className="workspace-table-scroll max-h-60 max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#091326]"
                 role="region"
                 aria-label="Scrollable preview table"
                 tabIndex={0}
               >
                 <table className="w-full text-left text-[11px]">
-                  <thead className="bg-sky-50 font-bold text-sky-900 dark:bg-sky-950/60 dark:text-sky-200">
+                  <thead className="sticky top-0 bg-sky-50 font-bold text-sky-900 dark:bg-sky-950 dark:text-sky-200">
                     <tr>
+                      <th className="p-2">Row</th>
                       <th className="p-2">Assessment No</th>
                       <th className="p-2">Name</th>
                       <th className="p-2">Class</th>
@@ -438,8 +445,11 @@ export const BulkExcelImportModal: React.FC<{
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {previewRows.map((row, index) => (
+                    {shownPreviewRows.map((row, index) => (
                       <tr key={index}>
+                        <td className="p-2 font-mono text-slate-500 dark:text-slate-400">
+                          {index + 2}
+                        </td>
                         <td className="p-2 font-mono text-sky-700 dark:text-sky-300">
                           {row.assessmentNumber || '—'}
                         </td>
@@ -454,6 +464,39 @@ export const BulkExcelImportModal: React.FC<{
                   </tbody>
                 </table>
               </div>
+              {allPreviewRows.length > 10 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {remainingPreviewRows > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setVisiblePreviewCount((count) => count + 10)}
+                        className="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
+                      >
+                        Show next {nextBatchCount}
+                      </button>
+                    )}
+                    {remainingPreviewRows > 10 && (
+                      <button
+                        type="button"
+                        onClick={() => setVisiblePreviewCount(allPreviewRows.length)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-300 dark:hover:bg-slate-800/80"
+                      >
+                        Show all ({allPreviewRows.length})
+                      </button>
+                    )}
+                  </div>
+                  {shownPreviewRows.length > 10 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisiblePreviewCount(10)}
+                      className="font-semibold text-slate-500 underline-offset-2 hover:text-slate-700 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+                    >
+                      Show first 10
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
