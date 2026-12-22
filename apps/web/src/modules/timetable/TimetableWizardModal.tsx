@@ -137,6 +137,23 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     showSummaries: false,
   });
 
+  // Helper to format "HH:mm" -> "02:05 PM" for display
+  const formatTime12h = (t?: string) => {
+    if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return t || '—';
+    const [hStr, mStr] = t.split(':');
+    const h = parseInt(hStr, 10);
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${String(h12).padStart(2, '0')}:${mStr} ${period}`;
+  };
+
+  // Helper to convert total minutes from midnight to "HH:mm"
+  const minutesToTime = (totalMins: number) => {
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  };
+
   // Helper to calculate total minutes from HH:mm
   const timeToMinutes = (t: string) => {
     if (!t) return 0;
@@ -260,23 +277,34 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       }
     }
 
-    // Validate per-level durations & end times when enabled
+    // Validate lesson durations and auto-derived end times
     if (levelSchedules.useLevelSpecificDurations) {
-      const startMins = timeToMinutes(startTime);
-      for (const [label, lvl] of [
-        ['Upper Primary', levelSchedules.UPPER_PRIMARY],
-        ['Junior School', levelSchedules.JUNIOR],
+      for (const [label, lvl, stats] of [
+        ['Upper Primary', levelSchedules.UPPER_PRIMARY, weeklySlotStatsByLevel.UPPER_PRIMARY],
+        ['Junior School', levelSchedules.JUNIOR, weeklySlotStatsByLevel.JUNIOR],
       ] as const) {
         const dur = Number(lvl?.lessonDurationMinutes);
         if (!Number.isFinite(dur) || dur < 15 || dur > 120) {
           toast.error(`${label} lesson duration must be between 15 and 120 minutes.`);
           return false;
         }
-        const lvlEnd = lvl?.endTime || endTime;
-        if (timeToMinutes(lvlEnd) <= startMins + dur) {
-          toast.error(`${label} end time must allow at least one ${dur}-minute lesson after start time.`);
+        if (timeToMinutes(stats.endTime) > 20 * 60) {
+          toast.error(
+            `${label} calculated end time (${stats.endTime}) exceeds 20:00. Please reduce lesson duration, breaks, or weekly lessons.`
+          );
           return false;
         }
+      }
+    } else {
+      if (!Number.isFinite(lessonDurationMinutes) || lessonDurationMinutes < 15 || lessonDurationMinutes > 120) {
+        toast.error('Lesson duration must be between 15 and 120 minutes.');
+        return false;
+      }
+      if (timeToMinutes(weeklySlotStatsByLevel.base.endTime) > 20 * 60) {
+        toast.error(
+          `Calculated end time (${weeklySlotStatsByLevel.base.endTime}) exceeds 20:00. Please reduce lesson duration, breaks, or weekly lessons.`
+        );
+        return false;
       }
     }
 
@@ -316,17 +344,37 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       }
     }
 
+    const derivedUpEnd = weeklySlotStatsByLevel.UPPER_PRIMARY.endTime;
+    const derivedJssEnd = weeklySlotStatsByLevel.JUNIOR.endTime;
+    const derivedEndTime = levelSchedules.useLevelSpecificDurations
+      ? timeToMinutes(derivedUpEnd) >= timeToMinutes(derivedJssEnd)
+        ? derivedUpEnd
+        : derivedJssEnd
+      : weeklySlotStatsByLevel.base.endTime;
+
+    const payloadLevelSchedules: TimetableLevelSchedules = {
+      ...levelSchedules,
+      UPPER_PRIMARY: {
+        lessonDurationMinutes: levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes ?? 35,
+        endTime: derivedUpEnd,
+      },
+      JUNIOR: {
+        lessonDurationMinutes: levelSchedules.JUNIOR?.lessonDurationMinutes ?? 40,
+        endTime: derivedJssEnd,
+      },
+    };
+
     return {
       academicYear,
       term,
       schoolDays,
       startTime,
-      endTime,
+      endTime: derivedEndTime,
       lessonDurationMinutes,
       breaks,
       fridaySchedule: fridaySpecial,
       coCurriculars,
-      levelSchedules,
+      levelSchedules: payloadLevelSchedules,
       subjectRequirements: resolvedSubjectRequirements,
       teacherConstraints: {
         maxConsecutiveLessons,
@@ -549,11 +597,11 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     );
   }, [subjectsList, classLevelCategory]);
 
-  // Accurate weekly teaching slots calculation matching TimetableEngine.computePeriodsGridForLevel 1:1
-  const computeSlotStatsForParams = (durationInput: number, regularEndInput: string) => {
+  // Auto-derives regular weekday end time & full weekly slot stats matching TimetableEngine.deriveRegularEndTime 1:1
+  const deriveSlotStatsForLevel = (durationInput: number, requiredWeeklyPeriods: number) => {
     const lessonDuration = Math.max(15, Number(durationInput) || 40);
     const dayStartMins = timeToMinutes(startTime) || 480;
-    const defaultEndMins = timeToMinutes(regularEndInput) || 940;
+    const targetWeekly = Math.max(1, Math.ceil(requiredWeeklyPeriods || 1));
 
     const validBreaks = (breaks || []).filter((b) => {
       if (!b || !b.startTime || !b.endTime) return false;
@@ -571,106 +619,181 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       jummahReturnMins > jummahStartMins;
     const fridayDismissalMins = timeToMinutes(fridaySpecial?.afternoonDismissalTime);
 
-    let totalTeachingSlots = 0;
-    let regularDayPeriods = 0;
-    let fridayPeriods = 0;
-    const slotsByDay: Record<string, number[]> = {};
-
-    for (const day of schoolDays) {
-      const dayUpper = day.toUpperCase();
-      const isFriday = dayUpper === 'FRIDAY';
-      const dayEndMins =
-        isFriday && validJummah && fridayDismissalMins > dayStartMins
-          ? fridayDismissalMins
-          : defaultEndMins;
-
-      const dayPeriods: number[] = [];
-      if (dayEndMins > dayStartMins + lessonDuration) {
-        const dayBreaks = validBreaks.filter((b) => {
-          const appliesToDay =
-            !b.days ||
-            b.days.length === 0 ||
-            b.days.includes('ALL') ||
-            b.days.map((d) => d.toUpperCase()).includes(dayUpper);
-          if (!appliesToDay) return false;
-          if (isFriday && validJummah) {
-            const bStart = timeToMinutes(b.startTime);
-            const bEnd = timeToMinutes(b.endTime);
-            const overlapsJummah = bStart < jummahReturnMins && bEnd > jummahStartMins;
-            const nameLower = (b.name || '').toLowerCase();
-            if (overlapsJummah || nameLower.includes('lunch') || nameLower.includes('dhuhr')) {
-              return false;
-            }
+    const getDayBreaks = (dayUpper: string, isFriSpecial: boolean) => {
+      const filtered = validBreaks.filter((b) => {
+        const appliesToDay =
+          !b.days ||
+          b.days.length === 0 ||
+          b.days.includes('ALL') ||
+          b.days.map((d) => d.toUpperCase()).includes(dayUpper);
+        if (!appliesToDay) return false;
+        if (isFriSpecial) {
+          const bStart = timeToMinutes(b.startTime);
+          const bEnd = timeToMinutes(b.endTime);
+          const overlapsJummah = bStart < jummahReturnMins && bEnd > jummahStartMins;
+          const nameLower = (b.name || '').toLowerCase();
+          if (overlapsJummah || nameLower.includes('lunch') || nameLower.includes('dhuhr')) {
+            return false;
           }
-          return true;
-        });
-        dayBreaks.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-
-        let currentTimeMins = dayStartMins;
-        let currentPeriodIndex = 1;
-        let watchdog = 0;
-
-        while (currentTimeMins + lessonDuration <= dayEndMins) {
-          if (++watchdog > 100) break;
-
-          if (isFriday && validJummah) {
-            if (currentTimeMins < jummahReturnMins && currentTimeMins + lessonDuration > jummahStartMins) {
-              currentTimeMins = Math.max(currentTimeMins + 1, jummahReturnMins);
-              continue;
-            }
-          }
-
-          const upcomingBreak = dayBreaks.find((b) => {
-            const bStart = timeToMinutes(b.startTime);
-            const bEnd = timeToMinutes(b.endTime);
-            return currentTimeMins < bEnd && currentTimeMins + lessonDuration > bStart;
-          });
-
-          if (upcomingBreak) {
-            const bEnd = timeToMinutes(upcomingBreak.endTime);
-            currentTimeMins = Math.max(currentTimeMins + 1, bEnd);
-            continue;
-          }
-
-          dayPeriods.push(currentPeriodIndex);
-          currentPeriodIndex++;
-          totalTeachingSlots++;
-          currentTimeMins += lessonDuration;
         }
-      }
+        return true;
+      });
+      filtered.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+      return filtered;
+    };
 
-      slotsByDay[dayUpper] = dayPeriods;
-      if (isFriday) {
-        fridayPeriods = dayPeriods.length;
-      } else if (regularDayPeriods === 0) {
-        regularDayPeriods = dayPeriods.length;
+    const hasFriday = schoolDays.some((d) => d.toUpperCase() === 'FRIDAY');
+    const regularDays = schoolDays.filter((d) => !(d.toUpperCase() === 'FRIDAY' && validJummah));
+    const regularDayCount = regularDays.length;
+
+    let maxFridayPeriods = 0;
+    if (hasFriday && validJummah) {
+      const friEndMins = fridayDismissalMins > dayStartMins ? fridayDismissalMins : 960;
+      const friBreaks = getDayBreaks('FRIDAY', true);
+      let t = dayStartMins;
+      let watchdog = 0;
+      while (t + lessonDuration <= friEndMins && ++watchdog <= 100) {
+        if (t < jummahReturnMins && t + lessonDuration > jummahStartMins) {
+          t = Math.max(t + 1, jummahReturnMins);
+          continue;
+        }
+        const upcomingBreak = friBreaks.find((b) => {
+          const bStart = timeToMinutes(b.startTime);
+          const bEnd = timeToMinutes(b.endTime);
+          return t < bEnd && t + lessonDuration > bStart;
+        });
+        if (upcomingBreak) {
+          t = Math.max(t + 1, timeToMinutes(upcomingBreak.endTime));
+          continue;
+        }
+        maxFridayPeriods++;
+        t += lessonDuration;
       }
     }
 
+    let regularDayPeriods = 1;
+    if (regularDayCount === 0) {
+      regularDayPeriods = Math.max(1, maxFridayPeriods);
+    } else if (hasFriday && validJummah) {
+      while (regularDayPeriods <= 40) {
+        const weekly = regularDayCount * regularDayPeriods + Math.min(maxFridayPeriods, regularDayPeriods);
+        if (weekly >= targetWeekly) break;
+        regularDayPeriods++;
+      }
+    } else {
+      regularDayPeriods = Math.max(1, Math.ceil(targetWeekly / Math.max(1, regularDayCount)));
+    }
+
+    const repDay = (regularDays[0] || schoolDays[0] || 'MONDAY').toUpperCase();
+    const repBreaks = getDayBreaks(repDay, false);
+    let currentTimeMins = dayStartMins;
+    let placed = 0;
+    let lastEndMins = dayStartMins + lessonDuration;
+    let watchdog = 0;
+    while (placed < regularDayPeriods && ++watchdog <= 100) {
+      if (currentTimeMins > 22 * 60) break;
+      const upcomingBreak = repBreaks.find((b) => {
+        const bStart = timeToMinutes(b.startTime);
+        const bEnd = timeToMinutes(b.endTime);
+        return currentTimeMins < bEnd && currentTimeMins + lessonDuration > bStart;
+      });
+      if (upcomingBreak) {
+        currentTimeMins = Math.max(currentTimeMins + 1, timeToMinutes(upcomingBreak.endTime));
+        continue;
+      }
+      currentTimeMins += lessonDuration;
+      lastEndMins = currentTimeMins;
+      placed++;
+    }
+
+    const fridayPeriods = hasFriday ? (validJummah ? Math.min(maxFridayPeriods, regularDayPeriods) : regularDayPeriods) : 0;
+    const totalWeeklySlots = Math.max(
+      1,
+      validJummah && hasFriday ? regularDayCount * regularDayPeriods + fridayPeriods : regularDayCount * regularDayPeriods
+    );
+
+    const slotsByDay: Record<string, number[]> = {};
+    for (const day of schoolDays) {
+      const dayUpper = day.toUpperCase();
+      const count = dayUpper === 'FRIDAY' && validJummah ? fridayPeriods : regularDayPeriods;
+      slotsByDay[dayUpper] = Array.from({ length: count }, (_, idx) => idx + 1);
+    }
+
     return {
-      totalWeeklySlots: Math.max(1, totalTeachingSlots),
-      regularDayPeriods: regularDayPeriods || fridayPeriods,
+      endTime: minutesToTime(lastEndMins),
+      totalWeeklySlots,
+      regularDayPeriods,
       fridayPeriods,
-      maxDailyPeriods: Math.max(1, ...Object.values(slotsByDay).map((p) => p.length)),
+      maxDailyPeriods: Math.max(1, regularDayPeriods, fridayPeriods),
       slotsByDay,
     };
   };
 
   const weeklySlotStatsByLevel = useMemo(() => {
-    const baseStats = computeSlotStatsForParams(lessonDurationMinutes, endTime);
+    const computeClassDemand = (cls: any) => {
+      const clsSubjects = subjectsList.filter(
+        (s: any) =>
+          (s.levelCategory === 'UPPER_PRIMARY' || s.levelCategory === 'JUNIOR') &&
+          s.levelCategory === cls.levelCategory
+      );
+      let lessons = 0;
+      for (const sub of clsSubjects) {
+        const req = subjectRequirements[cls.id]?.[sub.id];
+        const defaults = DEFAULT_TIMETABLE_LESSONS_BY_CODE[sub.code] || { lessons: 4, doubleLessons: 0 };
+        lessons += Number(req?.lessonsPerWeek ?? req?.weeklyLessons ?? defaults.lessons) || 0;
+      }
+      const activeDaySet = new Set(schoolDays.map((d) => d.toUpperCase()));
+      const ccCount = new Set(
+        (coCurriculars || [])
+          .filter(
+            (cc) =>
+              cc &&
+              Array.isArray(cc.classIds) &&
+              cc.classIds.includes(cls.id) &&
+              activeDaySet.has((cc.day || '').toUpperCase())
+          )
+          .map((cc) => `${(cc.day || '').toUpperCase()}_${cc.periodIndex}`)
+      ).size;
+      return lessons + ccCount;
+    };
+
+    let maxUpDemand = 0;
+    let maxJssDemand = 0;
+    for (const cls of classesList) {
+      const demand = computeClassDemand(cls);
+      if (cls.levelCategory === 'UPPER_PRIMARY' && demand > maxUpDemand) maxUpDemand = demand;
+      if (cls.levelCategory === 'JUNIOR' && demand > maxJssDemand) maxJssDemand = demand;
+    }
+    const maxAllDemand = Math.max(maxUpDemand, maxJssDemand, 1);
+
+    const baseStats = deriveSlotStatsForLevel(
+      lessonDurationMinutes,
+      classesList.length > 0 ? maxAllDemand : 40
+    );
     if (!levelSchedules.useLevelSpecificDurations) {
       return { base: baseStats, UPPER_PRIMARY: baseStats, JUNIOR: baseStats };
     }
-    const upStats = computeSlotStatsForParams(
+    const upStats = deriveSlotStatsForLevel(
       levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes || lessonDurationMinutes,
-      levelSchedules.UPPER_PRIMARY?.endTime || endTime
+      maxUpDemand > 0 ? maxUpDemand : 35
     );
-    const jssStats = computeSlotStatsForParams(
+    const jssStats = deriveSlotStatsForLevel(
       levelSchedules.JUNIOR?.lessonDurationMinutes || lessonDurationMinutes,
-      levelSchedules.JUNIOR?.endTime || endTime
+      maxJssDemand > 0 ? maxJssDemand : 40
     );
     return { base: baseStats, UPPER_PRIMARY: upStats, JUNIOR: jssStats };
-  }, [schoolDays, startTime, endTime, lessonDurationMinutes, breaks, fridaySpecial, levelSchedules]);
+  }, [
+    schoolDays,
+    startTime,
+    lessonDurationMinutes,
+    breaks,
+    fridaySpecial,
+    levelSchedules,
+    classesList,
+    subjectsList,
+    subjectRequirements,
+    coCurriculars,
+  ]);
 
   const weeklySlotStats = {
     ...weeklySlotStatsByLevel.base,
@@ -1046,10 +1169,10 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                       </label>
                     </div>
 
-                    {/* Direct Inputs for Start Time, End Time & Custom Lesson Duration */}
+                    {/* Direct Inputs for Start Time & Custom Lesson Duration (End Time is auto-calculated) */}
                     {!levelSchedules.useLevelSpecificDurations ? (
                       <>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>
                             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                               First Lesson Start Time
@@ -1058,18 +1181,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                               type="time"
                               value={startTime}
                               onChange={(e) => setStartTime(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-semibold focus:ring-2 focus:ring-sky-500"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                              Regular End Time
-                            </label>
-                            <input
-                              type="time"
-                              value={endTime}
-                              onChange={(e) => setEndTime(e.target.value)}
                               className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-semibold focus:ring-2 focus:ring-sky-500"
                             />
                           </div>
@@ -1113,14 +1224,18 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                           </div>
                         </div>
 
-                        <div className="p-3.5 rounded-xl border border-sky-200/80 dark:border-sky-900/40 bg-sky-50/40 dark:bg-[#0a162b] flex items-center justify-between text-xs text-sky-900 dark:text-sky-200">
+                        <div className="p-3.5 rounded-xl border border-sky-200/80 dark:border-sky-900/40 bg-sky-50/40 dark:bg-[#0a162b] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-sky-900 dark:text-sky-200">
                           <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4 text-sky-600 shrink-0" />
                             <span>
-                              <strong>Calculated Daily Schedule:</strong> Based on {startTime} to {endTime} ({lessonDurationMinutes} mins/lesson):
+                              <strong>Auto-Calculated Schedule:</strong> {formatTime12h(startTime)} →{' '}
+                              <strong className="text-sky-700 dark:text-sky-300">{formatTime12h(weeklySlotStatsByLevel.base.endTime)}</strong>{' '}
+                              <span className="text-[11px] opacity-80">
+                                (derived from duration, breaks &amp; Step 3 lessons)
+                              </span>
                             </span>
                           </div>
-                          <span className="font-bold px-2.5 py-1 rounded-lg bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300 shrink-0">
+                          <span className="font-bold px-2.5 py-1 rounded-lg bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300 shrink-0 w-fit">
                             {weeklySlotStatsByLevel.base.regularDayPeriods} / day • {weeklySlotStatsByLevel.base.totalWeeklySlots} / week
                           </span>
                         </div>
@@ -1160,27 +1275,27 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                           ).map((lvl) => {
                             const cfg = levelSchedules[lvl.key] || {
                               lessonDurationMinutes: lvl.cbc,
-                              endTime,
+                              endTime: lvl.stats.endTime,
                             };
                             return (
                               <div
                                 key={lvl.key}
                                 className="p-4 rounded-xl border border-sky-200/70 dark:border-sky-900/40 bg-sky-50/30 dark:bg-[#0a162b] space-y-3"
                               >
-                                <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
                                   <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
                                     {lvl.title}
                                   </h5>
                                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300">
-                                    {lvl.stats.regularDayPeriods}/day • {lvl.stats.totalWeeklySlots}/wk
+                                    Ends ~{formatTime12h(lvl.stats.endTime)} • {lvl.stats.regularDayPeriods}/day • {lvl.stats.totalWeeklySlots}/wk
                                   </span>
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-2.5">
-                                  <div>
-                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                                      Duration (Mins)
-                                    </label>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                                    Duration (Mins)
+                                  </label>
+                                  <div className="relative">
                                     <input
                                       type="number"
                                       min={15}
@@ -1196,27 +1311,11 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                           },
                                         }));
                                       }}
-                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-bold"
+                                      className="w-full px-2.5 py-1.5 pr-12 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-bold"
                                     />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                                      Regular End Time
-                                    </label>
-                                    <input
-                                      type="time"
-                                      value={cfg.endTime || endTime}
-                                      onChange={(e) =>
-                                        setLevelSchedules((prev) => ({
-                                          ...prev,
-                                          [lvl.key]: {
-                                            ...cfg,
-                                            endTime: e.target.value,
-                                          },
-                                        }))
-                                      }
-                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-semibold"
-                                    />
+                                    <span className="absolute right-2.5 top-1.5 text-[11px] text-slate-400 font-semibold pointer-events-none">
+                                      Mins
+                                    </span>
                                   </div>
                                 </div>
 
@@ -1244,6 +1343,10 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                     </button>
                                   ))}
                                 </div>
+
+                                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                                  Calculated automatically from start time, breaks, and Step 3 subject lessons.
+                                </p>
                               </div>
                             );
                           })}
@@ -1792,6 +1895,15 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                           </span>
                           <span className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400">
                             {totalClassDoubles} ({totalClassDoubles * 2} les)
+                          </span>
+                        </div>
+
+                        <div className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800/60 text-right">
+                          <span className="text-[10px] text-sky-600 dark:text-sky-400 block font-medium uppercase tracking-wider">
+                            Auto Dismissal
+                          </span>
+                          <span className="text-xs font-extrabold text-sky-800 dark:text-sky-200">
+                            {formatTime12h(getStatsForClass(currentSelectedClass?.id).endTime)}
                           </span>
                         </div>
                       </div>

@@ -583,12 +583,98 @@ export class TimetableService {
       data.endTime || '15:40'
     );
 
+    const startTimeStr = data.startTime || '08:00';
+    const baseDuration = Number(data.lessonDurationMinutes) || 40;
+    const baseBreaks = data.breaks || [];
+    let resolvedEndTime = data.endTime || '15:40';
+
+    // When subject requirements are provided, auto-derive regular weekday end time(s)
+    // from Start Time, Lesson Duration, Breaks, Friday Jummah Dismissal, and weekly demand.
+    if (Object.keys(sanitizedSubjectRequirements).length > 0) {
+      const getClassDemand = (classId: string, classReqs: Record<string, SubjectLessonRequirement>) => {
+        let total = 0;
+        for (const req of Object.values(classReqs)) {
+          total += Number(req?.lessonsPerWeek ?? 0) || 0;
+        }
+        const ccCount = new Set(
+          sanitizedCoCurriculars
+            .filter(
+              (cc) =>
+                cc &&
+                Array.isArray(cc.classIds) &&
+                cc.classIds.includes(classId) &&
+                sanitizedSchoolDays.includes(String(cc.day || '').toUpperCase())
+            )
+            .map((cc) => `${String(cc.day).toUpperCase()}_${cc.periodIndex}`)
+        ).size;
+        return total + ccCount;
+      };
+
+      if (sanitizedLevelSchedules.useLevelSpecificDurations) {
+        let maxUpDemand = 0;
+        let maxJssDemand = 0;
+        for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
+          const cls = targetClasses.find((c) => c.id === classId);
+          const demand = getClassDemand(classId, classReqs);
+          if (cls?.levelCategory === 'UPPER_PRIMARY') {
+            if (demand > maxUpDemand) maxUpDemand = demand;
+          } else if (cls?.levelCategory === 'JUNIOR') {
+            if (demand > maxJssDemand) maxJssDemand = demand;
+          }
+        }
+        const upDerived = TimetableEngine.deriveRegularEndTime({
+          schoolDays: sanitizedSchoolDays,
+          startTime: startTimeStr,
+          lessonDurationMinutes: sanitizedLevelSchedules.UPPER_PRIMARY!.lessonDurationMinutes,
+          breaks: baseBreaks,
+          fridaySchedule: data.fridaySchedule,
+          requiredWeeklyPeriods: maxUpDemand > 0 ? maxUpDemand : 35,
+        });
+        const jssDerived = TimetableEngine.deriveRegularEndTime({
+          schoolDays: sanitizedSchoolDays,
+          startTime: startTimeStr,
+          lessonDurationMinutes: sanitizedLevelSchedules.JUNIOR!.lessonDurationMinutes,
+          breaks: baseBreaks,
+          fridaySchedule: data.fridaySchedule,
+          requiredWeeklyPeriods: maxJssDemand > 0 ? maxJssDemand : 40,
+        });
+        sanitizedLevelSchedules.UPPER_PRIMARY!.endTime = upDerived.endTime;
+        sanitizedLevelSchedules.JUNIOR!.endTime = jssDerived.endTime;
+        resolvedEndTime =
+          TimetableEngine.timeToMinutes(upDerived.endTime) >=
+          TimetableEngine.timeToMinutes(jssDerived.endTime)
+            ? upDerived.endTime
+            : jssDerived.endTime;
+      } else {
+        let maxDemand = 0;
+        for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
+          const demand = getClassDemand(classId, classReqs);
+          if (demand > maxDemand) maxDemand = demand;
+        }
+        const uniformDerived = TimetableEngine.deriveRegularEndTime({
+          schoolDays: sanitizedSchoolDays,
+          startTime: startTimeStr,
+          lessonDurationMinutes: baseDuration,
+          breaks: baseBreaks,
+          fridaySchedule: data.fridaySchedule,
+          requiredWeeklyPeriods: maxDemand > 0 ? maxDemand : 40,
+        });
+        resolvedEndTime = uniformDerived.endTime;
+      }
+
+      if (TimetableEngine.timeToMinutes(resolvedEndTime) > 20 * 60) {
+        throw new Error(
+          `Calculated school day end time (${resolvedEndTime}) exceeds 20:00. Please reduce lesson duration, breaks, or weekly lessons.`
+        );
+      }
+    }
+
     const gridsByLevel = this.buildGridsByLevel({
       schoolDays: sanitizedSchoolDays,
-      startTime: data.startTime || '08:00',
-      endTime: data.endTime || '15:40',
-      lessonDurationMinutes: data.lessonDurationMinutes || 40,
-      breaks: data.breaks || [],
+      startTime: startTimeStr,
+      endTime: resolvedEndTime,
+      lessonDurationMinutes: baseDuration,
+      breaks: baseBreaks,
       fridaySchedule: data.fridaySchedule,
       levelSchedules: sanitizedLevelSchedules,
     });
@@ -636,10 +722,10 @@ export class TimetableService {
         .update(timetableSettings)
         .set({
           schoolDays: sanitizedSchoolDays,
-          startTime: data.startTime,
-          endTime: data.endTime,
-          lessonDurationMinutes: data.lessonDurationMinutes,
-          breaks: data.breaks,
+          startTime: startTimeStr,
+          endTime: resolvedEndTime,
+          lessonDurationMinutes: baseDuration,
+          breaks: baseBreaks,
           fridaySchedule: data.fridaySchedule,
           coCurriculars: sanitizedCoCurriculars,
           subjectRequirements: sanitizedSubjectRequirements,
@@ -660,9 +746,9 @@ export class TimetableService {
         academicYear: year,
         term: t,
         schoolDays: sanitizedSchoolDays,
-        startTime: data.startTime,
-        endTime: data.endTime,
-        lessonDurationMinutes: data.lessonDurationMinutes,
+        startTime: startTimeStr,
+        endTime: resolvedEndTime,
+        lessonDurationMinutes: baseDuration,
         breaks: data.breaks,
         fridaySchedule: data.fridaySchedule,
         coCurriculars: sanitizedCoCurriculars,

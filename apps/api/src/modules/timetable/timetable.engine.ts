@@ -347,6 +347,7 @@ export class TimetableEngine {
       throw new Error('Lesson duration must be between 15 and 180 minutes');
     }
     const gridByDay = new Map<string, DayPeriodSlot[]>();
+    const tempByDay = new Map<string, DayPeriodSlot[]>();
     const lessonDuration = Math.max(15, Number(config.lessonDurationMinutes) || 40);
 
     // Sanitize valid breaks (strictly positive duration)
@@ -364,7 +365,14 @@ export class TimetableEngine {
     const validJummah = isFridaySpecial && jummahStartMins > 0 && jummahReturnMins > jummahStartMins;
     const fridayDismissalMins = this.timeToMinutes(config.fridaySchedule?.afternoonDismissalTime || '');
 
-    for (const day of config.schoolDays) {
+    // Compute non-Friday days first so we can cap Friday teaching periods to never exceed regular weekdays
+    const orderedDays = [
+      ...config.schoolDays.filter((d) => !(d.toUpperCase() === 'FRIDAY' && validJummah)),
+      ...config.schoolDays.filter((d) => d.toUpperCase() === 'FRIDAY' && validJummah),
+    ];
+    let regularDayMaxPeriods = Infinity;
+
+    for (const day of orderedDays) {
       const slots: DayPeriodSlot[] = [];
       const isFriday = day.toUpperCase() === 'FRIDAY';
       const dayStartMins = this.timeToMinutes(config.startTime) || 480;
@@ -376,7 +384,7 @@ export class TimetableEngine {
           : defaultEndMins;
 
       if (dayEndMins <= dayStartMins + lessonDuration) {
-        gridByDay.set(day, []);
+        tempByDay.set(day, []);
         continue;
       }
 
@@ -454,6 +462,7 @@ export class TimetableEngine {
 
       while (currentTimeMins + lessonDuration <= dayEndMins) {
         if (++watchdog > 100) break; // Safety watchdog
+        if (isFriday && validJummah && currentPeriodIndex - 1 >= regularDayMaxPeriods) break;
 
         // Special Friday Jummah break handling
         if (isFriday && validJummah) {
@@ -528,10 +537,160 @@ export class TimetableEngine {
         currentPeriodIndex++;
       }
 
-      gridByDay.set(day, slots);
+      if (!(isFriday && validJummah)) {
+        const teachingCount = currentPeriodIndex - 1;
+        if (regularDayMaxPeriods === Infinity || teachingCount > regularDayMaxPeriods) {
+          regularDayMaxPeriods = teachingCount;
+        }
+      }
+      tempByDay.set(day, slots);
+    }
+
+    // Preserve exact insertion order matching config.schoolDays
+    for (const day of config.schoolDays) {
+      gridByDay.set(day, tempByDay.get(day) || []);
     }
 
     return gridByDay;
+  }
+
+  /**
+   * Auto-derives the regular weekday end time from start time, lesson duration, breaks,
+   * Friday Jummah dismissal, and the required weekly number of teaching periods.
+   */
+  static deriveRegularEndTime(params: {
+    schoolDays: string[];
+    startTime: string;
+    lessonDurationMinutes: number;
+    breaks: TimetableBreak[];
+    fridaySchedule?: FridaySpecialSchedule;
+    requiredWeeklyPeriods: number;
+  }): {
+    endTime: string;
+    regularDayPeriods: number;
+    fridayPeriods: number;
+    totalWeeklySlots: number;
+  } {
+    const lessonDuration = Math.max(15, Number(params.lessonDurationMinutes) || 40);
+    const dayStartMins = this.timeToMinutes(params.startTime) || 480;
+    const targetWeekly = Math.max(1, Math.ceil(Number(params.requiredWeeklyPeriods) || 1));
+
+    const validBreaks = (params.breaks || []).filter((b) => {
+      if (!b || !b.startTime || !b.endTime) return false;
+      const bStart = this.timeToMinutes(b.startTime);
+      const bEnd = this.timeToMinutes(b.endTime);
+      return bStart > 0 && bEnd > bStart;
+    });
+
+    const isFridaySpecial = Boolean(params.fridaySchedule?.isSpecial);
+    const jummahStartMins = this.timeToMinutes(params.fridaySchedule?.jummahBreakStart || '');
+    const jummahReturnMins = this.timeToMinutes(params.fridaySchedule?.afternoonReturnTime || '');
+    const validJummah = isFridaySpecial && jummahStartMins > 0 && jummahReturnMins > jummahStartMins;
+    const fridayDismissalMins = this.timeToMinutes(params.fridaySchedule?.afternoonDismissalTime || '');
+
+    const hasFriday = params.schoolDays.some((d) => d.toUpperCase() === 'FRIDAY');
+    const regularDays = params.schoolDays.filter((d) => !(d.toUpperCase() === 'FRIDAY' && validJummah));
+    const regularDayCount = regularDays.length;
+
+    const getDayBreaks = (day: string, isFriSpecial: boolean) => {
+      const filtered = validBreaks.filter((b) => {
+        const appliesToDay =
+          !b.days ||
+          b.days.length === 0 ||
+          b.days.includes('ALL') ||
+          b.days.map((d) => d.toUpperCase()).includes(day.toUpperCase());
+        if (!appliesToDay) return false;
+        if (isFriSpecial) {
+          const bStart = this.timeToMinutes(b.startTime);
+          const bEnd = this.timeToMinutes(b.endTime);
+          const overlapsJummah = bStart < jummahReturnMins && bEnd > jummahStartMins;
+          const nameLower = (b.name || '').toLowerCase();
+          if (overlapsJummah || nameLower.includes('lunch') || nameLower.includes('dhuhr')) {
+            return false;
+          }
+        }
+        return true;
+      });
+      filtered.sort((a, b) => this.timeToMinutes(a.startTime) - this.timeToMinutes(b.startTime));
+      return filtered;
+    };
+
+    // Simulate Friday capacity when special Jummah schedule is active
+    let maxFridayPeriods = 0;
+    if (hasFriday && validJummah) {
+      const friEndMins = fridayDismissalMins > dayStartMins ? fridayDismissalMins : 960;
+      const friBreaks = getDayBreaks('FRIDAY', true);
+      let t = dayStartMins;
+      let watchdog = 0;
+      while (t + lessonDuration <= friEndMins && ++watchdog <= 100) {
+        if (t < jummahReturnMins && t + lessonDuration > jummahStartMins) {
+          t = Math.max(t + 1, jummahReturnMins);
+          continue;
+        }
+        const upcomingBreak = friBreaks.find((b) => {
+          const bStart = this.timeToMinutes(b.startTime);
+          const bEnd = this.timeToMinutes(b.endTime);
+          return t < bEnd && t + lessonDuration > bStart;
+        });
+        if (upcomingBreak) {
+          t = Math.max(t + 1, this.timeToMinutes(upcomingBreak.endTime));
+          continue;
+        }
+        maxFridayPeriods++;
+        t += lessonDuration;
+      }
+    }
+
+    // Find smallest P >= 1 meeting requiredWeeklyPeriods
+    let regularDayPeriods = 1;
+    if (regularDayCount === 0) {
+      regularDayPeriods = Math.max(1, maxFridayPeriods);
+    } else if (hasFriday && validJummah) {
+      while (regularDayPeriods <= 40) {
+        const weekly = regularDayCount * regularDayPeriods + Math.min(maxFridayPeriods, regularDayPeriods);
+        if (weekly >= targetWeekly) break;
+        regularDayPeriods++;
+      }
+    } else {
+      regularDayPeriods = Math.max(1, Math.ceil(targetWeekly / Math.max(1, regularDayCount)));
+    }
+
+    // Walk a representative regular day until `regularDayPeriods` teaching slots are placed
+    const repDay = regularDays[0] || params.schoolDays[0] || 'MONDAY';
+    const repBreaks = getDayBreaks(repDay, false);
+    let currentTimeMins = dayStartMins;
+    let placed = 0;
+    let lastEndMins = dayStartMins + lessonDuration;
+    let watchdog = 0;
+
+    while (placed < regularDayPeriods && ++watchdog <= 100) {
+      if (currentTimeMins > 22 * 60) break;
+      const upcomingBreak = repBreaks.find((b) => {
+        const bStart = this.timeToMinutes(b.startTime);
+        const bEnd = this.timeToMinutes(b.endTime);
+        return currentTimeMins < bEnd && currentTimeMins + lessonDuration > bStart;
+      });
+      if (upcomingBreak) {
+        currentTimeMins = Math.max(currentTimeMins + 1, this.timeToMinutes(upcomingBreak.endTime));
+        continue;
+      }
+      currentTimeMins += lessonDuration;
+      lastEndMins = currentTimeMins;
+      placed++;
+    }
+
+    const fridayPeriods = hasFriday ? (validJummah ? Math.min(maxFridayPeriods, regularDayPeriods) : regularDayPeriods) : 0;
+    const totalWeeklySlots =
+      validJummah && hasFriday
+        ? regularDayCount * regularDayPeriods + fridayPeriods
+        : regularDayCount * regularDayPeriods;
+
+    return {
+      endTime: this.minutesToTime(lastEndMins),
+      regularDayPeriods,
+      fridayPeriods,
+      totalWeeklySlots,
+    };
   }
 
   /**
