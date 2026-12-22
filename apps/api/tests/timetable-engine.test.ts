@@ -573,3 +573,74 @@ test('per-level durations support arbitrary editable minutes (e.g. 32m and 45m)'
   assert.equal(TimetableEngine.timeToMinutes(upMon[0].endTime) - TimetableEngine.timeToMinutes(upMon[0].startTime), 32);
   assert.equal(TimetableEngine.timeToMinutes(jssMon[0].endTime) - TimetableEngine.timeToMinutes(jssMon[0].startTime), 45);
 });
+
+test('deriveRegularEndTime calculates exact dismissal time for Upper Primary (35m/35) and Junior (40m/40)', () => {
+  const std = makeStandardConfig();
+
+  const up = TimetableEngine.deriveRegularEndTime({
+    schoolDays: std.schoolDays,
+    startTime: std.startTime,
+    lessonDurationMinutes: 35,
+    breaks: std.breaks,
+    fridaySchedule: std.fridaySchedule,
+    requiredWeeklyPeriods: 35,
+  });
+  assert.equal(up.regularDayPeriods, 7);
+  assert.equal(up.fridayPeriods, 7);
+  assert.equal(up.totalWeeklySlots, 35);
+  assert.equal(up.endTime, '14:05');
+
+  const upGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: std.schoolDays,
+    startTime: std.startTime,
+    endTime: up.endTime,
+    lessonDurationMinutes: 35,
+    breaks: std.breaks,
+    fridaySchedule: std.fridaySchedule,
+  });
+  const upTotal = [...upGrid.values()].reduce((s, d) => s + d.filter((x) => !x.isBreak).length, 0);
+  assert.equal(upTotal, 35, 'Feeding derived Upper Primary endTime back into computePeriodsGrid must yield 35 slots');
+
+  const jss = TimetableEngine.deriveRegularEndTime({
+    schoolDays: std.schoolDays,
+    startTime: std.startTime,
+    lessonDurationMinutes: 40,
+    breaks: std.breaks,
+    fridaySchedule: std.fridaySchedule,
+    requiredWeeklyPeriods: 40,
+  });
+  assert.equal(jss.regularDayPeriods, 8);
+  assert.equal(jss.fridayPeriods, 8);
+  assert.equal(jss.totalWeeklySlots, 40);
+  assert.equal(jss.endTime, '14:50');
+
+  const jssGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: std.schoolDays,
+    startTime: std.startTime,
+    endTime: jss.endTime,
+    lessonDurationMinutes: 40,
+    breaks: std.breaks,
+    fridaySchedule: std.fridaySchedule,
+  });
+  const jssTotal = [...jssGrid.values()].reduce((s, d) => s + d.filter((x) => !x.isBreak).length, 0);
+  assert.equal(jssTotal, 40, 'Feeding derived Junior endTime back into computePeriodsGrid must yield 40 slots');
+
+  // Early Friday dismissal (12:30 -> 6 Friday periods) forces 9 periods on Mon–Thu (4*9 + 6 = 42, ends 15:30)
+  const earlyFri = TimetableEngine.deriveRegularEndTime({
+    schoolDays: std.schoolDays,
+    startTime: std.startTime,
+    lessonDurationMinutes: 40,
+    breaks: std.breaks,
+    fridaySchedule: {
+      isSpecial: true,
+      jummahBreakStart: '12:30',
+      afternoonReturnTime: '14:00',
+      afternoonDismissalTime: '12:30',
+    },
+    requiredWeeklyPeriods: 40,
+  });
+  assert.equal(earlyFri.regularDayPeriods, 9);
+  assert.equal(earlyFri.fridayPeriods, 6);
+  assert.equal(earlyFri.totalWeeklySlots, 42);
+  assert.equal(earlyFri.endTime, '15:30');
+});
