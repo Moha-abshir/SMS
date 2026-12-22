@@ -170,8 +170,11 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                         <div className="bg-slate-100 border border-slate-300 px-3 py-1 font-bold text-xs uppercase tracking-wide text-slate-800">
                           {day}
                         </div>
-                        <div className="grid grid-cols-8 gap-1 mt-1 print:grid-cols-[repeat(var(--period-count),minmax(0,1fr))]"
-                          style={{ '--period-count': daySlots.length } as React.CSSProperties}>
+                        <div className="overflow-x-auto print:overflow-visible">
+                          <div
+                            className="grid grid-cols-[repeat(var(--period-count),minmax(0,1fr))] gap-1 mt-1 min-w-[760px] print:min-w-0"
+                            style={{ '--period-count': daySlots.length } as React.CSSProperties}
+                          >
                           {daySlots.map((p) => {
                             if (p.isBreak) {
                               return (
@@ -228,6 +231,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                               </div>
                             );
                           })}
+                          </div>
                         </div>
                       </div>
                     );
@@ -324,7 +328,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
 
               {/* Footer Note */}
               <div className="mt-6 pt-3 print:mt-3 print:pt-2 border-t border-slate-300 flex items-center justify-between text-[10px] text-slate-500">
-                <span>Eldoret Muslim Academy Timetable System • Grades 4 to 9</span>
+                <span>{schoolName || 'School'} Timetable System • Grades 4 to 9</span>
                 <span>Approved by Deputy Headteacher</span>
               </div>
             </div>

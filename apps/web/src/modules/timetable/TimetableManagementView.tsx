@@ -7,8 +7,9 @@ import {
   Calendar, Clock, BookOpen, Users, Printer, Settings,
   Sparkles, AlertCircle, ArrowRightLeft, UserCheck, CheckCircle2,
   ChevronDown, X, Info, Download, ShieldCheck, AlertTriangle, ArrowRight,
-  Search, Check, GraduationCap, User, Loader2
+  Search, Check, GraduationCap, User, Loader2, BarChart3
 } from 'lucide-react';
+import { TIMETABLE_DAYS } from '@school/shared/types';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { RequestError } from '../../components/RequestError';
@@ -41,14 +42,6 @@ const getSubjectBadgeColor = (codeOrName: string) => {
   }
   return 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700';
 };
-
-const DAYS_OF_WEEK = [
-  { id: 'MONDAY', label: 'Monday', short: 'Mon' },
-  { id: 'TUESDAY', label: 'Tuesday', short: 'Tue' },
-  { id: 'WEDNESDAY', label: 'Wednesday', short: 'Wed' },
-  { id: 'THURSDAY', label: 'Thursday', short: 'Thu' },
-  { id: 'FRIDAY', label: 'Friday', short: 'Fri' },
-];
 
 /* Custom Designed Dropdown for Selecting Teachers */
 const TeacherSelectDropdown: React.FC<{
@@ -382,15 +375,19 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
   // Swapping State & Real-time Compatible Highlighting
   const [selectedSwapSlotA, setSelectedSwapSlotA] = useState<any | null>(null);
   const [compatibleSwapMap, setCompatibleSwapMap] = useState<
-    Map<string, { status: string; reason: string }>
+    Map<string, { status: string; reason: string; nonOverridable?: boolean }>
   >(new Map());
   const [loadingSwaps, setLoadingSwaps] = useState<boolean>(false);
   const [swapping, setSwapping] = useState<boolean>(false);
   const [swappingSlotB, setSwappingSlotB] = useState<any | null>(null);
   // High performance cache for instant (< 1ms) compatibility lookups
   const swapCompatibilityCache = useRef<
-    Map<string, Map<string, { status: string; reason: string }>>
+    Map<string, Map<string, { status: string; reason: string; nonOverridable?: boolean }>>
   >(new Map());
+
+  // Teacher Load & Fairness summary from latest generation
+  const [lastTeacherSummaries, setLastTeacherSummaries] = useState<any[]>([]);
+  const [isLoadSummaryOpen, setIsLoadSummaryOpen] = useState<boolean>(false);
 
   // Modals State
   const [isWizardOpen, setIsWizardOpen] = useState<boolean>(false);
@@ -491,9 +488,9 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
       setLoadingSwaps(true);
       const res = await apiClient.get(`/api/timetable/slots/${slotId}/compatible-swaps`);
       if (res.data?.data?.candidates) {
-        const map = new Map<string, { status: string; reason: string }>();
+        const map = new Map<string, { status: string; reason: string; nonOverridable?: boolean }>();
         for (const c of res.data.data.candidates) {
-          map.set(c.slotId, { status: c.status, reason: c.reason });
+          map.set(c.slotId, { status: c.status, reason: c.reason, nonOverridable: c.nonOverridable });
         }
         swapCompatibilityCache.current.set(slotId, map);
         setCompatibleSwapMap(map);
@@ -614,56 +611,54 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
         return;
       }
 
+      const candidateInfo = compatibleSwapMap.get(slot.id);
+      if (candidateInfo?.nonOverridable) {
+        toast.error(candidateInfo.reason);
+        return;
+      }
+
       executeSwap(selectedSwapSlotA, slot, false);
     }
   };
 
-  // Execute Swap API call with instant optimistic swap (0ms perceived latency)
+  // Execute Swap API call with instant optimistic swap for single lessons (atomic refresh for doubles)
   const executeSwap = async (slotA: any, slotB: any, force: boolean = false) => {
     if (!slotA || !slotB) return;
 
     // Snapshot previous slotsList for instant rollback on error
     const previousSlotsList = [...slotsList];
+    const isPairedDoubleSwap = Boolean(slotA.isDoubleLesson);
 
     try {
       setSwapping(true);
       setSwappingSlotB(slotB);
 
-      // 1. OPTIMISTIC SWAP: Instantly swap coordinates in local state (0ms!)
       const slotAId = slotA.id;
       const slotBId = slotB.id;
-      const dayA = slotA.dayOfWeek;
-      const periodA = slotA.periodIndex;
-      const startA = slotA.startTime;
-      const endA = slotA.endTime;
-      const dayB = slotB.dayOfWeek;
-      const periodB = slotB.periodIndex;
-      const startB = slotB.startTime;
-      const endB = slotB.endTime;
 
-      setSlotsList((prev) =>
-        prev.map((s) => {
-          if (s.id === slotAId) {
-            return {
-              ...s,
-              dayOfWeek: dayB,
-              periodIndex: periodB,
-              startTime: startB,
-              endTime: endB,
-            };
-          }
-          if (s.id === slotBId) {
-            return {
-              ...s,
-              dayOfWeek: dayA,
-              periodIndex: periodA,
-              startTime: startA,
-              endTime: endA,
-            };
-          }
-          return s;
-        })
-      );
+      // 1. OPTIMISTIC SWAP for single lessons only; paired double swaps refresh atomically from server
+      if (!isPairedDoubleSwap) {
+        const dayA = slotA.dayOfWeek;
+        const periodA = slotA.periodIndex;
+        const startA = slotA.startTime;
+        const endA = slotA.endTime;
+        const dayB = slotB.dayOfWeek;
+        const periodB = slotB.periodIndex;
+        const startB = slotB.startTime;
+        const endB = slotB.endTime;
+
+        setSlotsList((prev) =>
+          prev.map((s) => {
+            if (s.id === slotAId) {
+              return { ...s, dayOfWeek: dayB, periodIndex: periodB, startTime: startB, endTime: endB };
+            }
+            if (s.id === slotBId) {
+              return { ...s, dayOfWeek: dayA, periodIndex: periodA, startTime: startA, endTime: endA };
+            }
+            return s;
+          })
+        );
+      }
 
       // Instantly clear swap selection and guide badges so UI feels completely resolved
       setSelectedSwapSlotA(null);
@@ -721,6 +716,15 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
     if (allDays.length === 0) return [];
     return allDays.reduce((max, cur) => (cur.length > max.length ? cur : max), []);
   }, [periodsGrid]);
+
+  // Dynamic active school days from config (supports Saturday when enabled)
+  const activeDays = useMemo(() => {
+    const configured: string[] =
+      Array.isArray(config?.schoolDays) && config.schoolDays.length > 0
+        ? config.schoolDays.map((d: string) => d.toUpperCase())
+        : ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
+    return TIMETABLE_DAYS.filter((d) => configured.includes(d.id));
+  }, [config?.schoolDays]);
 
   const activeClassName =
     classesList.find((c) => c.id === selectedClassId)?.name || 'Class Timetable';
@@ -857,6 +861,17 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             </button>
           )}
 
+          {isDeputy && lastTeacherSummaries.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsLoadSummaryOpen(true)}
+              className="px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shadow-xs"
+            >
+              <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              Load Summary
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setIsPrintOpen(true)}
@@ -990,7 +1005,10 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                     <strong>Swap Mode Active:</strong> Selected{' '}
                     <span className="font-bold underline">{selectedSwapSlotA.subjectName}</span> (Period{' '}
                     {selectedSwapSlotA.periodIndex}, {selectedSwapSlotA.dayOfWeek}
-                    {selectedSwapSlotA.className ? ` • ${selectedSwapSlotA.className}` : ''}). Click another slot in this class to swap positions.
+                    {selectedSwapSlotA.className ? ` • ${selectedSwapSlotA.className}` : ''}).{' '}
+                    {selectedSwapSlotA.isDoubleLesson
+                      ? 'Double lesson selected — both periods will move together.'
+                      : 'Click another slot in this class to swap positions.'}
                   </span>
                 </>
               )}
@@ -999,11 +1017,15 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
               <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-[11px] text-slate-600 dark:text-slate-400 pl-6">
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0 shadow-xs" />
-                  <strong className="text-emerald-700 dark:text-emerald-400">Green slots:</strong> Clean safe swap (both teachers free)
+                  <strong className="text-emerald-700 dark:text-emerald-400">Green:</strong> Safe swap
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block shrink-0 shadow-xs" />
+                  <strong className="text-amber-700 dark:text-amber-400">Amber:</strong> Soft warning (check consecutive/duplicates)
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block shrink-0 shadow-xs" />
-                  <strong className="text-rose-700 dark:text-rose-400">Red slots:</strong> Schedule collision (teacher busy in another class)
+                  <strong className="text-rose-700 dark:text-rose-400">Red:</strong> Blocked / collision
                 </span>
                 {loadingSwaps && (
                   <span className="text-sky-600 dark:text-sky-400 italic">
@@ -1042,7 +1064,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             Configure School Timetable Schedule
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-6 leading-relaxed">
-            Wair for the timetable for Academic Year {academicYear}, Term {term} to be configured by the deputy for it to be viewed schoolwide. You will get a notification once it is configured ready to be configured.
+            Wait for the timetable for Academic Year {academicYear}, Term {term} to be configured by the Deputy Head Teacher. You will receive a notification once it is published.
           </p>
           {isDeputy && (
             <button
@@ -1108,7 +1130,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
 
                 {/* TABLE BODY: Days of the Week as Rows */}
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {DAYS_OF_WEEK.map((dayObj) => {
+                  {activeDays.map((dayObj) => {
                     const daySlots = periodsGrid[dayObj.id] || [];
                     if (daySlots.length === 0) return null;
 
@@ -1156,7 +1178,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                 key={colIdx}
                                 className="p-2 border-r border-slate-200 dark:border-slate-800 last:border-r-0 bg-slate-50/50 dark:bg-[#070e1c] text-center text-slate-400 dark:text-slate-600 text-[10px] italic align-middle"
                               >
-                                Weekend Dismissal
+                                {dayObj.id === 'FRIDAY' ? 'Friday Dismissal' : 'Early Dismissal'}
                               </td>
                             );
                           }
@@ -1186,7 +1208,11 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                           const isSwappingTarget = swappingSlotB?.id === lesson?.id;
                           const swapInfo = lesson ? compatibleSwapMap.get(lesson.id) : undefined;
                           const isCompatible = swapInfo?.status === 'COMPATIBLE';
+                          const isWarning = swapInfo?.status === 'WARNING';
                           const isConflict = swapInfo?.status === 'CONFLICT';
+                          const isShiftedTime =
+                            slotDef.startTime !== colDef.startTime ||
+                            slotDef.endTime !== colDef.endTime;
 
                           return (
                             <td
@@ -1219,6 +1245,8 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                       : selectedSwapSlotA && activeTab === 'class'
                                       ? isCompatible
                                         ? 'ring-2 ring-emerald-500 shadow-md bg-emerald-50/40 dark:bg-emerald-950/30 hover:ring-emerald-400'
+                                        : isWarning
+                                        ? 'ring-2 ring-amber-400 shadow-sm bg-amber-50/40 dark:bg-amber-950/20 hover:ring-amber-300'
                                         : isConflict
                                         ? 'ring-1 ring-rose-400/80 opacity-65 hover:opacity-100'
                                         : loadingSwaps
@@ -1238,9 +1266,11 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                         ? isSelected
                                           ? 'Currently selected for swapping (click to cancel)'
                                           : isCompatible
-                                          ? '🟢 Safe swap: Both teachers free. Click to swap positions.'
+                                          ? swapInfo?.reason || 'Safe swap: Both teachers free. Click to swap positions.'
+                                          : isWarning
+                                          ? `Caution: ${swapInfo?.reason || 'Soft constraint warning.'}`
                                           : isConflict
-                                          ? `⚠️ Collision: ${swapInfo?.reason || 'Teacher busy'}. Click to inspect & override.`
+                                          ? `${swapInfo?.nonOverridable ? 'Blocked: ' : 'Collision: '}${swapInfo?.reason || 'Teacher busy'}`
                                           : loadingSwaps
                                           ? 'Evaluating teacher collision safety...'
                                           : `Click to swap with ${selectedSwapSlotA.subjectName}`
@@ -1272,9 +1302,13 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                           <span className="px-1.5 py-0.2 rounded font-black text-[8px] bg-emerald-600 text-white shrink-0 shadow-xs uppercase flex items-center gap-0.5">
                                             <Check className="w-2.5 h-2.5" /> Safe
                                           </span>
+                                        ) : isWarning ? (
+                                          <span className="px-1.5 py-0.2 rounded font-black text-[8px] bg-amber-500 text-white shrink-0 shadow-xs uppercase flex items-center gap-0.5">
+                                            <AlertTriangle className="w-2.5 h-2.5" /> Caution
+                                          </span>
                                         ) : isConflict ? (
                                           <span className="px-1.5 py-0.2 rounded font-black text-[8px] bg-rose-600 text-white shrink-0 shadow-xs uppercase flex items-center gap-0.5">
-                                            <AlertTriangle className="w-2.5 h-2.5" /> Clash
+                                            <AlertTriangle className="w-2.5 h-2.5" /> {swapInfo?.nonOverridable ? 'Locked' : 'Clash'}
                                           </span>
                                         ) : loadingSwaps ? (
                                           <span className="px-1.5 py-0.2 rounded font-bold text-[8px] bg-slate-300/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300 shrink-0 shadow-xs uppercase animate-pulse">
@@ -1293,7 +1327,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center justify-between mt-1 text-[9px]">
+                                  <div className="flex items-center justify-between mt-1 text-[9px] gap-1">
                                     {lesson.isDoubleLesson ? (
                                       <span className="px-1.5 py-0.2 rounded font-bold bg-white/70 dark:bg-black/40 text-[9px]">
                                         Double {lesson.doubleLessonPart ? `(${lesson.doubleLessonPart}/2)` : ''}
@@ -1301,8 +1335,21 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                     ) : (
                                       <span />
                                     )}
-                                    <span className="font-mono opacity-70">
-                                      {slotDef.startTime}
+                                    <span
+                                      className={`font-mono ${
+                                        isShiftedTime
+                                          ? 'px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold'
+                                          : 'opacity-70'
+                                      }`}
+                                      title={
+                                        isShiftedTime
+                                          ? `Actual ${dayObj.label} time differs from regular header (${colDef.startTime}–${colDef.endTime})`
+                                          : undefined
+                                      }
+                                    >
+                                      {isShiftedTime
+                                        ? `${slotDef.startTime}–${slotDef.endTime}`
+                                        : slotDef.startTime}
                                     </span>
                                   </div>
                                 </div>
@@ -1328,10 +1375,86 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
       <TimetableWizardModal
         isOpen={isWizardOpen}
         onClose={() => setIsWizardOpen(false)}
-        onGenerated={fetchTimetableData}
+        onGenerated={(result) => {
+          if (Array.isArray(result?.teacherSummaries)) {
+            setLastTeacherSummaries(result.teacherSummaries);
+          }
+          apiClient.get('/api/timetable/status').then((res) => {
+            if (res.data?.data) setAllocationsStatus(res.data.data);
+          }).catch(() => {});
+          fetchTimetableData();
+        }}
         academicYear={academicYear}
         term={term}
       />
+
+      {/* TEACHER LOAD & FAIRNESS SUMMARY MODAL */}
+      <AnimatePresence>
+        {isLoadSummaryOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsLoadSummaryOpen(false)}
+              className="fixed inset-0 bg-slate-900/60 dark:bg-black/75 backdrop-blur-xs"
+            />
+            <motion.div
+              initial={{ scale: 0.96, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="relative w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-white dark:bg-[#0c182d] border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden z-10"
+            >
+              <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    Teacher Load & Fairness Summary
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Distribution from the latest timetable generation (Term {term}, {academicYear})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsLoadSummaryOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="overflow-auto p-4">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-left text-slate-500 dark:text-slate-400">
+                      <th className="py-2 pr-3 font-bold">Teacher</th>
+                      <th className="py-2 px-2 font-bold text-center">Lessons</th>
+                      <th className="py-2 px-2 font-bold text-center">Free</th>
+                      <th className="py-2 px-2 font-bold text-center">Early</th>
+                      <th className="py-2 px-2 font-bold text-center">Mid</th>
+                      <th className="py-2 px-2 font-bold text-center">Afternoon</th>
+                      <th className="py-2 pl-2 font-bold text-center">Max Consec</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {lastTeacherSummaries.map((ts) => (
+                      <tr key={ts.teacherId} className="hover:bg-slate-50 dark:hover:bg-[#0b172e]">
+                        <td className="py-2 pr-3 font-semibold text-slate-800 dark:text-slate-200">{ts.teacherName}</td>
+                        <td className="py-2 px-2 text-center font-bold text-sky-700 dark:text-sky-400">{ts.totalLessons}</td>
+                        <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400">{ts.freePeriods ?? '—'}</td>
+                        <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400">{ts.earlyMorning}</td>
+                        <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400">{ts.midMorning}</td>
+                        <td className="py-2 px-2 text-center text-slate-600 dark:text-slate-400">{ts.afternoon}</td>
+                        <td className="py-2 pl-2 text-center font-semibold text-slate-700 dark:text-slate-300">{ts.maxConsecutiveExperienced}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* OFFICIAL PRINT MODAL */}
       <TimetablePrintModal
