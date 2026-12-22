@@ -421,3 +421,155 @@ test('deadlines trigger reads afternoonDismissalTime for Friday schedule', () =>
     'Expected deadlines.triggers.ts to read afternoonDismissalTime from friday_schedule'
   );
 });
+
+test('per-level durations (35m Upper Primary / 40m Junior) share breaks and prevent clock-time overlaps', () => {
+  const config = {
+    ...makeStandardConfig(),
+    levelSchedules: {
+      useLevelSpecificDurations: true,
+      UPPER_PRIMARY: { lessonDurationMinutes: 35, endTime: '15:10' },
+      JUNIOR: { lessonDurationMinutes: 40, endTime: '15:40' },
+    },
+  };
+
+  const upGrid = TimetableEngine.computePeriodsGridForLevel(config, 'UPPER_PRIMARY');
+  const jssGrid = TimetableEngine.computePeriodsGridForLevel(config, 'JUNIOR');
+
+  const upMonTeaching = (upGrid.get('MONDAY') || []).filter((s) => !s.isBreak);
+  const jssMonTeaching = (jssGrid.get('MONDAY') || []).filter((s) => !s.isBreak);
+
+  assert.ok(upMonTeaching.length > 0 && jssMonTeaching.length > 0);
+  for (const s of upMonTeaching) {
+    assert.equal(
+      TimetableEngine.timeToMinutes(s.endTime) - TimetableEngine.timeToMinutes(s.startTime),
+      35,
+      'Upper Primary periods must be 35 minutes'
+    );
+  }
+  for (const s of jssMonTeaching) {
+    assert.equal(
+      TimetableEngine.timeToMinutes(s.endTime) - TimetableEngine.timeToMinutes(s.startTime),
+      40,
+      'Junior School periods must be 40 minutes'
+    );
+  }
+
+  // Schoolwide breaks must match identically across both levels
+  const upMonBreaks = (upGrid.get('MONDAY') || []).filter((s) => s.isBreak).map((b) => `${b.startTime}-${b.endTime}`);
+  const jssMonBreaks = (jssGrid.get('MONDAY') || []).filter((s) => s.isBreak).map((b) => `${b.startTime}-${b.endTime}`);
+  assert.deepEqual(upMonBreaks, jssMonBreaks, 'Breaks must remain schoolwide across levels');
+
+  // Generate schedule with shared teacher across Grade 5 (35m) and Grade 7 (40m)
+  const allocations: ClassSubjectTeacherItem[] = [
+    {
+      classId: 'up-5',
+      className: 'Grade 5',
+      levelCategory: 'UPPER_PRIMARY',
+      subjectId: 's-math-up',
+      subjectCode: 'UP-MATH',
+      subjectName: 'Mathematics',
+      teacherId: 'shared-t1',
+      teacherName: 'Shared Teacher',
+      lessonsPerWeek: 6,
+      doubleLessonsCount: 0,
+    },
+    {
+      classId: 'jss-7',
+      className: 'Grade 7',
+      levelCategory: 'JUNIOR',
+      subjectId: 's-math-jss',
+      subjectCode: 'JSS-MATH',
+      subjectName: 'Mathematics',
+      teacherId: 'shared-t1',
+      teacherName: 'Shared Teacher',
+      lessonsPerWeek: 6,
+      doubleLessonsCount: 0,
+    },
+    {
+      classId: 'up-5',
+      className: 'Grade 5',
+      levelCategory: 'UPPER_PRIMARY',
+      subjectId: 's-eng-up',
+      subjectCode: 'UP-ENG',
+      subjectName: 'English',
+      teacherId: 't-up',
+      teacherName: 'UP Teacher',
+      lessonsPerWeek: 5,
+      doubleLessonsCount: 0,
+    },
+    {
+      classId: 'jss-7',
+      className: 'Grade 7',
+      levelCategory: 'JUNIOR',
+      subjectId: 's-eng-jss',
+      subjectCode: 'JSS-ENG',
+      subjectName: 'English',
+      teacherId: 't-jss',
+      teacherName: 'JSS Teacher',
+      lessonsPerWeek: 5,
+      doubleLessonsCount: 0,
+    },
+  ];
+
+  const result = TimetableEngine.generate({
+    periodsGrid: jssGrid,
+    periodsGridByLevel: { UPPER_PRIMARY: upGrid, JUNIOR: jssGrid },
+    allocations,
+    teacherConstraints: { maxConsecutiveLessons: 2, minFreePeriodsPerWeek: 0 },
+  });
+
+  const sharedSlots = result.slots.filter((s) => s.teacherId === 'shared-t1');
+  assert.equal(sharedSlots.length, 12, 'All 12 shared teacher lessons should be placed without clash');
+
+  // Verify exact clock duration per class level
+  for (const s of result.slots) {
+    const dur = TimetableEngine.timeToMinutes(s.endTime) - TimetableEngine.timeToMinutes(s.startTime);
+    assert.equal(dur, s.classId === 'up-5' ? 35 : 40);
+  }
+
+  // Verify ZERO clock-time overlaps for shared-t1 across all days
+  for (let i = 0; i < sharedSlots.length; i++) {
+    for (let j = i + 1; j < sharedSlots.length; j++) {
+      if (sharedSlots[i].dayOfWeek !== sharedSlots[j].dayOfWeek) continue;
+      assert.equal(
+        TimetableEngine.timesOverlap(
+          sharedSlots[i].startTime,
+          sharedSlots[i].endTime,
+          sharedSlots[j].startTime,
+          sharedSlots[j].endTime
+        ),
+        false,
+        `Shared teacher has overlapping cross-level lessons on ${sharedSlots[i].dayOfWeek}: ${sharedSlots[i].startTime}-${sharedSlots[i].endTime} vs ${sharedSlots[j].startTime}-${sharedSlots[j].endTime}`
+      );
+    }
+  }
+
+  // Verify chronological maxConsecutiveLessons <= 2 across mixed 35m + 40m lessons
+  const dayBreaks = TimetableEngine.collectDayBreakIntervals([upGrid, jssGrid]);
+  for (const day of config.schoolDays) {
+    const intervals = sharedSlots
+      .filter((s) => s.dayOfWeek === day)
+      .map((s) => ({
+        startMins: TimetableEngine.timeToMinutes(s.startTime),
+        endMins: TimetableEngine.timeToMinutes(s.endTime),
+      }));
+    const run = TimetableEngine.computeChronologicalMaxConsecutive(intervals, dayBreaks.get(day) || []);
+    assert.ok(run <= 2, `Shared teacher exceeded chronological maxConsecutiveLessons=2 on ${day} (got ${run})`);
+  }
+});
+
+test('per-level durations support arbitrary editable minutes (e.g. 32m and 45m)', () => {
+  const config = {
+    ...makeStandardConfig(),
+    levelSchedules: {
+      useLevelSpecificDurations: true,
+      UPPER_PRIMARY: { lessonDurationMinutes: 32, endTime: '15:00' },
+      JUNIOR: { lessonDurationMinutes: 45, endTime: '16:00' },
+    },
+  };
+  const upMon = (TimetableEngine.computePeriodsGridForLevel(config, 'UPPER_PRIMARY').get('MONDAY') || []).filter((s) => !s.isBreak);
+  const jssMon = (TimetableEngine.computePeriodsGridForLevel(config, 'JUNIOR').get('MONDAY') || []).filter((s) => !s.isBreak);
+  assert.ok(upMon.length > 0 && jssMon.length > 0);
+  assert.equal(TimetableEngine.timeToMinutes(upMon[0].endTime) - TimetableEngine.timeToMinutes(upMon[0].startTime), 32);
+  assert.equal(TimetableEngine.timeToMinutes(jssMon[0].endTime) - TimetableEngine.timeToMinutes(jssMon[0].startTime), 45);
+});
