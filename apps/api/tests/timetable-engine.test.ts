@@ -720,3 +720,127 @@ test('multi-day co-curricular activity reserves all selected days and counts acc
     'Thursday P1 must remain reserved for co-curricular'
   );
 });
+
+test('deriveRegularEndTime and computePeriodsGrid honor explicit lessonsPerDay across asymmetric breaks and levels', () => {
+  const days = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
+  const breaks = [
+    { id: 'b1', name: 'Short Break', startTime: '08:50', endTime: '09:00', days: ['ALL'] },
+    { id: 'b2', name: 'Long Break', startTime: '11:00', endTime: '11:20', days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY'] },
+    { id: 'b3', name: 'Lunch Break', startTime: '12:40', endTime: '13:40', days: ['ALL'] },
+  ];
+
+  // Uniform: 07:30 start, 40m lessons, 9 lessons/day, Jummah disabled -> 15:00 end, 45/week
+  const derived = TimetableEngine.deriveRegularEndTime({
+    schoolDays: days,
+    startTime: '07:30',
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 9,
+    breaks,
+    fridaySchedule: {
+      isSpecial: false,
+      jummahBreakStart: '12:30',
+      afternoonReturnTime: '14:00',
+      afternoonDismissalTime: '15:30',
+    },
+  });
+  assert.equal(derived.endTime, '15:00');
+  assert.equal(derived.regularDayPeriods, 9);
+  assert.equal(derived.fridayPeriods, 9);
+  assert.equal(derived.totalWeeklySlots, 45);
+
+  // Feeding lessonsPerDay: 9 + endTime: '15:00' must yield EXACTLY 9 teaching periods every day (including Friday without Long Break)
+  const grid = TimetableEngine.computePeriodsGrid({
+    schoolDays: days,
+    startTime: '07:30',
+    endTime: derived.endTime,
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 9,
+    breaks,
+    fridaySchedule: {
+      isSpecial: false,
+      jummahBreakStart: '12:30',
+      afternoonReturnTime: '14:00',
+      afternoonDismissalTime: '15:30',
+    },
+  });
+  for (const d of days) {
+    const count = (grid.get(d) || []).filter((s) => !s.isBreak).length;
+    assert.equal(count, 9, `Expected exactly 9 teaching periods on ${d}, got ${count}`);
+  }
+
+  // Asymmetric Friday (no breaks at all on Friday vs 90m breaks Mon-Thu), lessonsPerDay: 8 -> Friday still capped at 8
+  const asymBreaks = [
+    { id: 'm1', name: 'Morning', startTime: '09:20', endTime: '09:50', days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY'] },
+    { id: 'm2', name: 'Lunch', startTime: '12:30', endTime: '13:30', days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY'] },
+  ];
+  const asymDerived = TimetableEngine.deriveRegularEndTime({
+    schoolDays: days,
+    startTime: '08:00',
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 8,
+    breaks: asymBreaks,
+  });
+  assert.equal(asymDerived.totalWeeklySlots, 40);
+  const asymGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: days,
+    startTime: '08:00',
+    endTime: asymDerived.endTime,
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 8,
+    breaks: asymBreaks,
+  });
+  assert.equal((asymGrid.get('FRIDAY') || []).filter((s) => !s.isBreak).length, 8);
+  assert.equal((asymGrid.get('MONDAY') || []).filter((s) => !s.isBreak).length, 8);
+
+  // Separate-by-level: UP (35m, 7/day), JSS (40m, 9/day)
+  const upDerived = TimetableEngine.deriveRegularEndTime({
+    schoolDays: days,
+    startTime: '07:30',
+    lessonDurationMinutes: 35,
+    lessonsPerDay: 7,
+    breaks,
+  });
+  const jssDerived = TimetableEngine.deriveRegularEndTime({
+    schoolDays: days,
+    startTime: '07:30',
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 9,
+    breaks,
+  });
+  const levelConfig = {
+    schoolDays: days,
+    startTime: '07:30',
+    endTime: jssDerived.endTime,
+    lessonDurationMinutes: 40,
+    breaks,
+    levelSchedules: {
+      useLevelSpecificDurations: true,
+      UPPER_PRIMARY: { lessonDurationMinutes: 35, lessonsPerDay: 7, endTime: upDerived.endTime },
+      JUNIOR: { lessonDurationMinutes: 40, lessonsPerDay: 9, endTime: jssDerived.endTime },
+    },
+  };
+  const upGrid = TimetableEngine.computePeriodsGridForLevel(levelConfig, 'UPPER_PRIMARY');
+  const jssGrid = TimetableEngine.computePeriodsGridForLevel(levelConfig, 'JUNIOR');
+  for (const d of days) {
+    assert.equal((upGrid.get(d) || []).filter((s) => !s.isBreak).length, 7);
+    assert.equal((jssGrid.get(d) || []).filter((s) => !s.isBreak).length, 9);
+  }
+
+  // Early Friday Jummah dismissal (12:30) with lessonsPerDay: 9 caps Friday while Mon-Thu remain at 9
+  const jummahDerived = TimetableEngine.deriveRegularEndTime({
+    schoolDays: days,
+    startTime: '07:30',
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 9,
+    breaks,
+    fridaySchedule: {
+      isSpecial: true,
+      jummahBreakStart: '12:30',
+      afternoonReturnTime: '14:00',
+      afternoonDismissalTime: '12:30',
+    },
+  });
+  assert.equal(jummahDerived.regularDayPeriods, 9);
+  assert.ok(jummahDerived.fridayPeriods < 9, 'Friday periods should be capped by 12:30 dismissal');
+  assert.equal(jummahDerived.totalWeeklySlots, 4 * 9 + jummahDerived.fridayPeriods);
+});
