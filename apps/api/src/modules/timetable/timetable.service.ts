@@ -27,6 +27,7 @@ import {
   TimetableTeacherConstraints,
   TimetableLevelSchedules,
   getDefaultTimetableRequirement,
+  getCoCurricularDays,
 } from '@school/shared';
 import { TimetableEngine, ClassSubjectTeacherItem, DayPeriodSlot, TimetableGridConfig } from './timetable.engine.js';
 
@@ -547,8 +548,29 @@ export class TimetableService {
       }
     }
 
+    const allowedDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
+    const filteredDays = Array.isArray(data.schoolDays)
+      ? data.schoolDays
+          .map((d: any) => String(d).toUpperCase())
+          .filter((d: string, i: number, arr: string[]) => allowedDays.includes(d) && arr.indexOf(d) === i)
+      : [];
+    const sanitizedSchoolDays = filteredDays.length > 0 ? filteredDays : allowedDays;
+
     const sanitizedCoCurriculars: TimetableCoCurricular[] = Array.isArray(data.coCurriculars)
       ? data.coCurriculars
+          .filter((cc: any) => cc && typeof cc === 'object')
+          .map((cc: any, idx: number) => {
+            const cleanDays = getCoCurricularDays(cc).filter((d) => sanitizedSchoolDays.includes(d));
+            const primaryDay = cleanDays[0] || sanitizedSchoolDays[0] || 'THURSDAY';
+            return {
+              id: typeof cc.id === 'string' && cc.id.trim() ? cc.id : `cocurr-${Date.now()}-${idx}`,
+              name: typeof cc.name === 'string' && cc.name.trim() ? cc.name.trim() : 'Co-Curricular',
+              day: primaryDay,
+              days: cleanDays.length > 0 ? cleanDays : [primaryDay],
+              periodIndex: Math.max(1, Math.floor(Number(cc.periodIndex) || 1)),
+              classIds: Array.isArray(cc.classIds) ? cc.classIds.filter((id: any) => typeof id === 'string') : [],
+            };
+          })
       : [];
 
     // Clean specialStaffLimits to finite non-negative integers only
@@ -569,14 +591,6 @@ export class TimetableService {
       specialStaffLimits: cleanSpecialStaffLimits,
     };
 
-    const allowedDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
-    const filteredDays = Array.isArray(data.schoolDays)
-      ? data.schoolDays
-          .map((d: any) => String(d).toUpperCase())
-          .filter((d: string, i: number, arr: string[]) => allowedDays.includes(d) && arr.indexOf(d) === i)
-      : [];
-    const sanitizedSchoolDays = filteredDays.length > 0 ? filteredDays : allowedDays;
-
     const sanitizedLevelSchedules = this.sanitizeLevelSchedules(
       data.levelSchedules,
       Number(data.lessonDurationMinutes) || 40,
@@ -596,18 +610,16 @@ export class TimetableService {
         for (const req of Object.values(classReqs)) {
           total += Number(req?.lessonsPerWeek ?? 0) || 0;
         }
-        const ccCount = new Set(
-          sanitizedCoCurriculars
-            .filter(
-              (cc) =>
-                cc &&
-                Array.isArray(cc.classIds) &&
-                cc.classIds.includes(classId) &&
-                sanitizedSchoolDays.includes(String(cc.day || '').toUpperCase())
-            )
-            .map((cc) => `${String(cc.day).toUpperCase()}_${cc.periodIndex}`)
-        ).size;
-        return total + ccCount;
+        const ccKeys = new Set<string>();
+        for (const cc of sanitizedCoCurriculars) {
+          if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(classId)) continue;
+          for (const dayUpper of getCoCurricularDays(cc)) {
+            if (sanitizedSchoolDays.includes(dayUpper)) {
+              ccKeys.add(`${dayUpper}_${cc.periodIndex}`);
+            }
+          }
+        }
+        return total + ccKeys.size;
       };
 
       if (sanitizedLevelSchedules.useLevelSpecificDurations) {

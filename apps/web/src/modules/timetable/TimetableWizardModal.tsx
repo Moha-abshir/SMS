@@ -10,6 +10,7 @@ import { toast } from 'react-toastify';
 import {
   TIMETABLE_DAYS,
   DEFAULT_TIMETABLE_LESSONS_BY_CODE,
+  getCoCurricularDays,
   type TimetableLevelSchedules,
 } from '@school/shared/types';
 import { apiClient } from '../../lib/apiClient';
@@ -91,7 +92,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
   // Co-curriculars (empty by default; editable in Step 2)
   const [coCurriculars, setCoCurriculars] = useState<
-    Array<{ id: string; name: string; day: string; periodIndex: number; classIds: string[] }>
+    Array<{ id: string; name: string; day: string; days?: string[]; periodIndex: number; classIds: string[] }>
   >([]);
 
   // Optional per-level lesson durations (Upper Primary & Junior School; schoolwide start time & breaks)
@@ -219,7 +220,19 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
               afternoonDismissalTime: conf.fridaySchedule.afternoonDismissalTime || '15:30',
             });
           }
-          if (conf.coCurriculars) setCoCurriculars(conf.coCurriculars);
+          if (Array.isArray(conf.coCurriculars)) {
+            setCoCurriculars(
+              conf.coCurriculars.map((cc: any) => {
+                const days = getCoCurricularDays(cc);
+                const primaryDay = days[0] || 'THURSDAY';
+                return {
+                  ...cc,
+                  day: primaryDay,
+                  days: days.length > 0 ? days : [primaryDay],
+                };
+              })
+            );
+          }
           if (conf.levelSchedules) {
             setLevelSchedules({
               useLevelSpecificDurations: Boolean(conf.levelSchedules.useLevelSpecificDurations),
@@ -743,18 +756,16 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
         lessons += Number(req?.lessonsPerWeek ?? req?.weeklyLessons ?? defaults.lessons) || 0;
       }
       const activeDaySet = new Set(schoolDays.map((d) => d.toUpperCase()));
-      const ccCount = new Set(
-        (coCurriculars || [])
-          .filter(
-            (cc) =>
-              cc &&
-              Array.isArray(cc.classIds) &&
-              cc.classIds.includes(cls.id) &&
-              activeDaySet.has((cc.day || '').toUpperCase())
-          )
-          .map((cc) => `${(cc.day || '').toUpperCase()}_${cc.periodIndex}`)
-      ).size;
-      return lessons + ccCount;
+      const ccKeys = new Set<string>();
+      for (const cc of coCurriculars || []) {
+        if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(cls.id)) continue;
+        for (const dayUpper of getCoCurricularDays(cc)) {
+          if (activeDaySet.has(dayUpper)) {
+            ccKeys.add(`${dayUpper}_${cc.periodIndex}`);
+          }
+        }
+      }
+      return lessons + ccKeys.size;
     };
 
     let maxUpDemand = 0;
@@ -821,10 +832,11 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     const reserved = new Set<string>();
     for (const cc of coCurriculars) {
       if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(classId)) continue;
-      const dayUpper = (cc.day || '').toUpperCase();
-      const validPeriods = clsStats.slotsByDay[dayUpper] || [];
-      if (validPeriods.includes(Number(cc.periodIndex))) {
-        reserved.add(`${dayUpper}_${cc.periodIndex}`);
+      for (const dayUpper of getCoCurricularDays(cc)) {
+        const validPeriods = clsStats.slotsByDay[dayUpper] || [];
+        if (validPeriods.includes(Number(cc.periodIndex))) {
+          reserved.add(`${dayUpper}_${cc.periodIndex}`);
+        }
       }
     }
     return reserved.size;
@@ -1607,8 +1619,9 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                 id: `cocurr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                                 name: 'Games & Sports',
                                 day: fallbackDay,
+                                days: [fallbackDay],
                                 periodIndex: weeklySlotStats.regularDayPeriods || 1,
-                                classIds: [],
+                                classIds: classesList.map((c: any) => c.id),
                               },
                             ]);
                           }}
@@ -1650,23 +1663,39 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                     placeholder="Activity name (e.g. Games & Sports)"
                                     className="w-full sm:flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] font-semibold"
                                   />
-                                  <select
-                                    value={cc.day}
-                                    onChange={(e) =>
-                                      setCoCurriculars((prev) =>
-                                        prev.map((item, i) =>
-                                          i === idx ? { ...item, day: e.target.value } : item
-                                        )
-                                      )
-                                    }
-                                    className="w-full sm:w-auto px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e]"
-                                  >
-                                    {TIMETABLE_DAYS.filter((d) => schoolDays.includes(d.id)).map((d) => (
-                                      <option key={d.id} value={d.id}>
-                                        {d.label}
-                                      </option>
-                                    ))}
-                                  </select>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] text-slate-400 mr-0.5">Days:</span>
+                                    {TIMETABLE_DAYS.filter((d) => schoolDays.includes(d.id)).map((d) => {
+                                      const activeDays = getCoCurricularDays(cc);
+                                      const isSelected = activeDays.includes(d.id);
+                                      return (
+                                        <button
+                                          key={d.id}
+                                          type="button"
+                                          onClick={() => {
+                                            setCoCurriculars((prev) =>
+                                              prev.map((item, i) => {
+                                                if (i !== idx) return item;
+                                                const cur = getCoCurricularDays(item);
+                                                const next = isSelected
+                                                  ? cur.filter((x) => x !== d.id)
+                                                  : [...new Set([...cur, d.id])];
+                                                if (next.length === 0) return item;
+                                                return { ...item, days: next, day: next[0] };
+                                              })
+                                            );
+                                          }}
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer transition-colors ${
+                                            isSelected
+                                              ? 'bg-sky-600 text-white border-sky-600'
+                                              : 'bg-white dark:bg-[#0b172e] text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-sky-400'
+                                          }`}
+                                        >
+                                          {d.short}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                   <div className="flex items-center gap-1.5 w-full sm:w-auto">
                                     <span className="text-[11px] text-slate-400">Period</span>
                                     <input

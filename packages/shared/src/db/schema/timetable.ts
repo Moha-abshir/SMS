@@ -21,7 +21,8 @@ export interface FridaySpecialSchedule {
 export interface TimetableCoCurricular {
   id: string;
   name: string;      // e.g. "Games & Sports"
-  day: string;       // "THURSDAY"
+  day: string;       // primary/legacy day, e.g. "THURSDAY"
+  days?: string[];   // multi-day list, e.g. ["TUESDAY", "THURSDAY"]
   periodIndex: number;
   classIds: string[];
 }

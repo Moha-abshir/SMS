@@ -64,3 +64,25 @@ export interface TimetableLevelSchedules {
   UPPER_PRIMARY?: LevelTimetableSchedule;
   JUNIOR?: LevelTimetableSchedule;
 }
+
+const VALID_TIMETABLE_DAY_IDS = new Set(TIMETABLE_DAYS.map((d) => d.id));
+
+/**
+ * Returns the normalized, deduplicated list of weekdays (MONDAY–FRIDAY) for a co-curricular slot.
+ * Backward-compatible with legacy single-day `{ day }` records.
+ */
+export function getCoCurricularDays(cc: { day?: string | null; days?: string[] | null }): string[] {
+  if (Array.isArray(cc.days) && cc.days.length > 0) {
+    const out: string[] = [];
+    for (const d of cc.days) {
+      const upper = String(d || '').toUpperCase();
+      if (VALID_TIMETABLE_DAY_IDS.has(upper) && !out.includes(upper)) out.push(upper);
+    }
+    return out;
+  }
+  if (cc.day) {
+    const upper = String(cc.day).toUpperCase();
+    if (VALID_TIMETABLE_DAY_IDS.has(upper)) return [upper];
+  }
+  return [];
+}

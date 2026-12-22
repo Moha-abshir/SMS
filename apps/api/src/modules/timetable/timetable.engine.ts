@@ -4,6 +4,7 @@ import {
   TimetableCoCurricular,
   TimetableTeacherConstraints,
   TimetableLevelSchedules,
+  getCoCurricularDays,
 } from '@school/shared';
 
 export type DaySessionTier = 'EARLY_MORNING' | 'MID_MORNING' | 'AFTERNOON';
@@ -240,11 +241,12 @@ export class TimetableEngine {
     const reservedKeys = new Set<string>();
     for (const cc of coCurriculars) {
       if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(classId)) continue;
-      const dayUpper = (cc.day || '').toUpperCase();
-      const daySlots = periodsGrid.get(dayUpper) || periodsGrid.get(cc.day) || [];
-      const matchingSlot = daySlots.find((s) => !s.isBreak && s.periodIndex === cc.periodIndex);
-      if (matchingSlot) {
-        reservedKeys.add(`${matchingSlot.day}_${matchingSlot.periodIndex}`);
+      for (const dayUpper of getCoCurricularDays(cc)) {
+        const daySlots = periodsGrid.get(dayUpper) || [];
+        const matchingSlot = daySlots.find((s) => !s.isBreak && s.periodIndex === cc.periodIndex);
+        if (matchingSlot) {
+          reservedKeys.add(`${matchingSlot.day}_${matchingSlot.periodIndex}`);
+        }
       }
     }
     return reservedKeys.size;
@@ -990,8 +992,11 @@ export class TimetableEngine {
     if (coCurriculars) {
       for (const cc of coCurriculars) {
         if (!cc || !Array.isArray(cc.classIds)) continue;
-        for (const clsId of cc.classIds) {
-          classOccupied.add(`${cc.day}_${cc.periodIndex}_${clsId}`);
+        const ccDays = getCoCurricularDays(cc);
+        for (const dayUpper of ccDays) {
+          for (const clsId of cc.classIds) {
+            classOccupied.add(`${dayUpper}_${cc.periodIndex}_${clsId}`);
+          }
         }
       }
     }

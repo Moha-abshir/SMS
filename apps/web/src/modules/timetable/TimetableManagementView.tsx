@@ -9,7 +9,7 @@ import {
   ChevronDown, X, Info, Download, ShieldCheck, AlertTriangle, ArrowRight,
   Search, Check, GraduationCap, User, Loader2, BarChart3
 } from 'lucide-react';
-import { TIMETABLE_DAYS } from '@school/shared/types';
+import { TIMETABLE_DAYS, getCoCurricularDays } from '@school/shared/types';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { RequestError } from '../../components/RequestError';
@@ -727,7 +727,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
     return allDays.reduce((max, cur) => (cur.length > max.length ? cur : max), []);
   }, [periodsGrid]);
 
-  // Dynamic active school days from config (supports Saturday when enabled)
+  // Dynamic active school days from config (Monday–Friday)
   const activeDays = useMemo(() => {
     const configured: string[] =
       Array.isArray(config?.schoolDays) && config.schoolDays.length > 0
@@ -735,6 +735,24 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
         : ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
     return TIMETABLE_DAYS.filter((d) => configured.includes(d.id));
   }, [config?.schoolDays]);
+
+  // Lookup map of reserved co-curricular activities for the currently viewed class
+  const classCoCurricularMap = useMemo(() => {
+    const map = new Map<string, { id: string; name: string }>();
+    if (activeTab !== 'class' || !selectedClassId || !Array.isArray(config?.coCurriculars)) {
+      return map;
+    }
+    for (const cc of config.coCurriculars) {
+      if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(selectedClassId)) continue;
+      for (const dayUpper of getCoCurricularDays(cc)) {
+        map.set(`${dayUpper}_${Number(cc.periodIndex)}`, {
+          id: cc.id || `${dayUpper}_${cc.periodIndex}`,
+          name: cc.name || 'Co-Curricular',
+        });
+      }
+    }
+    return map;
+  }, [activeTab, selectedClassId, config?.coCurriculars]);
 
   const activeClassName =
     classesList.find((c) => c.id === selectedClassId)?.name || 'Class Timetable';
@@ -1470,11 +1488,36 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                     </span>
                                   </div>
                                 </div>
-                              ) : (
-                                <div className="p-2 text-center text-slate-300 dark:text-slate-700 text-[10px] italic">
-                                  Free
-                                </div>
-                              )}
+                              ) : (() => {
+                                const coCurr = classCoCurricularMap.get(`${dayObj.id}_${slotDef.periodIndex}`);
+                                if (coCurr) {
+                                  return (
+                                    <div
+                                      className="p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 flex flex-col justify-between min-h-[72px]"
+                                      title={`Reserved co-curricular slot: ${coCurr.name}`}
+                                    >
+                                      <span className="font-black text-xs leading-tight">
+                                        {coCurr.name}
+                                      </span>
+                                      <div className="flex items-center justify-between gap-1 mt-1 text-[9px]">
+                                        <span className="px-1.5 py-0.2 rounded font-bold bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300">
+                                          Co-Curricular
+                                        </span>
+                                        <span className="font-mono opacity-75">
+                                          {isShiftedTime
+                                            ? `${slotDef.startTime}–${slotDef.endTime}`
+                                            : slotDef.startTime}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <div className="p-2 text-center text-slate-300 dark:text-slate-700 text-[10px] italic">
+                                    Free
+                                  </div>
+                                );
+                              })()}
                             </td>
                           );
                         })}
@@ -1593,6 +1636,8 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
         viewType={activeTab}
         classes={classesList}
         isMixedLevelSchedule={activeTab === 'teacher' && isMixedLevelSchedule}
+        coCurriculars={config?.coCurriculars}
+        selectedClassId={activeTab === 'class' ? selectedClassId : undefined}
       />
 
       {/* POLITE COLLISION WARNING MODAL */}

@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Printer, X, School, Calendar, Clock, BookOpen, User } from 'lucide-react';
+import { getCoCurricularDays } from '@school/shared/types';
 import { printElement } from '../../lib/printElement';
 
 interface TimetableSlotItem {
@@ -42,6 +43,15 @@ interface TimetablePrintModalProps {
   viewType: 'class' | 'teacher' | 'master';
   classes?: Array<{ id: string; name: string }>;
   isMixedLevelSchedule?: boolean;
+  coCurriculars?: Array<{
+    id?: string;
+    name: string;
+    day?: string;
+    days?: string[];
+    periodIndex: number;
+    classIds?: string[];
+  }>;
+  selectedClassId?: string;
 }
 
 export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
@@ -59,8 +69,25 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
   viewType,
   classes = [],
   isMixedLevelSchedule = false,
+  coCurriculars = [],
+  selectedClassId,
 }) => {
   const printAreaRef = useRef<HTMLDivElement>(null);
+
+  const findCoCurricular = (day: string, periodIndex: number, classId?: string) => {
+    if (!classId || !Array.isArray(coCurriculars) || coCurriculars.length === 0) return null;
+    const dayUpper = day.toUpperCase();
+    return (
+      coCurriculars.find(
+        (cc) =>
+          cc &&
+          Number(cc.periodIndex) === periodIndex &&
+          Array.isArray(cc.classIds) &&
+          cc.classIds.includes(classId) &&
+          getCoCurricularDays(cc).includes(dayUpper)
+      ) || null
+    );
+  };
 
   const handlePrint = () => {
     if (printAreaRef.current) printElement(printAreaRef.current, title, { landscape: true });
@@ -248,6 +275,10 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                             }
 
                             const slot = slotsMap.get(`${day}_${p.periodIndex}`);
+                            const coCurr =
+                              !slot && viewType === 'class'
+                                ? findCoCurricular(day, p.periodIndex, selectedClassId)
+                                : null;
 
                             return (
                               <div
@@ -255,6 +286,8 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                 className={`border p-2 print:p-1 rounded flex flex-col justify-between min-h-[64px] print:min-h-[48px] ${
                                   slot
                                     ? 'border-slate-300 bg-white'
+                                    : coCurr
+                                    ? 'border-indigo-300 bg-indigo-50/70 text-indigo-900'
                                     : 'border-slate-200 bg-slate-50/50 text-slate-400'
                                 }`}
                               >
@@ -272,6 +305,15 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                       {viewType === 'teacher'
                                         ? slot.className
                                         : `${slot.teacherFirstName || ''} ${slot.teacherLastName || ''}`}
+                                    </div>
+                                  </div>
+                                ) : coCurr ? (
+                                  <div className="my-1">
+                                    <div className="font-bold text-xs text-indigo-900 leading-tight">
+                                      {coCurr.name}
+                                    </div>
+                                    <div className="text-[9px] text-indigo-700 mt-0.5">
+                                      Co-Curricular
                                     </div>
                                   </div>
                                 ) : (
@@ -348,12 +390,13 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                   }
 
                                   const slot = masterSlotsMap.get(`${cls.id}_${day}_${p.periodIndex}`);
+                                  const coCurr = !slot ? findCoCurricular(day, p.periodIndex, cls.id) : null;
 
                                   return (
                                     <td
                                       key={p.startTime}
                                       className={`border border-slate-300 p-1 text-center align-top ${
-                                        slot ? 'bg-white' : 'bg-slate-50/30'
+                                        slot ? 'bg-white' : coCurr ? 'bg-indigo-50/60' : 'bg-slate-50/30'
                                       }`}
                                     >
                                       {slot ? (
@@ -364,6 +407,11 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                           <div className="text-[9px] text-slate-600 truncate mt-0.5">
                                             {slot.teacherLastName || slot.teacherFirstName}
                                           </div>
+                                        </div>
+                                      ) : coCurr ? (
+                                        <div className="leading-tight text-indigo-800">
+                                          <div className="font-semibold text-[10px]">{coCurr.name}</div>
+                                          <div className="text-[8px]">Co-Curricular</div>
                                         </div>
                                       ) : (
                                         <span className="text-slate-300 text-[10px]">—</span>
