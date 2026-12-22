@@ -644,3 +644,79 @@ test('deriveRegularEndTime calculates exact dismissal time for Upper Primary (35
   assert.equal(earlyFri.totalWeeklySlots, 42);
   assert.equal(earlyFri.endTime, '15:30');
 });
+
+test('multi-day co-curricular activity reserves all selected days and counts accurately', () => {
+  const periodsGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY'],
+    startTime: '08:00',
+    endTime: '09:20',
+    lessonDurationMinutes: 40,
+    breaks: [],
+  });
+
+  const coCurriculars = [
+    {
+      id: 'cc-multi',
+      name: 'Games & Sports',
+      day: 'TUESDAY',
+      days: ['TUESDAY', 'THURSDAY'],
+      periodIndex: 1,
+      classIds: ['c1'],
+    },
+  ];
+
+  assert.equal(
+    TimetableEngine.countReservedCoCurricularSlots(coCurriculars, periodsGrid, 'c1'),
+    2,
+    'Multi-day co-curricular on Tue & Thu must count as 2 reserved slots'
+  );
+  assert.equal(
+    TimetableEngine.countReservedCoCurricularSlots(coCurriculars, periodsGrid, 'c2'),
+    0,
+    'Unselected class must have 0 reserved slots'
+  );
+
+  // c1 has 8 total slots - 2 reserved = 6 available academic slots
+  const result = TimetableEngine.generate({
+    periodsGrid,
+    allocations: [
+      {
+        classId: 'c1',
+        className: 'Grade 4',
+        subjectId: 's1',
+        subjectCode: 'UP-MATH',
+        subjectName: 'Math',
+        teacherId: 't1',
+        teacherName: 'Teacher One',
+        lessonsPerWeek: 6,
+        doubleLessonsCount: 0,
+      },
+      {
+        classId: 'c2',
+        className: 'Grade 5',
+        subjectId: 's2',
+        subjectCode: 'UP-ENG',
+        subjectName: 'English',
+        teacherId: 't2',
+        teacherName: 'Teacher Two',
+        lessonsPerWeek: 2,
+        doubleLessonsCount: 0,
+      },
+    ],
+    coCurriculars,
+    teacherConstraints: { maxConsecutiveLessons: 4, minFreePeriodsPerWeek: 0 },
+  });
+
+  const c1Slots = result.slots.filter((s) => s.classId === 'c1');
+  assert.equal(c1Slots.length, 6, 'All 6 available slots for c1 should be placed');
+  assert.equal(
+    c1Slots.some((s) => s.dayOfWeek === 'TUESDAY' && s.periodIndex === 1),
+    false,
+    'Tuesday P1 must remain reserved for co-curricular'
+  );
+  assert.equal(
+    c1Slots.some((s) => s.dayOfWeek === 'THURSDAY' && s.periodIndex === 1),
+    false,
+    'Thursday P1 must remain reserved for co-curricular'
+  );
+});
