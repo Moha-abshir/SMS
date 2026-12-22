@@ -41,7 +41,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
   // Available metadata
   const [classesList, setClassesList] = useState<any[]>([]);
-  const [teachersList, setTeachersList] = useState<any[]>([]);
   const [subjectsList, setSubjectsList] = useState<any[]>([]);
   const [allocationsList, setAllocationsList] = useState<any[]>([]);
 
@@ -110,8 +109,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
   // Teacher Constraints
   const [maxConsecutiveLessons, setMaxConsecutiveLessons] = useState<number>(3);
-  const [minFreePeriodsPerWeek, setMinFreePeriodsPerWeek] = useState<number>(5);
-  const [specialStaffLimits, setSpecialStaffLimits] = useState<Record<string, number>>({});
 
   // Under-allocated warning modal state (Pre-generation validation)
   const [underAllocatedModalData, setUnderAllocatedModalData] = useState<{
@@ -246,8 +243,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
         setClassesList(targetClasses);
 
         if (allocRes.data?.data) {
-          const { teachers, subjects, subjectAllocations } = allocRes.data.data;
-          setTeachersList(teachers || []);
+          const { subjects, subjectAllocations } = allocRes.data.data;
           setSubjectsList(subjects || []);
           setAllocationsList(subjectAllocations || []);
         }
@@ -352,8 +348,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
           if (conf.subjectRequirements) setSubjectRequirements(conf.subjectRequirements);
           if (conf.teacherConstraints) {
             setMaxConsecutiveLessons(conf.teacherConstraints.maxConsecutiveLessons ?? 3);
-            setMinFreePeriodsPerWeek(conf.teacherConstraints.minFreePeriodsPerWeek ?? 5);
-            setSpecialStaffLimits(conf.teacherConstraints.specialStaffLimits || {});
           }
         }
       } catch (err: any) {
@@ -459,16 +453,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       resolvedSubjectRequirements[cls.id] = classMap;
     }
 
-    // Preserve valid non-negative integer specialStaffLimits (never wipe on save)
-    const cleanedSpecialLimits: Record<string, number> = {};
-    for (const [teacherId, rawLimit] of Object.entries(specialStaffLimits || {})) {
-      if (rawLimit === null || rawLimit === undefined || (rawLimit as any) === '') continue;
-      const parsed = Number(rawLimit);
-      if (Number.isFinite(parsed) && parsed >= 0) {
-        cleanedSpecialLimits[teacherId] = Math.floor(parsed);
-      }
-    }
-
     const derivedUpEnd = weeklySlotStatsByLevel.UPPER_PRIMARY.endTime;
     const derivedJssEnd = weeklySlotStatsByLevel.JUNIOR.endTime;
     const derivedEndTime = levelSchedules.useLevelSpecificDurations
@@ -506,9 +490,9 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       levelSchedules: payloadLevelSchedules,
       subjectRequirements: resolvedSubjectRequirements,
       teacherConstraints: {
-        maxConsecutiveLessons,
-        minFreePeriodsPerWeek,
-        specialStaffLimits: cleanedSpecialLimits,
+        maxConsecutiveLessons: Math.max(1, Math.min(6, Math.round(Number(maxConsecutiveLessons) || 3))),
+        minFreePeriodsPerWeek: 0,
+        specialStaffLimits: {},
       },
     };
   };
@@ -885,10 +869,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       weeklySlotStatsByLevel.JUNIOR.maxDailyPeriods
     ),
   };
-  const totalWeeklyAvailableSlots = Math.max(
-    weeklySlotStatsByLevel.UPPER_PRIMARY.totalWeeklySlots,
-    weeklySlotStatsByLevel.JUNIOR.totalWeeklySlots
-  );
 
   const getStatsForClass = (classId?: string) => {
     if (!classId) return weeklySlotStatsByLevel.base;
@@ -984,81 +964,6 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
   const remainingSlots = Math.max(0, currentClassAvailableSlots - totalClassLessons);
   const excessSlots = Math.max(0, totalClassLessons - currentClassAvailableSlots);
 
-  // Administrative leaders strictly by role (no hardcoded staff names)
-  const adminLeaders = useMemo(() => {
-    return teachersList.filter((t: any) => {
-      const r = (t.roleName || t.role || '').toUpperCase();
-      return (
-        r.includes('HEAD') ||
-        r.includes('DEPUTY') ||
-        r.includes('DOS') ||
-        r.includes('PRINCIPAL')
-      );
-    });
-  }, [teachersList]);
-
-  // Teachers whose currently allocated load exceeds their effective regular free-period cap
-  const teachersExceedingFreePeriodCap = useMemo(() => {
-    if (!minFreePeriodsPerWeek || minFreePeriodsPerWeek <= 0) return [];
-    const loadByTeacher = new Map<string, number>();
-    const levelsByTeacher = new Map<string, Set<string>>();
-
-    for (const a of allocationsList) {
-      const teacherId = a.teacher?.id || a.allocation?.teacherId || a.teacherId;
-      const cId = a.classId || a.class?.id;
-      const sId = a.subjectId || a.subject?.id;
-      if (!teacherId || !cId || !sId) continue;
-      const cls = classesList.find((c: any) => c.id === cId);
-      if (!cls) continue;
-      const sub = subjectsList.find((s: any) => s.id === sId) || a.subject;
-      if (!sub) continue;
-      const req = getSubjectReq(cId, sub);
-      loadByTeacher.set(teacherId, (loadByTeacher.get(teacherId) || 0) + (req?.lessons || 0));
-      if (!levelsByTeacher.has(teacherId)) levelsByTeacher.set(teacherId, new Set());
-      if (cls.levelCategory) levelsByTeacher.get(teacherId)!.add(cls.levelCategory);
-    }
-
-    const over: Array<{ id: string; name: string; load: number; cap: number }> = [];
-    for (const [teacherId, load] of loadByTeacher) {
-      const explicitCap = specialStaffLimits?.[teacherId];
-      if (explicitCap !== undefined && explicitCap !== null && Number.isFinite(Number(explicitCap))) {
-        continue; // Explicit cap overrides global minFreePeriodsPerWeek
-      }
-      const levels = levelsByTeacher.get(teacherId);
-      let capacitySlots = weeklySlotStatsByLevel.base.totalWeeklySlots;
-      if (levels && levels.size > 0) {
-        const counts = Array.from(levels).map((lvl) =>
-          lvl === 'UPPER_PRIMARY'
-            ? weeklySlotStatsByLevel.UPPER_PRIMARY.totalWeeklySlots
-            : lvl === 'JUNIOR'
-            ? weeklySlotStatsByLevel.JUNIOR.totalWeeklySlots
-            : weeklySlotStatsByLevel.base.totalWeeklySlots
-        );
-        capacitySlots = Math.min(...counts);
-      }
-      const regularCap = Math.max(0, capacitySlots - minFreePeriodsPerWeek);
-      if (load > regularCap) {
-        const t = teachersList.find((x: any) => x.id === teacherId);
-        over.push({
-          id: teacherId,
-          name: t ? `${t.firstName} ${t.lastName}` : 'Teacher',
-          load,
-          cap: regularCap,
-        });
-      }
-    }
-    return over.sort((a, b) => b.load - a.load);
-  }, [
-    minFreePeriodsPerWeek,
-    weeklySlotStatsByLevel,
-    allocationsList,
-    classesList,
-    subjectsList,
-    subjectRequirements,
-    specialStaffLimits,
-    teachersList,
-  ]);
-
   // Navigate to next step with capacity validation
   const handleNextStep = () => {
     if (currentStep === 3 && isOverCapacity) {
@@ -1129,7 +1034,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                 { num: 1, label: 'Hours & Days', icon: Clock },
                 { num: 2, label: 'Breaks & Jumuaa', icon: Calendar },
                 { num: 3, label: 'Subject Lessons', icon: BookOpen },
-                { num: 4, label: 'Staff Constraints', icon: UserCheck },
+                { num: 4, label: 'Constraints & Generate', icon: UserCheck },
               ].map((step) => {
                 const isActive = currentStep === step.num;
                 const isPassed = currentStep > step.num;
@@ -2390,198 +2295,172 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                   </div>
                 )}
 
-                {/* STEP 4: Administrative Routines & Teacher Workload */}
+                {/* STEP 4: Constraints & Generate */}
                 {currentStep === 4 && (
                   <div className="space-y-6">
-                    {/* Administrative Leaders Routines Section */}
-                    <div>
-                      <div className="flex items-center gap-2 mb-1">
+                    {/* Section A: Teaching Rest Constraint */}
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2">
                         <ShieldCheck className="w-4 h-4 text-sky-600" />
                         <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                          Administrative Leaders Teaching Workload Overview
+                          Teaching Rest Constraint
                         </h4>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                        Review the teaching workloads assigned to the Headteacher, Deputy Head, and Director of Studies. To modify any leader's weekly periods, adjust the lessons in Step 3 or reassign subjects in Academic Allocations so students have 100% full lesson coverage with zero free periods.
-                      </p>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                        {adminLeaders.map((leader) => {
-                          const leaderAllocations = allocationsList.filter((a: any) => {
-                            const teacherId = a.teacher?.id || a.allocation?.teacherId || a.teacherId;
-                            return teacherId === leader.id;
-                          });
-                          const leaderTotalLessons = leaderAllocations.reduce((sum: number, a: any) => {
-                            const cId = a.classId || a.class?.id;
-                            const sId = a.subjectId || a.subject?.id;
-                            const sub = subjectsList.find((s: any) => s.id === sId) || a.subject;
-                            if (!cId || !sub) return sum;
-                            const req = getSubjectReq(cId, sub);
-                            return sum + (req?.lessons || 0);
-                          }, 0);
-
-                          return (
-                            <div
-                              key={leader.id}
-                              className="p-4 rounded-2xl border border-sky-100 dark:border-sky-900/50 bg-sky-50/30 dark:bg-[#0c182d] space-y-3"
-                            >
-                              <div className="flex items-start justify-between">
-                                <div>
-                                  <span className="font-bold text-sm text-slate-900 dark:text-slate-100 block">
-                                    {leader.firstName} {leader.lastName}
-                                  </span>
-                                  <span className="inline-block mt-0.5 px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 dark:bg-sky-900/70 text-sky-800 dark:text-sky-300">
-                                    {leader.roleName?.replace('_', ' ') || 'School Leader'}
-                                  </span>
-                                </div>
-                                <div className="text-right">
-                                  <span className="text-[10px] text-slate-400 block">Assigned Lessons</span>
-                                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                                    {leaderTotalLessons} periods ({leaderAllocations.length} subjects)
-                                  </span>
-                                </div>
-                              </div>
-
-                              {leaderAllocations.length > 0 ? (
-                                <div className="text-[10px] text-slate-600 dark:text-slate-300 bg-white/70 dark:bg-black/30 p-2.5 rounded-xl flex flex-wrap gap-1.5 border border-slate-200/60 dark:border-slate-800/60">
-                                  {leaderAllocations.map((a: any, idx: number) => {
-                                    const className = a.class?.name || a.className || 'Class';
-                                    const subjectName = a.subject?.name || a.subjectCode || a.subjectName || 'Subject';
-                                    const subjectCode = a.subject?.code ? ` (${a.subject.code})` : '';
-                                    return (
-                                      <span
-                                        key={idx}
-                                        className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-100/70 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 font-medium"
-                                      >
-                                        {className}: {subjectName}{subjectCode}
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <div className="text-[10px] text-slate-400 italic bg-white/40 dark:bg-black/10 p-2 rounded-xl">
-                                  No subjects currently allocated in Class & Subject Allocation
-                                </div>
-                              )}
-
-                              <div className="flex items-center justify-between gap-2 pt-2 border-t border-sky-100/80 dark:border-sky-900/40 flex-wrap">
-                                <div className="flex items-center gap-2">
-                                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                    Weekly Max Cap:
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={totalWeeklyAvailableSlots}
-                                    value={
-                                      specialStaffLimits[leader.id] !== undefined &&
-                                      specialStaffLimits[leader.id] !== null
-                                        ? specialStaffLimits[leader.id]
-                                        : ''
-                                    }
-                                    onChange={(e) => {
-                                      const raw = e.target.value;
-                                      setSpecialStaffLimits((prev) => {
-                                        const next = { ...prev };
-                                        if (raw === '') {
-                                          delete next[leader.id];
-                                        } else {
-                                          const num = parseInt(raw, 10);
-                                          if (Number.isFinite(num) && num >= 0) {
-                                            next[leader.id] = num;
-                                          }
-                                        }
-                                        return next;
-                                      });
-                                    }}
-                                    placeholder="No cap"
-                                    className="w-20 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-bold text-slate-800 dark:text-slate-100"
-                                  />
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setCurrentStep(3)}
-                                  className="inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:text-sky-700 dark:text-sky-400 hover:underline cursor-pointer"
-                                >
-                                  Modify in Step 3
-                                  <ChevronRight className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* General Teaching Staff Constraints */}
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 mb-1">
-                        Teaching Staff Workload & Rest Constraints
-                      </h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                        Set fatigue-prevention limits on consecutive teaching hours and guaranteed preparation time.
-                      </p>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="p-4 rounded-xl border border-slate-100 dark:border-[#162b4d] bg-slate-50/50 dark:bg-[#0b172e]">
-                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                      <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-[#162b4d] bg-slate-50/50 dark:bg-[#0b172e] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1 max-w-md">
+                          <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
                             Max Consecutive Lessons
                           </label>
-                          <p className="text-[11px] text-slate-500 mb-2">
-                            Maximum lessons a teacher can teach without a break or free period.
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            Maximum back-to-back lessons a teacher can teach without a break or free period.
                           </p>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                            {[
+                              { value: 2, label: '2' },
+                              { value: 3, label: '3 (Recommended)' },
+                              { value: 4, label: '4' },
+                            ].map((preset) => (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                onClick={() => setMaxConsecutiveLessons(preset.value)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                  maxConsecutiveLessons === preset.value
+                                    ? 'bg-sky-600 text-white border-sky-600'
+                                    : 'bg-white dark:bg-[#091326] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-sky-400'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="relative shrink-0 w-28">
                           <input
                             type="number"
                             min={1}
                             max={6}
                             value={maxConsecutiveLessons}
-                            onChange={(e) =>
-                              setMaxConsecutiveLessons(parseInt(e.target.value, 10) || 1)
-                            }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-sm font-bold"
+                            onChange={(e) => {
+                              const parsed = parseInt(e.target.value, 10);
+                              const next = Number.isFinite(parsed)
+                                ? Math.max(1, Math.min(6, parsed))
+                                : 1;
+                              setMaxConsecutiveLessons(next);
+                            }}
+                            className="w-full px-3 py-2 pr-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-slate-900 dark:text-slate-100 text-base font-bold text-center focus:ring-2 focus:ring-sky-500"
                           />
+                          <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-semibold pointer-events-none">
+                            Les
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section B: Pre-Generation Summary */}
+                    <div className="p-4 sm:p-5 rounded-2xl border border-sky-200/70 dark:border-sky-900/40 bg-sky-50/30 dark:bg-[#0a162b] space-y-4">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-sky-600" />
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            Pre-Generation Summary
+                          </h4>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCurrentStep(3)}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-sky-600 hover:text-sky-700 dark:text-sky-400 hover:underline cursor-pointer"
+                        >
+                          Review in Step 3
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#091326] border border-slate-200/70 dark:border-slate-800 space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Schedule
+                          </span>
+                          {!levelSchedules.useLevelSpecificDurations ? (
+                            <p className="font-semibold text-slate-800 dark:text-slate-100">
+                              {formatTime12h(startTime)} → {formatTime12h(weeklySlotStatsByLevel.base.endTime)} •{' '}
+                              {lessonDurationMinutes}m • {weeklySlotStatsByLevel.base.regularDayPeriods}/day •{' '}
+                              {weeklySlotStatsByLevel.base.totalWeeklySlots}/wk
+                            </p>
+                          ) : (
+                            <div className="space-y-1 text-slate-800 dark:text-slate-100 font-semibold">
+                              <p>
+                                UP (4–6): {formatTime12h(startTime)} → {formatTime12h(weeklySlotStatsByLevel.UPPER_PRIMARY.endTime)} •{' '}
+                                {levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes ?? 35}m •{' '}
+                                {weeklySlotStatsByLevel.UPPER_PRIMARY.regularDayPeriods}/day •{' '}
+                                {weeklySlotStatsByLevel.UPPER_PRIMARY.totalWeeklySlots}/wk
+                              </p>
+                              <p>
+                                JSS (7–9): {formatTime12h(startTime)} → {formatTime12h(weeklySlotStatsByLevel.JUNIOR.endTime)} •{' '}
+                                {levelSchedules.JUNIOR?.lessonDurationMinutes ?? 40}m •{' '}
+                                {weeklySlotStatsByLevel.JUNIOR.regularDayPeriods}/day •{' '}
+                                {weeklySlotStatsByLevel.JUNIOR.totalWeeklySlots}/wk
+                              </p>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="p-4 rounded-xl border border-slate-100 dark:border-[#162b4d] bg-slate-50/50 dark:bg-[#0b172e]">
-                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                            Min Free Periods per Week
-                          </label>
-                          <p className="text-[11px] text-slate-500 mb-2">
-                            Guaranteed preparation / free periods for each regular teacher.
+                        <div className="p-3 rounded-xl bg-white dark:bg-[#091326] border border-slate-200/70 dark:border-slate-800 space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Routines
+                          </span>
+                          <p className="font-semibold text-slate-800 dark:text-slate-100">
+                            {breaks.length} break{breaks.length === 1 ? '' : 's'} • Friday Jummah:{' '}
+                            <span className={fridaySpecial.isSpecial ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}>
+                              {fridaySpecial.isSpecial ? 'Active' : 'Off'}
+                            </span>{' '}
+                            • {coCurriculars.length} co-curricular{coCurriculars.length === 1 ? '' : 's'}
                           </p>
-                          <input
-                            type="number"
-                            min={0}
-                            max={15}
-                            value={minFreePeriodsPerWeek}
-                            onChange={(e) =>
-                              setMinFreePeriodsPerWeek(Math.max(0, parseInt(e.target.value, 10) || 0))
-                            }
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-sm font-bold"
-                          />
                         </div>
                       </div>
 
-                      {teachersExceedingFreePeriodCap.length > 0 && (
-                        <div className="mt-3 p-3 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-                          <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                          <div className="space-y-1">
-                            <p className="font-bold">
-                              {teachersExceedingFreePeriodCap.length} teacher(s) exceed the weekly cap ({Math.max(0, totalWeeklyAvailableSlots - minFreePeriodsPerWeek)} lessons max with {minFreePeriodsPerWeek} free periods/wk):
-                            </p>
-                            <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
-                              {teachersExceedingFreePeriodCap.slice(0, 6).map((t) => (
-                                <li key={t.id}>
-                                  <strong>{t.name}</strong>: {t.load} allocated lessons (cap: {t.cap}) — {t.load - t.cap} period(s) would be omitted unless reassigned or capped separately.
-                                </li>
-                              ))}
-                              {teachersExceedingFreePeriodCap.length > 6 && (
-                                <li>and {teachersExceedingFreePeriodCap.length - 6} more.</li>
-                              )}
-                            </ul>
-                          </div>
+                      <div className="space-y-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                          Classes Readiness
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {classesList.map((cls) => {
+                            const clsSubjects = subjectsList.filter((s: any) => s.levelCategory === cls.levelCategory);
+                            let clsLessons = 0;
+                            for (const sub of clsSubjects) {
+                              clsLessons += getSubjectReq(cls.id, sub).lessons;
+                            }
+                            const clsAvailable = getClassAvailableSlots(cls.id);
+                            const isClsBalanced = clsLessons === clsAvailable;
+                            const isClsOver = clsLessons > clsAvailable;
+
+                            return (
+                              <button
+                                key={cls.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedClassTab(cls.id);
+                                  setCurrentStep(3);
+                                }}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                  isClsBalanced
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                    : isClsOver
+                                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                    : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                                }`}
+                              >
+                                <span>{cls.name}</span>
+                                <span className="font-mono text-[11px]">
+                                  {clsLessons}/{clsAvailable}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
-                      )}
+                      </div>
                     </div>
                   </div>
                 )}

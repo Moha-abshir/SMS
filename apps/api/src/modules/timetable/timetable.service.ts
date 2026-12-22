@@ -258,7 +258,7 @@ export class TimetableService {
       subjectRequirements: {},
       teacherConstraints: {
         maxConsecutiveLessons: 3,
-        minFreePeriodsPerWeek: 5,
+        minFreePeriodsPerWeek: 0,
         specialStaffLimits: {},
       },
       levelSchedules: {
