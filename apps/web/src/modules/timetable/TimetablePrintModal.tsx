@@ -41,6 +41,7 @@ interface TimetablePrintModalProps {
   schoolDays?: string[];
   viewType: 'class' | 'teacher' | 'master';
   classes?: Array<{ id: string; name: string }>;
+  isMixedLevelSchedule?: boolean;
 }
 
 export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
@@ -57,6 +58,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
   schoolDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
   viewType,
   classes = [],
+  isMixedLevelSchedule = false,
 }) => {
   const printAreaRef = useRef<HTMLDivElement>(null);
 
@@ -158,7 +160,60 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
               </div>
 
               {/* Grid Rendering */}
-              {viewType !== 'master' ? (
+              {viewType === 'teacher' && isMixedLevelSchedule ? (
+                /* Chronological Daily Timeline for mixed-level teachers (e.g. 35m Upper Primary + 40m Junior) */
+                <div className="space-y-3">
+                  {schoolDays.map((day) => {
+                    const dayLessons = slots
+                      .filter((s) => s.dayOfWeek === day)
+                      .map((s) => ({ kind: 'lesson' as const, startTime: s.startTime, endTime: s.endTime, slot: s }));
+                    const dayBreaks = (periodsGrid[day] || [])
+                      .filter((p) => p.isBreak)
+                      .map((b) => ({ kind: 'break' as const, startTime: b.startTime, endTime: b.endTime, breakName: b.breakName }));
+                    const timeline = [...dayLessons, ...dayBreaks].sort((a, b) =>
+                      a.startTime.localeCompare(b.startTime)
+                    );
+                    if (dayLessons.length === 0) return null;
+
+                    return (
+                      <div key={day} className="break-inside-avoid border border-slate-300 rounded overflow-hidden">
+                        <div className="bg-slate-100 border-b border-slate-300 px-3 py-1 font-bold text-xs uppercase tracking-wide text-slate-800">
+                          {day}
+                        </div>
+                        <table className="w-full border-collapse text-xs">
+                          <tbody>
+                            {timeline.map((entry, idx) =>
+                              entry.kind === 'break' ? (
+                                <tr key={`b-${idx}`} className="bg-amber-50/60 border-b border-slate-200 last:border-b-0">
+                                  <td className="p-1.5 font-mono text-[10px] text-amber-900 w-32">
+                                    {entry.startTime} – {entry.endTime}
+                                  </td>
+                                  <td colSpan={2} className="p-1.5 font-semibold text-amber-800 uppercase text-[10px]">
+                                    {entry.breakName}
+                                  </td>
+                                </tr>
+                              ) : (
+                                <tr key={entry.slot.id} className="border-b border-slate-200 last:border-b-0">
+                                  <td className="p-1.5 font-mono text-[10px] text-slate-700 w-32 font-semibold">
+                                    {entry.startTime} – {entry.endTime}
+                                  </td>
+                                  <td className="p-1.5 font-bold text-slate-900">
+                                    {entry.slot.subjectName}
+                                    {entry.slot.isDoubleLesson
+                                      ? ` (Double ${entry.slot.doubleLessonPart ? `${entry.slot.doubleLessonPart}/2` : ''})`
+                                      : ''}
+                                  </td>
+                                  <td className="p-1.5 text-slate-700 text-right w-36">{entry.slot.className}</td>
+                                </tr>
+                              )
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : viewType !== 'master' ? (
                 /* Class or Teacher Weekly Timetable (Standard Row = Day, Col = Periods) */
                 <div className="overflow-x-auto">
                   {schoolDays.map((day) => {
