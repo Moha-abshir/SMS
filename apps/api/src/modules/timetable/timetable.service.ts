@@ -25,8 +25,9 @@ import {
   FridaySpecialSchedule,
   TimetableCoCurricular,
   TimetableTeacherConstraints,
+  getDefaultTimetableRequirement,
 } from '@school/shared';
-import { TimetableEngine, ClassSubjectTeacherItem } from './timetable.engine.js';
+import { TimetableEngine, ClassSubjectTeacherItem, DayPeriodSlot } from './timetable.engine.js';
 
 export class TimetableService {
   static async getCurrentAcademicYearAndTerm() {
@@ -251,15 +252,7 @@ export class TimetableService {
         afternoonReturnTime: '14:00', // Return at 2:00 PM for afternoon class
         afternoonDismissalTime: '15:30',
       },
-      coCurriculars: [
-        {
-          id: 'cocurr-1',
-          name: 'Games & Physical Education',
-          day: 'THURSDAY',
-          periodIndex: 8,
-          classIds: [],
-        },
-      ],
+      coCurriculars: [],
       subjectRequirements: {},
       teacherConstraints: {
         maxConsecutiveLessons: 3,
@@ -271,6 +264,157 @@ export class TimetableService {
   }
 
   /**
+   * Checks whether two clock-time intervals ("HH:mm") overlap.
+   */
+  private static timesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
+    const a0 = TimetableEngine.timeToMinutes(startA);
+    const a1 = TimetableEngine.timeToMinutes(endA);
+    const b0 = TimetableEngine.timeToMinutes(startB);
+    const b1 = TimetableEngine.timeToMinutes(endB);
+    if (a0 === 0 || a1 <= a0 || b0 === 0 || b1 <= b0) return false;
+    return a0 < b1 && b0 < a1;
+  }
+
+  /**
+   * Finds the contiguous partner slot of a double lesson within the same class & day.
+   */
+  private static findDoublePartner<
+    T extends {
+      id: string;
+      classId: string;
+      subjectId: string;
+      dayOfWeek: string;
+      periodIndex: number;
+      startTime: string;
+      endTime: string;
+      isDoubleLesson: boolean;
+    }
+  >(
+    classSlots: T[],
+    slot: {
+      id: string;
+      classId: string;
+      subjectId: string;
+      dayOfWeek: string;
+      periodIndex: number;
+      startTime: string;
+      endTime: string;
+      isDoubleLesson: boolean;
+    }
+  ): T | null {
+    if (!slot.isDoubleLesson) return null;
+    return (
+      classSlots.find(
+        (s) =>
+          s.id !== slot.id &&
+          s.classId === slot.classId &&
+          s.subjectId === slot.subjectId &&
+          s.dayOfWeek === slot.dayOfWeek &&
+          s.isDoubleLesson &&
+          ((slot.periodIndex + 1 === s.periodIndex && slot.endTime === s.startTime) ||
+            (s.periodIndex + 1 === slot.periodIndex && s.endTime === slot.startTime))
+      ) || null
+    );
+  }
+
+  /**
+   * Checks soft pedagogical constraints after a tentative swap:
+   * - maxConsecutiveLessons for affected teachers on affected days
+   * - duplicate same-day subject for the class (excluding intentional double pairs)
+   */
+  private static checkSoftSwapWarnings(
+    allTermSlots: Array<{
+      id: string;
+      classId: string;
+      subjectId: string;
+      subjectName?: string;
+      teacherId: string;
+      teacherFirstName?: string;
+      teacherLastName?: string;
+      dayOfWeek: string;
+      periodIndex: number;
+      isDoubleLesson: boolean;
+    }>,
+    periodsGrid: Map<string, DayPeriodSlot[]>,
+    maxConsecutive: number,
+    movedSlots: Array<{
+      id: string;
+      classId: string;
+      subjectId: string;
+      teacherId: string;
+      dayOfWeek: string;
+      periodIndex: number;
+    }>
+  ): string[] {
+    const movedMap = new Map(movedSlots.map((m) => [m.id, m]));
+    const warnings = new Set<string>();
+    const affectedTeacherDays = new Set<string>();
+    const affectedClassDays = new Set<string>();
+
+    for (const m of movedSlots) {
+      affectedTeacherDays.add(`${m.teacherId}|${m.dayOfWeek}`);
+      affectedClassDays.add(`${m.classId}|${m.dayOfWeek}`);
+    }
+
+    const simulated = allTermSlots.map((s) => {
+      const m = movedMap.get(s.id);
+      return m ? { ...s, dayOfWeek: m.dayOfWeek, periodIndex: m.periodIndex } : s;
+    });
+
+    // 1. Consecutive periods check for affected teachers
+    for (const key of affectedTeacherDays) {
+      const [teacherId, day] = key.split('|');
+      const daySlots = periodsGrid.get(day) || [];
+      if (daySlots.length === 0) continue;
+      const teacherPeriods = new Set(
+        simulated.filter((s) => s.teacherId === teacherId && s.dayOfWeek === day).map((s) => s.periodIndex)
+      );
+      let run = 0;
+      let maxSeen = 0;
+      for (const ds of daySlots) {
+        if (ds.isBreak) {
+          run = 0;
+        } else if (teacherPeriods.has(ds.periodIndex)) {
+          run++;
+          if (run > maxSeen) maxSeen = run;
+        } else {
+          run = 0;
+        }
+      }
+      if (maxSeen > maxConsecutive) {
+        const sample = allTermSlots.find((s) => s.teacherId === teacherId);
+        const tName = sample
+          ? `${sample.teacherFirstName || ''} ${sample.teacherLastName || ''}`.trim() || 'Teacher'
+          : 'Teacher';
+        warnings.add(
+          `${tName} would have ${maxSeen} consecutive lessons on ${day} (limit: ${maxConsecutive}).`
+        );
+      }
+    }
+
+    // 2. Same-day duplicate subject check for affected class days
+    for (const key of affectedClassDays) {
+      const [classId, day] = key.split('|');
+      const dayClassSlots = simulated.filter((s) => s.classId === classId && s.dayOfWeek === day);
+      const bySubject = new Map<string, typeof dayClassSlots>();
+      for (const s of dayClassSlots) {
+        const list = bySubject.get(s.subjectId) || [];
+        list.push(s);
+        bySubject.set(s.subjectId, list);
+      }
+      for (const [, list] of bySubject) {
+        if (list.length <= 1) continue;
+        // Allow exactly 1 double lesson pair
+        if (list.length === 2 && list.every((item) => item.isDoubleLesson)) continue;
+        const subName = list[0].subjectName || 'Subject';
+        warnings.add(`${subName} would appear ${list.length} periods on ${day} in this class.`);
+      }
+    }
+
+    return Array.from(warnings);
+  }
+
+  /**
    * Saves or updates the timetable configuration for a term.
    */
   static async saveConfig(data: any) {
@@ -278,8 +422,68 @@ export class TimetableService {
     const year = data.academicYear || current.academicYear;
     const t = data.term || current.term;
 
-    // Validate subject lesson requirements do not surpass available weekly teaching slots
+    const targetClasses = await this.getTargetClasses();
+    const validClassIds = new Set(targetClasses.map((c) => c.id));
+    const activeSubjects = await db
+      .select({ id: subjects.id, code: subjects.code, levelCategory: subjects.levelCategory })
+      .from(subjects)
+      .where(
+        and(
+          inArray(subjects.levelCategory, ['UPPER_PRIMARY', 'JUNIOR']),
+          isNull(subjects.deletedAt)
+        )
+      );
+    const validSubjectIds = new Set(activeSubjects.map((s) => s.id));
+
+    // Prune stale subjectRequirements for deleted classes/subjects
+    let sanitizedSubjectRequirements: Record<string, Record<string, SubjectLessonRequirement>> = {};
     if (data.subjectRequirements && typeof data.subjectRequirements === 'object') {
+      for (const [classId, classReqs] of Object.entries(
+        data.subjectRequirements as Record<string, Record<string, any>>
+      )) {
+        if (!validClassIds.has(classId) || !classReqs || typeof classReqs !== 'object') continue;
+        const cleanClassReqs: Record<string, SubjectLessonRequirement> = {};
+        for (const [subjectId, req] of Object.entries(classReqs)) {
+          if (!validSubjectIds.has(subjectId) || !req || typeof req !== 'object') continue;
+          const lessonsPerWeek = Math.max(0, Number(req.lessonsPerWeek ?? req.weeklyLessons ?? 0) || 0);
+          const doubleLessonsCount = Math.max(
+            0,
+            Number(req.doubleLessonsCount ?? req.doubleLessonCount ?? 0) || 0
+          );
+          cleanClassReqs[subjectId] = {
+            ...(req as any),
+            lessonsPerWeek,
+            doubleLessonsCount,
+          };
+        }
+        sanitizedSubjectRequirements[classId] = cleanClassReqs;
+      }
+    }
+
+    const sanitizedCoCurriculars: TimetableCoCurricular[] = Array.isArray(data.coCurriculars)
+      ? data.coCurriculars
+      : [];
+
+    // Clean specialStaffLimits to finite non-negative integers only
+    const rawConstraints = data.teacherConstraints || {};
+    const cleanSpecialStaffLimits: Record<string, number> = {};
+    if (rawConstraints.specialStaffLimits && typeof rawConstraints.specialStaffLimits === 'object') {
+      for (const [teacherId, limit] of Object.entries(rawConstraints.specialStaffLimits)) {
+        if (limit === null || limit === undefined || limit === '') continue;
+        const num = Number(limit);
+        if (Number.isFinite(num) && num >= 0) {
+          cleanSpecialStaffLimits[teacherId] = Math.floor(num);
+        }
+      }
+    }
+    const sanitizedTeacherConstraints: TimetableTeacherConstraints = {
+      maxConsecutiveLessons: Math.max(1, Number(rawConstraints.maxConsecutiveLessons) || 3),
+      minFreePeriodsPerWeek: Math.max(0, Number(rawConstraints.minFreePeriodsPerWeek) || 0),
+      specialStaffLimits: cleanSpecialStaffLimits,
+    };
+
+    // Validate subject lesson requirements do not surpass available weekly teaching slots (accounting for co-curriculars)
+    if (Object.keys(sanitizedSubjectRequirements).length > 0) {
       const periodsGrid = TimetableEngine.computePeriodsGrid({
         schoolDays: data.schoolDays || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
         startTime: data.startTime || '08:00',
@@ -295,17 +499,22 @@ export class TimetableService {
       }
 
       if (totalWeeklySlots > 0) {
-        const targetClasses = await this.getTargetClasses();
-        for (const [classId, classReqs] of Object.entries(data.subjectRequirements as Record<string, Record<string, any>>)) {
+        for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
+          const reservedCount = TimetableEngine.countReservedCoCurricularSlots(
+            sanitizedCoCurriculars,
+            periodsGrid,
+            classId
+          );
+          const availableForClass = Math.max(0, totalWeeklySlots - reservedCount);
           let classLessonsTotal = 0;
           for (const req of Object.values(classReqs)) {
-            const lessons = req?.lessonsPerWeek ?? req?.weeklyLessons ?? 0;
-            classLessonsTotal += Number(lessons) || 0;
+            classLessonsTotal += Number(req?.lessonsPerWeek ?? 0) || 0;
           }
-          if (classLessonsTotal > totalWeeklySlots) {
+          if (classLessonsTotal > availableForClass) {
             const className = targetClasses.find((c) => c.id === classId)?.name || classId;
+            const coCurrNote = reservedCount > 0 ? ` (${reservedCount} reserved for co-curriculars)` : '';
             throw new Error(
-              `Class ${className} has ${classLessonsTotal} lessons allocated, which exceeds the ${totalWeeklySlots} available teaching periods in the weekly schedule. Please adjust subject lessons or school hours.`
+              `Class ${className} has ${classLessonsTotal} lessons allocated, which exceeds the ${availableForClass} available teaching periods in the weekly schedule${coCurrNote}. Please adjust subject lessons or school hours.`
             );
           }
         }
@@ -328,9 +537,9 @@ export class TimetableService {
           lessonDurationMinutes: data.lessonDurationMinutes,
           breaks: data.breaks,
           fridaySchedule: data.fridaySchedule,
-          coCurriculars: data.coCurriculars || [],
-          subjectRequirements: data.subjectRequirements || {},
-          teacherConstraints: data.teacherConstraints || {},
+          coCurriculars: sanitizedCoCurriculars,
+          subjectRequirements: sanitizedSubjectRequirements,
+          teacherConstraints: sanitizedTeacherConstraints,
           isActive: data.isActive ?? true,
           updatedAt: new Date(),
         })
@@ -351,9 +560,9 @@ export class TimetableService {
         lessonDurationMinutes: data.lessonDurationMinutes,
         breaks: data.breaks,
         fridaySchedule: data.fridaySchedule,
-        coCurriculars: data.coCurriculars || [],
-        subjectRequirements: data.subjectRequirements || {},
-        teacherConstraints: data.teacherConstraints || {},
+        coCurriculars: sanitizedCoCurriculars,
+        subjectRequirements: sanitizedSubjectRequirements,
+        teacherConstraints: sanitizedTeacherConstraints,
         isActive: data.isActive ?? true,
       })
       .returning();
@@ -472,45 +681,13 @@ export class TimetableService {
       throw err;
     }
 
-    // 4. Default CBC lesson allocations per subject code if not overridden
-    const defaultLessonsByCode: Record<string, { lessons: number; doubleLessons: number }> = {
-      // Mathematics & Sciences
-      'UP-MATH': { lessons: 5, doubleLessons: 0 },
-      'JSS-MATH': { lessons: 5, doubleLessons: 0 },
-      'UP-SCITECH': { lessons: 4, doubleLessons: 1 },
-      'JSS-INTSCI': { lessons: 4, doubleLessons: 1 },
-
-      // Languages
-      'UP-ENG': { lessons: 5, doubleLessons: 0 },
-      'JSS-ENG': { lessons: 5, doubleLessons: 0 },
-      'UP-KISW': { lessons: 4, doubleLessons: 0 },
-      'JSS-KISW': { lessons: 4, doubleLessons: 0 },
-
-      // Humanities & Social
-      'UP-SOC': { lessons: 3, doubleLessons: 0 },
-      'JSS-SOC': { lessons: 3, doubleLessons: 0 },
-      'UP-IRE': { lessons: 3, doubleLessons: 0 },
-      'JSS-IRE': { lessons: 3, doubleLessons: 0 },
-      'UP-ARAB': { lessons: 3, doubleLessons: 0 },
-      'JSS-ARAB': { lessons: 3, doubleLessons: 0 },
-
-      // Technical & Creative
-      'UP-AGRINUT': { lessons: 3, doubleLessons: 1 },
-      'JSS-AGRINUT': { lessons: 3, doubleLessons: 1 },
-      'UP-ARTS': { lessons: 3, doubleLessons: 1 },
-      'JSS-ARTSPORT': { lessons: 3, doubleLessons: 1 },
-      'UP-PHE': { lessons: 2, doubleLessons: 0 },
-      'JSS-HLTH': { lessons: 2, doubleLessons: 0 },
-      'JSS-PRETECH': { lessons: 3, doubleLessons: 1 },
-      'JSS-COMP': { lessons: 3, doubleLessons: 1 },
-    };
-
+    // 4. Shared CBC default lesson allocations per subject code if not overridden
     const reqMap = (config.subjectRequirements as Record<string, Record<string, SubjectLessonRequirement>>) || {};
 
     // 5. Build allocation items list
     const schedulingItems: ClassSubjectTeacherItem[] = allocations.map((a) => {
       const customReq = reqMap[a.classId]?.[a.subjectId];
-      const defaultReq = defaultLessonsByCode[a.subjectCode] || { lessons: 4, doubleLessons: 0 };
+      const defaultReq = getDefaultTimetableRequirement(a.subjectCode);
 
       return {
         classId: a.classId,
@@ -540,16 +717,25 @@ export class TimetableService {
       totalWeeklySlots += slots.filter((s) => !s.isBreak).length;
     }
 
-    // Verify no class exceeds totalWeeklySlots
+    const coCurricularsList = (config.coCurriculars as TimetableCoCurricular[] | undefined) || [];
+
+    // Verify no class exceeds available teaching slots (accounting for co-curricular reservations)
     const lessonsByClass = new Map<string, number>();
     for (const item of schedulingItems) {
       lessonsByClass.set(item.classId, (lessonsByClass.get(item.classId) || 0) + item.lessonsPerWeek);
     }
     for (const [clsId, totalLessons] of lessonsByClass) {
-      if (totalLessons > totalWeeklySlots) {
+      const reservedCount = TimetableEngine.countReservedCoCurricularSlots(
+        coCurricularsList,
+        periodsGrid,
+        clsId
+      );
+      const availableForClass = Math.max(0, totalWeeklySlots - reservedCount);
+      if (totalLessons > availableForClass) {
         const clsName = schedulingItems.find((s) => s.classId === clsId)?.className || clsId;
+        const coCurrNote = reservedCount > 0 ? ` (${reservedCount} reserved for co-curriculars)` : '';
         throw new Error(
-          `Cannot generate timetable: ${clsName} has ${totalLessons} lessons requested, but the weekly schedule only has ${totalWeeklySlots} available teaching periods.`
+          `Cannot generate timetable: ${clsName} has ${totalLessons} lessons requested, but the weekly schedule only has ${availableForClass} available teaching periods${coCurrNote}.`
         );
       }
     }
@@ -558,7 +744,7 @@ export class TimetableService {
     const genResult = TimetableEngine.generate({
       periodsGrid,
       allocations: schedulingItems,
-      coCurriculars: (config.coCurriculars as TimetableCoCurricular[] | undefined) || undefined,
+      coCurriculars: coCurricularsList.length > 0 ? coCurricularsList : undefined,
       teacherConstraints: (config.teacherConstraints as TimetableTeacherConstraints | undefined) || undefined,
     });
     const generatedSlots = genResult.slots;
@@ -613,6 +799,10 @@ export class TimetableService {
       });
     });
 
+    const unplacedPeriodsCount =
+      genResult.unplacedPeriodsCount ?? genResult.totalRequiredLessons - genResult.totalPlacedLessons;
+    const warnings = genResult.warnings || [];
+
     return {
       success: true,
       count: generatedSlots.length,
@@ -620,12 +810,16 @@ export class TimetableService {
       term: t,
       totalRequiredLessons: genResult.totalRequiredLessons,
       totalPlacedLessons: genResult.totalPlacedLessons,
+      unplacedPeriodsCount,
       unplacedLessons: genResult.unplacedLessons,
+      warnings,
       teacherSummaries: genResult.teacherSummaries,
       message:
-        genResult.unplacedLessons.length === 0
+        unplacedPeriodsCount === 0 && warnings.length === 0
           ? `Successfully generated 100% full timetable schedule (${generatedSlots.length} periods) with zero free periods.`
-          : `Generated ${generatedSlots.length} periods. Note: ${genResult.unplacedLessons.length} lessons could not be scheduled due to constraints.`,
+          : unplacedPeriodsCount === 0
+          ? `Generated ${generatedSlots.length} periods with ${warnings.length} scheduling notice(s) (e.g. split double periods).`
+          : `Generated ${generatedSlots.length} periods. Note: ${unplacedPeriodsCount} period(s) could not be scheduled due to constraints.`,
     };
   }
 
@@ -835,13 +1029,16 @@ export class TimetableService {
   }
 
   /**
-   * Validates whether swapping or moving a slot causes a teacher double-booking.
+   * Validates whether swapping or moving a slot causes a teacher double-booking
+   * (checks both periodIndex AND overlapping clock times for shifted days like Friday).
    */
   static async validateMovement(
     slotId: string,
     targetDay: string,
     targetPeriodIndex: number,
-    excludeSlotId?: string
+    excludeSlotIdOrIds?: string | string[],
+    targetStartTime?: string,
+    targetEndTime?: string
   ) {
     const [sourceSlot] = await db
       .select({
@@ -855,37 +1052,56 @@ export class TimetableService {
       })
       .from(timetableSlots)
       .innerJoin(users, eq(timetableSlots.teacherId, users.id))
-      .where(eq(timetableSlots.id, slotId));
+      .where(and(eq(timetableSlots.id, slotId), isNull(timetableSlots.deletedAt)));
 
     if (!sourceSlot) throw new Error('Slot not found');
 
-    const conditions = [
-      eq(timetableSlots.academicYear, sourceSlot.academicYear),
-      eq(timetableSlots.term, sourceSlot.term),
-      eq(timetableSlots.teacherId, sourceSlot.teacherId),
-      eq(timetableSlots.dayOfWeek, targetDay),
-      eq(timetableSlots.periodIndex, targetPeriodIndex),
-      ne(timetableSlots.id, slotId),
-      isNull(timetableSlots.deletedAt),
-    ];
-    if (excludeSlotId) {
-      conditions.push(ne(timetableSlots.id, excludeSlotId));
+    const excluded = new Set<string>([slotId]);
+    if (Array.isArray(excludeSlotIdOrIds)) {
+      for (const id of excludeSlotIdOrIds) excluded.add(id);
+    } else if (excludeSlotIdOrIds) {
+      excluded.add(excludeSlotIdOrIds);
     }
 
-    const [clashingTeacherSlot] = await db
+    const teacherDaySlots = await db
       .select({
+        id: timetableSlots.id,
+        periodIndex: timetableSlots.periodIndex,
+        startTime: timetableSlots.startTime,
+        endTime: timetableSlots.endTime,
         className: classes.name,
         subjectName: subjects.name,
       })
       .from(timetableSlots)
       .innerJoin(classes, eq(timetableSlots.classId, classes.id))
       .innerJoin(subjects, eq(timetableSlots.subjectId, subjects.id))
-      .where(and(...conditions));
+      .where(
+        and(
+          eq(timetableSlots.academicYear, sourceSlot.academicYear),
+          eq(timetableSlots.term, sourceSlot.term),
+          eq(timetableSlots.teacherId, sourceSlot.teacherId),
+          eq(timetableSlots.dayOfWeek, targetDay),
+          isNull(timetableSlots.deletedAt)
+        )
+      );
+
+    const clashingTeacherSlot = teacherDaySlots.find((s) => {
+      if (excluded.has(s.id)) return false;
+      if (s.periodIndex === targetPeriodIndex) return true;
+      if (targetStartTime && targetEndTime) {
+        return this.timesOverlap(targetStartTime, targetEndTime, s.startTime, s.endTime);
+      }
+      return false;
+    });
 
     if (clashingTeacherSlot) {
+      const timeDetail =
+        clashingTeacherSlot.periodIndex !== targetPeriodIndex
+          ? ` (${clashingTeacherSlot.startTime}–${clashingTeacherSlot.endTime} overlaps ${targetStartTime}–${targetEndTime})`
+          : '';
       return {
         hasConflict: true,
-        message: `${sourceSlot.teacherFirstName} ${sourceSlot.teacherLastName} is already scheduled to teach ${clashingTeacherSlot.className} (${clashingTeacherSlot.subjectName}) during Period ${targetPeriodIndex} on ${targetDay}.`,
+        message: `${sourceSlot.teacherFirstName} ${sourceSlot.teacherLastName} is already scheduled to teach ${clashingTeacherSlot.className} (${clashingTeacherSlot.subjectName}) during Period ${clashingTeacherSlot.periodIndex} on ${targetDay}${timeDetail}.`,
       };
     }
 
@@ -893,13 +1109,24 @@ export class TimetableService {
   }
 
   /**
-   * Swaps two timetable slots with collision safety checks.
+   * Swaps two timetable slots (or paired double-lesson blocks) with collision safety checks.
+   * Never splits a double lesson across disconnected periods or breaks.
    */
   static async swapSlots(slotAId: string, slotBId: string, force: boolean = false) {
-    const [slotA] = await db.select().from(timetableSlots).where(eq(timetableSlots.id, slotAId));
-    const [slotB] = await db.select().from(timetableSlots).where(eq(timetableSlots.id, slotBId));
+    const [slotA] = await db
+      .select()
+      .from(timetableSlots)
+      .where(and(eq(timetableSlots.id, slotAId), isNull(timetableSlots.deletedAt)));
+    const [slotB] = await db
+      .select()
+      .from(timetableSlots)
+      .where(and(eq(timetableSlots.id, slotBId), isNull(timetableSlots.deletedAt)));
 
     if (!slotA || !slotB) throw new Error('One or both slots not found');
+
+    if (slotA.academicYear !== slotB.academicYear || slotA.term !== slotB.term) {
+      throw new Error('Cannot swap slots from different academic years or terms.');
+    }
 
     if (slotA.classId !== slotB.classId) {
       throw new Error(
@@ -909,14 +1136,179 @@ export class TimetableService {
 
     if (slotAId === slotBId) return { success: true, hasConflict: false, message: 'The timetable is unchanged.' };
 
-    // Verify teacher collision for slot A moving to slot B's time (ignoring slot B itself)
-    const validationA = await this.validateMovement(slotAId, slotB.dayOfWeek, slotB.periodIndex, slotBId);
+    // Guard: never allow swapping a single lesson into half of a double lesson
+    if (!slotA.isDoubleLesson && slotB.isDoubleLesson) {
+      throw new Error(
+        'Cannot split a double lesson by swapping a single period into it. Select the double lesson first to move both periods together.'
+      );
+    }
+
+    // Paired swap path when slotA is part of a double lesson
+    if (slotA.isDoubleLesson) {
+      const classSlots = await db
+        .select()
+        .from(timetableSlots)
+        .where(
+          and(
+            eq(timetableSlots.academicYear, slotA.academicYear),
+            eq(timetableSlots.term, slotA.term),
+            eq(timetableSlots.classId, slotA.classId),
+            isNull(timetableSlots.deletedAt)
+          )
+        );
+
+      const srcPartner = this.findDoublePartner(classSlots, slotA);
+      if (!srcPartner) {
+        throw new Error('Double lesson partner slot could not be located on the same day.');
+      }
+      if (slotB.id === srcPartner.id) {
+        return { success: true, hasConflict: false, message: 'The timetable is unchanged.' };
+      }
+
+      const [src1, src2] = [slotA, srcPartner].sort((a, b) => a.periodIndex - b.periodIndex);
+
+      let tgt1: typeof slotA | null = null;
+      let tgt2: typeof slotA | null = null;
+
+      if (slotB.isDoubleLesson) {
+        const tgtPartner = this.findDoublePartner(classSlots, slotB);
+        if (!tgtPartner) {
+          throw new Error('Target double lesson is incomplete or not contiguous.');
+        }
+        [tgt1, tgt2] = [slotB, tgtPartner].sort((a, b) => a.periodIndex - b.periodIndex);
+      } else {
+        const nextSingle = classSlots.find(
+          (s) =>
+            s.dayOfWeek === slotB.dayOfWeek &&
+            s.periodIndex === slotB.periodIndex + 1 &&
+            !s.isDoubleLesson &&
+            slotB.endTime === s.startTime &&
+            s.id !== src1.id &&
+            s.id !== src2.id
+        );
+        if (!nextSingle) {
+          throw new Error(
+            'Double lessons must stay contiguous without crossing a break. Select the first of two consecutive non-break periods, or another double lesson.'
+          );
+        }
+        tgt1 = slotB;
+        tgt2 = nextSingle;
+      }
+
+      // Ensure source and target pairs do not overlap
+      const srcIds = new Set([src1.id, src2.id]);
+      if (srcIds.has(tgt1.id) || srcIds.has(tgt2.id)) {
+        throw new Error('Cannot swap a double lesson with a period that overlaps itself.');
+      }
+
+      const excludeAll = [src1.id, src2.id, tgt1.id, tgt2.id];
+      const checks = await Promise.all([
+        this.validateMovement(src1.id, tgt1.dayOfWeek, tgt1.periodIndex, excludeAll, tgt1.startTime, tgt1.endTime),
+        this.validateMovement(src2.id, tgt2.dayOfWeek, tgt2.periodIndex, excludeAll, tgt2.startTime, tgt2.endTime),
+        this.validateMovement(tgt1.id, src1.dayOfWeek, src1.periodIndex, excludeAll, src1.startTime, src1.endTime),
+        this.validateMovement(tgt2.id, src2.dayOfWeek, src2.periodIndex, excludeAll, src2.startTime, src2.endTime),
+      ]);
+      const firstConflict = checks.find((c) => c.hasConflict);
+      if (firstConflict && !force) {
+        return { success: false, hasConflict: true, message: firstConflict.message };
+      }
+
+      const teacherIds = [...new Set([src1.teacherId, src2.teacherId, tgt1.teacherId, tgt2.teacherId])];
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`timetable:${slotA.academicYear}:${slotA.term}`}, 0))`);
+        // Park both source slots to satisfy unique (year, term, classId, dayOfWeek, periodIndex)
+        await tx
+          .update(timetableSlots)
+          .set({ periodIndex: -999, updatedAt: new Date() })
+          .where(eq(timetableSlots.id, src1.id));
+        await tx
+          .update(timetableSlots)
+          .set({ periodIndex: -998, updatedAt: new Date() })
+          .where(eq(timetableSlots.id, src2.id));
+
+        // Move target pair to source coordinates
+        await tx
+          .update(timetableSlots)
+          .set({
+            dayOfWeek: src1.dayOfWeek,
+            periodIndex: src1.periodIndex,
+            startTime: src1.startTime,
+            endTime: src1.endTime,
+            updatedAt: new Date(),
+          })
+          .where(eq(timetableSlots.id, tgt1!.id));
+        await tx
+          .update(timetableSlots)
+          .set({
+            dayOfWeek: src2.dayOfWeek,
+            periodIndex: src2.periodIndex,
+            startTime: src2.startTime,
+            endTime: src2.endTime,
+            updatedAt: new Date(),
+          })
+          .where(eq(timetableSlots.id, tgt2!.id));
+
+        // Move source pair to target coordinates
+        await tx
+          .update(timetableSlots)
+          .set({
+            dayOfWeek: tgt1!.dayOfWeek,
+            periodIndex: tgt1!.periodIndex,
+            startTime: tgt1!.startTime,
+            endTime: tgt1!.endTime,
+            updatedAt: new Date(),
+          })
+          .where(eq(timetableSlots.id, src1.id));
+        await tx
+          .update(timetableSlots)
+          .set({
+            dayOfWeek: tgt2!.dayOfWeek,
+            periodIndex: tgt2!.periodIndex,
+            startTime: tgt2!.startTime,
+            endTime: tgt2!.endTime,
+            updatedAt: new Date(),
+          })
+          .where(eq(timetableSlots.id, src2.id));
+
+        await enqueueStaffNotification(tx, teacherIds, {
+          key: `timetable-swap:${src1.id}:${tgt1!.id}`,
+          category: 'teaching',
+          title: 'Lesson times changed',
+          message: `A double-lesson swap changed your timetable for Term ${slotA.term}, ${slotA.academicYear}.`,
+          href: '/timetable',
+        });
+      });
+
+      return {
+        success: true,
+        hasConflict: false,
+        message: firstConflict
+          ? 'Double lesson swapped with collision acknowledged.'
+          : 'Double lesson swapped as a paired block.',
+      };
+    }
+
+    // Standard single-slot swap path
+    const validationA = await this.validateMovement(
+      slotAId,
+      slotB.dayOfWeek,
+      slotB.periodIndex,
+      slotBId,
+      slotB.startTime,
+      slotB.endTime
+    );
     if (validationA.hasConflict && !force) {
       return { success: false, hasConflict: true, message: validationA.message };
     }
 
-    // Verify teacher collision for slot B moving to slot A's time (ignoring slot A itself)
-    const validationB = await this.validateMovement(slotBId, slotA.dayOfWeek, slotA.periodIndex, slotAId);
+    const validationB = await this.validateMovement(
+      slotBId,
+      slotA.dayOfWeek,
+      slotA.periodIndex,
+      slotAId,
+      slotA.startTime,
+      slotA.endTime
+    );
     if (validationB.hasConflict && !force) {
       return { success: false, hasConflict: true, message: validationB.message };
     }
@@ -972,8 +1364,8 @@ export class TimetableService {
 
   /**
    * Evaluates all other slots in the same class to determine compatibility for swapping with slotId.
-   * Returns compatibility status (COMPATIBLE, CONFLICT, WARNING) and reason for each candidate slot.
-   * High performance: Fetches all term slots in a single batch query and evaluates in-memory (< 35ms total).
+   * Returns compatibility status (COMPATIBLE, WARNING, CONFLICT) and reason for each candidate slot.
+   * Protects double lessons from being split and checks clock-time overlaps + soft constraints.
    */
   static async getCompatibleSwaps(slotId: string) {
     const [sourceSlot] = await db
@@ -986,24 +1378,45 @@ export class TimetableService {
         teacherId: timetableSlots.teacherId,
         dayOfWeek: timetableSlots.dayOfWeek,
         periodIndex: timetableSlots.periodIndex,
+        startTime: timetableSlots.startTime,
+        endTime: timetableSlots.endTime,
+        isDoubleLesson: timetableSlots.isDoubleLesson,
+        doubleLessonPart: timetableSlots.doubleLessonPart,
         teacherFirstName: users.firstName,
         teacherLastName: users.lastName,
       })
       .from(timetableSlots)
       .innerJoin(users, eq(timetableSlots.teacherId, users.id))
-      .where(eq(timetableSlots.id, slotId));
+      .where(and(eq(timetableSlots.id, slotId), isNull(timetableSlots.deletedAt)));
 
     if (!sourceSlot) throw new Error('Slot not found');
 
-    // Fetch all active slots for the school in this academic year and term in ONE single query.
-    // For a typical school term, this is only ~250-900 rows (<30KB), loading in ~20-30ms.
+    const config = await this.getConfig(sourceSlot.academicYear, sourceSlot.term);
+    const periodsGrid = TimetableEngine.computePeriodsGrid({
+      schoolDays: config.schoolDays,
+      startTime: config.startTime,
+      endTime: config.endTime,
+      lessonDurationMinutes: config.lessonDurationMinutes,
+      breaks: config.breaks,
+      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
+    });
+    const maxConsecutive = Math.max(
+      1,
+      Number((config.teacherConstraints as TimetableTeacherConstraints | undefined)?.maxConsecutiveLessons) || 3
+    );
+
     const allTermSlots = await db
       .select({
         id: timetableSlots.id,
         classId: timetableSlots.classId,
+        subjectId: timetableSlots.subjectId,
         teacherId: timetableSlots.teacherId,
         dayOfWeek: timetableSlots.dayOfWeek,
         periodIndex: timetableSlots.periodIndex,
+        startTime: timetableSlots.startTime,
+        endTime: timetableSlots.endTime,
+        isDoubleLesson: timetableSlots.isDoubleLesson,
+        doubleLessonPart: timetableSlots.doubleLessonPart,
         className: classes.name,
         subjectName: subjects.name,
         subjectCode: subjects.code,
@@ -1022,72 +1435,295 @@ export class TimetableService {
         )
       );
 
-    // Filter candidate slots belonging to the same class (intra-class swap only, excluding sourceSlot)
-    const classSlots = allTermSlots.filter(
-      (s) => s.classId === sourceSlot.classId && s.id !== slotId
-    );
-
-    // Build an in-memory hash map of teacher assignments:
-    // Key: `${teacherId}_${dayOfWeek}_${periodIndex}`
-    const teacherOccupancyMap = new Map<
-      string,
-      Array<{ id: string; className: string; subjectName: string }>
-    >();
-
+    // Group teacher slots by `${teacherId}_${dayOfWeek}` for fast periodIndex + clock-time overlap checks
+    const teacherDayMap = new Map<string, typeof allTermSlots>();
     for (const slot of allTermSlots) {
-      const key = `${slot.teacherId}_${slot.dayOfWeek}_${slot.periodIndex}`;
-      let list = teacherOccupancyMap.get(key);
-      if (!list) {
-        list = [];
-        teacherOccupancyMap.set(key, list);
-      }
-      list.push({
-        id: slot.id,
-        className: slot.className,
-        subjectName: slot.subjectName,
-      });
+      const key = `${slot.teacherId}_${slot.dayOfWeek}`;
+      const list = teacherDayMap.get(key) || [];
+      list.push(slot);
+      teacherDayMap.set(key, list);
     }
 
-    const candidates = [];
+    const findTeacherClash = (
+      teacherId: string,
+      day: string,
+      periodIndex: number,
+      startTime: string,
+      endTime: string,
+      excludeIds: Set<string>
+    ) => {
+      const list = teacherDayMap.get(`${teacherId}_${day}`) || [];
+      return list.find(
+        (s) =>
+          !excludeIds.has(s.id) &&
+          (s.periodIndex === periodIndex || this.timesOverlap(startTime, endTime, s.startTime, s.endTime))
+      );
+    };
+
+    const classSlots = allTermSlots.filter((s) => s.classId === sourceSlot.classId);
+    const sourcePartner = sourceSlot.isDoubleLesson
+      ? this.findDoublePartner(classSlots, sourceSlot)
+      : null;
+
+    const candidates: Array<{
+      slotId: string;
+      dayOfWeek: string;
+      periodIndex: number;
+      status: 'COMPATIBLE' | 'WARNING' | 'CONFLICT';
+      reason: string;
+      nonOverridable?: boolean;
+    }> = [];
+
     for (const targetSlot of classSlots) {
-      // 1. Check: Is sourceSlot.teacherId busy at targetSlot's time in any OTHER slot?
-      const sourceKey = `${sourceSlot.teacherId}_${targetSlot.dayOfWeek}_${targetSlot.periodIndex}`;
-      const sourceClashes = (teacherOccupancyMap.get(sourceKey) || []).filter(
-        (s) => s.id !== slotId && s.id !== targetSlot.id
-      );
-      const sourceTeacherClash = sourceClashes[0];
+      if (targetSlot.id === slotId) continue;
+      if (sourcePartner && targetSlot.id === sourcePartner.id) continue;
 
-      // 2. Check: Is targetSlot.teacherId busy at sourceSlot's time in any OTHER slot?
-      const targetKey = `${targetSlot.teacherId}_${sourceSlot.dayOfWeek}_${sourceSlot.periodIndex}`;
-      const targetClashes = (teacherOccupancyMap.get(targetKey) || []).filter(
-        (s) => s.id !== slotId && s.id !== targetSlot.id
-      );
-      const targetTeacherClash = targetClashes[0];
+      if (!sourceSlot.isDoubleLesson) {
+        // Guard: single cannot swap into double lesson
+        if (targetSlot.isDoubleLesson) {
+          candidates.push({
+            slotId: targetSlot.id,
+            dayOfWeek: targetSlot.dayOfWeek,
+            periodIndex: targetSlot.periodIndex,
+            status: 'CONFLICT',
+            nonOverridable: true,
+            reason: `Cannot swap a single lesson with half of a double lesson (${targetSlot.subjectName}). Select the double lesson first to move both periods together.`,
+          });
+          continue;
+        }
 
-      if (sourceTeacherClash) {
-        candidates.push({
-          slotId: targetSlot.id,
-          dayOfWeek: targetSlot.dayOfWeek,
-          periodIndex: targetSlot.periodIndex,
-          status: 'CONFLICT',
-          reason: `${sourceSlot.teacherFirstName} ${sourceSlot.teacherLastName} is already teaching ${sourceTeacherClash.className} (${sourceTeacherClash.subjectName}) at ${targetSlot.dayOfWeek} P${targetSlot.periodIndex}.`,
-        });
-      } else if (targetTeacherClash) {
-        candidates.push({
-          slotId: targetSlot.id,
-          dayOfWeek: targetSlot.dayOfWeek,
-          periodIndex: targetSlot.periodIndex,
-          status: 'CONFLICT',
-          reason: `${targetSlot.teacherFirstName} ${targetSlot.teacherLastName} is already teaching ${targetTeacherClash.className} (${targetTeacherClash.subjectName}) at ${sourceSlot.dayOfWeek} P${sourceSlot.periodIndex}.`,
-        });
+        const excludeIds = new Set([sourceSlot.id, targetSlot.id]);
+        const sourceClash = findTeacherClash(
+          sourceSlot.teacherId,
+          targetSlot.dayOfWeek,
+          targetSlot.periodIndex,
+          targetSlot.startTime,
+          targetSlot.endTime,
+          excludeIds
+        );
+        const targetClash = findTeacherClash(
+          targetSlot.teacherId,
+          sourceSlot.dayOfWeek,
+          sourceSlot.periodIndex,
+          sourceSlot.startTime,
+          sourceSlot.endTime,
+          excludeIds
+        );
+
+        if (sourceClash) {
+          candidates.push({
+            slotId: targetSlot.id,
+            dayOfWeek: targetSlot.dayOfWeek,
+            periodIndex: targetSlot.periodIndex,
+            status: 'CONFLICT',
+            reason: `${sourceSlot.teacherFirstName} ${sourceSlot.teacherLastName} is already teaching ${sourceClash.className} (${sourceClash.subjectName}) at ${targetSlot.dayOfWeek} P${sourceClash.periodIndex}.`,
+          });
+        } else if (targetClash) {
+          candidates.push({
+            slotId: targetSlot.id,
+            dayOfWeek: targetSlot.dayOfWeek,
+            periodIndex: targetSlot.periodIndex,
+            status: 'CONFLICT',
+            reason: `${targetSlot.teacherFirstName} ${targetSlot.teacherLastName} is already teaching ${targetClash.className} (${targetClash.subjectName}) at ${sourceSlot.dayOfWeek} P${targetClash.periodIndex}.`,
+          });
+        } else {
+          const softWarnings = this.checkSoftSwapWarnings(allTermSlots, periodsGrid, maxConsecutive, [
+            {
+              id: sourceSlot.id,
+              classId: sourceSlot.classId,
+              subjectId: sourceSlot.subjectId,
+              teacherId: sourceSlot.teacherId,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+            },
+            {
+              id: targetSlot.id,
+              classId: targetSlot.classId,
+              subjectId: targetSlot.subjectId,
+              teacherId: targetSlot.teacherId,
+              dayOfWeek: sourceSlot.dayOfWeek,
+              periodIndex: sourceSlot.periodIndex,
+            },
+          ]);
+
+          if (softWarnings.length > 0) {
+            candidates.push({
+              slotId: targetSlot.id,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+              status: 'WARNING',
+              reason: `No double-booking, but note: ${softWarnings.join(' ')}`,
+            });
+          } else {
+            candidates.push({
+              slotId: targetSlot.id,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+              status: 'COMPATIBLE',
+              reason: 'Compatible: Both teachers are completely free for this swap.',
+            });
+          }
+        }
       } else {
-        candidates.push({
-          slotId: targetSlot.id,
-          dayOfWeek: targetSlot.dayOfWeek,
-          periodIndex: targetSlot.periodIndex,
-          status: 'COMPATIBLE',
-          reason: 'Compatible: Both teachers are completely free for this swap.',
-        });
+        // Source is a double lesson — evaluate paired swap
+        if (!sourcePartner) {
+          candidates.push({
+            slotId: targetSlot.id,
+            dayOfWeek: targetSlot.dayOfWeek,
+            periodIndex: targetSlot.periodIndex,
+            status: 'CONFLICT',
+            nonOverridable: true,
+            reason: 'Double lesson partner slot could not be located on the same day.',
+          });
+          continue;
+        }
+
+        const [src1, src2] = [sourceSlot, sourcePartner].sort((a, b) => a.periodIndex - b.periodIndex);
+        let tgt1: (typeof allTermSlots)[number] | null = null;
+        let tgt2: (typeof allTermSlots)[number] | null = null;
+
+        if (targetSlot.isDoubleLesson) {
+          const tgtPartner = this.findDoublePartner(classSlots, targetSlot);
+          if (!tgtPartner) {
+            candidates.push({
+              slotId: targetSlot.id,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+              status: 'CONFLICT',
+              nonOverridable: true,
+              reason: 'Target double lesson is incomplete or not contiguous.',
+            });
+            continue;
+          }
+          [tgt1, tgt2] = [targetSlot, tgtPartner].sort((a, b) => a.periodIndex - b.periodIndex);
+        } else {
+          const nextSingle = classSlots.find(
+            (s) =>
+              s.dayOfWeek === targetSlot.dayOfWeek &&
+              s.periodIndex === targetSlot.periodIndex + 1 &&
+              !s.isDoubleLesson &&
+              targetSlot.endTime === s.startTime &&
+              s.id !== src1.id &&
+              s.id !== src2.id
+          );
+          if (!nextSingle) {
+            candidates.push({
+              slotId: targetSlot.id,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+              status: 'CONFLICT',
+              nonOverridable: true,
+              reason:
+                'Double lessons must stay contiguous without crossing a break. Select the first of two consecutive non-break periods, or another double lesson.',
+            });
+            continue;
+          }
+          tgt1 = targetSlot;
+          tgt2 = nextSingle;
+        }
+
+        const excludeIds = new Set([src1.id, src2.id, tgt1.id, tgt2.id]);
+        const clash1 = findTeacherClash(
+          src1.teacherId,
+          tgt1.dayOfWeek,
+          tgt1.periodIndex,
+          tgt1.startTime,
+          tgt1.endTime,
+          excludeIds
+        );
+        const clash2 = findTeacherClash(
+          src2.teacherId,
+          tgt2.dayOfWeek,
+          tgt2.periodIndex,
+          tgt2.startTime,
+          tgt2.endTime,
+          excludeIds
+        );
+        const clash3 = findTeacherClash(
+          tgt1.teacherId,
+          src1.dayOfWeek,
+          src1.periodIndex,
+          src1.startTime,
+          src1.endTime,
+          excludeIds
+        );
+        const clash4 = findTeacherClash(
+          tgt2.teacherId,
+          src2.dayOfWeek,
+          src2.periodIndex,
+          src2.startTime,
+          src2.endTime,
+          excludeIds
+        );
+
+        const firstClash = clash1 || clash2 || clash3 || clash4;
+        if (firstClash) {
+          const busyTeacher = clash1 || clash2
+            ? `${sourceSlot.teacherFirstName} ${sourceSlot.teacherLastName}`
+            : clash3
+            ? `${tgt1.teacherFirstName} ${tgt1.teacherLastName}`
+            : `${tgt2.teacherFirstName} ${tgt2.teacherLastName}`;
+          candidates.push({
+            slotId: targetSlot.id,
+            dayOfWeek: targetSlot.dayOfWeek,
+            periodIndex: targetSlot.periodIndex,
+            status: 'CONFLICT',
+            reason: `${busyTeacher} is already teaching ${firstClash.className} (${firstClash.subjectName}) at ${firstClash.dayOfWeek} P${firstClash.periodIndex}.`,
+          });
+        } else {
+          const softWarnings = this.checkSoftSwapWarnings(allTermSlots, periodsGrid, maxConsecutive, [
+            {
+              id: src1.id,
+              classId: src1.classId,
+              subjectId: src1.subjectId,
+              teacherId: src1.teacherId,
+              dayOfWeek: tgt1.dayOfWeek,
+              periodIndex: tgt1.periodIndex,
+            },
+            {
+              id: src2.id,
+              classId: src2.classId,
+              subjectId: src2.subjectId,
+              teacherId: src2.teacherId,
+              dayOfWeek: tgt2.dayOfWeek,
+              periodIndex: tgt2.periodIndex,
+            },
+            {
+              id: tgt1.id,
+              classId: tgt1.classId,
+              subjectId: tgt1.subjectId,
+              teacherId: tgt1.teacherId,
+              dayOfWeek: src1.dayOfWeek,
+              periodIndex: src1.periodIndex,
+            },
+            {
+              id: tgt2.id,
+              classId: tgt2.classId,
+              subjectId: tgt2.subjectId,
+              teacherId: tgt2.teacherId,
+              dayOfWeek: src2.dayOfWeek,
+              periodIndex: src2.periodIndex,
+            },
+          ]);
+
+          if (softWarnings.length > 0) {
+            candidates.push({
+              slotId: targetSlot.id,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+              status: 'WARNING',
+              reason: `Paired swap possible, but note: ${softWarnings.join(' ')}`,
+            });
+          } else {
+            candidates.push({
+              slotId: targetSlot.id,
+              dayOfWeek: targetSlot.dayOfWeek,
+              periodIndex: targetSlot.periodIndex,
+              status: 'COMPATIBLE',
+              reason: 'Paired swap: moves both periods of the double lesson together safely.',
+            });
+          }
+        }
       }
     }
 

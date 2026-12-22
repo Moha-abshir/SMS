@@ -30,8 +30,8 @@ export async function installNotificationDeadlines(tx: FinanceTransaction) {
       CROSS JOIN LATERAL (SELECT day::date AS school_date) dates
       CROSS JOIN LATERAL (SELECT CASE
         WHEN extract(isodow FROM day)=5 AND cfg.friday_schedule->>'isSpecial' = 'true'
-          AND cfg.friday_schedule->>'fridayDismissalTime' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-          THEN (cfg.friday_schedule->>'fridayDismissalTime')::time
+          AND coalesce(cfg.friday_schedule->>'afternoonDismissalTime', cfg.friday_schedule->>'fridayDismissalTime') ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          THEN coalesce(cfg.friday_schedule->>'afternoonDismissalTime', cfg.friday_schedule->>'fridayDismissalTime')::time
         WHEN cfg.end_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' THEN cfg.end_time::time
         ELSE time '15:40' END AS dismissal) calendar
       CROSS JOIN (VALUES ('attendance-teacher',interval '0'),('attendance-deputy',interval '90 minutes')) stage(kind,delay)

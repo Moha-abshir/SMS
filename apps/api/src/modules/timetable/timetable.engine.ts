@@ -2,7 +2,6 @@ import {
   TimetableBreak,
   FridaySpecialSchedule,
   TimetableCoCurricular,
-  SubjectLessonRequirement,
   TimetableTeacherConstraints,
 } from '@school/shared';
 
@@ -47,12 +46,14 @@ export interface GenerationReportItem {
   subjectName: string;
   teacherName: string;
   reason: string;
+  periodsCount?: number;
 }
 
 export interface TeacherSessionSummary {
   teacherId: string;
   teacherName: string;
   totalLessons: number;
+  freePeriods?: number;
   earlyMorning: number;
   midMorning: number;
   afternoon: number;
@@ -64,7 +65,9 @@ export interface GenerationResult {
   slots: GeneratedSlot[];
   totalRequiredLessons: number;
   totalPlacedLessons: number;
+  unplacedPeriodsCount?: number;
   unplacedLessons: GenerationReportItem[];
+  warnings?: GenerationReportItem[];
   teacherSummaries?: TeacherSessionSummary[];
 }
 
@@ -91,6 +94,44 @@ export function isHighConcentrationSubject(subject: { name: string; code?: strin
   return HIGH_CONCENTRATION_KEYWORDS.some((kw) => target.includes(kw));
 }
 
+function createMulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+interface SchedulingTask {
+  item: ClassSubjectTeacherItem;
+  isDouble: boolean;
+  isHighConcentration: boolean;
+  taskIndex: number;
+}
+
+interface SingleAttemptResult {
+  slots: GeneratedSlot[];
+  totalRequiredLessons: number;
+  totalPlacedLessons: number;
+  unplacedPeriodsCount: number;
+  unplacedLessons: GenerationReportItem[];
+  warnings: GenerationReportItem[];
+  teacherSummaries: TeacherSessionSummary[];
+  totalDisparity: number;
+}
+
 export class TimetableEngine {
   /**
    * Helper to convert "HH:mm" time string to total minutes from midnight
@@ -113,6 +154,41 @@ export class TimetableEngine {
   }
 
   /**
+   * Checks whether two period slots are strictly adjacent teaching periods
+   * with no intervening break or time gap.
+   */
+  static areContiguousTeachingSlots(slot1: DayPeriodSlot, slot2: DayPeriodSlot): boolean {
+    return (
+      !slot1.isBreak &&
+      !slot2.isBreak &&
+      slot2.periodIndex === slot1.periodIndex + 1 &&
+      slot1.endTime === slot2.startTime
+    );
+  }
+
+  /**
+   * Counts valid non-break teaching periods reserved by co-curricular activities for a class.
+   */
+  static countReservedCoCurricularSlots(
+    coCurriculars: TimetableCoCurricular[] | undefined | null,
+    periodsGrid: Map<string, DayPeriodSlot[]>,
+    classId: string
+  ): number {
+    if (!coCurriculars || coCurriculars.length === 0) return 0;
+    const reservedKeys = new Set<string>();
+    for (const cc of coCurriculars) {
+      if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(classId)) continue;
+      const dayUpper = (cc.day || '').toUpperCase();
+      const daySlots = periodsGrid.get(dayUpper) || periodsGrid.get(cc.day) || [];
+      const matchingSlot = daySlots.find((s) => !s.isBreak && s.periodIndex === cc.periodIndex);
+      if (matchingSlot) {
+        reservedKeys.add(`${matchingSlot.day}_${matchingSlot.periodIndex}`);
+      }
+    }
+    return reservedKeys.size;
+  }
+
+  /**
    * Builds the daily period slots grid for each school day based on start time,
    * end time, lesson duration, break intervals, and Friday Jummah settings.
    * Dynamically classifies each teaching period into:
@@ -128,10 +204,21 @@ export class TimetableEngine {
     breaks: TimetableBreak[];
     fridaySchedule?: FridaySpecialSchedule;
   }): Map<string, DayPeriodSlot[]> {
-    if (!Array.isArray(config.schoolDays) || config.schoolDays.length < 1 || config.schoolDays.length > 7 || new Set(config.schoolDays).size !== config.schoolDays.length)
+    if (
+      !Array.isArray(config.schoolDays) ||
+      config.schoolDays.length < 1 ||
+      config.schoolDays.length > 7 ||
+      new Set(config.schoolDays).size !== config.schoolDays.length
+    ) {
       throw new Error('Select between one and seven distinct school days');
-    if (!Number.isFinite(Number(config.lessonDurationMinutes)) || Number(config.lessonDurationMinutes) < 15 || Number(config.lessonDurationMinutes) > 180)
+    }
+    if (
+      !Number.isFinite(Number(config.lessonDurationMinutes)) ||
+      Number(config.lessonDurationMinutes) < 15 ||
+      Number(config.lessonDurationMinutes) > 180
+    ) {
       throw new Error('Lesson duration must be between 15 and 180 minutes');
+    }
     const gridByDay = new Map<string, DayPeriodSlot[]>();
     const lessonDuration = Math.max(15, Number(config.lessonDurationMinutes) || 40);
 
@@ -168,36 +255,55 @@ export class TimetableEngine {
 
       let currentPeriodIndex = 1;
 
-      // Filter applicable breaks for this day
+      // Filter applicable breaks for this day.
+      // On Friday with active Jummah, drop regular breaks that overlap Jummah or are Lunch/Dhuhr
+      // so overlapping back-to-back breaks are never inserted.
       const dayBreaks = validBreaks.filter((b) => {
-        if (!b.days || b.days.length === 0 || b.days.includes('ALL')) return true;
-        return b.days.map((d) => d.toUpperCase()).includes(day.toUpperCase());
+        const appliesToDay =
+          !b.days ||
+          b.days.length === 0 ||
+          b.days.includes('ALL') ||
+          b.days.map((d) => d.toUpperCase()).includes(day.toUpperCase());
+        if (!appliesToDay) return false;
+
+        if (isFriday && validJummah) {
+          const bStart = this.timeToMinutes(b.startTime);
+          const bEnd = this.timeToMinutes(b.endTime);
+          const overlapsJummah = bStart < jummahReturnMins && bEnd > jummahStartMins;
+          const nameLower = (b.name || '').toLowerCase();
+          const isLunchOrDhuhr = nameLower.includes('lunch') || nameLower.includes('dhuhr');
+          if (overlapsJummah || isLunchOrDhuhr) return false;
+        }
+        return true;
       });
 
       // Sort breaks chronologically
       dayBreaks.sort((a, b) => this.timeToMinutes(a.startTime) - this.timeToMinutes(b.startTime));
 
       // DYNAMIC DAY-PART BOUNDARIES from Deputy's input breaks:
-      // 1. Identify Lunch Break (the midday break, usually >= 40 mins or starting between 12:00 and 13:30)
       const lunchBreak =
-        dayBreaks.find(
-          (b) =>
-            b.name.toLowerCase().includes('lunch') ||
-            b.name.toLowerCase().includes('dhuhr') ||
-            (this.timeToMinutes(b.endTime) - this.timeToMinutes(b.startTime) >= 40 &&
-              this.timeToMinutes(b.startTime) >= 700)
-        ) || dayBreaks[dayBreaks.length - 1];
+        isFriday && validJummah
+          ? undefined
+          : dayBreaks.find(
+              (b) =>
+                (b.name || '').toLowerCase().includes('lunch') ||
+                (b.name || '').toLowerCase().includes('dhuhr') ||
+                (this.timeToMinutes(b.endTime) - this.timeToMinutes(b.startTime) >= 40 &&
+                  this.timeToMinutes(b.startTime) >= 700)
+            ) || dayBreaks[dayBreaks.length - 1];
 
-      const lunchStartMins = lunchBreak
-        ? this.timeToMinutes(lunchBreak.startTime)
-        : isFriday && validJummah
-        ? jummahStartMins
-        : 750;
-      const lunchEndMins = lunchBreak
-        ? this.timeToMinutes(lunchBreak.endTime)
-        : isFriday && validJummah
-        ? jummahReturnMins
-        : 825;
+      const lunchStartMins =
+        isFriday && validJummah
+          ? jummahStartMins
+          : lunchBreak
+          ? this.timeToMinutes(lunchBreak.startTime)
+          : 750;
+      const lunchEndMins =
+        isFriday && validJummah
+          ? jummahReturnMins
+          : lunchBreak
+          ? this.timeToMinutes(lunchBreak.endTime)
+          : 825;
 
       // 2. Identify Morning Long / Tea Break (the pre-lunch break right before lunch)
       const preLunchBreaks = dayBreaks.filter(
@@ -302,13 +408,13 @@ export class TimetableEngine {
   }
 
   /**
-   * Generates a conflict-free, pedagogically balanced weekly timetable.
+   * Generates a conflict-free, pedagogically balanced, deterministic weekly timetable.
    * Features:
-   * 1. Multi-Objective Cost-Based Slot Selection (eliminates afternoon idling traps).
-   * 2. Pedagogical Prioritization of High-Concentration subjects in morning/mid-morning.
-   * 3. Hard enforcement of maxConsecutiveLessons fatigue protection.
-   * 4. 1-Step Ejection Chains for 100% full schedule guarantee.
-   * 5. Post-Placement Local Search Swap Optimizer to systematically smooth out teacher schedules.
+   * 1. Contiguous double lessons (never straddles breaks/lunch/Jummah).
+   * 2. Hard enforcement of maxConsecutiveLessons across ALL passes (including ejection & swap optimizer).
+   * 3. Enforcement of minFreePeriodsPerWeek and explicit specialStaffLimits.
+   * 4. Full tracker integrity in 1-step and 2-slot ejection chains, plus split-to-singles double fallback.
+   * 5. Deterministic multi-attempt retry when greedy ordering leaves unplaced periods.
    */
   static generate(params: {
     periodsGrid: Map<string, DayPeriodSlot[]>;
@@ -316,28 +422,94 @@ export class TimetableEngine {
     coCurriculars?: TimetableCoCurricular[];
     teacherConstraints?: TimetableTeacherConstraints;
   }): GenerationResult {
-    const { periodsGrid, allocations, coCurriculars, teacherConstraints } = params;
-    if (periodsGrid.size > 7 || [...periodsGrid.values()].some(slots => slots.length > 96) || allocations.length > 1000 ||
-        allocations.some(a => !Number.isInteger(a.lessonsPerWeek) || a.lessonsPerWeek < 0 || a.lessonsPerWeek > 60 ||
-          !Number.isInteger(a.doubleLessonsCount) || a.doubleLessonsCount < 0 || a.doubleLessonsCount > 30) ||
-        allocations.reduce((sum, a) => sum + a.lessonsPerWeek, 0) > 5000)
+    const { periodsGrid, allocations } = params;
+    if (
+      periodsGrid.size > 7 ||
+      [...periodsGrid.values()].some((slots) => slots.length > 96) ||
+      allocations.length > 1000 ||
+      allocations.some(
+        (a) =>
+          !Number.isInteger(a.lessonsPerWeek) ||
+          a.lessonsPerWeek < 0 ||
+          a.lessonsPerWeek > 60 ||
+          !Number.isInteger(a.doubleLessonsCount) ||
+          a.doubleLessonsCount < 0 ||
+          a.doubleLessonsCount > 30
+      ) ||
+      allocations.reduce((sum, a) => sum + a.lessonsPerWeek, 0) > 5000
+    ) {
       throw new Error('Timetable input exceeds supported generation limits');
+    }
+
+    const best0 = this.runSingleAttempt(params, 0);
+    let best = best0;
+
+    if (best.unplacedPeriodsCount > 0) {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const candidate = this.runSingleAttempt(params, attempt);
+        const isBetter =
+          candidate.unplacedPeriodsCount < best.unplacedPeriodsCount ||
+          (candidate.unplacedPeriodsCount === best.unplacedPeriodsCount &&
+            candidate.warnings.length < best.warnings.length) ||
+          (candidate.unplacedPeriodsCount === best.unplacedPeriodsCount &&
+            candidate.warnings.length === best.warnings.length &&
+            candidate.totalDisparity < best.totalDisparity);
+
+        if (isBetter) {
+          best = candidate;
+        }
+        if (best.unplacedPeriodsCount === 0 && best.warnings.length === 0) break;
+      }
+    }
+
+    return {
+      slots: best.slots,
+      totalRequiredLessons: best.totalRequiredLessons,
+      totalPlacedLessons: best.totalPlacedLessons,
+      unplacedPeriodsCount: best.unplacedPeriodsCount,
+      unplacedLessons: best.unplacedLessons,
+      warnings: best.warnings,
+      teacherSummaries: best.teacherSummaries,
+    };
+  }
+
+  private static runSingleAttempt(
+    params: {
+      periodsGrid: Map<string, DayPeriodSlot[]>;
+      allocations: ClassSubjectTeacherItem[];
+      coCurriculars?: TimetableCoCurricular[];
+      teacherConstraints?: TimetableTeacherConstraints;
+    },
+    attemptIndex: number
+  ): SingleAttemptResult {
+    const { periodsGrid, allocations, coCurriculars, teacherConstraints } = params;
 
     const resultSlots: GeneratedSlot[] = [];
     const unplacedLessons: GenerationReportItem[] = [];
+    const warnings: GenerationReportItem[] = [];
 
     // Max consecutive teaching periods before requiring a break or free period (default: 3)
     const maxConsecutive = Math.max(1, Number(teacherConstraints?.maxConsecutiveLessons) || 3);
 
+    // Total weekly teaching slots available per teacher/class
+    let totalWeeklyTeachingSlots = 0;
+    const dayLastPeriodIndex = new Map<string, number>();
+    for (const [day, daySlots] of periodsGrid) {
+      const teaching = daySlots.filter((s) => !s.isBreak);
+      totalWeeklyTeachingSlots += teaching.length;
+      const lastIdx = teaching.reduce((max, s) => (s.periodIndex > max ? s.periodIndex : max), 0);
+      dayLastPeriodIndex.set(day, lastIdx);
+    }
+
+    const minFreePeriodsRaw = Number(teacherConstraints?.minFreePeriodsPerWeek);
+    const minFreePeriods =
+      Number.isFinite(minFreePeriodsRaw) && minFreePeriodsRaw > 0 ? Math.floor(minFreePeriodsRaw) : 0;
+
     // Conflict Tracking Sets & Maps
-    // Tracks: `${day}_${periodIndex}_${teacherId}`
-    const teacherOccupied = new Set<string>();
-    // Tracks: `${day}_${periodIndex}_${classId}`
-    const classOccupied = new Set<string>();
-    // Tracks: `${classId}_${subjectId}_${day}` -> count of lessons on that day
-    const classSubjectDayCount = new Map<string, number>();
-    // Maps: `${day}_${periodIndex}_${classId}` -> index in resultSlots
-    const classSlotMap = new Map<string, number>();
+    const teacherOccupied = new Set<string>(); // `${day}_${periodIndex}_${teacherId}`
+    const classOccupied = new Set<string>(); // `${day}_${periodIndex}_${classId}`
+    const classSubjectDayCount = new Map<string, number>(); // `${classId}_${subjectId}_${day}` -> count
+    const classSlotMap = new Map<string, number>(); // `${day}_${periodIndex}_${classId}` -> index in resultSlots
 
     // Live Teacher Workload & Session Distribution Trackers
     const teacherSessionCounts = new Map<
@@ -347,89 +519,136 @@ export class TimetableEngine {
     const teacherDayCounts = new Map<string, Map<string, number>>();
     const teacherDayPeriods = new Map<string, Map<string, Set<number>>>();
 
+    const ensureTeacherTrackers = (teacherId: string) => {
+      if (!teacherSessionCounts.has(teacherId)) {
+        teacherSessionCounts.set(teacherId, { EARLY_MORNING: 0, MID_MORNING: 0, AFTERNOON: 0 });
+      }
+      if (!teacherDayCounts.has(teacherId)) {
+        teacherDayCounts.set(teacherId, new Map());
+      }
+      if (!teacherDayPeriods.has(teacherId)) {
+        teacherDayPeriods.set(teacherId, new Map());
+      }
+    };
+
+    // Helper: add/remove period in teacher's live trackers
+    const addTeacherSlotTracker = (teacherId: string, day: string, slot: DayPeriodSlot) => {
+      ensureTeacherTrackers(teacherId);
+      teacherOccupied.add(`${day}_${slot.periodIndex}_${teacherId}`);
+      const tDayMap = teacherDayCounts.get(teacherId)!;
+      tDayMap.set(day, (tDayMap.get(day) || 0) + 1);
+      const tPeriodsByDay = teacherDayPeriods.get(teacherId)!;
+      if (!tPeriodsByDay.has(day)) tPeriodsByDay.set(day, new Set());
+      tPeriodsByDay.get(day)!.add(slot.periodIndex);
+      const tier = slot.sessionTier || 'EARLY_MORNING';
+      const sMap = teacherSessionCounts.get(teacherId)!;
+      sMap[tier] = (sMap[tier] || 0) + 1;
+    };
+
+    const removeTeacherSlotTracker = (teacherId: string, day: string, slot: DayPeriodSlot) => {
+      teacherOccupied.delete(`${day}_${slot.periodIndex}_${teacherId}`);
+      const tDayMap = teacherDayCounts.get(teacherId);
+      if (tDayMap) {
+        const next = Math.max(0, (tDayMap.get(day) || 0) - 1);
+        tDayMap.set(day, next);
+      }
+      const tPeriodsByDay = teacherDayPeriods.get(teacherId);
+      tPeriodsByDay?.get(day)?.delete(slot.periodIndex);
+      const tier = slot.sessionTier || 'EARLY_MORNING';
+      const sMap = teacherSessionCounts.get(teacherId);
+      if (sMap) {
+        sMap[tier] = Math.max(0, (sMap[tier] || 0) - 1);
+      }
+    };
+
+    const bumpClassSubjectDay = (classId: string, subjectId: string, day: string, delta: number) => {
+      const key = `${classId}_${subjectId}_${day}`;
+      const next = Math.max(0, (classSubjectDayCount.get(key) || 0) + delta);
+      classSubjectDayCount.set(key, next);
+    };
+
+    const findSlotDef = (day: string, periodIndex: number): DayPeriodSlot | undefined => {
+      const daySlots = periodsGrid.get(day) || [];
+      return daySlots.find((s) => !s.isBreak && s.periodIndex === periodIndex);
+    };
+
     // 1. Mark co-curricular fixed slots as occupied for designated classes
     if (coCurriculars) {
       for (const cc of coCurriculars) {
+        if (!cc || !Array.isArray(cc.classIds)) continue;
         for (const clsId of cc.classIds) {
           classOccupied.add(`${cc.day}_${cc.periodIndex}_${clsId}`);
         }
       }
     }
 
-    interface SchedulingTask {
-      item: ClassSubjectTeacherItem;
-      isDouble: boolean;
-      isHighConcentration: boolean;
-    }
-
     const tasks: SchedulingTask[] = [];
     const teacherAssignedLessons = new Map<string, number>();
     let totalRequiredLessons = 0;
 
-    // Calculate teacher total workload across all allocated classes
+    // Precompute teacher and class total workloads
     const teacherTotalWorkload = new Map<string, number>();
+    const classTotalWorkload = new Map<string, number>();
     for (const alloc of allocations) {
       teacherTotalWorkload.set(
         alloc.teacherId,
         (teacherTotalWorkload.get(alloc.teacherId) || 0) + alloc.lessonsPerWeek
       );
-
-      // Initialize session trackers
-      if (!teacherSessionCounts.has(alloc.teacherId)) {
-        teacherSessionCounts.set(alloc.teacherId, {
-          EARLY_MORNING: 0,
-          MID_MORNING: 0,
-          AFTERNOON: 0,
-        });
-      }
-      if (!teacherDayCounts.has(alloc.teacherId)) {
-        teacherDayCounts.set(alloc.teacherId, new Map());
-      }
-      if (!teacherDayPeriods.has(alloc.teacherId)) {
-        teacherDayPeriods.set(alloc.teacherId, new Map());
-      }
+      classTotalWorkload.set(
+        alloc.classId,
+        (classTotalWorkload.get(alloc.classId) || 0) + alloc.lessonsPerWeek
+      );
+      ensureTeacherTrackers(alloc.teacherId);
     }
 
-    // Build tasks with special staff limits enforcement
+    // Build tasks with specialStaffLimits (explicit) & minFreePeriodsPerWeek enforcement
+    let nextTaskIndex = 0;
     for (const alloc of allocations) {
       let remainingLessons = alloc.lessonsPerWeek;
       totalRequiredLessons += alloc.lessonsPerWeek;
       const doubleCount = alloc.doubleLessonsCount || 0;
       const isHighConc = isHighConcentrationSubject({ name: alloc.subjectName, code: alloc.subjectCode });
 
-      // Administrative workload cap enforcement
-      const staffCap = teacherConstraints?.specialStaffLimits?.[alloc.teacherId];
-      if (staffCap !== undefined && staffCap >= 0) {
+      const rawStaffCap = teacherConstraints?.specialStaffLimits?.[alloc.teacherId];
+      const hasExplicitCap =
+        rawStaffCap !== undefined &&
+        rawStaffCap !== null &&
+        Number.isFinite(Number(rawStaffCap)) &&
+        Number(rawStaffCap) >= 0;
+
+      const effectiveCap = hasExplicitCap
+        ? Math.floor(Number(rawStaffCap))
+        : minFreePeriods > 0
+        ? Math.max(0, totalWeeklyTeachingSlots - minFreePeriods)
+        : undefined;
+
+      if (effectiveCap !== undefined) {
         const alreadyScheduled = teacherAssignedLessons.get(alloc.teacherId) || 0;
-        if (alreadyScheduled >= staffCap) {
-          const dropped = remainingLessons;
-          remainingLessons = 0;
-          if (dropped > 0) {
-            unplacedLessons.push({
-              className: alloc.className,
-              subjectName: alloc.subjectName,
-              teacherName: alloc.teacherName,
-              reason: `Staff workload limit reached (${staffCap} weekly lessons maximum configured for ${alloc.teacherName})`,
-            });
-          }
-        } else if (alreadyScheduled + remainingLessons > staffCap) {
-          const allowed = Math.max(0, staffCap - alreadyScheduled);
+        const allowed = Math.max(0, effectiveCap - alreadyScheduled);
+        if (remainingLessons > allowed) {
           const dropped = remainingLessons - allowed;
           remainingLessons = allowed;
-          if (dropped > 0) {
-            unplacedLessons.push({
-              className: alloc.className,
-              subjectName: alloc.subjectName,
-              teacherName: alloc.teacherName,
-              reason: `Staff workload limit reached (${staffCap} weekly lessons maximum configured for ${alloc.teacherName})`,
-            });
-          }
+          const capReason = hasExplicitCap
+            ? `Staff workload limit reached (${effectiveCap} weekly lessons maximum configured for ${alloc.teacherName}; ${dropped} period(s) omitted)`
+            : `Minimum free periods limit reached (at least ${minFreePeriods} free period(s)/week configured, capping regular teachers at ${effectiveCap} lessons; ${dropped} period(s) omitted for ${alloc.teacherName})`;
+          unplacedLessons.push({
+            className: alloc.className,
+            subjectName: alloc.subjectName,
+            teacherName: alloc.teacherName,
+            periodsCount: dropped,
+            reason: capReason,
+          });
         }
       }
 
       // Add double periods
       for (let i = 0; i < doubleCount && remainingLessons >= 2; i++) {
-        tasks.push({ item: alloc, isDouble: true, isHighConcentration: isHighConc });
+        tasks.push({
+          item: alloc,
+          isDouble: true,
+          isHighConcentration: isHighConc,
+          taskIndex: nextTaskIndex++,
+        });
         remainingLessons -= 2;
         teacherAssignedLessons.set(
           alloc.teacherId,
@@ -439,7 +658,12 @@ export class TimetableEngine {
 
       // Add single periods
       for (let i = 0; i < remainingLessons; i++) {
-        tasks.push({ item: alloc, isDouble: false, isHighConcentration: isHighConc });
+        tasks.push({
+          item: alloc,
+          isDouble: false,
+          isHighConcentration: isHighConc,
+          taskIndex: nextTaskIndex++,
+        });
         teacherAssignedLessons.set(
           alloc.teacherId,
           (teacherAssignedLessons.get(alloc.teacherId) || 0) + 1
@@ -447,50 +671,76 @@ export class TimetableEngine {
       }
     }
 
-    // Heuristic Task Sorting:
-    // 1. High-Concentration Double lessons (hardest to fit into mornings)
-    // 2. Other Double lessons
-    // 3. Teachers with highest overall school-wide workload (multi-grade specialists)
-    // 4. High-concentration single subjects
-    // 5. Lessons per week
+    // Deterministic sorting strategies per attempt
+    const tieBreak = (a: SchedulingTask, b: SchedulingTask) => {
+      if (a.item.classId !== b.item.classId) return a.item.classId.localeCompare(b.item.classId);
+      if (a.item.subjectId !== b.item.subjectId) return a.item.subjectId.localeCompare(b.item.subjectId);
+      return a.taskIndex - b.taskIndex;
+    };
+
     tasks.sort((a, b) => {
-      if (a.isDouble && !b.isDouble) return -1;
-      if (!a.isDouble && b.isDouble) return 1;
-
-      if (a.isHighConcentration && !b.isHighConcentration) return -1;
-      if (!a.isHighConcentration && b.isHighConcentration) return 1;
-
-      const workloadA = teacherTotalWorkload.get(a.item.teacherId) || 0;
-      const workloadB = teacherTotalWorkload.get(b.item.teacherId) || 0;
-      if (workloadB !== workloadA) return workloadB - workloadA;
-
-      return b.item.lessonsPerWeek - a.item.lessonsPerWeek;
+      if (attemptIndex === 1) {
+        // Attempt 1: Heaviest teacher workload first, then doubles
+        const wA = teacherTotalWorkload.get(a.item.teacherId) || 0;
+        const wB = teacherTotalWorkload.get(b.item.teacherId) || 0;
+        if (wB !== wA) return wB - wA;
+        if (a.isDouble !== b.isDouble) return a.isDouble ? -1 : 1;
+        if (a.isHighConcentration !== b.isHighConcentration) return a.isHighConcentration ? -1 : 1;
+        return tieBreak(a, b);
+      }
+      if (attemptIndex === 2) {
+        // Attempt 2: Most-constrained class first, then doubles
+        const cA = classTotalWorkload.get(a.item.classId) || 0;
+        const cB = classTotalWorkload.get(b.item.classId) || 0;
+        if (cB !== cA) return cB - cA;
+        if (a.isDouble !== b.isDouble) return a.isDouble ? -1 : 1;
+        const wA = teacherTotalWorkload.get(a.item.teacherId) || 0;
+        const wB = teacherTotalWorkload.get(b.item.teacherId) || 0;
+        if (wB !== wA) return wB - wA;
+        return tieBreak(a, b);
+      }
+      if (attemptIndex === 3) {
+        // Attempt 3: Doubles first, deterministic hash perturbation on remaining order
+        if (a.isDouble !== b.isDouble) return a.isDouble ? -1 : 1;
+        const hA = hashString(`3:${a.item.classId}:${a.item.subjectId}:${a.taskIndex}`);
+        const hB = hashString(`3:${b.item.classId}:${b.item.subjectId}:${b.taskIndex}`);
+        if (hA !== hB) return hA - hB;
+        return tieBreak(a, b);
+      }
+      // Attempt 0 (Default): High-Conc Doubles -> Other Doubles -> Teacher Workload -> High-Conc -> Lessons/wk
+      if (a.isDouble !== b.isDouble) return a.isDouble ? -1 : 1;
+      if (a.isHighConcentration !== b.isHighConcentration) return a.isHighConcentration ? -1 : 1;
+      const wA = teacherTotalWorkload.get(a.item.teacherId) || 0;
+      const wB = teacherTotalWorkload.get(b.item.teacherId) || 0;
+      if (wB !== wA) return wB - wA;
+      if (b.item.lessonsPerWeek !== a.item.lessonsPerWeek) {
+        return b.item.lessonsPerWeek - a.item.lessonsPerWeek;
+      }
+      return tieBreak(a, b);
     });
 
     const schoolDays = Array.from(periodsGrid.keys());
 
-    // Helper: Checks if scheduling at periodIndex on day causes teacher to exceed maxConsecutiveLessons
-    const wouldExceedConsecutive = (
+    // Helper: checks if adding/removing periods on day violates maxConsecutiveLessons
+    const wouldTeacherExceedConsecutive = (
       teacherId: string,
       day: string,
-      periodIndex: number,
-      isDouble: boolean
+      addPeriods: number[],
+      removePeriods: number[] = []
     ): boolean => {
       const dayPeriods = teacherDayPeriods.get(teacherId)?.get(day);
-      if (!dayPeriods || dayPeriods.size === 0) return false;
+      const testSet = new Set<number>(dayPeriods ? dayPeriods : []);
+      for (const r of removePeriods) testSet.delete(r);
+      for (const p of addPeriods) testSet.add(p);
+      if (testSet.size === 0) return false;
 
-      const testSet = new Set(dayPeriods);
-      testSet.add(periodIndex);
-      if (isDouble) testSet.add(periodIndex + 1);
-
-      // Check for contiguous runs in teaching slots
       const daySlots = periodsGrid.get(day) || [];
       let consecutiveCount = 0;
       let maxSeen = 0;
 
       for (const slot of daySlots) {
         if (slot.isBreak) {
-          consecutiveCount = 0; // Break resets consecutive fatigue
+          consecutiveCount = 0;
         } else if (testSet.has(slot.periodIndex)) {
           consecutiveCount++;
           if (consecutiveCount > maxSeen) maxSeen = consecutiveCount;
@@ -498,17 +748,11 @@ export class TimetableEngine {
           consecutiveCount = 0;
         }
       }
-
       return maxSeen > maxConsecutive;
     };
 
-    // Helper: Evaluates penalty score for placing task at candidate slot (lower score is better)
-    const computeSlotPenalty = (
-      task: SchedulingTask,
-      day: string,
-      slot: DayPeriodSlot,
-      slot2?: DayPeriodSlot
-    ): number => {
+    // Helper: Multi-objective slot penalty (lower is better)
+    const computeSlotPenalty = (task: SchedulingTask, day: string, slot: DayPeriodSlot): number => {
       let penalty = 0;
       const { item, isHighConcentration } = task;
       const teacherId = item.teacherId;
@@ -522,364 +766,555 @@ export class TimetableEngine {
 
       // 1. Pedagogical High-Concentration Alignment
       if (isHighConcentration) {
-        if (session === 'EARLY_MORNING') penalty -= 50; // High focus early morning
-        else if (session === 'MID_MORNING') penalty -= 35; // Great focus mid-morning
-        else if (session === 'AFTERNOON') penalty += 75; // Heavy penalty for late-afternoon fatigue
+        if (session === 'EARLY_MORNING') penalty -= 50;
+        else if (session === 'MID_MORNING') penalty -= 35;
+        else if (session === 'AFTERNOON') penalty += 75;
       } else {
-        // Expressive / Active / Sports / Arts / Religious Education
         if (session === 'MID_MORNING') penalty -= 20;
-        else if (session === 'AFTERNOON') penalty -= 25; // Natural afternoon engagement
+        else if (session === 'AFTERNOON') penalty -= 25;
         else if (session === 'EARLY_MORNING') penalty += 15;
       }
 
-      // 2. Teacher Day-Part Balance (Eliminate Afternoon-Only Staffroom Idling Traps)
+      // 2. Teacher Day-Part Balance
       const curMorning = tSessions.EARLY_MORNING + tSessions.MID_MORNING;
       const curAfternoon = tSessions.AFTERNOON;
 
       if (session === 'AFTERNOON') {
-        // If teacher has zero morning lessons so far, penalize putting them into afternoon
-        if (curMorning === 0 && curAfternoon >= 1) {
-          penalty += 110;
-        } else if (curAfternoon > curMorning + 2) {
-          penalty += 55;
-        }
+        if (curMorning === 0 && curAfternoon >= 1) penalty += 110;
+        else if (curAfternoon > curMorning + 2) penalty += 55;
       } else {
-        // Morning or Mid-Morning
-        if (curMorning === 0) {
-          penalty -= 70; // Highly welcome morning lesson for this teacher
-        } else if (curMorning < curAfternoon) {
-          penalty -= 35;
-        }
+        if (curMorning === 0) penalty -= 70;
+        else if (curMorning < curAfternoon) penalty -= 35;
       }
 
       // 3. Teacher Daily Load Smoothing
-      const dailyTarget = Math.max(1, Math.ceil(totalWeekly / schoolDays.length));
+      const dailyTarget = Math.max(1, Math.ceil(totalWeekly / Math.max(1, schoolDays.length)));
       const dayCount = teacherDayCounts.get(teacherId)?.get(day) || 0;
+      if (dayCount >= dailyTarget + 1) penalty += 45 * (dayCount - dailyTarget);
+      else if (dayCount === 0) penalty -= 30;
 
-      if (dayCount >= dailyTarget + 1) {
-        penalty += 45 * (dayCount - dailyTarget);
-      } else if (dayCount === 0) {
-        penalty -= 30; // Encourage distributing across all school days
-      }
-
-      // 4. Staffroom Idling Gap Penalty
-      // If the teacher has no other lessons today, placing their only lesson in period 7 or 8 causes 5+ hours of idling
-      if (dayCount === 0 && slot.periodIndex >= 7) {
+      // 4. Dynamic Late-Period Staffroom Idling Gap Penalty
+      const lastPeriodOnDay = dayLastPeriodIndex.get(day) || 0;
+      if (
+        dayCount === 0 &&
+        (session === 'AFTERNOON' || slot.periodIndex >= Math.max(2, lastPeriodOnDay - 1))
+      ) {
         penalty += 65;
       }
 
-      // 5. Slight tie-breaker to favor earlier periods within the same session
+      // 5. Slight tie-breaker favoring earlier periods within same session
       penalty += slot.periodIndex * 0.4;
 
       return penalty;
     };
 
-    // Schedule each task using multi-objective scoring
-    for (const task of tasks) {
-      const { item, isDouble } = task;
-      let scheduled = false;
+    // Helper: commit relocating an existing single slot occupant to (altDay, altSlot)
+    const relocateSingleOccupant = (
+      occupantIdx: number,
+      altDay: string,
+      altSlot: DayPeriodSlot
+    ) => {
+      const occupant = resultSlots[occupantIdx];
+      const oldDay = occupant.dayOfWeek;
+      const oldPeriodIndex = occupant.periodIndex;
+      const oldSlotDef = findSlotDef(oldDay, oldPeriodIndex);
 
-      // Candidate days prioritized by subject spacing for this class
+      classOccupied.delete(`${oldDay}_${oldPeriodIndex}_${occupant.classId}`);
+      classSlotMap.delete(`${oldDay}_${oldPeriodIndex}_${occupant.classId}`);
+      if (oldSlotDef) {
+        removeTeacherSlotTracker(occupant.teacherId, oldDay, oldSlotDef);
+      } else {
+        teacherOccupied.delete(`${oldDay}_${oldPeriodIndex}_${occupant.teacherId}`);
+      }
+      bumpClassSubjectDay(occupant.classId, occupant.subjectId, oldDay, -1);
+
+      occupant.dayOfWeek = altDay;
+      occupant.periodIndex = altSlot.periodIndex;
+      occupant.startTime = altSlot.startTime;
+      occupant.endTime = altSlot.endTime;
+
+      classOccupied.add(`${altDay}_${altSlot.periodIndex}_${occupant.classId}`);
+      classSlotMap.set(`${altDay}_${altSlot.periodIndex}_${occupant.classId}`, occupantIdx);
+      addTeacherSlotTracker(occupant.teacherId, altDay, altSlot);
+      bumpClassSubjectDay(occupant.classId, occupant.subjectId, altDay, 1);
+    };
+
+    // Helper: place a single lesson directly via Pass 1, Pass 2, and Pass 3 (ejection chain)
+    const placeSingleTask = (task: SchedulingTask): boolean => {
+      const { item } = task;
       const candidateDays = [...schoolDays].sort((dayA, dayB) => {
         const countA = classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${dayA}`) || 0;
         const countB = classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${dayB}`) || 0;
         if (countA !== countB) return countA - countB;
-
-        // Secondary tie-breaker: Teacher daily load on day
         const tCountA = teacherDayCounts.get(item.teacherId)?.get(dayA) || 0;
         const tCountB = teacherDayCounts.get(item.teacherId)?.get(dayB) || 0;
-        return tCountA - tCountB;
+        if (tCountA !== tCountB) return tCountA - tCountB;
+        return dayA.localeCompare(dayB);
       });
 
-      // Pass 1: Strict day spreading (1 lesson per subject per day)
-      // Pass 2: Flexible day spreading (allow multiple if schedule is tightly packed)
+      // Pass 1 (strict day spread) & Pass 2 (allow same-day duplicate if tightly packed)
       for (const allowMultipleOnSameDay of [false, true]) {
-        if (scheduled) break;
-
-        // Collect all valid candidate slots across candidate days
-        interface CandidatePlacement {
-          day: string;
-          slot1: DayPeriodSlot;
-          slot2?: DayPeriodSlot;
-          penalty: number;
-        }
-
-        const validCandidates: CandidatePlacement[] = [];
+        const validCandidates: Array<{ day: string; slot: DayPeriodSlot; penalty: number }> = [];
 
         for (const day of candidateDays) {
-          const daySlots = periodsGrid.get(day) || [];
-          const teachingSlots = daySlots.filter((s) => !s.isBreak);
-
           const existingOnDay =
             classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${day}`) || 0;
           if (!allowMultipleOnSameDay && existingOnDay > 0) continue;
 
-          if (isDouble) {
-            for (let i = 0; i < teachingSlots.length - 1; i++) {
-              const slot1 = teachingSlots[i];
-              const slot2 = teachingSlots[i + 1];
+          const teachingSlots = (periodsGrid.get(day) || []).filter((s) => !s.isBreak);
+          for (const slot of teachingSlots) {
+            if (classOccupied.has(`${day}_${slot.periodIndex}_${item.classId}`)) continue;
+            if (teacherOccupied.has(`${day}_${slot.periodIndex}_${item.teacherId}`)) continue;
+            if (wouldTeacherExceedConsecutive(item.teacherId, day, [slot.periodIndex])) continue;
 
-              if (slot2.periodIndex !== slot1.periodIndex + 1) continue;
-
-              const classBusy1 = classOccupied.has(`${day}_${slot1.periodIndex}_${item.classId}`);
-              const classBusy2 = classOccupied.has(`${day}_${slot2.periodIndex}_${item.classId}`);
-              const teacherBusy1 = teacherOccupied.has(`${day}_${slot1.periodIndex}_${item.teacherId}`);
-              const teacherBusy2 = teacherOccupied.has(`${day}_${slot2.periodIndex}_${item.teacherId}`);
-
-              if (!classBusy1 && !classBusy2 && !teacherBusy1 && !teacherBusy2) {
-                // Check consecutive lessons guard
-                if (!wouldExceedConsecutive(item.teacherId, day, slot1.periodIndex, true)) {
-                  const penalty = computeSlotPenalty(task, day, slot1, slot2);
-                  validCandidates.push({ day, slot1, slot2, penalty });
-                }
-              }
-            }
-          } else {
-            // Single lesson
-            for (const slot of teachingSlots) {
-              const classBusy = classOccupied.has(`${day}_${slot.periodIndex}_${item.classId}`);
-              const teacherBusy = teacherOccupied.has(`${day}_${slot.periodIndex}_${item.teacherId}`);
-
-              if (!classBusy && !teacherBusy) {
-                // Check consecutive lessons guard
-                if (!wouldExceedConsecutive(item.teacherId, day, slot.periodIndex, false)) {
-                  const penalty = computeSlotPenalty(task, day, slot);
-                  validCandidates.push({ day, slot1: slot, penalty });
-                }
-              }
-            }
+            validCandidates.push({ day, slot, penalty: computeSlotPenalty(task, day, slot) });
           }
         }
 
-        // Sort candidates by penalty ascending (best balanced slot first)
-        validCandidates.sort((a, b) => a.penalty - b.penalty);
-
         if (validCandidates.length > 0) {
+          validCandidates.sort((a, b) => {
+            if (a.penalty !== b.penalty) return a.penalty - b.penalty;
+            if (a.day !== b.day) return a.day.localeCompare(b.day);
+            return a.slot.periodIndex - b.slot.periodIndex;
+          });
           const best = validCandidates[0];
-          const day = best.day;
-
-          if (isDouble && best.slot2) {
-            const slot1 = best.slot1;
-            const slot2 = best.slot2;
-
-            classOccupied.add(`${day}_${slot1.periodIndex}_${item.classId}`);
-            classOccupied.add(`${day}_${slot2.periodIndex}_${item.classId}`);
-            teacherOccupied.add(`${day}_${slot1.periodIndex}_${item.teacherId}`);
-            teacherOccupied.add(`${day}_${slot2.periodIndex}_${item.teacherId}`);
-
-            const idx1 = resultSlots.length;
-            resultSlots.push({
-              classId: item.classId,
-              subjectId: item.subjectId,
-              teacherId: item.teacherId,
-              dayOfWeek: day,
-              periodIndex: slot1.periodIndex,
-              startTime: slot1.startTime,
-              endTime: slot1.endTime,
-              isDoubleLesson: true,
-              doubleLessonPart: 1,
-            });
-
-            const idx2 = resultSlots.length;
-            resultSlots.push({
-              classId: item.classId,
-              subjectId: item.subjectId,
-              teacherId: item.teacherId,
-              dayOfWeek: day,
-              periodIndex: slot2.periodIndex,
-              startTime: slot2.startTime,
-              endTime: slot2.endTime,
-              isDoubleLesson: true,
-              doubleLessonPart: 2,
-            });
-
-            classSlotMap.set(`${day}_${slot1.periodIndex}_${item.classId}`, idx1);
-            classSlotMap.set(`${day}_${slot2.periodIndex}_${item.classId}`, idx2);
-
-            // Update trackers
-            const prevCount = classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${day}`) || 0;
-            classSubjectDayCount.set(`${item.classId}_${item.subjectId}_${day}`, prevCount + 2);
-
-            const sTier1 = slot1.sessionTier || 'EARLY_MORNING';
-            const sTier2 = slot2.sessionTier || 'EARLY_MORNING';
-            const sMap = teacherSessionCounts.get(item.teacherId)!;
-            sMap[sTier1] = (sMap[sTier1] || 0) + 1;
-            sMap[sTier2] = (sMap[sTier2] || 0) + 1;
-
-            const tDayMap = teacherDayCounts.get(item.teacherId)!;
-            tDayMap.set(day, (tDayMap.get(day) || 0) + 2);
-
-            const tPeriodsMap = teacherDayPeriods.get(item.teacherId)!;
-            if (!tPeriodsMap.has(day)) tPeriodsMap.set(day, new Set());
-            tPeriodsMap.get(day)!.add(slot1.periodIndex);
-            tPeriodsMap.get(day)!.add(slot2.periodIndex);
-
-            scheduled = true;
-          } else {
-            // Single lesson
-            const slot = best.slot1;
-            classOccupied.add(`${day}_${slot.periodIndex}_${item.classId}`);
-            teacherOccupied.add(`${day}_${slot.periodIndex}_${item.teacherId}`);
-
-            const slotIdx = resultSlots.length;
-            resultSlots.push({
-              classId: item.classId,
-              subjectId: item.subjectId,
-              teacherId: item.teacherId,
-              dayOfWeek: day,
-              periodIndex: slot.periodIndex,
-              startTime: slot.startTime,
-              endTime: slot.endTime,
-              isDoubleLesson: false,
-            });
-
-            classSlotMap.set(`${day}_${slot.periodIndex}_${item.classId}`, slotIdx);
-
-            // Update trackers
-            const prevCount = classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${day}`) || 0;
-            classSubjectDayCount.set(`${item.classId}_${item.subjectId}_${day}`, prevCount + 1);
-
-            const sTier = slot.sessionTier || 'EARLY_MORNING';
-            const sMap = teacherSessionCounts.get(item.teacherId)!;
-            sMap[sTier] = (sMap[sTier] || 0) + 1;
-
-            const tDayMap = teacherDayCounts.get(item.teacherId)!;
-            tDayMap.set(day, (tDayMap.get(day) || 0) + 1);
-
-            const tPeriodsMap = teacherDayPeriods.get(item.teacherId)!;
-            if (!tPeriodsMap.has(day)) tPeriodsMap.set(day, new Set());
-            tPeriodsMap.get(day)!.add(slot.periodIndex);
-
-            scheduled = true;
-          }
+          const newIdx = resultSlots.length;
+          resultSlots.push({
+            classId: item.classId,
+            subjectId: item.subjectId,
+            teacherId: item.teacherId,
+            dayOfWeek: best.day,
+            periodIndex: best.slot.periodIndex,
+            startTime: best.slot.startTime,
+            endTime: best.slot.endTime,
+            isDoubleLesson: false,
+          });
+          classOccupied.add(`${best.day}_${best.slot.periodIndex}_${item.classId}`);
+          classSlotMap.set(`${best.day}_${best.slot.periodIndex}_${item.classId}`, newIdx);
+          addTeacherSlotTracker(item.teacherId, best.day, best.slot);
+          bumpClassSubjectDay(item.classId, item.subjectId, best.day, 1);
+          return true;
         }
       }
 
-      // Pass 3: 1-Step Ejection Chain / Ripple Swap for Single Lessons
-      // If our teacher is free at (day, period) but the class has another lesson, see if that other lesson can be moved
-      if (!scheduled && !isDouble) {
-        for (const day of schoolDays) {
-          if (scheduled) break;
-          const daySlots = periodsGrid.get(day) || [];
-          const teachingSlots = daySlots.filter((s) => !s.isBreak);
+      // Pass 3: 1-Step Ejection Chain (strict same-day rule first, then relaxed; ALWAYS enforces maxConsecutive)
+      for (const enforceSameDay of [true, false]) {
+        for (const day of candidateDays) {
+          if (
+            enforceSameDay &&
+            (classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${day}`) || 0) > 0
+          ) {
+            continue;
+          }
+          const teachingSlots = (periodsGrid.get(day) || []).filter((s) => !s.isBreak);
 
           for (const s of teachingSlots) {
-            if (scheduled) break;
-            const teacherBusy = teacherOccupied.has(`${day}_${s.periodIndex}_${item.teacherId}`);
-            if (teacherBusy) continue;
+            if (teacherOccupied.has(`${day}_${s.periodIndex}_${item.teacherId}`)) continue;
+            if (wouldTeacherExceedConsecutive(item.teacherId, day, [s.periodIndex])) continue;
 
             const occupantIdx = classSlotMap.get(`${day}_${s.periodIndex}_${item.classId}`);
-            if (occupantIdx === undefined) continue;
+            if (occupantIdx === undefined) continue; // Empty or co-curricular slot
             const occupant = resultSlots[occupantIdx];
             if (!occupant || occupant.isDoubleLesson) continue;
 
-            // Try to move occupant to another slot where both class & occupant teacher are free
             for (const altDay of schoolDays) {
-              if (scheduled) break;
+              if (
+                enforceSameDay &&
+                altDay !== day &&
+                (classSubjectDayCount.get(`${occupant.classId}_${occupant.subjectId}_${altDay}`) || 0) > 0
+              ) {
+                continue;
+              }
               const altDaySlots = (periodsGrid.get(altDay) || []).filter((sl) => !sl.isBreak);
-
               for (const altS of altDaySlots) {
                 if (altDay === day && altS.periodIndex === s.periodIndex) continue;
-
-                const altClassBusy = classOccupied.has(`${altDay}_${altS.periodIndex}_${item.classId}`);
-                const altTeacherBusy = teacherOccupied.has(`${altDay}_${altS.periodIndex}_${occupant.teacherId}`);
-
-                if (!altClassBusy && !altTeacherBusy) {
-                  // Relocate occupant
-                  classOccupied.delete(`${day}_${s.periodIndex}_${item.classId}`);
-                  teacherOccupied.delete(`${day}_${s.periodIndex}_${occupant.teacherId}`);
-
-                  classOccupied.add(`${altDay}_${altS.periodIndex}_${item.classId}`);
-                  teacherOccupied.add(`${altDay}_${altS.periodIndex}_${occupant.teacherId}`);
-
-                  occupant.dayOfWeek = altDay;
-                  occupant.periodIndex = altS.periodIndex;
-                  occupant.startTime = altS.startTime;
-                  occupant.endTime = altS.endTime;
-
-                  classSlotMap.delete(`${day}_${s.periodIndex}_${item.classId}`);
-                  classSlotMap.set(`${altDay}_${altS.periodIndex}_${item.classId}`, occupantIdx);
-
-                  // Place our task in the vacated slot
-                  classOccupied.add(`${day}_${s.periodIndex}_${item.classId}`);
-                  teacherOccupied.add(`${day}_${s.periodIndex}_${item.teacherId}`);
-
-                  const newSlotIdx = resultSlots.length;
-                  resultSlots.push({
-                    classId: item.classId,
-                    subjectId: item.subjectId,
-                    teacherId: item.teacherId,
-                    dayOfWeek: day,
-                    periodIndex: s.periodIndex,
-                    startTime: s.startTime,
-                    endTime: s.endTime,
-                    isDoubleLesson: false,
-                  });
-
-                  classSlotMap.set(`${day}_${s.periodIndex}_${item.classId}`, newSlotIdx);
-
-                  const sTier = s.sessionTier || 'EARLY_MORNING';
-                  const sMap = teacherSessionCounts.get(item.teacherId)!;
-                  sMap[sTier] = (sMap[sTier] || 0) + 1;
-
-                  const tDayMap = teacherDayCounts.get(item.teacherId)!;
-                  tDayMap.set(day, (tDayMap.get(day) || 0) + 1);
-
-                  scheduled = true;
-                  break;
+                if (classOccupied.has(`${altDay}_${altS.periodIndex}_${item.classId}`)) continue;
+                if (teacherOccupied.has(`${altDay}_${altS.periodIndex}_${occupant.teacherId}`)) continue;
+                const removeOld = altDay === day ? [s.periodIndex] : [];
+                if (
+                  wouldTeacherExceedConsecutive(
+                    occupant.teacherId,
+                    altDay,
+                    [altS.periodIndex],
+                    removeOld
+                  )
+                ) {
+                  continue;
                 }
+
+                // Relocate occupant & update all trackers
+                relocateSingleOccupant(occupantIdx, altDay, altS);
+
+                // Place our single task into vacated slot
+                const newIdx = resultSlots.length;
+                resultSlots.push({
+                  classId: item.classId,
+                  subjectId: item.subjectId,
+                  teacherId: item.teacherId,
+                  dayOfWeek: day,
+                  periodIndex: s.periodIndex,
+                  startTime: s.startTime,
+                  endTime: s.endTime,
+                  isDoubleLesson: false,
+                });
+                classOccupied.add(`${day}_${s.periodIndex}_${item.classId}`);
+                classSlotMap.set(`${day}_${s.periodIndex}_${item.classId}`, newIdx);
+                addTeacherSlotTracker(item.teacherId, day, s);
+                bumpClassSubjectDay(item.classId, item.subjectId, day, 1);
+                return true;
               }
             }
           }
         }
       }
 
-      if (!scheduled) {
-        unplacedLessons.push({
-          className: item.className,
-          subjectName: item.subjectName,
-          teacherName: item.teacherName,
-          reason: `Schedule clash: all available teaching periods for ${item.className} overlap with ${item.teacherName}'s schedule in other grades`,
+      return false;
+    };
+
+    // Helper: place a double lesson (Pass 1, Pass 2, Pass 3b 2-slot ejection)
+    const placeDoubleTask = (task: SchedulingTask): boolean => {
+      const { item } = task;
+      const candidateDays = [...schoolDays].sort((dayA, dayB) => {
+        const countA = classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${dayA}`) || 0;
+        const countB = classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${dayB}`) || 0;
+        if (countA !== countB) return countA - countB;
+        const tCountA = teacherDayCounts.get(item.teacherId)?.get(dayA) || 0;
+        const tCountB = teacherDayCounts.get(item.teacherId)?.get(dayB) || 0;
+        if (tCountA !== tCountB) return tCountA - tCountB;
+        return dayA.localeCompare(dayB);
+      });
+
+      const commitDouble = (day: string, slot1: DayPeriodSlot, slot2: DayPeriodSlot) => {
+        const idx1 = resultSlots.length;
+        resultSlots.push({
+          classId: item.classId,
+          subjectId: item.subjectId,
+          teacherId: item.teacherId,
+          dayOfWeek: day,
+          periodIndex: slot1.periodIndex,
+          startTime: slot1.startTime,
+          endTime: slot1.endTime,
+          isDoubleLesson: true,
+          doubleLessonPart: 1,
         });
+        const idx2 = resultSlots.length;
+        resultSlots.push({
+          classId: item.classId,
+          subjectId: item.subjectId,
+          teacherId: item.teacherId,
+          dayOfWeek: day,
+          periodIndex: slot2.periodIndex,
+          startTime: slot2.startTime,
+          endTime: slot2.endTime,
+          isDoubleLesson: true,
+          doubleLessonPart: 2,
+        });
+
+        classOccupied.add(`${day}_${slot1.periodIndex}_${item.classId}`);
+        classOccupied.add(`${day}_${slot2.periodIndex}_${item.classId}`);
+        classSlotMap.set(`${day}_${slot1.periodIndex}_${item.classId}`, idx1);
+        classSlotMap.set(`${day}_${slot2.periodIndex}_${item.classId}`, idx2);
+        addTeacherSlotTracker(item.teacherId, day, slot1);
+        addTeacherSlotTracker(item.teacherId, day, slot2);
+        bumpClassSubjectDay(item.classId, item.subjectId, day, 2);
+      };
+
+      // Pass 1 (strict day spread) & Pass 2 (relaxed day spread)
+      for (const allowMultipleOnSameDay of [false, true]) {
+        const validCandidates: Array<{
+          day: string;
+          slot1: DayPeriodSlot;
+          slot2: DayPeriodSlot;
+          penalty: number;
+        }> = [];
+
+        for (const day of candidateDays) {
+          const existingOnDay =
+            classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${day}`) || 0;
+          if (!allowMultipleOnSameDay && existingOnDay > 0) continue;
+
+          const teachingSlots = (periodsGrid.get(day) || []).filter((s) => !s.isBreak);
+          for (let i = 0; i < teachingSlots.length - 1; i++) {
+            const slot1 = teachingSlots[i];
+            const slot2 = teachingSlots[i + 1];
+
+            // Contiguous check: MUST be adjacent periodIndex AND exact endTime === startTime (no break!)
+            if (!TimetableEngine.areContiguousTeachingSlots(slot1, slot2)) continue;
+
+            if (classOccupied.has(`${day}_${slot1.periodIndex}_${item.classId}`)) continue;
+            if (classOccupied.has(`${day}_${slot2.periodIndex}_${item.classId}`)) continue;
+            if (teacherOccupied.has(`${day}_${slot1.periodIndex}_${item.teacherId}`)) continue;
+            if (teacherOccupied.has(`${day}_${slot2.periodIndex}_${item.teacherId}`)) continue;
+            if (
+              wouldTeacherExceedConsecutive(item.teacherId, day, [
+                slot1.periodIndex,
+                slot2.periodIndex,
+              ])
+            ) {
+              continue;
+            }
+
+            validCandidates.push({
+              day,
+              slot1,
+              slot2,
+              penalty: computeSlotPenalty(task, day, slot1),
+            });
+          }
+        }
+
+        if (validCandidates.length > 0) {
+          validCandidates.sort((a, b) => {
+            if (a.penalty !== b.penalty) return a.penalty - b.penalty;
+            if (a.day !== b.day) return a.day.localeCompare(b.day);
+            return a.slot1.periodIndex - b.slot1.periodIndex;
+          });
+          const best = validCandidates[0];
+          commitDouble(best.day, best.slot1, best.slot2);
+          return true;
+        }
+      }
+
+      // Pass 3b: 2-Slot Ejection for double lessons (only eject single non-double occupants)
+      for (const enforceSameDay of [true, false]) {
+        for (const day of candidateDays) {
+          if (
+            enforceSameDay &&
+            (classSubjectDayCount.get(`${item.classId}_${item.subjectId}_${day}`) || 0) > 0
+          ) {
+            continue;
+          }
+          const teachingSlots = (periodsGrid.get(day) || []).filter((s) => !s.isBreak);
+          for (let i = 0; i < teachingSlots.length - 1; i++) {
+            const slot1 = teachingSlots[i];
+            const slot2 = teachingSlots[i + 1];
+            if (!TimetableEngine.areContiguousTeachingSlots(slot1, slot2)) continue;
+            if (teacherOccupied.has(`${day}_${slot1.periodIndex}_${item.teacherId}`)) continue;
+            if (teacherOccupied.has(`${day}_${slot2.periodIndex}_${item.teacherId}`)) continue;
+            if (
+              wouldTeacherExceedConsecutive(item.teacherId, day, [
+                slot1.periodIndex,
+                slot2.periodIndex,
+              ])
+            ) {
+              continue;
+            }
+
+            const occTargets: Array<{ idx: number; fromSlot: DayPeriodSlot }> = [];
+            let blocked = false;
+            for (const s of [slot1, slot2]) {
+              const key = `${day}_${s.periodIndex}_${item.classId}`;
+              if (!classOccupied.has(key)) continue;
+              const occIdx = classSlotMap.get(key);
+              if (occIdx === undefined) {
+                blocked = true; // Co-curricular slot
+                break;
+              }
+              const occ = resultSlots[occIdx];
+              if (!occ || occ.isDoubleLesson) {
+                blocked = true; // Never displace another double lesson
+                break;
+              }
+              occTargets.push({ idx: occIdx, fromSlot: s });
+            }
+            if (blocked || occTargets.length === 0) continue;
+
+            // Find valid non-overlapping relocation targets for all occupants
+            const findMoves = (
+              pos: number,
+              chosen: Array<{ idx: number; altDay: string; altSlot: DayPeriodSlot }>
+            ): Array<{ idx: number; altDay: string; altSlot: DayPeriodSlot }> | null => {
+              if (pos >= occTargets.length) return chosen;
+              const target = occTargets[pos];
+              const occ = resultSlots[target.idx];
+
+              for (const altDay of schoolDays) {
+                if (
+                  enforceSameDay &&
+                  altDay !== day &&
+                  (classSubjectDayCount.get(`${occ.classId}_${occ.subjectId}_${altDay}`) || 0) > 0
+                ) {
+                  continue;
+                }
+                const altSlots = (periodsGrid.get(altDay) || []).filter((sl) => !sl.isBreak);
+                for (const altS of altSlots) {
+                  // Cannot land on either vacated slot of our double
+                  if (
+                    altDay === day &&
+                    (altS.periodIndex === slot1.periodIndex ||
+                      altS.periodIndex === slot2.periodIndex)
+                  ) {
+                    continue;
+                  }
+                  if (classOccupied.has(`${altDay}_${altS.periodIndex}_${item.classId}`)) continue;
+                  if (teacherOccupied.has(`${altDay}_${altS.periodIndex}_${occ.teacherId}`)) continue;
+                  if (
+                    chosen.some(
+                      (c) => c.altDay === altDay && c.altSlot.periodIndex === altS.periodIndex
+                    )
+                  ) {
+                    continue;
+                  }
+
+                  // Compute consecutive check considering all occupants moved so far
+                  const removePeriods: number[] = [];
+                  const addPeriods: number[] = [altS.periodIndex];
+                  for (const t of occTargets) {
+                    if (
+                      resultSlots[t.idx].teacherId === occ.teacherId &&
+                      altDay === day
+                    ) {
+                      removePeriods.push(t.fromSlot.periodIndex);
+                    }
+                  }
+                  for (const c of chosen) {
+                    if (
+                      resultSlots[c.idx].teacherId === occ.teacherId &&
+                      c.altDay === altDay
+                    ) {
+                      addPeriods.push(c.altSlot.periodIndex);
+                    }
+                  }
+                  if (
+                    wouldTeacherExceedConsecutive(
+                      occ.teacherId,
+                      altDay,
+                      addPeriods,
+                      removePeriods
+                    )
+                  ) {
+                    continue;
+                  }
+
+                  const result = findMoves(pos + 1, [
+                    ...chosen,
+                    { idx: target.idx, altDay, altSlot: altS },
+                  ]);
+                  if (result) return result;
+                }
+              }
+              return null;
+            };
+
+            const moves = findMoves(0, []);
+            if (moves) {
+              for (const m of moves) {
+                relocateSingleOccupant(m.idx, m.altDay, m.altSlot);
+              }
+              commitDouble(day, slot1, slot2);
+              return true;
+            }
+          }
+        }
+      }
+
+      return false;
+    };
+
+    // Main scheduling loop
+    for (const task of tasks) {
+      if (task.isDouble) {
+        const placedDouble = placeDoubleTask(task);
+        if (!placedDouble) {
+          // Pass 3c: Split-to-Singles Fallback
+          const singleTask1: SchedulingTask = { ...task, isDouble: false };
+          const singleTask2: SchedulingTask = { ...task, isDouble: false };
+          const placed1 = placeSingleTask(singleTask1);
+          const placed2 = placeSingleTask(singleTask2);
+
+          if (placed1 && placed2) {
+            warnings.push({
+              className: task.item.className,
+              subjectName: task.item.subjectName,
+              teacherName: task.item.teacherName,
+              periodsCount: 2,
+              reason:
+                'Could not fit as a contiguous double period without clashes or crossing a break; scheduled as 2 separate single periods.',
+            });
+          } else if (placed1 || placed2) {
+            warnings.push({
+              className: task.item.className,
+              subjectName: task.item.subjectName,
+              teacherName: task.item.teacherName,
+              periodsCount: 1,
+              reason:
+                'Double period could not fit contiguously; 1 period was scheduled as a single lesson and 1 period remained unplaced.',
+            });
+            unplacedLessons.push({
+              className: task.item.className,
+              subjectName: task.item.subjectName,
+              teacherName: task.item.teacherName,
+              periodsCount: 1,
+              reason: `Schedule clash: 1 of 2 periods from double lesson in ${task.item.className} overlapped with ${task.item.teacherName}'s schedule or consecutive-lesson limit.`,
+            });
+          } else {
+            unplacedLessons.push({
+              className: task.item.className,
+              subjectName: task.item.subjectName,
+              teacherName: task.item.teacherName,
+              periodsCount: 2,
+              reason: `Schedule clash: double lesson (2 periods) for ${task.item.className} could not be placed even after splitting into single periods.`,
+            });
+          }
+        }
+      } else {
+        const placed = placeSingleTask(task);
+        if (!placed) {
+          unplacedLessons.push({
+            className: task.item.className,
+            subjectName: task.item.subjectName,
+            teacherName: task.item.teacherName,
+            periodsCount: 1,
+            reason: `Schedule clash: all available teaching periods for ${task.item.className} overlap with ${task.item.teacherName}'s schedule or maxConsecutiveLessons (${maxConsecutive}).`,
+          });
+        }
       }
     }
 
-    // Stage 4: Post-Placement Local Search Swap Optimizer (Simulated Annealing)
-    // Runs fast pairwise intra-class swaps to smooth out any remaining teacher morning/afternoon imbalances
+    // Stage 4: Deterministic Post-Placement Local Search Swap Optimizer
     this.optimizePostPlacementSwaps({
       resultSlots,
       periodsGrid,
-      teacherTotalWorkload,
       teacherOccupied,
       allocations,
       maxConsecutive,
     });
 
-    // Generate comprehensive diagnostic summary
     const teacherSummaries = this.buildTeacherSummaries({
       resultSlots,
       allocations,
       periodsGrid,
+      totalWeeklyTeachingSlots,
     });
+
+    const totalDisparity = teacherSummaries.reduce((sum, ts) => {
+      const morning = ts.earlyMorning + ts.midMorning;
+      return sum + (ts.afternoon > morning + 1 ? (ts.afternoon - morning) * 10 : 0);
+    }, 0);
+
+    const totalPlacedLessons = resultSlots.length;
+    const unplacedPeriodsCount = totalRequiredLessons - totalPlacedLessons;
 
     return {
       slots: resultSlots,
       totalRequiredLessons,
-      totalPlacedLessons: resultSlots.length,
+      totalPlacedLessons,
+      unplacedPeriodsCount,
       unplacedLessons,
+      warnings,
       teacherSummaries,
+      totalDisparity,
     };
   }
 
   /**
-   * Post-Placement Optimizer:
-   * Fast iterative local search that tests conflict-free swaps within the same class
-   * to reduce teacher morning vs afternoon disparity and eliminate idling traps.
+   * Deterministic post-placement local search optimizer.
+   * Performs conflict-free intra-class swaps on single lessons while STRICTLY preserving
+   * maxConsecutiveLessons and preventing new same-day subject duplications.
    */
   private static optimizePostPlacementSwaps(ctx: {
     resultSlots: GeneratedSlot[];
     periodsGrid: Map<string, DayPeriodSlot[]>;
-    teacherTotalWorkload: Map<string, number>;
     teacherOccupied: Set<string>;
     allocations: ClassSubjectTeacherItem[];
     maxConsecutive: number;
@@ -887,7 +1322,9 @@ export class TimetableEngine {
     const { resultSlots, periodsGrid, teacherOccupied, allocations, maxConsecutive } = ctx;
     if (resultSlots.length < 2) return;
 
-    // Build period index to sessionTier lookup
+    const rand = createMulberry32(0x5f3759df ^ resultSlots.length);
+
+    // Lookup: `${day}_${periodIndex}` -> sessionTier
     const slotTierLookup = new Map<string, DaySessionTier>();
     for (const [day, daySlots] of periodsGrid) {
       for (const s of daySlots) {
@@ -897,7 +1334,6 @@ export class TimetableEngine {
       }
     }
 
-    // Build subject concentration lookup
     const isHighConcSubjectId = new Map<string, boolean>();
     for (const a of allocations) {
       isHighConcSubjectId.set(
@@ -906,115 +1342,212 @@ export class TimetableEngine {
       );
     }
 
-    // Group single-lesson slots by classId
+    // Live trackers built from resultSlots
+    const teacherDayPeriods = new Map<string, Map<string, Set<number>>>();
+    const teacherSessionStats = new Map<string, { morning: number; afternoon: number }>();
+    const classSubjectDayCount = new Map<string, number>();
     const singleSlotsByClass = new Map<string, number[]>();
+
     for (let i = 0; i < resultSlots.length; i++) {
       const s = resultSlots[i];
+      if (!teacherDayPeriods.has(s.teacherId)) teacherDayPeriods.set(s.teacherId, new Map());
+      const byDay = teacherDayPeriods.get(s.teacherId)!;
+      if (!byDay.has(s.dayOfWeek)) byDay.set(s.dayOfWeek, new Set());
+      byDay.get(s.dayOfWeek)!.add(s.periodIndex);
+
+      if (!teacherSessionStats.has(s.teacherId)) {
+        teacherSessionStats.set(s.teacherId, { morning: 0, afternoon: 0 });
+      }
+      const tier = slotTierLookup.get(`${s.dayOfWeek}_${s.periodIndex}`) || 'EARLY_MORNING';
+      const stats = teacherSessionStats.get(s.teacherId)!;
+      if (tier === 'AFTERNOON') stats.afternoon++;
+      else stats.morning++;
+
+      const csKey = `${s.classId}_${s.subjectId}_${s.dayOfWeek}`;
+      classSubjectDayCount.set(csKey, (classSubjectDayCount.get(csKey) || 0) + 1);
+
       if (!s.isDoubleLesson) {
         if (!singleSlotsByClass.has(s.classId)) singleSlotsByClass.set(s.classId, []);
         singleSlotsByClass.get(s.classId)!.push(i);
       }
     }
 
-    // Helper: Calculate teacher afternoon balance penalty
-    const getTeacherDisparity = (teacherId: string, currentSlots: GeneratedSlot[]) => {
-      let m = 0;
-      let a = 0;
-      for (const s of currentSlots) {
-        if (s.teacherId === teacherId) {
-          const tier = slotTierLookup.get(`${s.dayOfWeek}_${s.periodIndex}`) || 'EARLY_MORNING';
-          if (tier === 'AFTERNOON') a++;
-          else m++;
+    const getDisparity = (m: number, a: number) => (a > m + 1 ? (a - m) * 10 : 0);
+
+    const exceedsConsecutiveOnDay = (
+      teacherId: string,
+      day: string,
+      addPeriod: number,
+      removePeriod?: number
+    ): boolean => {
+      const daySet = teacherDayPeriods.get(teacherId)?.get(day);
+      const testSet = new Set<number>(daySet ? daySet : []);
+      if (removePeriod !== undefined) testSet.delete(removePeriod);
+      testSet.add(addPeriod);
+
+      const daySlots = periodsGrid.get(day) || [];
+      let cur = 0;
+      for (const ds of daySlots) {
+        if (ds.isBreak) {
+          cur = 0;
+        } else if (testSet.has(ds.periodIndex)) {
+          cur++;
+          if (cur > maxConsecutive) return true;
+        } else {
+          cur = 0;
         }
       }
-      // If afternoon lessons exceed morning by more than 1, penalize
-      if (a > m + 1) return (a - m) * 10;
-      return 0;
+      return false;
     };
 
-    // Optimization passes: 300 fast trial swaps
+    const classEntries = Array.from(singleSlotsByClass.entries()).sort(([a], [b]) =>
+      a.localeCompare(b)
+    );
+
     const maxIters = 300;
     for (let iter = 0; iter < maxIters; iter++) {
-      for (const [, classIndices] of singleSlotsByClass) {
+      for (const [, classIndices] of classEntries) {
         if (classIndices.length < 2) continue;
 
-        // Pick two random slots in this class
-        const idxA = classIndices[Math.floor(Math.random() * classIndices.length)];
-        const idxB = classIndices[Math.floor(Math.random() * classIndices.length)];
+        const idxA = classIndices[Math.floor(rand() * classIndices.length)];
+        const idxB = classIndices[Math.floor(rand() * classIndices.length)];
         if (idxA === idxB) continue;
 
         const slotA = resultSlots[idxA];
         const slotB = resultSlots[idxB];
-        if (slotA.teacherId === slotB.teacherId) continue; // Same teacher, no balance change
+        if (slotA.teacherId === slotB.teacherId) continue;
 
-        const tierA = slotTierLookup.get(`${slotA.dayOfWeek}_${slotA.periodIndex}`) || 'EARLY_MORNING';
-        const tierB = slotTierLookup.get(`${slotB.dayOfWeek}_${slotB.periodIndex}`) || 'EARLY_MORNING';
-        if (tierA === tierB) continue; // Same session tier, no day-part shift
+        const tierA =
+          slotTierLookup.get(`${slotA.dayOfWeek}_${slotA.periodIndex}`) || 'EARLY_MORNING';
+        const tierB =
+          slotTierLookup.get(`${slotB.dayOfWeek}_${slotB.periodIndex}`) || 'EARLY_MORNING';
+        if (tierA === tierB) continue;
 
-        // Check if Teacher A is free at Slot B's time (ignoring slot A itself)
-        const tABusy = teacherOccupied.has(`${slotB.dayOfWeek}_${slotB.periodIndex}_${slotA.teacherId}`);
-        // Check if Teacher B is free at Slot A's time (ignoring slot B itself)
-        const tBBusy = teacherOccupied.has(`${slotA.dayOfWeek}_${slotA.periodIndex}_${slotB.teacherId}`);
+        // Check cross-class teacher collisions
+        if (teacherOccupied.has(`${slotB.dayOfWeek}_${slotB.periodIndex}_${slotA.teacherId}`)) {
+          continue;
+        }
+        if (teacherOccupied.has(`${slotA.dayOfWeek}_${slotA.periodIndex}_${slotB.teacherId}`)) {
+          continue;
+        }
 
-        if (tABusy || tBBusy) continue; // Collision in other class!
+        // Prevent introducing same-day subject duplicates when crossing days
+        if (slotA.dayOfWeek !== slotB.dayOfWeek && slotA.subjectId !== slotB.subjectId) {
+          const aOnB =
+            classSubjectDayCount.get(`${slotA.classId}_${slotA.subjectId}_${slotB.dayOfWeek}`) || 0;
+          const bOnA =
+            classSubjectDayCount.get(`${slotB.classId}_${slotB.subjectId}_${slotA.dayOfWeek}`) || 0;
+          if (aOnB > 0 || bOnA > 0) continue;
+        }
 
-        // Calculate disparity before swap
-        const dispBeforeA = getTeacherDisparity(slotA.teacherId, resultSlots);
-        const dispBeforeB = getTeacherDisparity(slotB.teacherId, resultSlots);
+        // STRICT maxConsecutiveLessons guard for both teachers
+        const sameDay = slotA.dayOfWeek === slotB.dayOfWeek;
+        if (
+          exceedsConsecutiveOnDay(
+            slotA.teacherId,
+            slotB.dayOfWeek,
+            slotB.periodIndex,
+            sameDay ? slotA.periodIndex : undefined
+          )
+        ) {
+          continue;
+        }
+        if (
+          exceedsConsecutiveOnDay(
+            slotB.teacherId,
+            slotA.dayOfWeek,
+            slotA.periodIndex,
+            sameDay ? slotB.periodIndex : undefined
+          )
+        ) {
+          continue;
+        }
 
-        // Tentatively simulate swap
-        const oldDayA = slotA.dayOfWeek;
-        const oldPIdxA = slotA.periodIndex;
-        const oldStartA = slotA.startTime;
-        const oldEndA = slotA.endTime;
+        // Compute before/after disparity + pedagogical penalty
+        const statsA = teacherSessionStats.get(slotA.teacherId)!;
+        const statsB = teacherSessionStats.get(slotB.teacherId)!;
+        const before =
+          getDisparity(statsA.morning, statsA.afternoon) +
+          getDisparity(statsB.morning, statsB.afternoon);
 
-        slotA.dayOfWeek = slotB.dayOfWeek;
-        slotA.periodIndex = slotB.periodIndex;
-        slotA.startTime = slotB.startTime;
-        slotA.endTime = slotB.endTime;
+        const nextAMorning =
+          statsA.morning + (tierB === 'AFTERNOON' ? 0 : 1) - (tierA === 'AFTERNOON' ? 0 : 1);
+        const nextAAfternoon =
+          statsA.afternoon + (tierB === 'AFTERNOON' ? 1 : 0) - (tierA === 'AFTERNOON' ? 1 : 0);
+        const nextBMorning =
+          statsB.morning + (tierA === 'AFTERNOON' ? 0 : 1) - (tierB === 'AFTERNOON' ? 0 : 1);
+        const nextBAfternoon =
+          statsB.afternoon + (tierA === 'AFTERNOON' ? 1 : 0) - (tierB === 'AFTERNOON' ? 1 : 0);
 
-        slotB.dayOfWeek = oldDayA;
-        slotB.periodIndex = oldPIdxA;
-        slotB.startTime = oldStartA;
-        slotB.endTime = oldEndA;
-
-        // Calculate disparity after swap
-        const dispAfterA = getTeacherDisparity(slotA.teacherId, resultSlots);
-        const dispAfterB = getTeacherDisparity(slotB.teacherId, resultSlots);
-
-        // Check pedagogical high-concentration alignment
         const isToughA = isHighConcSubjectId.get(slotA.subjectId) || false;
         const isToughB = isHighConcSubjectId.get(slotB.subjectId) || false;
 
         let pedPenalty = 0;
-        // If tough subject moved to afternoon, penalize
         if (isToughA && tierB === 'AFTERNOON') pedPenalty += 15;
         if (isToughB && tierA === 'AFTERNOON') pedPenalty += 15;
-        // If tough subject moved out of afternoon, reward
         if (isToughA && tierA === 'AFTERNOON') pedPenalty -= 15;
         if (isToughB && tierB === 'AFTERNOON') pedPenalty -= 15;
 
-        const totalBefore = dispBeforeA + dispBeforeB;
-        const totalAfter = dispAfterA + dispAfterB + pedPenalty;
+        const after =
+          getDisparity(nextAMorning, nextAAfternoon) +
+          getDisparity(nextBMorning, nextBAfternoon) +
+          pedPenalty;
 
-        if (totalAfter < totalBefore) {
-          // Accept swap! Update teacherOccupied set
+        if (after < before) {
+          const oldDayA = slotA.dayOfWeek;
+          const oldPIdxA = slotA.periodIndex;
+          const oldStartA = slotA.startTime;
+          const oldEndA = slotA.endTime;
+          const oldDayB = slotB.dayOfWeek;
+          const oldPIdxB = slotB.periodIndex;
+
+          // Update teacherOccupied
           teacherOccupied.delete(`${oldDayA}_${oldPIdxA}_${slotA.teacherId}`);
-          teacherOccupied.delete(`${slotA.dayOfWeek}_${slotA.periodIndex}_${slotB.teacherId}`);
-
-          teacherOccupied.add(`${slotA.dayOfWeek}_${slotA.periodIndex}_${slotA.teacherId}`);
+          teacherOccupied.delete(`${oldDayB}_${oldPIdxB}_${slotB.teacherId}`);
+          teacherOccupied.add(`${oldDayB}_${oldPIdxB}_${slotA.teacherId}`);
           teacherOccupied.add(`${oldDayA}_${oldPIdxA}_${slotB.teacherId}`);
-        } else {
-          // Revert swap
-          slotB.dayOfWeek = slotA.dayOfWeek;
-          slotB.periodIndex = slotA.periodIndex;
-          slotB.startTime = slotA.startTime;
-          slotB.endTime = slotA.endTime;
 
-          slotA.dayOfWeek = oldDayA;
-          slotA.periodIndex = oldPIdxA;
-          slotA.startTime = oldStartA;
-          slotA.endTime = oldEndA;
+          // Update teacherDayPeriods
+          teacherDayPeriods.get(slotA.teacherId)?.get(oldDayA)?.delete(oldPIdxA);
+          if (!teacherDayPeriods.get(slotA.teacherId)!.has(oldDayB)) {
+            teacherDayPeriods.get(slotA.teacherId)!.set(oldDayB, new Set());
+          }
+          teacherDayPeriods.get(slotA.teacherId)!.get(oldDayB)!.add(oldPIdxB);
+
+          teacherDayPeriods.get(slotB.teacherId)?.get(oldDayB)?.delete(oldPIdxB);
+          if (!teacherDayPeriods.get(slotB.teacherId)!.has(oldDayA)) {
+            teacherDayPeriods.get(slotB.teacherId)!.set(oldDayA, new Set());
+          }
+          teacherDayPeriods.get(slotB.teacherId)!.get(oldDayA)!.add(oldPIdxA);
+
+          // Update session stats
+          statsA.morning = nextAMorning;
+          statsA.afternoon = nextAAfternoon;
+          statsB.morning = nextBMorning;
+          statsB.afternoon = nextBAfternoon;
+
+          // Update classSubjectDayCount
+          if (oldDayA !== oldDayB && slotA.subjectId !== slotB.subjectId) {
+            const kAA = `${slotA.classId}_${slotA.subjectId}_${oldDayA}`;
+            const kAB = `${slotA.classId}_${slotA.subjectId}_${oldDayB}`;
+            const kBB = `${slotB.classId}_${slotB.subjectId}_${oldDayB}`;
+            const kBA = `${slotB.classId}_${slotB.subjectId}_${oldDayA}`;
+            classSubjectDayCount.set(kAA, Math.max(0, (classSubjectDayCount.get(kAA) || 0) - 1));
+            classSubjectDayCount.set(kAB, (classSubjectDayCount.get(kAB) || 0) + 1);
+            classSubjectDayCount.set(kBB, Math.max(0, (classSubjectDayCount.get(kBB) || 0) - 1));
+            classSubjectDayCount.set(kBA, (classSubjectDayCount.get(kBA) || 0) + 1);
+          }
+
+          // Commit coordinate swap
+          slotA.dayOfWeek = oldDayB;
+          slotA.periodIndex = oldPIdxB;
+          slotA.startTime = slotB.startTime;
+          slotA.endTime = slotB.endTime;
+
+          slotB.dayOfWeek = oldDayA;
+          slotB.periodIndex = oldPIdxA;
+          slotB.startTime = oldStartA;
+          slotB.endTime = oldEndA;
         }
       }
     }
@@ -1027,8 +1560,9 @@ export class TimetableEngine {
     resultSlots: GeneratedSlot[];
     allocations: ClassSubjectTeacherItem[];
     periodsGrid: Map<string, DayPeriodSlot[]>;
+    totalWeeklyTeachingSlots: number;
   }): TeacherSessionSummary[] {
-    const { resultSlots, allocations, periodsGrid } = ctx;
+    const { resultSlots, allocations, periodsGrid, totalWeeklyTeachingSlots } = ctx;
 
     const teacherMap = new Map<string, string>();
     for (const a of allocations) {
@@ -1052,8 +1586,6 @@ export class TimetableEngine {
       let midMorning = 0;
       let afternoon = 0;
       const dailyDistribution: Record<string, number> = {};
-
-      // Sort slots by day and period to calculate max consecutive lessons experienced
       const daySlotsMap = new Map<string, number[]>();
 
       for (const s of tSlots) {
@@ -1070,7 +1602,6 @@ export class TimetableEngine {
 
       let maxConsecutive = 0;
       for (const [day, periods] of daySlotsMap) {
-        periods.sort((a, b) => a - b);
         const daySlots = periodsGrid.get(day) || [];
         const pSet = new Set(periods);
         let cur = 0;
@@ -1090,6 +1621,7 @@ export class TimetableEngine {
         teacherId: tId,
         teacherName: tName,
         totalLessons: tSlots.length,
+        freePeriods: Math.max(0, totalWeeklyTeachingSlots - tSlots.length),
         earlyMorning,
         midMorning,
         afternoon,
@@ -1098,6 +1630,9 @@ export class TimetableEngine {
       });
     }
 
-    return summaries.sort((a, b) => b.totalLessons - a.totalLessons);
+    return summaries.sort((a, b) => {
+      if (b.totalLessons !== a.totalLessons) return b.totalLessons - a.totalLessons;
+      return a.teacherName.localeCompare(b.teacherName);
+    });
   }
 }

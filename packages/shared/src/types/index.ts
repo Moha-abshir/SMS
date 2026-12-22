@@ -3,6 +3,7 @@ export * from '../validators/index.js';
 export * from './staffRoles.js';
 export * from './termTransition.js';
 export * from './yearEndPromotion.js';
+export * from './timetableDefaults.js';
 
 export type LevelCategory = 'PPE' | 'PRIMARY' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'JUNIOR';
 export type StudentStatus = 'ACTIVE' | 'TRANSFERRED' | 'EXPELLED' | 'GRADUATED' | 'PENDING_GRADUATION';
