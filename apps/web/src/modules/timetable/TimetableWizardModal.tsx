@@ -56,6 +56,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
   const [startTime, setStartTime] = useState<string>('08:00');
   const [endTime, setEndTime] = useState<string>('15:40');
   const [lessonDurationMinutes, setLessonDurationMinutes] = useState<number>(40);
+  const [lessonsPerDay, setLessonsPerDay] = useState<number>(9);
 
   // Breaks
   const [breaks, setBreaks] = useState<
@@ -98,8 +99,9 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
   // Optional per-level lesson durations (Upper Primary & Junior School; schoolwide start time & breaks)
   const [levelSchedules, setLevelSchedules] = useState<TimetableLevelSchedules>({
     useLevelSpecificDurations: false,
-    UPPER_PRIMARY: { lessonDurationMinutes: 35, endTime: '15:10' },
-    JUNIOR: { lessonDurationMinutes: 40, endTime: '15:40' },
+    lessonsPerDay: 9,
+    UPPER_PRIMARY: { lessonDurationMinutes: 35, lessonsPerDay: 7, endTime: '14:05' },
+    JUNIOR: { lessonDurationMinutes: 40, lessonsPerDay: 9, endTime: '15:40' },
   });
 
   // Subject Requirements: { [classId]: { [subjectId]: { weeklyLessons, doubleLessonsAllowed, doubleLessonCount } } }
@@ -162,6 +164,59 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     return h * 60 + m;
   };
 
+  // Backward-compatible helper to infer lessons per day from legacy saved endTime configs
+  const inferLessonsPerDayFromEndTime = (
+    start: string,
+    end: string,
+    durationInput: number,
+    breaksArr: Array<{ name?: string; startTime: string; endTime: string; days?: string[] }>,
+    daysArr: string[],
+    fridayObj: { isSpecial?: boolean } | undefined,
+    fallback: number
+  ): number => {
+    const startMins = timeToMinutes(start) || 480;
+    const endMins = timeToMinutes(end);
+    const dur = Math.max(15, Number(durationInput) || 40);
+    if (!endMins || endMins <= startMins + dur) return fallback;
+
+    const validBreaks = (breaksArr || []).filter((b) => {
+      const bStart = timeToMinutes(b.startTime);
+      const bEnd = timeToMinutes(b.endTime);
+      return bStart > 0 && bEnd > bStart;
+    });
+    const regularDays = (daysArr || []).filter(
+      (d) => !(d.toUpperCase() === 'FRIDAY' && fridayObj?.isSpecial)
+    );
+    const repDay = (regularDays[0] || daysArr?.[0] || 'MONDAY').toUpperCase();
+    const dayBreaks = validBreaks
+      .filter(
+        (b) =>
+          !b.days ||
+          b.days.length === 0 ||
+          b.days.includes('ALL') ||
+          b.days.map((d) => d.toUpperCase()).includes(repDay)
+      )
+      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+
+    let t = startMins;
+    let count = 0;
+    let watchdog = 0;
+    while (t + dur <= endMins && ++watchdog <= 100) {
+      const upcomingBreak = dayBreaks.find((b) => {
+        const bStart = timeToMinutes(b.startTime);
+        const bEnd = timeToMinutes(b.endTime);
+        return t < bEnd && t + dur > bStart;
+      });
+      if (upcomingBreak) {
+        t = Math.max(t + 1, timeToMinutes(upcomingBreak.endTime));
+        continue;
+      }
+      count++;
+      t += dur;
+    }
+    return count >= 1 ? Math.min(15, count) : fallback;
+  };
+
   // Fetch initial config & metadata
   useEffect(() => {
     if (!isOpen) return;
@@ -203,23 +258,51 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
         if (configRes.data?.data) {
           const conf = configRes.data.data;
+          const loadedDays = Array.isArray(conf.schoolDays)
+            ? (() => {
+                const validIds = new Set(TIMETABLE_DAYS.map((d) => d.id));
+                const filtered = conf.schoolDays.filter((d: string) => validIds.has(d.toUpperCase()));
+                return filtered.length > 0 ? filtered : TIMETABLE_DAYS.map((d) => d.id);
+              })()
+            : TIMETABLE_DAYS.map((d) => d.id);
           if (Array.isArray(conf.schoolDays)) {
-            const validIds = new Set(TIMETABLE_DAYS.map((d) => d.id));
-            const filtered = conf.schoolDays.filter((d: string) => validIds.has(d.toUpperCase()));
-            setSchoolDays(filtered.length > 0 ? filtered : TIMETABLE_DAYS.map((d) => d.id));
+            setSchoolDays(loadedDays);
           }
+          const loadedStart = conf.startTime || '08:00';
+          const loadedEnd = conf.endTime || '15:40';
+          const loadedDuration = conf.lessonDurationMinutes || 40;
+          const loadedBreaks = conf.breaks || breaks;
+          const loadedFriday = conf.fridaySchedule
+            ? {
+                isSpecial: conf.fridaySchedule.isSpecial ?? true,
+                jummahBreakStart: conf.fridaySchedule.jummahBreakStart || '12:30',
+                afternoonReturnTime: conf.fridaySchedule.afternoonReturnTime || '14:00',
+                afternoonDismissalTime: conf.fridaySchedule.afternoonDismissalTime || '15:30',
+              }
+            : fridaySpecial;
+
           if (conf.startTime) setStartTime(conf.startTime);
           if (conf.endTime) setEndTime(conf.endTime);
           if (conf.lessonDurationMinutes) setLessonDurationMinutes(conf.lessonDurationMinutes);
           if (conf.breaks) setBreaks(conf.breaks);
           if (conf.fridaySchedule) {
-            setFridaySpecial({
-              isSpecial: conf.fridaySchedule.isSpecial ?? true,
-              jummahBreakStart: conf.fridaySchedule.jummahBreakStart || '12:30',
-              afternoonReturnTime: conf.fridaySchedule.afternoonReturnTime || '14:00',
-              afternoonDismissalTime: conf.fridaySchedule.afternoonDismissalTime || '15:30',
-            });
+            setFridaySpecial(loadedFriday);
           }
+
+          const inferredBaseLessons = inferLessonsPerDayFromEndTime(
+            loadedStart,
+            loadedEnd,
+            loadedDuration,
+            loadedBreaks,
+            loadedDays,
+            loadedFriday,
+            9
+          );
+          const loadedBaseLessons = Number(conf.levelSchedules?.lessonsPerDay) >= 1
+            ? Math.min(15, Math.round(Number(conf.levelSchedules.lessonsPerDay)))
+            : inferredBaseLessons;
+          setLessonsPerDay(loadedBaseLessons);
+
           if (Array.isArray(conf.coCurriculars)) {
             setCoCurriculars(
               conf.coCurriculars.map((cc: any) => {
@@ -234,17 +317,37 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
             );
           }
           if (conf.levelSchedules) {
+            const upDur = conf.levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes ?? 35;
+            const upEnd = conf.levelSchedules.UPPER_PRIMARY?.endTime || conf.endTime || '14:05';
+            const upLessons = Number(conf.levelSchedules.UPPER_PRIMARY?.lessonsPerDay) >= 1
+              ? Math.min(15, Math.round(Number(conf.levelSchedules.UPPER_PRIMARY.lessonsPerDay)))
+              : inferLessonsPerDayFromEndTime(loadedStart, upEnd, upDur, loadedBreaks, loadedDays, loadedFriday, 7);
+
+            const jssDur = conf.levelSchedules.JUNIOR?.lessonDurationMinutes ?? 40;
+            const jssEnd = conf.levelSchedules.JUNIOR?.endTime || conf.endTime || '15:40';
+            const jssLessons = Number(conf.levelSchedules.JUNIOR?.lessonsPerDay) >= 1
+              ? Math.min(15, Math.round(Number(conf.levelSchedules.JUNIOR.lessonsPerDay)))
+              : inferLessonsPerDayFromEndTime(loadedStart, jssEnd, jssDur, loadedBreaks, loadedDays, loadedFriday, 9);
+
             setLevelSchedules({
               useLevelSpecificDurations: Boolean(conf.levelSchedules.useLevelSpecificDurations),
+              lessonsPerDay: loadedBaseLessons,
               UPPER_PRIMARY: {
-                lessonDurationMinutes: conf.levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes ?? 35,
-                endTime: conf.levelSchedules.UPPER_PRIMARY?.endTime || conf.endTime || '15:10',
+                lessonDurationMinutes: upDur,
+                lessonsPerDay: upLessons,
+                endTime: upEnd,
               },
               JUNIOR: {
-                lessonDurationMinutes: conf.levelSchedules.JUNIOR?.lessonDurationMinutes ?? 40,
-                endTime: conf.levelSchedules.JUNIOR?.endTime || conf.endTime || '15:40',
+                lessonDurationMinutes: jssDur,
+                lessonsPerDay: jssLessons,
+                endTime: jssEnd,
               },
             });
+          } else {
+            setLevelSchedules((prev) => ({
+              ...prev,
+              lessonsPerDay: loadedBaseLessons,
+            }));
           }
           if (conf.subjectRequirements) setSubjectRequirements(conf.subjectRequirements);
           if (conf.teacherConstraints) {
@@ -290,7 +393,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       }
     }
 
-    // Validate lesson durations and auto-derived end times
+    // Validate lesson durations, lessons per day, and calculated end times
     if (levelSchedules.useLevelSpecificDurations) {
       for (const [label, lvl, stats] of [
         ['Upper Primary', levelSchedules.UPPER_PRIMARY, weeklySlotStatsByLevel.UPPER_PRIMARY],
@@ -301,9 +404,14 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
           toast.error(`${label} lesson duration must be between 15 and 120 minutes.`);
           return false;
         }
+        const lpd = Number(lvl?.lessonsPerDay);
+        if (!Number.isFinite(lpd) || !Number.isInteger(lpd) || lpd < 1 || lpd > 15) {
+          toast.error(`${label} lessons per day must be a whole number between 1 and 15.`);
+          return false;
+        }
         if (timeToMinutes(stats.endTime) > 20 * 60) {
           toast.error(
-            `${label} calculated end time (${stats.endTime}) exceeds 20:00. Please reduce lesson duration, breaks, or weekly lessons.`
+            `${label} calculated end time (${stats.endTime}) exceeds 20:00. Please reduce lessons per day, lesson duration, or breaks.`
           );
           return false;
         }
@@ -313,9 +421,13 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
         toast.error('Lesson duration must be between 15 and 120 minutes.');
         return false;
       }
+      if (!Number.isFinite(lessonsPerDay) || !Number.isInteger(lessonsPerDay) || lessonsPerDay < 1 || lessonsPerDay > 15) {
+        toast.error('Lessons per day must be a whole number between 1 and 15.');
+        return false;
+      }
       if (timeToMinutes(weeklySlotStatsByLevel.base.endTime) > 20 * 60) {
         toast.error(
-          `Calculated end time (${weeklySlotStatsByLevel.base.endTime}) exceeds 20:00. Please reduce lesson duration, breaks, or weekly lessons.`
+          `Calculated end time (${weeklySlotStatsByLevel.base.endTime}) exceeds 20:00. Please reduce lessons per day, lesson duration, or breaks.`
         );
         return false;
       }
@@ -367,12 +479,15 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
     const payloadLevelSchedules: TimetableLevelSchedules = {
       ...levelSchedules,
+      lessonsPerDay,
       UPPER_PRIMARY: {
         lessonDurationMinutes: levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes ?? 35,
+        lessonsPerDay: levelSchedules.UPPER_PRIMARY?.lessonsPerDay ?? 7,
         endTime: derivedUpEnd,
       },
       JUNIOR: {
         lessonDurationMinutes: levelSchedules.JUNIOR?.lessonDurationMinutes ?? 40,
+        lessonsPerDay: levelSchedules.JUNIOR?.lessonsPerDay ?? 9,
         endTime: derivedJssEnd,
       },
     };
@@ -384,6 +499,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       startTime,
       endTime: derivedEndTime,
       lessonDurationMinutes,
+      lessonsPerDay,
       breaks,
       fridaySchedule: fridaySpecial,
       coCurriculars,
@@ -551,7 +667,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
         const lastEndMins = timeToMinutes(lastBreak.endTime);
         const nextStartMins = lastEndMins + 40;
         const nextEndMins = nextStartMins + 30;
-        const endLimitMins = timeToMinutes(endTime) || 940;
+        const endLimitMins = timeToMinutes(weeklySlotStatsByLevel.base.endTime) || 940;
 
         if (nextEndMins <= endLimitMins) {
           const pad = (n: number) => String(n).padStart(2, '0');
@@ -610,11 +726,11 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     );
   }, [subjectsList, classLevelCategory]);
 
-  // Auto-derives regular weekday end time & full weekly slot stats matching TimetableEngine.deriveRegularEndTime 1:1
-  const deriveSlotStatsForLevel = (durationInput: number, requiredWeeklyPeriods: number) => {
+  // Derives regular weekday end time & full weekly slot stats from explicit lessonsPerDay (matching TimetableEngine.deriveRegularEndTime 1:1)
+  const deriveSlotStatsForLevel = (durationInput: number, lessonsPerDayInput: number) => {
     const lessonDuration = Math.max(15, Number(durationInput) || 40);
     const dayStartMins = timeToMinutes(startTime) || 480;
-    const targetWeekly = Math.max(1, Math.ceil(requiredWeeklyPeriods || 1));
+    const regularDayPeriods = Math.max(1, Math.min(20, Math.round(Number(lessonsPerDayInput) || 8)));
 
     const validBreaks = (breaks || []).filter((b) => {
       if (!b || !b.startTime || !b.endTime) return false;
@@ -684,39 +800,35 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
       }
     }
 
-    let regularDayPeriods = 1;
-    if (regularDayCount === 0) {
-      regularDayPeriods = Math.max(1, maxFridayPeriods);
-    } else if (hasFriday && validJummah) {
-      while (regularDayPeriods <= 40) {
-        const weekly = regularDayCount * regularDayPeriods + Math.min(maxFridayPeriods, regularDayPeriods);
-        if (weekly >= targetWeekly) break;
-        regularDayPeriods++;
-      }
-    } else {
-      regularDayPeriods = Math.max(1, Math.ceil(targetWeekly / Math.max(1, regularDayCount)));
-    }
+    // Walk every regular day until `regularDayPeriods` teaching slots are placed,
+    // taking the latest end time across all regular weekdays.
+    const daysToWalk = regularDays.length > 0 ? regularDays : [schoolDays[0] || 'MONDAY'];
+    let maxLastEndMins = dayStartMins + lessonDuration;
 
-    const repDay = (regularDays[0] || schoolDays[0] || 'MONDAY').toUpperCase();
-    const repBreaks = getDayBreaks(repDay, false);
-    let currentTimeMins = dayStartMins;
-    let placed = 0;
-    let lastEndMins = dayStartMins + lessonDuration;
-    let watchdog = 0;
-    while (placed < regularDayPeriods && ++watchdog <= 100) {
-      if (currentTimeMins > 22 * 60) break;
-      const upcomingBreak = repBreaks.find((b) => {
-        const bStart = timeToMinutes(b.startTime);
-        const bEnd = timeToMinutes(b.endTime);
-        return currentTimeMins < bEnd && currentTimeMins + lessonDuration > bStart;
-      });
-      if (upcomingBreak) {
-        currentTimeMins = Math.max(currentTimeMins + 1, timeToMinutes(upcomingBreak.endTime));
-        continue;
+    for (const day of daysToWalk) {
+      const dayBreaks = getDayBreaks(day.toUpperCase(), false);
+      let currentTimeMins = dayStartMins;
+      let placed = 0;
+      let dayLastEndMins = dayStartMins + lessonDuration;
+      let watchdog = 0;
+      while (placed < regularDayPeriods && ++watchdog <= 100) {
+        if (currentTimeMins > 22 * 60) break;
+        const upcomingBreak = dayBreaks.find((b) => {
+          const bStart = timeToMinutes(b.startTime);
+          const bEnd = timeToMinutes(b.endTime);
+          return currentTimeMins < bEnd && currentTimeMins + lessonDuration > bStart;
+        });
+        if (upcomingBreak) {
+          currentTimeMins = Math.max(currentTimeMins + 1, timeToMinutes(upcomingBreak.endTime));
+          continue;
+        }
+        currentTimeMins += lessonDuration;
+        dayLastEndMins = currentTimeMins;
+        placed++;
       }
-      currentTimeMins += lessonDuration;
-      lastEndMins = currentTimeMins;
-      placed++;
+      if (dayLastEndMins > maxLastEndMins) {
+        maxLastEndMins = dayLastEndMins;
+      }
     }
 
     const fridayPeriods = hasFriday ? (validJummah ? Math.min(maxFridayPeriods, regularDayPeriods) : regularDayPeriods) : 0;
@@ -733,7 +845,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     }
 
     return {
-      endTime: minutesToTime(lastEndMins),
+      endTime: minutesToTime(maxLastEndMins),
       totalWeeklySlots,
       regularDayPeriods,
       fridayPeriods,
@@ -743,67 +855,27 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
   };
 
   const weeklySlotStatsByLevel = useMemo(() => {
-    const computeClassDemand = (cls: any) => {
-      const clsSubjects = subjectsList.filter(
-        (s: any) =>
-          (s.levelCategory === 'UPPER_PRIMARY' || s.levelCategory === 'JUNIOR') &&
-          s.levelCategory === cls.levelCategory
-      );
-      let lessons = 0;
-      for (const sub of clsSubjects) {
-        const req = subjectRequirements[cls.id]?.[sub.id];
-        const defaults = DEFAULT_TIMETABLE_LESSONS_BY_CODE[sub.code] || { lessons: 4, doubleLessons: 0 };
-        lessons += Number(req?.lessonsPerWeek ?? req?.weeklyLessons ?? defaults.lessons) || 0;
-      }
-      const activeDaySet = new Set(schoolDays.map((d) => d.toUpperCase()));
-      const ccKeys = new Set<string>();
-      for (const cc of coCurriculars || []) {
-        if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(cls.id)) continue;
-        for (const dayUpper of getCoCurricularDays(cc)) {
-          if (activeDaySet.has(dayUpper)) {
-            ccKeys.add(`${dayUpper}_${cc.periodIndex}`);
-          }
-        }
-      }
-      return lessons + ccKeys.size;
-    };
-
-    let maxUpDemand = 0;
-    let maxJssDemand = 0;
-    for (const cls of classesList) {
-      const demand = computeClassDemand(cls);
-      if (cls.levelCategory === 'UPPER_PRIMARY' && demand > maxUpDemand) maxUpDemand = demand;
-      if (cls.levelCategory === 'JUNIOR' && demand > maxJssDemand) maxJssDemand = demand;
-    }
-    const maxAllDemand = Math.max(maxUpDemand, maxJssDemand, 1);
-
-    const baseStats = deriveSlotStatsForLevel(
-      lessonDurationMinutes,
-      classesList.length > 0 ? maxAllDemand : 40
-    );
+    const baseStats = deriveSlotStatsForLevel(lessonDurationMinutes, lessonsPerDay);
     if (!levelSchedules.useLevelSpecificDurations) {
       return { base: baseStats, UPPER_PRIMARY: baseStats, JUNIOR: baseStats };
     }
     const upStats = deriveSlotStatsForLevel(
       levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes || lessonDurationMinutes,
-      maxUpDemand > 0 ? maxUpDemand : 35
+      levelSchedules.UPPER_PRIMARY?.lessonsPerDay || 7
     );
     const jssStats = deriveSlotStatsForLevel(
       levelSchedules.JUNIOR?.lessonDurationMinutes || lessonDurationMinutes,
-      maxJssDemand > 0 ? maxJssDemand : 40
+      levelSchedules.JUNIOR?.lessonsPerDay || 9
     );
     return { base: baseStats, UPPER_PRIMARY: upStats, JUNIOR: jssStats };
   }, [
     schoolDays,
     startTime,
     lessonDurationMinutes,
+    lessonsPerDay,
     breaks,
     fridaySpecial,
     levelSchedules,
-    classesList,
-    subjectsList,
-    subjectRequirements,
-    coCurriculars,
   ]);
 
   const weeklySlotStats = {
@@ -1115,7 +1187,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                     <div className="p-4 rounded-xl bg-sky-50/60 dark:bg-[#0b1b36] border border-sky-100 dark:border-sky-900/40 text-xs text-sky-800 dark:text-sky-300 flex items-start gap-2.5">
                       <Info className="w-4 h-4 shrink-0 mt-0.5" />
                       <div>
-                        <strong>Flexible Schedule Setup:</strong> Input your preferred start time, finish time, and custom lesson duration. The timetable engine automatically adapts the period slots across the week.
+                        <strong>Flexible Schedule Setup:</strong> Choose active school days, first lesson start time, lesson duration, and lessons per day. End times and weekly lesson totals are calculated in Step 2 after breaks and Friday Jummah.
                       </div>
                     </div>
 
@@ -1171,8 +1243,9 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                             const checked = e.target.checked;
                             setLevelSchedules((prev) => ({
                               useLevelSpecificDurations: checked,
-                              UPPER_PRIMARY: prev.UPPER_PRIMARY || { lessonDurationMinutes: 35, endTime },
-                              JUNIOR: prev.JUNIOR || { lessonDurationMinutes: 40, endTime },
+                              lessonsPerDay: prev.lessonsPerDay ?? lessonsPerDay,
+                              UPPER_PRIMARY: prev.UPPER_PRIMARY || { lessonDurationMinutes: 35, lessonsPerDay: 7, endTime },
+                              JUNIOR: prev.JUNIOR || { lessonDurationMinutes: 40, lessonsPerDay: 9, endTime },
                             }));
                           }}
                           className="rounded text-sky-600 cursor-pointer"
@@ -1181,77 +1254,101 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                       </label>
                     </div>
 
-                    {/* Direct Inputs for Start Time & Custom Lesson Duration (End Time is auto-calculated) */}
+                    {/* Direct Inputs for Start Time, Custom Lesson Duration & Lessons per Day (End Time calculated in Step 2) */}
                     {!levelSchedules.useLevelSpecificDurations ? (
-                      <>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                              First Lesson Start Time
-                            </label>
-                            <input
-                              type="time"
-                              value={startTime}
-                              onChange={(e) => setStartTime(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-semibold focus:ring-2 focus:ring-sky-500"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                              Lesson Duration (Minutes)
-                            </label>
-                            <div className="relative">
-                              <input
-                                type="number"
-                                min={15}
-                                max={120}
-                                value={lessonDurationMinutes}
-                                onChange={(e) =>
-                                  setLessonDurationMinutes(parseInt(e.target.value, 10) || 40)
-                                }
-                                className="w-full px-3 py-2 pr-16 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-bold focus:ring-2 focus:ring-sky-500"
-                                placeholder="e.g. 40"
-                              />
-                              <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-semibold pointer-events-none">
-                                Mins
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                              {[30, 35, 40, 45, 50].map((dur) => (
-                                <button
-                                  key={dur}
-                                  type="button"
-                                  onClick={() => setLessonDurationMinutes(dur)}
-                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
-                                    lessonDurationMinutes === dur
-                                      ? 'bg-sky-600 text-white'
-                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
-                                  }`}
-                                >
-                                  {dur}m{dur === 40 ? ' (CBC)' : ''}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            First Lesson Start Time
+                          </label>
+                          <input
+                            type="time"
+                            value={startTime}
+                            onChange={(e) => setStartTime(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-semibold focus:ring-2 focus:ring-sky-500"
+                          />
                         </div>
 
-                        <div className="p-3.5 rounded-xl border border-sky-200/80 dark:border-sky-900/40 bg-sky-50/40 dark:bg-[#0a162b] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-sky-900 dark:text-sky-200">
-                          <div className="flex items-center gap-2">
-                            <Clock className="w-4 h-4 text-sky-600 shrink-0" />
-                            <span>
-                              <strong>Auto-Calculated Schedule:</strong> {formatTime12h(startTime)} →{' '}
-                              <strong className="text-sky-700 dark:text-sky-300">{formatTime12h(weeklySlotStatsByLevel.base.endTime)}</strong>{' '}
-                              <span className="text-[11px] opacity-80">
-                                (derived from duration, breaks &amp; Step 3 lessons)
-                              </span>
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            Lesson Duration (Minutes)
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              min={15}
+                              max={120}
+                              value={lessonDurationMinutes}
+                              onChange={(e) =>
+                                setLessonDurationMinutes(parseInt(e.target.value, 10) || 40)
+                              }
+                              className="w-full px-3 py-2 pr-14 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-bold focus:ring-2 focus:ring-sky-500"
+                              placeholder="e.g. 40"
+                            />
+                            <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-semibold pointer-events-none">
+                              Mins
                             </span>
                           </div>
-                          <span className="font-bold px-2.5 py-1 rounded-lg bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300 shrink-0 w-fit">
-                            {weeklySlotStatsByLevel.base.regularDayPeriods} / day • {weeklySlotStatsByLevel.base.totalWeeklySlots} / week
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {[30, 35, 40, 45, 50].map((dur) => (
+                              <button
+                                key={dur}
+                                type="button"
+                                onClick={() => setLessonDurationMinutes(dur)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                                  lessonDurationMinutes === dur
+                                    ? 'bg-sky-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                                }`}
+                              >
+                                {dur}m{dur === 40 ? ' (CBC)' : ''}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                            Lessons per Day
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="number"
+                              min={1}
+                              max={15}
+                              value={lessonsPerDay}
+                              onChange={(e) => {
+                                const parsed = parseInt(e.target.value, 10);
+                                const next = Number.isFinite(parsed)
+                                  ? Math.max(1, Math.min(15, parsed))
+                                  : 1;
+                                setLessonsPerDay(next);
+                              }}
+                              className="w-full px-3 py-2 pr-12 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm font-bold focus:ring-2 focus:ring-sky-500"
+                              placeholder="e.g. 9"
+                            />
+                            <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-semibold pointer-events-none">
+                              Les
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {[7, 8, 9, 10].map((cnt) => (
+                              <button
+                                key={cnt}
+                                type="button"
+                                onClick={() => setLessonsPerDay(cnt)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-colors cursor-pointer ${
+                                  lessonsPerDay === cnt
+                                    ? 'bg-sky-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                                }`}
+                              >
+                                {cnt}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
                     ) : (
                       <div className="space-y-4">
                         <div className="max-w-xs">
@@ -1273,6 +1370,8 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                 key: 'UPPER_PRIMARY' as const,
                                 title: 'Upper Primary (Grades 4–6)',
                                 presets: [30, 35, 40, 45],
+                                lessonPresets: [6, 7, 8, 9],
+                                defaultLessons: 7,
                                 cbc: 35,
                                 stats: weeklySlotStatsByLevel.UPPER_PRIMARY,
                               },
@@ -1280,6 +1379,8 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                 key: 'JUNIOR' as const,
                                 title: 'Junior School (Grades 7–9)',
                                 presets: [35, 40, 45, 50],
+                                lessonPresets: [7, 8, 9, 10],
+                                defaultLessons: 9,
                                 cbc: 40,
                                 stats: weeklySlotStatsByLevel.JUNIOR,
                               },
@@ -1287,82 +1388,135 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                           ).map((lvl) => {
                             const cfg = levelSchedules[lvl.key] || {
                               lessonDurationMinutes: lvl.cbc,
+                              lessonsPerDay: lvl.defaultLessons,
                               endTime: lvl.stats.endTime,
                             };
+                            const currentLessons = cfg.lessonsPerDay ?? lvl.defaultLessons;
                             return (
                               <div
                                 key={lvl.key}
                                 className="p-4 rounded-xl border border-sky-200/70 dark:border-sky-900/40 bg-sky-50/30 dark:bg-[#0a162b] space-y-3"
                               >
-                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                  <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                                    {lvl.title}
-                                  </h5>
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300">
-                                    Ends ~{formatTime12h(lvl.stats.endTime)} • {lvl.stats.regularDayPeriods}/day • {lvl.stats.totalWeeklySlots}/wk
-                                  </span>
-                                </div>
+                                <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                                  {lvl.title}
+                                </h5>
 
-                                <div>
-                                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                                    Duration (Mins)
-                                  </label>
-                                  <div className="relative">
-                                    <input
-                                      type="number"
-                                      min={15}
-                                      max={120}
-                                      value={cfg.lessonDurationMinutes}
-                                      onChange={(e) => {
-                                        const val = parseInt(e.target.value, 10) || lvl.cbc;
-                                        setLevelSchedules((prev) => ({
-                                          ...prev,
-                                          [lvl.key]: {
-                                            ...cfg,
-                                            lessonDurationMinutes: val,
-                                          },
-                                        }));
-                                      }}
-                                      className="w-full px-2.5 py-1.5 pr-12 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-bold"
-                                    />
-                                    <span className="absolute right-2.5 top-1.5 text-[11px] text-slate-400 font-semibold pointer-events-none">
-                                      Mins
-                                    </span>
+                                <div className="grid grid-cols-2 gap-3">
+                                  <div className="space-y-1.5">
+                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                      Duration (Mins)
+                                    </label>
+                                    <div className="relative">
+                                      <input
+                                        type="number"
+                                        min={15}
+                                        max={120}
+                                        value={cfg.lessonDurationMinutes}
+                                        onChange={(e) => {
+                                          const val = parseInt(e.target.value, 10) || lvl.cbc;
+                                          setLevelSchedules((prev) => ({
+                                            ...prev,
+                                            [lvl.key]: {
+                                              ...cfg,
+                                              lessonDurationMinutes: val,
+                                            },
+                                          }));
+                                        }}
+                                        className="w-full px-2.5 py-1.5 pr-11 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-bold"
+                                      />
+                                      <span className="absolute right-2.5 top-1.5 text-[10px] text-slate-400 font-semibold pointer-events-none">
+                                        Mins
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {lvl.presets.map((dur) => (
+                                        <button
+                                          key={dur}
+                                          type="button"
+                                          onClick={() =>
+                                            setLevelSchedules((prev) => ({
+                                              ...prev,
+                                              [lvl.key]: {
+                                                ...cfg,
+                                                lessonDurationMinutes: dur,
+                                              },
+                                            }))
+                                          }
+                                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+                                            cfg.lessonDurationMinutes === dur
+                                              ? 'bg-sky-600 text-white'
+                                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                                          }`}
+                                        >
+                                          {dur}m{dur === lvl.cbc ? ' (CBC)' : ''}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+
+                                  <div className="space-y-1.5">
+                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                      Lessons / Day
+                                    </label>
+                                    <div className="relative">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={15}
+                                        value={currentLessons}
+                                        onChange={(e) => {
+                                          const parsed = parseInt(e.target.value, 10);
+                                          const val = Number.isFinite(parsed)
+                                            ? Math.max(1, Math.min(15, parsed))
+                                            : 1;
+                                          setLevelSchedules((prev) => ({
+                                            ...prev,
+                                            [lvl.key]: {
+                                              ...cfg,
+                                              lessonsPerDay: val,
+                                            },
+                                          }));
+                                        }}
+                                        className="w-full px-2.5 py-1.5 pr-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#091326] text-xs font-bold"
+                                      />
+                                      <span className="absolute right-2.5 top-1.5 text-[10px] text-slate-400 font-semibold pointer-events-none">
+                                        Les
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {lvl.lessonPresets.map((cnt) => (
+                                        <button
+                                          key={cnt}
+                                          type="button"
+                                          onClick={() =>
+                                            setLevelSchedules((prev) => ({
+                                              ...prev,
+                                              [lvl.key]: {
+                                                ...cfg,
+                                                lessonsPerDay: cnt,
+                                              },
+                                            }))
+                                          }
+                                          className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold cursor-pointer ${
+                                            currentLessons === cnt
+                                              ? 'bg-sky-600 text-white'
+                                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                                          }`}
+                                        >
+                                          {cnt}
+                                        </button>
+                                      ))}
+                                    </div>
                                   </div>
                                 </div>
-
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {lvl.presets.map((dur) => (
-                                    <button
-                                      key={dur}
-                                      type="button"
-                                      onClick={() =>
-                                        setLevelSchedules((prev) => ({
-                                          ...prev,
-                                          [lvl.key]: {
-                                            ...cfg,
-                                            lessonDurationMinutes: dur,
-                                          },
-                                        }))
-                                      }
-                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold cursor-pointer ${
-                                        cfg.lessonDurationMinutes === dur
-                                          ? 'bg-sky-600 text-white'
-                                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
-                                      }`}
-                                    >
-                                      {dur}m{dur === lvl.cbc ? ' (CBC)' : ''}
-                                    </button>
-                                  ))}
-                                </div>
-
-                                <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                                  Calculated automatically from start time, breaks, and Step 3 subject lessons.
-                                </p>
                               </div>
                             );
                           })}
                         </div>
+
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          End times and weekly lesson totals are calculated in Step 2 after breaks &amp; Jummah.
+                        </p>
                       </div>
                     )}
                   </div>
@@ -1595,6 +1749,143 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                         </div>
                       )}
                     </div>
+
+                    {/* Calculated Schedule & Weekly Capacity Summary (after breaks & Jummah) */}
+                    {!levelSchedules.useLevelSpecificDurations ? (
+                      (() => {
+                        const stats = weeklySlotStatsByLevel.base;
+                        const exceedsLimit = timeToMinutes(stats.endTime) > 20 * 60;
+                        const hasShortFriday =
+                          fridaySpecial.isSpecial &&
+                          schoolDays.some((d) => d.toUpperCase() === 'FRIDAY') &&
+                          stats.fridayPeriods !== stats.regularDayPeriods;
+                        return (
+                          <div
+                            className={`p-3.5 rounded-xl border space-y-1.5 text-xs ${
+                              exceedsLimit
+                                ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200'
+                                : 'border-sky-200/80 dark:border-sky-900/40 bg-sky-50/40 dark:bg-[#0a162b] text-sky-900 dark:text-sky-200'
+                            }`}
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {exceedsLimit ? (
+                                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                                ) : (
+                                  <Clock className="w-4 h-4 text-sky-600 shrink-0" />
+                                )}
+                                <span>
+                                  <strong>Calculated Schedule (after breaks &amp; Jummah):</strong>{' '}
+                                  {formatTime12h(startTime)} →{' '}
+                                  <strong className={exceedsLimit ? 'text-rose-700 dark:text-rose-300' : 'text-sky-700 dark:text-sky-300'}>
+                                    {formatTime12h(stats.endTime)}
+                                  </strong>
+                                  {exceedsLimit && (
+                                    <span className="ml-1.5 font-semibold text-rose-600 dark:text-rose-400">
+                                      (exceeds 8:00 PM limit)
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              <span
+                                className={`font-bold px-2.5 py-1 rounded-lg shrink-0 w-fit ${
+                                  exceedsLimit
+                                    ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200'
+                                    : 'bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300'
+                                }`}
+                              >
+                                {stats.regularDayPeriods} / day • {stats.totalWeeklySlots} / week
+                                {hasShortFriday ? ` (Fri: ${stats.fridayPeriods})` : ''}
+                              </span>
+                            </div>
+                            {coCurriculars.length > 0 && (
+                              <p className="text-[11px] opacity-80">
+                                Fixed co-curricular reservations below are deducted per class in Step 3.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {(
+                            [
+                              {
+                                key: 'UPPER_PRIMARY' as const,
+                                title: 'Upper Primary (Grades 4–6)',
+                                duration: levelSchedules.UPPER_PRIMARY?.lessonDurationMinutes ?? 35,
+                                stats: weeklySlotStatsByLevel.UPPER_PRIMARY,
+                              },
+                              {
+                                key: 'JUNIOR' as const,
+                                title: 'Junior School (Grades 7–9)',
+                                duration: levelSchedules.JUNIOR?.lessonDurationMinutes ?? 40,
+                                stats: weeklySlotStatsByLevel.JUNIOR,
+                              },
+                            ] as const
+                          ).map((lvl) => {
+                            const exceedsLimit = timeToMinutes(lvl.stats.endTime) > 20 * 60;
+                            const hasShortFriday =
+                              fridaySpecial.isSpecial &&
+                              schoolDays.some((d) => d.toUpperCase() === 'FRIDAY') &&
+                              lvl.stats.fridayPeriods !== lvl.stats.regularDayPeriods;
+                            return (
+                              <div
+                                key={lvl.key}
+                                className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                                  exceedsLimit
+                                    ? 'border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200'
+                                    : 'border-sky-200/80 dark:border-sky-900/40 bg-sky-50/40 dark:bg-[#0a162b] text-sky-900 dark:text-sky-200'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-slate-900 dark:text-slate-100">
+                                    {lvl.title}
+                                  </span>
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#091326] border border-sky-200/70 dark:border-sky-900/50 text-sky-700 dark:text-sky-300">
+                                    {lvl.duration}m
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 flex-wrap">
+                                  <span className="flex items-center gap-1.5 font-semibold">
+                                    {exceedsLimit ? (
+                                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                    ) : (
+                                      <Clock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                    )}
+                                    {formatTime12h(startTime)} →{' '}
+                                    <strong className={exceedsLimit ? 'text-rose-700 dark:text-rose-300' : 'text-sky-700 dark:text-sky-300'}>
+                                      {formatTime12h(lvl.stats.endTime)}
+                                    </strong>
+                                  </span>
+                                  <span
+                                    className={`font-bold px-2 py-0.5 rounded-lg text-[11px] ${
+                                      exceedsLimit
+                                        ? 'bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200'
+                                        : 'bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-300'
+                                    }`}
+                                  >
+                                    {lvl.stats.regularDayPeriods} / day • {lvl.stats.totalWeeklySlots} / week
+                                    {hasShortFriday ? ` (Fri: ${lvl.stats.fridayPeriods})` : ''}
+                                  </span>
+                                </div>
+                                {exceedsLimit && (
+                                  <p className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                                    Calculated end time exceeds 8:00 PM limit.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {coCurriculars.length > 0 && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Fixed co-curricular reservations below are deducted per class in Step 3.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     {/* Co-Curricular / Fixed Activity Slots Editor */}
                     <div className="p-4 rounded-xl border border-indigo-200/70 dark:border-indigo-900/40 bg-indigo-50/30 dark:bg-[#0b152a]">

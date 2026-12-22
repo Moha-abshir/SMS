@@ -56,11 +56,13 @@ export function getDefaultTimetableRequirement(subjectCode?: string | null): Def
 
 export interface LevelTimetableSchedule {
   lessonDurationMinutes: number;
+  lessonsPerDay?: number;
   endTime?: string;
 }
 
 export interface TimetableLevelSchedules {
   useLevelSpecificDurations: boolean;
+  lessonsPerDay?: number;
   UPPER_PRIMARY?: LevelTimetableSchedule;
   JUNIOR?: LevelTimetableSchedule;
 }

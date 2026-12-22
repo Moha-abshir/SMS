@@ -263,8 +263,9 @@ export class TimetableService {
       },
       levelSchedules: {
         useLevelSpecificDurations: false,
-        UPPER_PRIMARY: { lessonDurationMinutes: 35, endTime: '15:10' },
-        JUNIOR: { lessonDurationMinutes: 40, endTime: '15:40' },
+        lessonsPerDay: 9,
+        UPPER_PRIMARY: { lessonDurationMinutes: 35, lessonsPerDay: 7, endTime: '14:05' },
+        JUNIOR: { lessonDurationMinutes: 40, lessonsPerDay: 9, endTime: '15:40' },
       },
       isActive: true,
     };
@@ -312,7 +313,8 @@ export class TimetableService {
   private static sanitizeLevelSchedules(
     raw: any,
     fallbackDuration: number,
-    fallbackEndTime: string
+    fallbackEndTime: string,
+    rawTopLevelLessonsPerDay?: any
   ): TimetableLevelSchedules {
     const useLevelSpecific = Boolean(raw?.useLevelSpecificDurations);
     const parseDuration = (v: any, def: number) => {
@@ -325,16 +327,29 @@ export class TimetableService {
       }
       return Math.round(n);
     };
+    const parseLessonsPerDay = (v: any, strict: boolean): number | undefined => {
+      if (v === undefined || v === null || v === '') return undefined;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 1 || n > 20) {
+        if (strict) {
+          throw new Error('Lessons per day must be between 1 and 20.');
+        }
+        return undefined;
+      }
+      return Math.round(n);
+    };
     const parseEndTime = (v: any, def: string) =>
       typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v) ? v : def;
 
     return {
       useLevelSpecificDurations: useLevelSpecific,
+      lessonsPerDay: parseLessonsPerDay(rawTopLevelLessonsPerDay ?? raw?.lessonsPerDay, !useLevelSpecific),
       UPPER_PRIMARY: {
         lessonDurationMinutes: parseDuration(
           raw?.UPPER_PRIMARY?.lessonDurationMinutes,
           useLevelSpecific ? 35 : fallbackDuration
         ),
+        lessonsPerDay: parseLessonsPerDay(raw?.UPPER_PRIMARY?.lessonsPerDay, useLevelSpecific),
         endTime: parseEndTime(raw?.UPPER_PRIMARY?.endTime, fallbackEndTime),
       },
       JUNIOR: {
@@ -342,6 +357,7 @@ export class TimetableService {
           raw?.JUNIOR?.lessonDurationMinutes,
           useLevelSpecific ? 40 : fallbackDuration
         ),
+        lessonsPerDay: parseLessonsPerDay(raw?.JUNIOR?.lessonsPerDay, useLevelSpecific),
         endTime: parseEndTime(raw?.JUNIOR?.endTime, fallbackEndTime),
       },
     };
@@ -594,35 +610,40 @@ export class TimetableService {
     const sanitizedLevelSchedules = this.sanitizeLevelSchedules(
       data.levelSchedules,
       Number(data.lessonDurationMinutes) || 40,
-      data.endTime || '15:40'
+      data.endTime || '15:40',
+      data.lessonsPerDay
     );
 
     const startTimeStr = data.startTime || '08:00';
     const baseDuration = Number(data.lessonDurationMinutes) || 40;
     const baseBreaks = data.breaks || [];
     let resolvedEndTime = data.endTime || '15:40';
+    const hasSubjectReqs = Object.keys(sanitizedSubjectRequirements).length > 0;
 
-    // When subject requirements are provided, auto-derive regular weekday end time(s)
-    // from Start Time, Lesson Duration, Breaks, Friday Jummah Dismissal, and weekly demand.
-    if (Object.keys(sanitizedSubjectRequirements).length > 0) {
-      const getClassDemand = (classId: string, classReqs: Record<string, SubjectLessonRequirement>) => {
-        let total = 0;
-        for (const req of Object.values(classReqs)) {
-          total += Number(req?.lessonsPerWeek ?? 0) || 0;
-        }
-        const ccKeys = new Set<string>();
-        for (const cc of sanitizedCoCurriculars) {
-          if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(classId)) continue;
-          for (const dayUpper of getCoCurricularDays(cc)) {
-            if (sanitizedSchoolDays.includes(dayUpper)) {
-              ccKeys.add(`${dayUpper}_${cc.periodIndex}`);
-            }
+    // Derive regular weekday end time(s) from explicit lessonsPerDay (preferred)
+    // or fallback to subjectRequirements weekly demand for backward compatibility.
+    const getClassDemand = (classId: string, classReqs: Record<string, SubjectLessonRequirement>) => {
+      let total = 0;
+      for (const req of Object.values(classReqs)) {
+        total += Number(req?.lessonsPerWeek ?? 0) || 0;
+      }
+      const ccKeys = new Set<string>();
+      for (const cc of sanitizedCoCurriculars) {
+        if (!cc || !Array.isArray(cc.classIds) || !cc.classIds.includes(classId)) continue;
+        for (const dayUpper of getCoCurricularDays(cc)) {
+          if (sanitizedSchoolDays.includes(dayUpper)) {
+            ccKeys.add(`${dayUpper}_${cc.periodIndex}`);
           }
         }
-        return total + ccKeys.size;
-      };
+      }
+      return total + ccKeys.size;
+    };
 
-      if (sanitizedLevelSchedules.useLevelSpecificDurations) {
+    if (sanitizedLevelSchedules.useLevelSpecificDurations) {
+      const hasLevelLessons =
+        sanitizedLevelSchedules.UPPER_PRIMARY?.lessonsPerDay !== undefined ||
+        sanitizedLevelSchedules.JUNIOR?.lessonsPerDay !== undefined;
+      if (hasLevelLessons || hasSubjectReqs) {
         let maxUpDemand = 0;
         let maxJssDemand = 0;
         for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
@@ -640,6 +661,7 @@ export class TimetableService {
           lessonDurationMinutes: sanitizedLevelSchedules.UPPER_PRIMARY!.lessonDurationMinutes,
           breaks: baseBreaks,
           fridaySchedule: data.fridaySchedule,
+          lessonsPerDay: sanitizedLevelSchedules.UPPER_PRIMARY!.lessonsPerDay,
           requiredWeeklyPeriods: maxUpDemand > 0 ? maxUpDemand : 35,
         });
         const jssDerived = TimetableEngine.deriveRegularEndTime({
@@ -648,6 +670,7 @@ export class TimetableService {
           lessonDurationMinutes: sanitizedLevelSchedules.JUNIOR!.lessonDurationMinutes,
           breaks: baseBreaks,
           fridaySchedule: data.fridaySchedule,
+          lessonsPerDay: sanitizedLevelSchedules.JUNIOR!.lessonsPerDay,
           requiredWeeklyPeriods: maxJssDemand > 0 ? maxJssDemand : 40,
         });
         sanitizedLevelSchedules.UPPER_PRIMARY!.endTime = upDerived.endTime;
@@ -657,26 +680,33 @@ export class TimetableService {
           TimetableEngine.timeToMinutes(jssDerived.endTime)
             ? upDerived.endTime
             : jssDerived.endTime;
-      } else {
-        let maxDemand = 0;
-        for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
-          const demand = getClassDemand(classId, classReqs);
-          if (demand > maxDemand) maxDemand = demand;
+
+        if (TimetableEngine.timeToMinutes(resolvedEndTime) > 20 * 60) {
+          throw new Error(
+            `Calculated school day end time (${resolvedEndTime}) exceeds 20:00. Please reduce lessons per day, lesson duration, or breaks.`
+          );
         }
-        const uniformDerived = TimetableEngine.deriveRegularEndTime({
-          schoolDays: sanitizedSchoolDays,
-          startTime: startTimeStr,
-          lessonDurationMinutes: baseDuration,
-          breaks: baseBreaks,
-          fridaySchedule: data.fridaySchedule,
-          requiredWeeklyPeriods: maxDemand > 0 ? maxDemand : 40,
-        });
-        resolvedEndTime = uniformDerived.endTime;
       }
+    } else if (sanitizedLevelSchedules.lessonsPerDay !== undefined || hasSubjectReqs) {
+      let maxDemand = 0;
+      for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
+        const demand = getClassDemand(classId, classReqs);
+        if (demand > maxDemand) maxDemand = demand;
+      }
+      const uniformDerived = TimetableEngine.deriveRegularEndTime({
+        schoolDays: sanitizedSchoolDays,
+        startTime: startTimeStr,
+        lessonDurationMinutes: baseDuration,
+        breaks: baseBreaks,
+        fridaySchedule: data.fridaySchedule,
+        lessonsPerDay: sanitizedLevelSchedules.lessonsPerDay,
+        requiredWeeklyPeriods: maxDemand > 0 ? maxDemand : 40,
+      });
+      resolvedEndTime = uniformDerived.endTime;
 
       if (TimetableEngine.timeToMinutes(resolvedEndTime) > 20 * 60) {
         throw new Error(
-          `Calculated school day end time (${resolvedEndTime}) exceeds 20:00. Please reduce lesson duration, breaks, or weekly lessons.`
+          `Calculated school day end time (${resolvedEndTime}) exceeds 20:00. Please reduce lessons per day, lesson duration, or breaks.`
         );
       }
     }
