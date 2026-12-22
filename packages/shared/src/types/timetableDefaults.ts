@@ -10,7 +10,6 @@ export const TIMETABLE_DAYS: readonly TimetableDayOption[] = [
   { id: 'WEDNESDAY', label: 'Wednesday', short: 'Wed' },
   { id: 'THURSDAY', label: 'Thursday', short: 'Thu' },
   { id: 'FRIDAY', label: 'Friday', short: 'Fri' },
-  { id: 'SATURDAY', label: 'Saturday', short: 'Sat' },
 ] as const;
 
 export interface DefaultTimetableLessonSpec {

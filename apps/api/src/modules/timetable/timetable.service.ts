@@ -569,6 +569,14 @@ export class TimetableService {
       specialStaffLimits: cleanSpecialStaffLimits,
     };
 
+    const allowedDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
+    const filteredDays = Array.isArray(data.schoolDays)
+      ? data.schoolDays
+          .map((d: any) => String(d).toUpperCase())
+          .filter((d: string, i: number, arr: string[]) => allowedDays.includes(d) && arr.indexOf(d) === i)
+      : [];
+    const sanitizedSchoolDays = filteredDays.length > 0 ? filteredDays : allowedDays;
+
     const sanitizedLevelSchedules = this.sanitizeLevelSchedules(
       data.levelSchedules,
       Number(data.lessonDurationMinutes) || 40,
@@ -576,7 +584,7 @@ export class TimetableService {
     );
 
     const gridsByLevel = this.buildGridsByLevel({
-      schoolDays: data.schoolDays || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+      schoolDays: sanitizedSchoolDays,
       startTime: data.startTime || '08:00',
       endTime: data.endTime || '15:40',
       lessonDurationMinutes: data.lessonDurationMinutes || 40,
@@ -627,7 +635,7 @@ export class TimetableService {
       const [updated] = await db
         .update(timetableSettings)
         .set({
-          schoolDays: data.schoolDays,
+          schoolDays: sanitizedSchoolDays,
           startTime: data.startTime,
           endTime: data.endTime,
           lessonDurationMinutes: data.lessonDurationMinutes,
@@ -651,7 +659,7 @@ export class TimetableService {
       .values({
         academicYear: year,
         term: t,
-        schoolDays: data.schoolDays,
+        schoolDays: sanitizedSchoolDays,
         startTime: data.startTime,
         endTime: data.endTime,
         lessonDurationMinutes: data.lessonDurationMinutes,

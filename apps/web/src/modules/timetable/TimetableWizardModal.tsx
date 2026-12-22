@@ -185,7 +185,11 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
         if (configRes.data?.data) {
           const conf = configRes.data.data;
-          if (conf.schoolDays) setSchoolDays(conf.schoolDays);
+          if (Array.isArray(conf.schoolDays)) {
+            const validIds = new Set(TIMETABLE_DAYS.map((d) => d.id));
+            const filtered = conf.schoolDays.filter((d: string) => validIds.has(d.toUpperCase()));
+            setSchoolDays(filtered.length > 0 ? filtered : TIMETABLE_DAYS.map((d) => d.id));
+          }
           if (conf.startTime) setStartTime(conf.startTime);
           if (conf.endTime) setEndTime(conf.endTime);
           if (conf.lessonDurationMinutes) setLessonDurationMinutes(conf.lessonDurationMinutes);
