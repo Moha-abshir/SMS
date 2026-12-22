@@ -25,9 +25,10 @@ import {
   FridaySpecialSchedule,
   TimetableCoCurricular,
   TimetableTeacherConstraints,
+  TimetableLevelSchedules,
   getDefaultTimetableRequirement,
 } from '@school/shared';
-import { TimetableEngine, ClassSubjectTeacherItem, DayPeriodSlot } from './timetable.engine.js';
+import { TimetableEngine, ClassSubjectTeacherItem, DayPeriodSlot, TimetableGridConfig } from './timetable.engine.js';
 
 export class TimetableService {
   static async getCurrentAcademicYearAndTerm() {
@@ -259,7 +260,89 @@ export class TimetableService {
         minFreePeriodsPerWeek: 5,
         specialStaffLimits: {},
       },
+      levelSchedules: {
+        useLevelSpecificDurations: false,
+        UPPER_PRIMARY: { lessonDurationMinutes: 35, endTime: '15:10' },
+        JUNIOR: { lessonDurationMinutes: 40, endTime: '15:40' },
+      },
       isActive: true,
+    };
+  }
+
+  /**
+   * Builds per-level period grids ('UPPER_PRIMARY' and 'JUNIOR') from config.
+   */
+  private static buildGridsByLevel(config: {
+    schoolDays: string[];
+    startTime: string;
+    endTime: string;
+    lessonDurationMinutes: number;
+    breaks: any[];
+    fridaySchedule?: unknown;
+    levelSchedules?: unknown;
+  }): Record<string, Map<string, DayPeriodSlot[]>> {
+    const gridCfg: TimetableGridConfig = {
+      schoolDays: config.schoolDays,
+      startTime: config.startTime,
+      endTime: config.endTime,
+      lessonDurationMinutes: config.lessonDurationMinutes,
+      breaks: config.breaks,
+      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
+      levelSchedules: (config.levelSchedules as TimetableLevelSchedules | undefined) || undefined,
+    };
+    return {
+      UPPER_PRIMARY: TimetableEngine.computePeriodsGridForLevel(gridCfg, 'UPPER_PRIMARY'),
+      JUNIOR: TimetableEngine.computePeriodsGridForLevel(gridCfg, 'JUNIOR'),
+    };
+  }
+
+  /**
+   * Serializes a Map<day, DayPeriodSlot[]> into a plain JSON object.
+   */
+  private static serializeGrid(grid: Map<string, DayPeriodSlot[]>): Record<string, DayPeriodSlot[]> {
+    const obj: Record<string, DayPeriodSlot[]> = {};
+    for (const [day, slots] of grid.entries()) obj[day] = slots;
+    return obj;
+  }
+
+  /**
+   * Sanitizes levelSchedules payload so durations stay within 15–180 minutes and times stay valid.
+   */
+  private static sanitizeLevelSchedules(
+    raw: any,
+    fallbackDuration: number,
+    fallbackEndTime: string
+  ): TimetableLevelSchedules {
+    const useLevelSpecific = Boolean(raw?.useLevelSpecificDurations);
+    const parseDuration = (v: any, def: number) => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 15 || n > 180) {
+        if (useLevelSpecific && v !== undefined && v !== null && v !== '') {
+          throw new Error('Per-level lesson duration must be between 15 and 180 minutes.');
+        }
+        return def;
+      }
+      return Math.round(n);
+    };
+    const parseEndTime = (v: any, def: string) =>
+      typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v) ? v : def;
+
+    return {
+      useLevelSpecificDurations: useLevelSpecific,
+      UPPER_PRIMARY: {
+        lessonDurationMinutes: parseDuration(
+          raw?.UPPER_PRIMARY?.lessonDurationMinutes,
+          useLevelSpecific ? 35 : fallbackDuration
+        ),
+        endTime: parseEndTime(raw?.UPPER_PRIMARY?.endTime, fallbackEndTime),
+      },
+      JUNIOR: {
+        lessonDurationMinutes: parseDuration(
+          raw?.JUNIOR?.lessonDurationMinutes,
+          useLevelSpecific ? 40 : fallbackDuration
+        ),
+        endTime: parseEndTime(raw?.JUNIOR?.endTime, fallbackEndTime),
+      },
     };
   }
 
@@ -267,12 +350,7 @@ export class TimetableService {
    * Checks whether two clock-time intervals ("HH:mm") overlap.
    */
   private static timesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
-    const a0 = TimetableEngine.timeToMinutes(startA);
-    const a1 = TimetableEngine.timeToMinutes(endA);
-    const b0 = TimetableEngine.timeToMinutes(startB);
-    const b1 = TimetableEngine.timeToMinutes(endB);
-    if (a0 === 0 || a1 <= a0 || b0 === 0 || b1 <= b0) return false;
-    return a0 < b1 && b0 < a1;
+    return TimetableEngine.timesOverlap(startA, endA, startB, endB);
   }
 
   /**
@@ -333,6 +411,8 @@ export class TimetableService {
       teacherLastName?: string;
       dayOfWeek: string;
       periodIndex: number;
+      startTime: string;
+      endTime: string;
       isDoubleLesson: boolean;
     }>,
     periodsGrid: Map<string, DayPeriodSlot[]>,
@@ -344,6 +424,8 @@ export class TimetableService {
       teacherId: string;
       dayOfWeek: string;
       periodIndex: number;
+      startTime?: string;
+      endTime?: string;
     }>
   ): string[] {
     const movedMap = new Map(movedSlots.map((m) => [m.id, m]));
@@ -358,29 +440,34 @@ export class TimetableService {
 
     const simulated = allTermSlots.map((s) => {
       const m = movedMap.get(s.id);
-      return m ? { ...s, dayOfWeek: m.dayOfWeek, periodIndex: m.periodIndex } : s;
+      return m
+        ? {
+            ...s,
+            dayOfWeek: m.dayOfWeek,
+            periodIndex: m.periodIndex,
+            startTime: m.startTime ?? s.startTime,
+            endTime: m.endTime ?? s.endTime,
+          }
+        : s;
     });
 
-    // 1. Consecutive periods check for affected teachers
+    const dayBreaksMap = TimetableEngine.collectDayBreakIntervals([periodsGrid]);
+
+    // 1. Chronological consecutive-lesson check for affected teachers (works across mixed levels)
     for (const key of affectedTeacherDays) {
       const [teacherId, day] = key.split('|');
-      const daySlots = periodsGrid.get(day) || [];
-      if (daySlots.length === 0) continue;
-      const teacherPeriods = new Set(
-        simulated.filter((s) => s.teacherId === teacherId && s.dayOfWeek === day).map((s) => s.periodIndex)
+      const teacherDayIntervals = simulated
+        .filter((s) => s.teacherId === teacherId && s.dayOfWeek === day)
+        .map((s) => ({
+          startMins: TimetableEngine.timeToMinutes(s.startTime),
+          endMins: TimetableEngine.timeToMinutes(s.endTime),
+        }))
+        .filter((iv) => iv.startMins > 0 && iv.endMins > iv.startMins);
+
+      const maxSeen = TimetableEngine.computeChronologicalMaxConsecutive(
+        teacherDayIntervals,
+        dayBreaksMap.get(day) || []
       );
-      let run = 0;
-      let maxSeen = 0;
-      for (const ds of daySlots) {
-        if (ds.isBreak) {
-          run = 0;
-        } else if (teacherPeriods.has(ds.periodIndex)) {
-          run++;
-          if (run > maxSeen) maxSeen = run;
-        } else {
-          run = 0;
-        }
-      }
       if (maxSeen > maxConsecutive) {
         const sample = allTermSlots.find((s) => s.teacherId === teacherId);
         const tName = sample
@@ -482,41 +569,50 @@ export class TimetableService {
       specialStaffLimits: cleanSpecialStaffLimits,
     };
 
-    // Validate subject lesson requirements do not surpass available weekly teaching slots (accounting for co-curriculars)
+    const sanitizedLevelSchedules = this.sanitizeLevelSchedules(
+      data.levelSchedules,
+      Number(data.lessonDurationMinutes) || 40,
+      data.endTime || '15:40'
+    );
+
+    const gridsByLevel = this.buildGridsByLevel({
+      schoolDays: data.schoolDays || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
+      startTime: data.startTime || '08:00',
+      endTime: data.endTime || '15:40',
+      lessonDurationMinutes: data.lessonDurationMinutes || 40,
+      breaks: data.breaks || [],
+      fridaySchedule: data.fridaySchedule,
+      levelSchedules: sanitizedLevelSchedules,
+    });
+
+    // Validate subject lesson requirements against each class's own level grid (accounting for co-curriculars)
     if (Object.keys(sanitizedSubjectRequirements).length > 0) {
-      const periodsGrid = TimetableEngine.computePeriodsGrid({
-        schoolDays: data.schoolDays || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
-        startTime: data.startTime || '08:00',
-        endTime: data.endTime || '15:40',
-        lessonDurationMinutes: data.lessonDurationMinutes || 40,
-        breaks: data.breaks || [],
-        fridaySchedule: data.fridaySchedule,
-      });
+      for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
+        const cls = targetClasses.find((c) => c.id === classId);
+        const clsGrid =
+          (cls?.levelCategory && gridsByLevel[cls.levelCategory]) || gridsByLevel.JUNIOR;
+        let clsWeeklySlots = 0;
+        for (const [, slots] of clsGrid) {
+          clsWeeklySlots += slots.filter((s) => !s.isBreak).length;
+        }
+        if (clsWeeklySlots <= 0) continue;
 
-      let totalWeeklySlots = 0;
-      for (const [, slots] of periodsGrid) {
-        totalWeeklySlots += slots.filter((s) => !s.isBreak).length;
-      }
-
-      if (totalWeeklySlots > 0) {
-        for (const [classId, classReqs] of Object.entries(sanitizedSubjectRequirements)) {
-          const reservedCount = TimetableEngine.countReservedCoCurricularSlots(
-            sanitizedCoCurriculars,
-            periodsGrid,
-            classId
+        const reservedCount = TimetableEngine.countReservedCoCurricularSlots(
+          sanitizedCoCurriculars,
+          clsGrid,
+          classId
+        );
+        const availableForClass = Math.max(0, clsWeeklySlots - reservedCount);
+        let classLessonsTotal = 0;
+        for (const req of Object.values(classReqs)) {
+          classLessonsTotal += Number(req?.lessonsPerWeek ?? 0) || 0;
+        }
+        if (classLessonsTotal > availableForClass) {
+          const className = cls?.name || classId;
+          const coCurrNote = reservedCount > 0 ? ` (${reservedCount} reserved for co-curriculars)` : '';
+          throw new Error(
+            `Class ${className} has ${classLessonsTotal} lessons allocated, which exceeds the ${availableForClass} available teaching periods in the weekly schedule${coCurrNote}. Please adjust subject lessons or school hours.`
           );
-          const availableForClass = Math.max(0, totalWeeklySlots - reservedCount);
-          let classLessonsTotal = 0;
-          for (const req of Object.values(classReqs)) {
-            classLessonsTotal += Number(req?.lessonsPerWeek ?? 0) || 0;
-          }
-          if (classLessonsTotal > availableForClass) {
-            const className = targetClasses.find((c) => c.id === classId)?.name || classId;
-            const coCurrNote = reservedCount > 0 ? ` (${reservedCount} reserved for co-curriculars)` : '';
-            throw new Error(
-              `Class ${className} has ${classLessonsTotal} lessons allocated, which exceeds the ${availableForClass} available teaching periods in the weekly schedule${coCurrNote}. Please adjust subject lessons or school hours.`
-            );
-          }
         }
       }
     }
@@ -540,6 +636,7 @@ export class TimetableService {
           coCurriculars: sanitizedCoCurriculars,
           subjectRequirements: sanitizedSubjectRequirements,
           teacherConstraints: sanitizedTeacherConstraints,
+          levelSchedules: sanitizedLevelSchedules,
           isActive: data.isActive ?? true,
           updatedAt: new Date(),
         })
@@ -563,6 +660,7 @@ export class TimetableService {
         coCurriculars: sanitizedCoCurriculars,
         subjectRequirements: sanitizedSubjectRequirements,
         teacherConstraints: sanitizedTeacherConstraints,
+        levelSchedules: sanitizedLevelSchedules,
         isActive: data.isActive ?? true,
       })
       .returning();
@@ -624,6 +722,7 @@ export class TimetableService {
       .select({
         classId: teacherSubjectAllocations.classId,
         className: classes.name,
+        classLevelCategory: classes.levelCategory,
         subjectId: teacherSubjectAllocations.subjectId,
         subjectCode: subjects.code,
         subjectName: subjects.name,
@@ -692,6 +791,7 @@ export class TimetableService {
       return {
         classId: a.classId,
         className: a.className,
+        levelCategory: a.classLevelCategory,
         subjectId: a.subjectId,
         subjectCode: a.subjectCode,
         subjectName: a.subjectName,
@@ -702,37 +802,33 @@ export class TimetableService {
       };
     });
 
-    // 6. Compute periods grid
-    const periodsGrid = TimetableEngine.computePeriodsGrid({
-      schoolDays: config.schoolDays,
-      startTime: config.startTime,
-      endTime: config.endTime,
-      lessonDurationMinutes: config.lessonDurationMinutes,
-      breaks: config.breaks,
-      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
-    });
-
-    let totalWeeklySlots = 0;
-    for (const [, slots] of periodsGrid) {
-      totalWeeklySlots += slots.filter((s) => !s.isBreak).length;
-    }
+    // 6. Compute per-level period grids (shares schoolwide start time, breaks & Friday Jummah)
+    const gridsByLevel = this.buildGridsByLevel(config);
+    const periodsGrid = gridsByLevel.JUNIOR;
 
     const coCurricularsList = (config.coCurriculars as TimetableCoCurricular[] | undefined) || [];
 
-    // Verify no class exceeds available teaching slots (accounting for co-curricular reservations)
+    // Verify no class exceeds its own level's available teaching slots (accounting for co-curricular reservations)
     const lessonsByClass = new Map<string, number>();
     for (const item of schedulingItems) {
       lessonsByClass.set(item.classId, (lessonsByClass.get(item.classId) || 0) + item.lessonsPerWeek);
     }
     for (const [clsId, totalLessons] of lessonsByClass) {
+      const sample = schedulingItems.find((s) => s.classId === clsId);
+      const clsGrid =
+        (sample?.levelCategory && gridsByLevel[sample.levelCategory]) || periodsGrid;
+      let clsWeeklySlots = 0;
+      for (const [, slots] of clsGrid) {
+        clsWeeklySlots += slots.filter((s) => !s.isBreak).length;
+      }
       const reservedCount = TimetableEngine.countReservedCoCurricularSlots(
         coCurricularsList,
-        periodsGrid,
+        clsGrid,
         clsId
       );
-      const availableForClass = Math.max(0, totalWeeklySlots - reservedCount);
+      const availableForClass = Math.max(0, clsWeeklySlots - reservedCount);
       if (totalLessons > availableForClass) {
-        const clsName = schedulingItems.find((s) => s.classId === clsId)?.className || clsId;
+        const clsName = sample?.className || clsId;
         const coCurrNote = reservedCount > 0 ? ` (${reservedCount} reserved for co-curriculars)` : '';
         throw new Error(
           `Cannot generate timetable: ${clsName} has ${totalLessons} lessons requested, but the weekly schedule only has ${availableForClass} available teaching periods${coCurrNote}.`
@@ -740,9 +836,10 @@ export class TimetableService {
       }
     }
 
-    // 7. Run generation algorithm
+    // 7. Run generation algorithm with per-level grids & clock-time overlap protection
     const genResult = TimetableEngine.generate({
       periodsGrid,
+      periodsGridByLevel: gridsByLevel,
       allocations: schedulingItems,
       coCurriculars: coCurricularsList.length > 0 ? coCurricularsList : undefined,
       teacherConstraints: (config.teacherConstraints as TimetableTeacherConstraints | undefined) || undefined,
@@ -832,19 +929,12 @@ export class TimetableService {
     const t = term || current.term;
 
     const config = await this.getConfig(year, t);
-    const periodsGrid = TimetableEngine.computePeriodsGrid({
-      schoolDays: config.schoolDays,
-      startTime: config.startTime,
-      endTime: config.endTime,
-      lessonDurationMinutes: config.lessonDurationMinutes,
-      breaks: config.breaks,
-      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
-    });
-
-    const periodsObj: Record<string, any[]> = {};
-    for (const [day, slots] of periodsGrid.entries()) {
-      periodsObj[day] = slots;
-    }
+    const gridsByLevel = this.buildGridsByLevel(config);
+    const periodsObj = this.serializeGrid(gridsByLevel.JUNIOR);
+    const periodsGridByLevelObj = {
+      UPPER_PRIMARY: this.serializeGrid(gridsByLevel.UPPER_PRIMARY),
+      JUNIOR: this.serializeGrid(gridsByLevel.JUNIOR),
+    };
 
     const targetClasses = await db
       .select({
@@ -884,6 +974,7 @@ export class TimetableService {
       term: t,
       config,
       periodsGrid: periodsObj,
+      periodsGridByLevel: periodsGridByLevelObj,
       classes: targetClasses,
       slots,
     };
@@ -901,19 +992,10 @@ export class TimetableService {
     if (!classInfo) throw new Error('Class not found');
 
     const config = await this.getConfig(year, t);
-    const periodsGrid = TimetableEngine.computePeriodsGrid({
-      schoolDays: config.schoolDays,
-      startTime: config.startTime,
-      endTime: config.endTime,
-      lessonDurationMinutes: config.lessonDurationMinutes,
-      breaks: config.breaks,
-      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
-    });
-
-    const periodsObj: Record<string, any[]> = {};
-    for (const [day, slots] of periodsGrid.entries()) {
-      periodsObj[day] = slots;
-    }
+    const gridsByLevel = this.buildGridsByLevel(config);
+    const classGrid =
+      (classInfo.levelCategory && gridsByLevel[classInfo.levelCategory]) || gridsByLevel.JUNIOR;
+    const periodsObj = this.serializeGrid(classGrid);
 
     const slots = await db
       .select({
@@ -977,25 +1059,19 @@ export class TimetableService {
     if (!teacherInfo) throw new Error('Teacher not found');
 
     const config = await this.getConfig(year, t);
-    const periodsGrid = TimetableEngine.computePeriodsGrid({
-      schoolDays: config.schoolDays,
-      startTime: config.startTime,
-      endTime: config.endTime,
-      lessonDurationMinutes: config.lessonDurationMinutes,
-      breaks: config.breaks,
-      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
-    });
-
-    const periodsObj: Record<string, any[]> = {};
-    for (const [day, slots] of periodsGrid.entries()) {
-      periodsObj[day] = slots;
-    }
+    const gridsByLevel = this.buildGridsByLevel(config);
+    const periodsObj = this.serializeGrid(gridsByLevel.JUNIOR);
+    const periodsGridByLevelObj = {
+      UPPER_PRIMARY: this.serializeGrid(gridsByLevel.UPPER_PRIMARY),
+      JUNIOR: this.serializeGrid(gridsByLevel.JUNIOR),
+    };
 
     const slots = await db
       .select({
         id: timetableSlots.id,
         classId: timetableSlots.classId,
         className: classes.name,
+        classLevelCategory: classes.levelCategory,
         subjectId: timetableSlots.subjectId,
         subjectName: subjects.name,
         subjectCode: subjects.code,
@@ -1018,12 +1094,32 @@ export class TimetableService {
         )
       );
 
+    const levelCfg = config.levelSchedules as TimetableLevelSchedules | undefined;
+    const distinctLevels = [...new Set(slots.map((s) => s.classLevelCategory).filter(Boolean))];
+    const hasDifferentLevelSchedules =
+      Boolean(levelCfg?.useLevelSpecificDurations) &&
+      (levelCfg?.UPPER_PRIMARY?.lessonDurationMinutes !== levelCfg?.JUNIOR?.lessonDurationMinutes ||
+        (levelCfg?.UPPER_PRIMARY?.endTime || config.endTime) !==
+          (levelCfg?.JUNIOR?.endTime || config.endTime));
+
+    const isMixedLevelSchedule =
+      hasDifferentLevelSchedules &&
+      distinctLevels.includes('UPPER_PRIMARY') &&
+      distinctLevels.includes('JUNIOR');
+
+    const chosenGrid =
+      !isMixedLevelSchedule && distinctLevels.length === 1 && gridsByLevel[distinctLevels[0]]
+        ? gridsByLevel[distinctLevels[0]]
+        : gridsByLevel.JUNIOR;
+
     return {
       teacher: teacherInfo,
       academicYear: year,
       term: t,
       config,
-      periodsGrid: periodsObj,
+      periodsGrid: this.serializeGrid(chosenGrid),
+      periodsGridByLevel: periodsGridByLevelObj,
+      isMixedLevelSchedule,
       slots,
     };
   }
@@ -1391,15 +1487,25 @@ export class TimetableService {
 
     if (!sourceSlot) throw new Error('Slot not found');
 
+    const [sourceClass] = await db
+      .select({ levelCategory: classes.levelCategory })
+      .from(classes)
+      .where(eq(classes.id, sourceSlot.classId))
+      .limit(1);
+
     const config = await this.getConfig(sourceSlot.academicYear, sourceSlot.term);
-    const periodsGrid = TimetableEngine.computePeriodsGrid({
-      schoolDays: config.schoolDays,
-      startTime: config.startTime,
-      endTime: config.endTime,
-      lessonDurationMinutes: config.lessonDurationMinutes,
-      breaks: config.breaks,
-      fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
-    });
+    const periodsGrid = TimetableEngine.computePeriodsGridForLevel(
+      {
+        schoolDays: config.schoolDays,
+        startTime: config.startTime,
+        endTime: config.endTime,
+        lessonDurationMinutes: config.lessonDurationMinutes,
+        breaks: config.breaks,
+        fridaySchedule: (config.fridaySchedule as FridaySpecialSchedule | undefined) || undefined,
+        levelSchedules: (config.levelSchedules as TimetableLevelSchedules | undefined) || undefined,
+      },
+      sourceClass?.levelCategory
+    );
     const maxConsecutive = Math.max(
       1,
       Number((config.teacherConstraints as TimetableTeacherConstraints | undefined)?.maxConsecutiveLessons) || 3
@@ -1535,6 +1641,8 @@ export class TimetableService {
               teacherId: sourceSlot.teacherId,
               dayOfWeek: targetSlot.dayOfWeek,
               periodIndex: targetSlot.periodIndex,
+              startTime: targetSlot.startTime,
+              endTime: targetSlot.endTime,
             },
             {
               id: targetSlot.id,
@@ -1543,6 +1651,8 @@ export class TimetableService {
               teacherId: targetSlot.teacherId,
               dayOfWeek: sourceSlot.dayOfWeek,
               periodIndex: sourceSlot.periodIndex,
+              startTime: sourceSlot.startTime,
+              endTime: sourceSlot.endTime,
             },
           ]);
 
@@ -1679,6 +1789,8 @@ export class TimetableService {
               teacherId: src1.teacherId,
               dayOfWeek: tgt1.dayOfWeek,
               periodIndex: tgt1.periodIndex,
+              startTime: tgt1.startTime,
+              endTime: tgt1.endTime,
             },
             {
               id: src2.id,
@@ -1687,6 +1799,8 @@ export class TimetableService {
               teacherId: src2.teacherId,
               dayOfWeek: tgt2.dayOfWeek,
               periodIndex: tgt2.periodIndex,
+              startTime: tgt2.startTime,
+              endTime: tgt2.endTime,
             },
             {
               id: tgt1.id,
@@ -1695,6 +1809,8 @@ export class TimetableService {
               teacherId: tgt1.teacherId,
               dayOfWeek: src1.dayOfWeek,
               periodIndex: src1.periodIndex,
+              startTime: src1.startTime,
+              endTime: src1.endTime,
             },
             {
               id: tgt2.id,
@@ -1703,6 +1819,8 @@ export class TimetableService {
               teacherId: tgt2.teacherId,
               dayOfWeek: src2.dayOfWeek,
               periodIndex: src2.periodIndex,
+              startTime: src2.startTime,
+              endTime: src2.endTime,
             },
           ]);
 

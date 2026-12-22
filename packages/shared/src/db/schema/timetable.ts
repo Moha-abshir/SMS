@@ -1,6 +1,7 @@
 import { pgTable, uuid, varchar, text, timestamp, integer, boolean, jsonb, index, unique } from 'drizzle-orm/pg-core';
 import { users } from './users.js';
 import { classes, subjects } from './admissions.js';
+import type { TimetableLevelSchedules } from '../../types/timetableDefaults.js';
 
 export interface TimetableBreak {
   id: string;
@@ -49,6 +50,7 @@ export const timetableSettings = pgTable('timetable_settings', {
   coCurriculars: jsonb('co_curriculars').$type<TimetableCoCurricular[]>(),
   subjectRequirements: jsonb('subject_requirements').$type<Record<string, Record<string, SubjectLessonRequirement>>>(),
   teacherConstraints: jsonb('teacher_constraints').$type<TimetableTeacherConstraints>(),
+  levelSchedules: jsonb('level_schedules').$type<TimetableLevelSchedules>(),
   isActive: boolean('is_active').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),

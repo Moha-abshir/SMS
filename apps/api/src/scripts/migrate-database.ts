@@ -161,6 +161,13 @@ const migrations = [
     version: '013-attendance-2pm-headteacher-notifications',
     run: initializeNotificationSchema,
   },
+  {
+    version: '014-timetable-level-schedules',
+    run: () => db.execute(sql`
+      ALTER TABLE timetable_settings
+        ADD COLUMN IF NOT EXISTS level_schedules jsonb
+    `),
+  },
 ];
 
 async function migrate() {

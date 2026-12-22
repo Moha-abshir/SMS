@@ -54,3 +54,14 @@ export function getDefaultTimetableRequirement(subjectCode?: string | null): Def
   if (!subjectCode) return { lessons: 4, doubleLessons: 0 };
   return DEFAULT_TIMETABLE_LESSONS_BY_CODE[subjectCode] || { lessons: 4, doubleLessons: 0 };
 }
+
+export interface LevelTimetableSchedule {
+  lessonDurationMinutes: number;
+  endTime?: string;
+}
+
+export interface TimetableLevelSchedules {
+  useLevelSpecificDurations: boolean;
+  UPPER_PRIMARY?: LevelTimetableSchedule;
+  JUNIOR?: LevelTimetableSchedule;
+}
