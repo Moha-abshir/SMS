@@ -1167,7 +1167,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                             </span>
                           ) : (
                             <span className="text-amber-800 dark:text-amber-300 font-semibold">
-                              Incomplete ({totalClassLessons} of {totalWeeklyAvailableSlots} lessons). Students cannot have free time — please allocate {remainingSlots} more lessons.
+                              Incomplete ({totalClassLessons} of {totalWeeklyAvailableSlots} lessons). If students are not required to have free time,  please allocate {remainingSlots} more lessons.
                             </span>
                           )}
                         </div>
