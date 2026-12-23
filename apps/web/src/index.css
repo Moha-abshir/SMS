@@ -287,6 +287,7 @@ html.dark .shadow-glass-hover {
 #contract-document,
 #official-letter-paper,
 #leave-slip-printable,
+#timetable-print-sheet,
 .physical-paper-document {
   background-color: #ffffff !important;
   color: #000000 !important;
@@ -296,6 +297,7 @@ html.dark .shadow-glass-hover {
 #contract-document *,
 #official-letter-paper *,
 #leave-slip-printable *,
+#timetable-print-sheet *,
 .physical-paper-document * {
   color-scheme: light !important;
 }
@@ -303,11 +305,40 @@ html.dark .shadow-glass-hover {
 html.dark #contract-document,
 html.dark #official-letter-paper,
 html.dark #leave-slip-printable,
+html.dark #timetable-print-sheet,
 html.dark .physical-paper-document {
   background-color: #ffffff !important;
   color: #000000 !important;
   border-color: #cbd5e1 !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.2) !important;
+}
+
+html.dark #timetable-print-sheet * {
+  color: #000000 !important;
+}
+
+html.dark #timetable-print-sheet .bg-white,
+html.dark #timetable-print-sheet table td.bg-white {
+  background-color: #ffffff !important;
+}
+
+html.dark #timetable-print-sheet table thead,
+html.dark #timetable-print-sheet table thead th,
+html.dark #timetable-print-sheet .bg-neutral-100,
+html.dark #timetable-print-sheet .tt-break-cell {
+  background-color: #f3f4f6 !important;
+  color: #000000 !important;
+}
+
+html.dark #timetable-print-sheet table,
+html.dark #timetable-print-sheet table th,
+html.dark #timetable-print-sheet table td,
+html.dark #timetable-print-sheet .border-black {
+  border-color: #000000 !important;
+}
+
+html.dark #timetable-print-sheet table tbody tr:hover {
+  background-color: transparent !important;
 }
 
 html.dark #contract-document h1,

@@ -162,7 +162,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
             <div
               id="timetable-print-sheet"
               ref={printAreaRef}
-              className="flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-black"
+              className="physical-paper-document flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-black"
             >
               {/* Official School Header */}
               <div className="border-b-2 border-black pb-3 mb-4 print:pb-2 print:mb-3 flex items-center justify-between">
