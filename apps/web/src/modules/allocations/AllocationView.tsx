@@ -6,6 +6,7 @@ import {
   Info, ShieldCheck, Award
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { leadershipSeat } from '@school/shared/types';
 import { apiClient } from '../../lib/apiClient';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { ClassSubjectAllocationSlideOver } from './ClassSubjectAllocationSlideOver';
@@ -306,7 +307,7 @@ export const AllocationView: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
             <span>
-              <strong>CBC Assignment Logic:</strong> Pre-Primary & Lower Primary (G1–3) auto-assign all subjects to Class Teacher. Upper Primary & JSS (G4–9) allocate per subject based on qualifications.
+              <strong>CBC Assignment Logic:</strong> Pre-Primary &amp; Lower Primary (Playgroup–G3) are self-contained: only regular teachers without Grades 4–9 subject allocations can be assigned as Class Teachers, and they are excluded from Grades 4–9 subject allocation &amp; timetabling.
             </span>
           </div>
           <span className="text-[10px] text-sky-700 dark:text-sky-400 font-bold uppercase tracking-wider shrink-0">
@@ -356,14 +357,33 @@ export const AllocationView: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                {data.classes.map((cRow) => {
+                {(() => {
+                  const upperSubjectTeacherIds = new Set(
+                    data.subjectAllocations
+                      .filter(
+                        (sa) =>
+                          sa.class?.levelCategory === 'UPPER_PRIMARY' ||
+                          sa.class?.levelCategory === 'JUNIOR'
+                      )
+                      .map((sa) => sa.teacher?.id)
+                      .filter(Boolean)
+                  );
+                  return data.classes.map((cRow) => {
                   const cls = cRow.class;
                   const currentTeacher = cRow.classTeacher;
                   const isLowerCbc = cls.levelCategory === 'PPE' || cls.levelCategory === 'LOWER_PRIMARY';
                   const suggestion = !currentTeacher ? data.suggestedClassTeachers?.[cls.id] : undefined;
+                  const eligibleTeachers = isLowerCbc
+                    ? data.teachers.filter((t) => {
+                        if (t.id === currentTeacher?.id) return true;
+                        if (leadershipSeat(t.roleName)) return false;
+                        if (upperSubjectTeacherIds.has(t.id)) return false;
+                        return true;
+                      })
+                    : data.teachers;
                   const teacherOptions = [
                     { value: '', label: '-- Unassign / None --' },
-                    ...[...data.teachers]
+                    ...[...eligibleTeachers]
                       .sort((a, b) => {
                         if (suggestion) {
                           if (a.id === suggestion.teacherId) return -1;
@@ -371,16 +391,25 @@ export const AllocationView: React.FC = () => {
                         }
                         return 0;
                       })
-                      .map((t) => ({
-                        value: t.id,
-                        label: `${t.firstName} ${t.lastName}`,
-                        sublabel:
-                          suggestion && suggestion.teacherId === t.id
-                            ? `Suggested (${suggestion.fromYear} ${suggestion.previousClassName} CT${suggestion.crossesSectionBoundary ? ' · crosses level' : ''})`
-                            : t.phoneNumber
-                              ? `Phone: ${t.phoneNumber}`
-                              : (t.email || undefined),
-                      })),
+                      .map((t) => {
+                        const isLegacyConflict =
+                          isLowerCbc &&
+                          t.id === currentTeacher?.id &&
+                          (Boolean(leadershipSeat(t.roleName)) || upperSubjectTeacherIds.has(t.id));
+                        return {
+                          value: t.id,
+                          label: `${t.firstName} ${t.lastName}`,
+                          sublabel: isLegacyConflict
+                            ? leadershipSeat(t.roleName)
+                              ? `${leadershipSeat(t.roleName)} — reassign to a regular teacher`
+                              : 'Also teaches Grades 4–9 — reassign'
+                            : suggestion && suggestion.teacherId === t.id
+                              ? `Suggested (${suggestion.fromYear} ${suggestion.previousClassName} CT${suggestion.crossesSectionBoundary ? ' · crosses level' : ''})`
+                              : t.phoneNumber
+                                ? `Phone: ${t.phoneNumber}`
+                                : (t.email || undefined),
+                        };
+                      }),
                   ];
 
                   return (
@@ -447,7 +476,8 @@ export const AllocationView: React.FC = () => {
                       </td>
                     </tr>
                   );
-                })}
+                });
+                })()}
               </tbody>
             </table>
           </div>

@@ -128,6 +128,22 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
     return map;
   }, [classAllocations]);
 
+  // Map of teachers currently assigned as Class Teachers of self-contained Playgroup–Grade 3 classes
+  const lowerClassTeacherMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of classes) {
+      const cat = c.class?.levelCategory;
+      const ctId = c.class?.classTeacherId || c.classTeacher?.id;
+      if (ctId && (cat === 'PPE' || cat === 'LOWER_PRIMARY')) {
+        map.set(ctId, c.class?.name || 'Lower Primary');
+      }
+    }
+    return map;
+  }, [classes]);
+
+  const isTargetUpperLevel =
+    targetClass?.levelCategory === 'UPPER_PRIMARY' || targetClass?.levelCategory === 'JUNIOR';
+
   // Progress metrics
   const totalCount = classSubjects.length;
   const allocatedCount = classAllocations.length;
@@ -353,9 +369,17 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
                   const isTeacherCertified = currentAlloc
                     ? qualifiedTeacherIds.includes(currentAlloc.teacher.id)
                     : true;
-                  const eligibleTeachers = teachers.filter((t) =>
+                  const currentLowerClassName =
+                    isTargetUpperLevel && currentAlloc
+                      ? lowerClassTeacherMap.get(currentAlloc.teacher.id)
+                      : undefined;
+                  const hasAssignmentWarning = !isTeacherCertified || Boolean(currentLowerClassName);
+                  const qualifiedTeachers = teachers.filter((t) =>
                     qualifiedTeacherIds.includes(t.id)
                   );
+                  const eligibleTeachers = isTargetUpperLevel
+                    ? qualifiedTeachers.filter((t) => !lowerClassTeacherMap.has(t.id))
+                    : qualifiedTeachers;
 
                   const selectedTeacherId =
                     pendingTeacherMap[subj.id] ?? (currentAlloc?.teacher.id || '');
@@ -367,7 +391,7 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
                       key={subj.id}
                       className={`p-3 rounded-xl border transition-all ${
                         isAllocated
-                          ? isTeacherCertified
+                          ? !hasAssignmentWarning
                             ? 'bg-white dark:bg-[#0c1830] border-slate-200/80 dark:border-[#162b4d] shadow-2xs'
                             : 'bg-amber-50/40 dark:bg-amber-950/20 border-amber-300 dark:border-amber-800/60 shadow-2xs'
                           : 'bg-white dark:bg-[#0b162c] border-slate-200/70 dark:border-[#152744] hover:border-slate-300 dark:hover:border-[#1e3a63]'
@@ -389,7 +413,17 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
 
                             {/* Status badge */}
                             {currentAlloc ? (
-                              isTeacherCertified ? (
+                              currentLowerClassName ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[11px] font-bold"
+                                  title={`This teacher is Class Teacher of ${currentLowerClassName} (self-contained) and should be reassigned.`}
+                                >
+                                  <AlertTriangle className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                                  <span className="truncate max-w-[160px] sm:max-w-none">
+                                    {currentAlloc.teacher.firstName} {currentAlloc.teacher.lastName} ({currentLowerClassName} CT)
+                                  </span>
+                                </span>
+                              ) : isTeacherCertified ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-semibold">
                                   <CheckCircle2 className="w-3 h-3 text-emerald-500" />
                                   <span className="truncate max-w-[130px] sm:max-w-none">
@@ -438,13 +472,18 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
                             }}
                             disabled={isSaving || isRemoving}
                             className={`flex-1 min-w-0 border rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 cursor-pointer disabled:opacity-50 ${
-                              !isTeacherCertified
+                              hasAssignmentWarning
                                 ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 focus:ring-amber-500'
                                 : 'bg-slate-50 dark:bg-[#081224] border-slate-200 dark:border-[#162b4d] text-slate-800 dark:text-slate-200 focus:ring-sky-500'
                             }`}
                           >
                             <option value="">-- Choose Teacher --</option>
-                            {!isTeacherCertified && currentAlloc && (
+                            {currentLowerClassName && currentAlloc && (
+                              <option value={currentAlloc.teacher.id} disabled>
+                                ⚠️ {currentAlloc.teacher.firstName} {currentAlloc.teacher.lastName} (Class Teacher of {currentLowerClassName} - Reassign)
+                              </option>
+                            )}
+                            {!isTeacherCertified && !currentLowerClassName && currentAlloc && (
                               <option value={currentAlloc.teacher.id} disabled>
                                 ⚠️ {currentAlloc.teacher.firstName} {currentAlloc.teacher.lastName} (Uncertified - Reassign)
                               </option>
@@ -457,7 +496,9 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
                               ))
                             ) : (
                               <option value="" disabled>
-                                No certified teachers for this subject
+                                {qualifiedTeachers.length > 0
+                                  ? 'No available certified teachers (PP–G3 Class Teachers excluded)'
+                                  : 'No certified teachers for this subject'}
                               </option>
                             )}
                           </select>

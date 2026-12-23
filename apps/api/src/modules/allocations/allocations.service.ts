@@ -1,8 +1,12 @@
 import { db } from '../../config/db.js';
-import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, yearEndPromotions, eq, and, isNull, sql } from '@school/shared';
+import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, yearEndPromotions, leadershipSeat, eq, and, inArray, isNull, sql } from '@school/shared';
 
 const GRADE_PROGRESSION = ['playgroup', 'pp1', 'pp2', ...Array.from({ length: 9 }, (_, i) => `grade${i + 1}`)];
 const gradeKey = (name: string) => name.toLowerCase().replace(/\s+/g, '');
+const isSelfContainedLevel = (levelCategory?: string | null) =>
+  levelCategory === 'PPE' || levelCategory === 'LOWER_PRIMARY';
+const isUpperLevel = (levelCategory?: string | null) =>
+  levelCategory === 'UPPER_PRIMARY' || levelCategory === 'JUNIOR';
 
 export interface SuggestedClassTeacher {
   teacherId: string;
@@ -113,6 +117,11 @@ export class AllocationsService {
       const assignedTeacherIds = new Set(
         classList.map((row) => row.class.classTeacherId).filter((id): id is string => Boolean(id)),
       );
+      const upperSubjectTeacherIds = new Set(
+        subjectAllocations
+          .filter((sa) => isUpperLevel(sa.class.levelCategory))
+          .map((sa) => sa.teacher.id),
+      );
       const teacherById = new Map(teachersList.map((t) => [t.id, t]));
       const classById = new Map(classList.map((row) => [row.class.id, row.class]));
       const classIdByKey = new Map(classList.map((row) => [gradeKey(row.class.name), row.class.id]));
@@ -142,6 +151,12 @@ export class AllocationsService {
         if (!prevTeacherId || assignedTeacherIds.has(prevTeacherId)) continue;
         const teacher = teacherById.get(prevTeacherId);
         if (!teacher) continue;
+        if (
+          isSelfContainedLevel(row.class.levelCategory) &&
+          (Boolean(leadershipSeat(teacher.roleName)) || upperSubjectTeacherIds.has(teacher.id))
+        ) {
+          continue;
+        }
         const sourceClass = classById.get(sourceClassId);
         suggestedClassTeachers[row.class.id] = {
           teacherId: teacher.id,
@@ -172,12 +187,55 @@ export class AllocationsService {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`allocation:${classId}:${year}`}, 0))`);
 
       await tx.execute(sql`SELECT set_config('school.class_teacher_allocation', 'on', true)`);
+      const [targetClass] = await tx
+        .select()
+        .from(classes)
+        .where(and(eq(classes.id, classId), isNull(classes.deletedAt)))
+        .limit(1);
+      if (!targetClass) throw new Error('Class not found');
+
       const normalizedTeacherId = teacherId && teacherId.trim() !== '' ? teacherId.trim() : null;
       if (normalizedTeacherId) {
-        const [candidate] = await tx.select({ id: users.id }).from(users)
+        const [candidate] = await tx
+          .select({
+            id: users.id,
+            firstName: users.firstName,
+            lastName: users.lastName,
+            roleName: roles.name,
+          })
+          .from(users)
           .innerJoin(roles, eq(roles.id, users.roleId))
           .where(and(eq(users.id, normalizedTeacherId), assignableClassTeacher));
         if (!candidate) throw new Error('Select an active staff member with teaching qualifications.');
+
+        if (isSelfContainedLevel(targetClass.levelCategory)) {
+          const seatLabel = leadershipSeat(candidate.roleName);
+          if (seatLabel) {
+            throw new Error(
+              `${candidate.firstName} ${candidate.lastName} (${seatLabel}) cannot be assigned as Class Teacher of ${targetClass.name}. Special/administrative roles can only be Class Teachers for Grades 4–9.`
+            );
+          }
+
+          const upperAllocs = await tx
+            .select({ className: classes.name })
+            .from(teacherSubjectAllocations)
+            .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
+            .where(
+              and(
+                eq(teacherSubjectAllocations.teacherId, normalizedTeacherId),
+                eq(teacherSubjectAllocations.academicYear, year),
+                isNull(teacherSubjectAllocations.deletedAt),
+                isNull(classes.deletedAt),
+                inArray(classes.levelCategory, ['UPPER_PRIMARY', 'JUNIOR'])
+              )
+            );
+          if (upperAllocs.length > 0) {
+            const classNames = [...new Set(upperAllocs.map((a) => a.className))].join(', ');
+            throw new Error(
+              `${candidate.firstName} ${candidate.lastName} already teaches subjects in ${classNames}. Reassign their Grades 4–9 subjects before assigning them as Class Teacher of ${targetClass.name}.`
+            );
+          }
+        }
       }
 
     // 1. Update class teacher ID on classes table
@@ -193,7 +251,7 @@ export class AllocationsService {
       if (!updatedClass) throw new Error('Class not found');
 
     // 2. CBC Rule: If class is PPE or LOWER_PRIMARY (Grades 1-3)
-      if (updatedClass.levelCategory === 'PPE' || updatedClass.levelCategory === 'LOWER_PRIMARY') {
+      if (isSelfContainedLevel(updatedClass.levelCategory)) {
         if (!normalizedTeacherId) {
           // Teacher unassigned: soft-delete auto-allocated subject records for this class in this academic year
           await tx
@@ -240,6 +298,38 @@ export class AllocationsService {
     const year = academicYear || (await this.getCurrentAcademicYear());
     return db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`allocation:${classId}:${year}`}, 0))`);
+
+      const [targetClass] = await tx
+        .select()
+        .from(classes)
+        .where(and(eq(classes.id, classId), isNull(classes.deletedAt)))
+        .limit(1);
+      if (!targetClass) throw new Error('Class not found');
+
+      if (isUpperLevel(targetClass.levelCategory)) {
+        const [lowerClass] = await tx
+          .select({ name: classes.name })
+          .from(classes)
+          .where(
+            and(
+              eq(classes.classTeacherId, teacherId),
+              isNull(classes.deletedAt),
+              inArray(classes.levelCategory, ['PPE', 'LOWER_PRIMARY'])
+            )
+          )
+          .limit(1);
+        if (lowerClass) {
+          const [teacher] = await tx
+            .select({ firstName: users.firstName, lastName: users.lastName })
+            .from(users)
+            .where(eq(users.id, teacherId))
+            .limit(1);
+          const teacherName = teacher ? `${teacher.firstName} ${teacher.lastName}` : 'This teacher';
+          throw new Error(
+            `Cannot allocate: ${teacherName} is the Class Teacher of ${lowerClass.name} (self-contained) and cannot teach Grades 4–9 subjects.`
+          );
+        }
+      }
 
     // 1. Strict Qualification Validation: Teacher MUST be qualified in user_subjects
       const [qualification] = await tx
