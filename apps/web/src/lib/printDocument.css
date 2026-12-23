@@ -251,3 +251,40 @@ html, body {
 .print-paper .letter-rich-content .letter-align-justify {
   text-align: justify;
 }
+
+.print-paper:has(#timetable-print-sheet) {
+  padding: 10mm 12mm;
+}
+
+#timetable-print-sheet,
+#timetable-print-sheet * {
+  color: #000000 !important;
+}
+
+#timetable-print-sheet .tt-grid-table {
+  width: 100% !important;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+#timetable-print-sheet .tt-grid-table th,
+#timetable-print-sheet .tt-grid-table td {
+  border: 1px solid #000000 !important;
+  padding: 1.8mm 1.4mm !important;
+  vertical-align: middle;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+#timetable-print-sheet .tt-grid-table thead th {
+  height: 13mm;
+  background: #f3f4f6 !important;
+}
+
+#timetable-print-sheet .tt-grid-table tbody tr {
+  height: 27mm;
+}
+
+#timetable-print-sheet .tt-break-cell {
+  background: #f3f4f6 !important;
+}

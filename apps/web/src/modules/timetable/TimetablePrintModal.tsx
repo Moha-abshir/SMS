@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Printer, X, School, Calendar, Clock, BookOpen, User } from 'lucide-react';
+import { Printer, X, School } from 'lucide-react';
 import { getCoCurricularDays } from '@school/shared/types';
 import { printElement } from '../../lib/printElement';
 
@@ -106,6 +106,21 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
     }
   });
 
+  // Shared timeline columns (Monday preferred, otherwise the longest configured day)
+  const timelineColumns: PeriodGridDef[] = (() => {
+    const mondaySlots = periodsGrid['MONDAY'] || [];
+    if (mondaySlots.length > 0) return mondaySlots;
+    const allDays = Object.values(periodsGrid);
+    if (allDays.length === 0) return [];
+    return allDays.reduce((max, cur) => (cur.length > max.length ? cur : max), []);
+  })();
+
+  const dayColPct = 8.5;
+  const breakColPct = 5.5;
+  const breakCount = timelineColumns.filter((c) => c.isBreak).length;
+  const periodCount = Math.max(1, timelineColumns.length - breakCount);
+  const periodColPct = Math.max(4, (100 - dayColPct - breakCount * breakColPct) / periodCount);
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -145,38 +160,39 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
 
             {/* Printable Content Area */}
             <div
+              id="timetable-print-sheet"
               ref={printAreaRef}
-              className="flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-slate-900"
+              className="flex-1 overflow-y-auto p-6 sm:p-8 bg-white text-black"
             >
               {/* Official School Header */}
-              <div className="border-b-2 border-slate-800 pb-4 mb-4 print:pb-2 print:mb-2 flex items-center justify-between">
+              <div className="border-b-2 border-black pb-3 mb-4 print:pb-2 print:mb-3 flex items-center justify-between">
                 <div className="flex items-center gap-4">
                   {logoUrl ? (
-                    <img src={logoUrl} alt="Logo" className="w-16 h-16 print:w-12 print:h-12 object-contain" />
+                    <img src={logoUrl} alt="Logo" className="w-14 h-14 print:w-12 print:h-12 object-contain" />
                   ) : (
-                    <div className="w-16 h-16 print:w-12 print:h-12 rounded-xl border border-slate-300 flex items-center justify-center bg-slate-50">
-                      <School className="w-8 h-8 text-slate-700" />
+                    <div className="w-14 h-14 print:w-12 print:h-12 rounded-lg border border-black flex items-center justify-center bg-white">
+                      <School className="w-8 h-8 text-black" />
                     </div>
                   )}
                   <div>
-                    <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-slate-900">
+                    <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-black">
                       {schoolName}
                     </h1>
-                    <div className="text-sm font-semibold text-slate-700 mt-0.5">
+                    <div className="text-sm font-semibold text-black mt-0.5">
                       {title} {subtitle ? `— ${subtitle}` : ''}
                     </div>
                   </div>
                 </div>
 
-                <div className="text-right text-xs font-medium text-slate-600 space-y-0.5">
+                <div className="text-right text-xs font-medium text-black space-y-0.5">
                   <div>
-                    <span className="font-bold text-slate-900">Academic Year:</span> {academicYear}
+                    <span className="font-bold">Academic Year:</span> {academicYear}
                   </div>
                   <div>
-                    <span className="font-bold text-slate-900">Term:</span> {term}
+                    <span className="font-bold">Term:</span> {term}
                   </div>
                   <div>
-                    <span className="font-bold text-slate-900">Printed:</span>{' '}
+                    <span className="font-bold">Printed:</span>{' '}
                     {new Date().toLocaleDateString(undefined, {
                       day: 'numeric',
                       month: 'short',
@@ -203,34 +219,34 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                     if (dayLessons.length === 0) return null;
 
                     return (
-                      <div key={day} className="break-inside-avoid border border-slate-300 rounded overflow-hidden">
-                        <div className="bg-slate-100 border-b border-slate-300 px-3 py-1 font-bold text-xs uppercase tracking-wide text-slate-800">
+                      <div key={day} className="break-inside-avoid border border-black overflow-hidden">
+                        <div className="bg-neutral-100 border-b border-black px-3 py-1 font-bold text-xs uppercase tracking-wide text-black">
                           {day}
                         </div>
-                        <table className="w-full border-collapse text-xs">
+                        <table className="w-full border-collapse text-xs text-black">
                           <tbody>
                             {timeline.map((entry, idx) =>
                               entry.kind === 'break' ? (
-                                <tr key={`b-${idx}`} className="bg-amber-50/60 border-b border-slate-200 last:border-b-0">
-                                  <td className="p-1.5 font-mono text-[10px] text-amber-900 w-32">
+                                <tr key={`b-${idx}`} className="bg-neutral-100 border-b border-black last:border-b-0">
+                                  <td className="p-1.5 text-[10px] text-black w-32 font-semibold">
                                     {entry.startTime} – {entry.endTime}
                                   </td>
-                                  <td colSpan={2} className="p-1.5 font-semibold text-amber-800 uppercase text-[10px]">
+                                  <td colSpan={2} className="p-1.5 font-bold text-black uppercase text-[10px]">
                                     {entry.breakName}
                                   </td>
                                 </tr>
                               ) : (
-                                <tr key={entry.slot.id} className="border-b border-slate-200 last:border-b-0">
-                                  <td className="p-1.5 font-mono text-[10px] text-slate-700 w-32 font-semibold">
+                                <tr key={entry.slot.id} className="border-b border-black last:border-b-0">
+                                  <td className="p-1.5 text-[10px] text-black w-32 font-semibold">
                                     {entry.startTime} – {entry.endTime}
                                   </td>
-                                  <td className="p-1.5 font-bold text-slate-900">
+                                  <td className="p-1.5 font-bold text-black">
                                     {entry.slot.subjectName}
                                     {entry.slot.isDoubleLesson
                                       ? ` (Double ${entry.slot.doubleLessonPart ? `${entry.slot.doubleLessonPart}/2` : ''})`
                                       : ''}
                                   </td>
-                                  <td className="p-1.5 text-slate-700 text-right w-36">{entry.slot.className}</td>
+                                  <td className="p-1.5 text-black text-right w-36">{entry.slot.className}</td>
                                 </tr>
                               )
                             )}
@@ -241,98 +257,150 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                   })}
                 </div>
               ) : viewType !== 'master' ? (
-                /* Class or Teacher Weekly Timetable (Standard Row = Day, Col = Periods) */
-                <div className="overflow-x-auto">
-                  {schoolDays.map((day) => {
-                    const daySlots = periodsGrid[day] || [];
-                    if (daySlots.length === 0) return null;
-
-                    return (
-                      <div key={day} className="mb-4 print:mb-2 break-inside-avoid">
-                        <div className="bg-slate-100 border border-slate-300 px-3 py-1 font-bold text-xs uppercase tracking-wide text-slate-800">
-                          {day}
-                        </div>
-                        <div className="overflow-x-auto print:overflow-visible">
-                          <div
-                            className="grid grid-cols-[repeat(var(--period-count),minmax(0,1fr))] gap-1 mt-1 min-w-[760px] print:min-w-0"
-                            style={{ '--period-count': daySlots.length } as React.CSSProperties}
+                /* Class or Teacher Weekly Timetable — Monochrome Day-Column Grid matching the original view */
+                <div className="overflow-x-auto print:overflow-visible">
+                  <table className="tt-grid-table w-full table-fixed border-collapse border border-black text-black">
+                    <colgroup>
+                      <col style={{ width: `${dayColPct}%` }} />
+                      {timelineColumns.map((col, idx) => (
+                        <col
+                          key={`col-${idx}`}
+                          style={{ width: `${col.isBreak ? breakColPct : periodColPct}%` }}
+                        />
+                      ))}
+                    </colgroup>
+                    <thead>
+                      <tr className="bg-neutral-100">
+                        <th className="border border-black px-2 py-2 text-left text-[11px] font-black uppercase tracking-wider text-black">
+                          Day
+                        </th>
+                        {timelineColumns.map((col, idx) => (
+                          <th
+                            key={`hdr-${idx}`}
+                            className="border border-black px-1 py-2 text-center align-middle text-black"
                           >
-                          {daySlots.map((p) => {
-                            if (p.isBreak) {
-                              return (
-                                <div
-                                  key={`${day}-break-${p.startTime}`}
-                                  className="border border-dashed border-slate-300 bg-amber-50/50 p-2 print:p-1 text-center rounded flex flex-col justify-center min-h-[64px] print:min-h-[48px]"
-                                >
-                                  <span className="text-[10px] font-semibold text-amber-800 uppercase tracking-wider">
-                                    {p.breakName}
-                                  </span>
-                                  <span className="text-[9px] text-slate-500">
-                                    {p.startTime} - {p.endTime}
-                                  </span>
-                                </div>
-                              );
-                            }
-
-                            const slot = slotsMap.get(`${day}_${p.periodIndex}`);
-                            const coCurr =
-                              !slot && viewType === 'class'
-                                ? findCoCurricular(day, p.periodIndex, selectedClassId)
-                                : null;
-
-                            return (
-                              <div
-                                key={`${day}-p-${p.periodIndex}`}
-                                className={`border p-2 print:p-1 rounded flex flex-col justify-between min-h-[64px] print:min-h-[48px] ${
-                                  slot
-                                    ? 'border-slate-300 bg-white'
-                                    : coCurr
-                                    ? 'border-indigo-300 bg-indigo-50/70 text-indigo-900'
-                                    : 'border-slate-200 bg-slate-50/50 text-slate-400'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between text-[9px] text-slate-500 font-medium">
-                                  <span>P{p.periodIndex}</span>
-                                  <span>{p.startTime}</span>
-                                </div>
-
-                                {slot ? (
-                                  <div className="my-1">
-                                    <div className="font-bold text-xs text-slate-900 leading-tight">
-                                      {slot.subjectName}
-                                    </div>
-                                    <div className="text-[10px] text-slate-600 mt-0.5 truncate">
-                                      {viewType === 'teacher'
-                                        ? slot.className
-                                        : `${slot.teacherFirstName || ''} ${slot.teacherLastName || ''}`}
-                                    </div>
-                                  </div>
-                                ) : coCurr ? (
-                                  <div className="my-1">
-                                    <div className="font-bold text-xs text-indigo-900 leading-tight">
-                                      {coCurr.name}
-                                    </div>
-                                    <div className="text-[9px] text-indigo-700 mt-0.5">
-                                      Co-Curricular
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="text-[10px] text-slate-400 italic text-center py-2 print:py-0">
-                                    Free Period
-                                  </div>
-                                )}
-
-                                <div className="text-[9px] text-slate-400 text-right">
-                                  {p.endTime}
-                                </div>
+                            {col.isBreak ? (
+                              <div className="leading-tight">
+                                <span className="block text-[9.5px] font-bold uppercase tracking-wide">
+                                  {col.breakName}
+                                </span>
+                                <span className="block text-[8.5px] font-normal mt-0.5">
+                                  {col.startTime}–{col.endTime}
+                                </span>
                               </div>
-                            );
-                          })}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                            ) : (
+                              <div className="leading-tight">
+                                <span className="block text-[10.5px] font-black">
+                                  Period {col.periodIndex}
+                                </span>
+                                <span className="block text-[8.5px] font-normal mt-0.5">
+                                  {col.startTime}–{col.endTime}
+                                </span>
+                              </div>
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {schoolDays.map((day) => {
+                        const daySlots = periodsGrid[day] || [];
+                        if (daySlots.length === 0) return null;
+
+                        return (
+                          <tr key={day} className="h-24 break-inside-avoid">
+                            <td className="border border-black px-2 py-2 text-left align-middle bg-neutral-100 font-black text-[11px] uppercase tracking-wider text-black">
+                              {day}
+                            </td>
+                            {timelineColumns.map((colDef, colIdx) => {
+                              const colNameLower = (colDef.breakName || '').toLowerCase();
+                              const isLunchCol = colNameLower.includes('lunch') || colNameLower.includes('dhuhr');
+                              const slotDef = colDef.isBreak
+                                ? daySlots.find((s) => {
+                                    if (!s.isBreak) return false;
+                                    if (s.startTime === colDef.startTime || s.breakName === colDef.breakName) {
+                                      return true;
+                                    }
+                                    if (day.toUpperCase() === 'FRIDAY' && isLunchCol) {
+                                      const sNameLower = (s.breakName || '').toLowerCase();
+                                      return sNameLower.includes('jummah') || sNameLower.includes('lunch') || sNameLower.includes('dhuhr');
+                                    }
+                                    return false;
+                                  })
+                                : daySlots.find(
+                                    (s) => !s.isBreak && s.periodIndex === colDef.periodIndex
+                                  );
+
+                              if (colDef.isBreak) {
+                                return (
+                                  <td
+                                    key={`${day}-c-${colIdx}`}
+                                    className="tt-break-cell border border-black px-1 py-2 text-center align-middle bg-neutral-100 text-black"
+                                  >
+                                    {slotDef ? (
+                                      <span className="text-[9.5px] font-bold uppercase tracking-wide leading-tight block">
+                                        {slotDef.breakName}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[11px]">—</span>
+                                    )}
+                                  </td>
+                                );
+                              }
+
+                              if (!slotDef) {
+                                return (
+                                  <td
+                                    key={`${day}-c-${colIdx}`}
+                                    className="border border-black px-1 py-2 text-center align-middle text-black"
+                                  >
+                                    <span className="text-[11px]">—</span>
+                                  </td>
+                                );
+                              }
+
+                              const slot = slotsMap.get(`${day}_${slotDef.periodIndex}`);
+                              const coCurr =
+                                !slot && viewType === 'class'
+                                  ? findCoCurricular(day, slotDef.periodIndex, selectedClassId)
+                                  : null;
+
+                              return (
+                                <td
+                                  key={`${day}-c-${colIdx}`}
+                                  className="border border-black px-1.5 py-2 text-center align-middle bg-white text-black"
+                                >
+                                  {slot ? (
+                                    <div className="leading-tight">
+                                      <div className="font-bold text-[11px] text-black">
+                                        {slot.subjectName}
+                                      </div>
+                                      <div className="text-[9.5px] text-black mt-1">
+                                        {viewType === 'teacher'
+                                          ? slot.className
+                                          : `${slot.teacherFirstName || ''} ${slot.teacherLastName || ''}`.trim()}
+                                      </div>
+                                    </div>
+                                  ) : coCurr ? (
+                                    <div className="leading-tight">
+                                      <div className="font-bold text-[11px] text-black">
+                                        {coCurr.name}
+                                      </div>
+                                      <div className="text-[9.5px] text-black mt-0.5">
+                                        Co-Curricular
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[11px]">—</span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 /* Master Grid (Class-by-Class Table per Day) */
@@ -343,27 +411,25 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
 
                     return (
                       <div key={day} className="break-inside-avoid">
-                        <div className="bg-slate-800 text-white font-bold px-3 py-1.5 text-xs uppercase tracking-wider">
+                        <div className="bg-neutral-100 border border-black border-b-0 text-black font-bold px-3 py-1.5 text-xs uppercase tracking-wider">
                           {day} Schedule — Upper Primary & Junior Secondary
                         </div>
-                        <table className="w-full border-collapse border border-slate-300 text-xs mt-1">
+                        <table className="w-full border-collapse border border-black text-xs text-black">
                           <thead>
-                            <tr className="bg-slate-100 text-slate-800 font-semibold">
-                              <th className="border border-slate-300 p-1.5 text-left w-24">Class</th>
+                            <tr className="bg-neutral-100 text-black font-semibold">
+                              <th className="border border-black p-1.5 text-left w-24">Class</th>
                               {daySlots.map((p) => (
                                 <th
                                   key={p.startTime}
-                                  className={`border border-slate-300 p-1 text-center ${
-                                    p.isBreak ? 'bg-amber-100 text-amber-900 text-[10px]' : ''
-                                  }`}
+                                  className="border border-black p-1 text-center text-[10px]"
                                 >
                                   {p.isBreak ? (
                                     <div>{p.breakName}</div>
                                   ) : (
                                     <>
-                                      <div>P{p.periodIndex}</div>
-                                      <div className="text-[9px] font-normal text-slate-600">
-                                        {p.startTime}-{p.endTime}
+                                      <div>Period {p.periodIndex}</div>
+                                      <div className="text-[8.5px] font-normal">
+                                        {p.startTime}–{p.endTime}
                                       </div>
                                     </>
                                   )}
@@ -373,8 +439,8 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                           </thead>
                           <tbody>
                             {classes.map((cls) => (
-                              <tr key={cls.id} className="hover:bg-slate-50">
-                                <td className="border border-slate-300 p-1.5 font-bold text-slate-900 bg-slate-50">
+                              <tr key={cls.id}>
+                                <td className="border border-black p-1.5 font-bold text-black bg-neutral-100">
                                   {cls.name}
                                 </td>
                                 {daySlots.map((p) => {
@@ -382,7 +448,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                     return (
                                       <td
                                         key={p.startTime}
-                                        className="border border-slate-300 p-1 text-center bg-amber-50/50 text-[10px] text-amber-800 italic"
+                                        className="border border-black p-1 text-center bg-neutral-100 text-[10px] text-black"
                                       >
                                         —
                                       </td>
@@ -395,26 +461,24 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                                   return (
                                     <td
                                       key={p.startTime}
-                                      className={`border border-slate-300 p-1 text-center align-top ${
-                                        slot ? 'bg-white' : coCurr ? 'bg-indigo-50/60' : 'bg-slate-50/30'
-                                      }`}
+                                      className="border border-black p-1 text-center align-middle bg-white text-black"
                                     >
                                       {slot ? (
                                         <div className="leading-tight">
-                                          <div className="font-semibold text-slate-900">
+                                          <div className="font-semibold text-black">
                                             {slot.subjectCode || slot.subjectName}
                                           </div>
-                                          <div className="text-[9px] text-slate-600 truncate mt-0.5">
+                                          <div className="text-[9px] text-black truncate mt-0.5">
                                             {slot.teacherLastName || slot.teacherFirstName}
                                           </div>
                                         </div>
                                       ) : coCurr ? (
-                                        <div className="leading-tight text-indigo-800">
+                                        <div className="leading-tight text-black">
                                           <div className="font-semibold text-[10px]">{coCurr.name}</div>
                                           <div className="text-[8px]">Co-Curricular</div>
                                         </div>
                                       ) : (
-                                        <span className="text-slate-300 text-[10px]">—</span>
+                                        <span className="text-[10px]">—</span>
                                       )}
                                     </td>
                                   );
@@ -430,7 +494,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
               )}
 
               {/* Footer Note */}
-              <div className="mt-6 pt-3 print:mt-3 print:pt-2 border-t border-slate-300 flex items-center justify-between text-[10px] text-slate-500">
+              <div className="mt-5 pt-2.5 print:mt-3 print:pt-2 border-t border-black flex items-center justify-between text-[10px] text-black">
                 <span>{schoolName || 'School'} Timetable System • Grades 4 to 9</span>
                 <span>Approved by Deputy Headteacher</span>
               </div>
