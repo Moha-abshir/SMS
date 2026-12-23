@@ -36,6 +36,9 @@ export const classes = pgTable('classes', {
   deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
 }, (table) => [
   index('classes_class_teacher_id_idx').on(table.classTeacherId),
+  uniqueIndex('classes_unique_active_class_teacher_uq')
+    .on(table.classTeacherId)
+    .where(sql`${table.classTeacherId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
   index('classes_numeric_order_idx').on(table.numericOrder),
 ]);
 

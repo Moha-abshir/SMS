@@ -1,5 +1,5 @@
 import { db } from '../../config/db.js';
-import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, yearEndPromotions, leadershipSeat, eq, and, inArray, isNull, sql } from '@school/shared';
+import { classes, users, roles, subjects, teacherSubjectAllocations, userSubjects, systemSettings, yearEndPromotions, leadershipSeat, eq, and, ne, inArray, isNull, sql } from '@school/shared';
 
 const GRADE_PROGRESSION = ['playgroup', 'pp1', 'pp2', ...Array.from({ length: 9 }, (_, i) => `grade${i + 1}`)];
 const gradeKey = (name: string) => name.toLowerCase().replace(/\s+/g, '');
@@ -196,6 +196,7 @@ export class AllocationsService {
 
       const normalizedTeacherId = teacherId && teacherId.trim() !== '' ? teacherId.trim() : null;
       if (normalizedTeacherId) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`class-teacher:${normalizedTeacherId}`}, 0))`);
         const [candidate] = await tx
           .select({
             id: users.id,
@@ -207,6 +208,23 @@ export class AllocationsService {
           .innerJoin(roles, eq(roles.id, users.roleId))
           .where(and(eq(users.id, normalizedTeacherId), assignableClassTeacher));
         if (!candidate) throw new Error('Select an active staff member with teaching qualifications.');
+
+        const [existingClass] = await tx
+          .select({ id: classes.id, name: classes.name })
+          .from(classes)
+          .where(
+            and(
+              eq(classes.classTeacherId, normalizedTeacherId),
+              ne(classes.id, classId),
+              isNull(classes.deletedAt)
+            )
+          )
+          .limit(1);
+        if (existingClass) {
+          throw new Error(
+            `${candidate.firstName} ${candidate.lastName} is already the Class Teacher of ${existingClass.name}. Unassign them from ${existingClass.name} first.`
+          );
+        }
 
         if (isSelfContainedLevel(targetClass.levelCategory)) {
           const seatLabel = leadershipSeat(candidate.roleName);
@@ -239,14 +257,26 @@ export class AllocationsService {
       }
 
     // 1. Update class teacher ID on classes table
-      const [updatedClass] = await tx
-        .update(classes)
-        .set({
-          classTeacherId: normalizedTeacherId,
-          updatedAt: new Date(),
-        })
-        .where(eq(classes.id, classId))
-        .returning();
+      let updatedClass: typeof classes.$inferSelect | undefined;
+      try {
+        [updatedClass] = await tx
+          .update(classes)
+          .set({
+            classTeacherId: normalizedTeacherId,
+            updatedAt: new Date(),
+          })
+          .where(eq(classes.id, classId))
+          .returning();
+      } catch (err: any) {
+        const code = err?.code ?? err?.cause?.code;
+        const constraint = err?.constraint_name ?? err?.cause?.constraint_name;
+        if (code === '23505' && constraint === 'classes_unique_active_class_teacher_uq') {
+          throw new Error(
+            'This teacher is already assigned as Class Teacher of another class. Unassign them from their current class first.'
+          );
+        }
+        throw err;
+      }
 
       if (!updatedClass) throw new Error('Class not found');
 

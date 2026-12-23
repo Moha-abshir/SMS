@@ -168,6 +168,33 @@ const migrations = [
         ADD COLUMN IF NOT EXISTS level_schedules jsonb
     `),
   },
+  {
+    version: '015-unique-active-class-teacher',
+    run: async () => {
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT set_config('school.class_teacher_allocation', 'on', true)`);
+        await tx.execute(sql`
+          WITH ranked AS (
+            SELECT id,
+                   ROW_NUMBER() OVER (
+                     PARTITION BY class_teacher_id
+                     ORDER BY numeric_order ASC, created_at ASC, id ASC
+                   ) AS rn
+            FROM classes
+            WHERE class_teacher_id IS NOT NULL AND deleted_at IS NULL
+          )
+          UPDATE classes
+          SET class_teacher_id = NULL, updated_at = now()
+          WHERE id IN (SELECT id FROM ranked WHERE rn > 1)
+        `);
+        await tx.execute(sql`
+          CREATE UNIQUE INDEX IF NOT EXISTS classes_unique_active_class_teacher_uq
+            ON classes (class_teacher_id)
+            WHERE class_teacher_id IS NOT NULL AND deleted_at IS NULL
+        `);
+      });
+    },
+  },
 ];
 
 async function migrate() {

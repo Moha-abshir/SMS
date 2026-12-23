@@ -368,19 +368,32 @@ export const AllocationView: React.FC = () => {
                       .map((sa) => sa.teacher?.id)
                       .filter(Boolean)
                   );
+                  const assignedClassByTeacherId = new Map<string, { classId: string; className: string }>();
+                  for (const row of data.classes) {
+                    const tid = row.class.classTeacherId || row.classTeacher?.id;
+                    if (tid && !assignedClassByTeacherId.has(tid)) {
+                      assignedClassByTeacherId.set(tid, { classId: row.class.id, className: row.class.name });
+                    }
+                  }
                   return data.classes.map((cRow) => {
                   const cls = cRow.class;
                   const currentTeacher = cRow.classTeacher;
                   const isLowerCbc = cls.levelCategory === 'PPE' || cls.levelCategory === 'LOWER_PRIMARY';
-                  const suggestion = !currentTeacher ? data.suggestedClassTeachers?.[cls.id] : undefined;
-                  const eligibleTeachers = isLowerCbc
-                    ? data.teachers.filter((t) => {
-                        if (t.id === currentTeacher?.id) return true;
-                        if (leadershipSeat(t.roleName)) return false;
-                        if (upperSubjectTeacherIds.has(t.id)) return false;
-                        return true;
-                      })
-                    : data.teachers;
+                  const rawSuggestion = !currentTeacher ? data.suggestedClassTeachers?.[cls.id] : undefined;
+                  const suggestion =
+                    rawSuggestion && !assignedClassByTeacherId.has(rawSuggestion.teacherId)
+                      ? rawSuggestion
+                      : undefined;
+                  const eligibleTeachers = data.teachers.filter((t) => {
+                    if (t.id === currentTeacher?.id) return true;
+                    const assignedElsewhere = assignedClassByTeacherId.get(t.id);
+                    if (assignedElsewhere && assignedElsewhere.classId !== cls.id) return false;
+                    if (isLowerCbc) {
+                      if (leadershipSeat(t.roleName)) return false;
+                      if (upperSubjectTeacherIds.has(t.id)) return false;
+                    }
+                    return true;
+                  });
                   const teacherOptions = [
                     { value: '', label: '-- Unassign / None --' },
                     ...[...eligibleTeachers]
