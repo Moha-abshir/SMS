@@ -62,8 +62,9 @@ export const StaffManagementView: React.FC = () => {
       return null;
     }
   })();
-  const isHeadTeacher = currentUser?.roleName === 'HEAD_TEACHER';
-  const isSecretary = currentUser?.roleName === 'SECRETARY';
+  const userRole = currentUser?.roleName || currentUser?.role || '';
+  const isHeadTeacher = userRole === 'HEAD_TEACHER';
+  const isSecretary = userRole === 'SECRETARY';
   const canManageExistingStaff =
     isHeadTeacher ||
     Boolean(
