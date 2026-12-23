@@ -108,6 +108,43 @@ test(
       const [g6After] = await db.select().from(s.classes).where(s.eq(s.classes.id, cG6.id));
       assert.equal(g6After.classTeacherId, uDos.id, 'DOS must be allowed as Grade 6 Class Teacher');
 
+      // 1b. A teacher CANNOT be Class Teacher of two active classes simultaneously
+      await assert.rejects(
+        () => AllocationsService.assignClassTeacher(cG7.id, uDos.id, year),
+        /already the Class Teacher of/i,
+        'Already-assigned Class Teacher must be rejected for a second class'
+      );
+
+      // Unassigning from Grade 6 allows reassigning to Grade 7
+      await AllocationsService.assignClassTeacher(cG6.id, null, year);
+      await AllocationsService.assignClassTeacher(cG7.id, uDos.id, year);
+      const [g6Unassigned] = await db.select().from(s.classes).where(s.eq(s.classes.id, cG6.id));
+      const [g7Assigned] = await db.select().from(s.classes).where(s.eq(s.classes.id, cG7.id));
+      assert.equal(g6Unassigned.classTeacherId, null, 'Grade 6 should be unassigned');
+      assert.equal(g7Assigned.classTeacherId, uDos.id, 'DOS should now be Grade 7 Class Teacher');
+
+      // Multiple active classes with NULL class_teacher_id are allowed
+      const [pp1StillNull] = await db.select().from(s.classes).where(s.eq(s.classes.id, cPP1.id));
+      assert.equal(pp1StillNull.classTeacherId, null, 'PP1 should remain unassigned alongside Grade 6');
+
+      // Database partial unique index rejects duplicate active class_teacher_id even bypassing service
+      await assert.rejects(
+        () =>
+          db
+            .update(s.classes)
+            .set({ classTeacherId: uDos.id })
+            .where(s.eq(s.classes.id, cG6.id)),
+        (err: any) => {
+          const code = err?.code ?? err?.cause?.code;
+          const constraint = String(err?.constraint_name ?? err?.cause?.constraint_name ?? err?.message ?? err?.cause?.message ?? '');
+          return code === '23505' && constraint.includes('classes_unique_active_class_teacher_uq');
+        },
+        'Database partial unique index must reject duplicate active class_teacher_id'
+      );
+
+      // Reset uDos from Grade 7 before the remaining subject allocation test
+      await AllocationsService.assignClassTeacher(cG7.id, null, year);
+
       // 2. PP2 Class Teacher -> blocked from Grade 4 subject allocation
       await AllocationsService.assignClassTeacher(cPP2.id, tReg1.id, year);
       await assert.rejects(
