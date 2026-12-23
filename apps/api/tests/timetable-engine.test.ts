@@ -844,3 +844,141 @@ test('deriveRegularEndTime and computePeriodsGrid honor explicit lessonsPerDay a
   assert.ok(jummahDerived.fridayPeriods < 9, 'Friday periods should be capped by 12:30 dismissal');
   assert.equal(jummahDerived.totalWeeklySlots, 4 * 9 + jummahDerived.fridayPeriods);
 });
+
+test('engine avoids unintended same-day duplicates, rotates morning periods, and balances teacher daily load', () => {
+  const days = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
+  const breaks = [
+    { id: 'b1', name: 'Short Break', startTime: '08:50', endTime: '09:00', days: ['ALL'] },
+    { id: 'b2', name: 'Long Break', startTime: '11:00', endTime: '11:20', days: ['ALL'] },
+    { id: 'b3', name: 'Lunch Break', startTime: '13:00', endTime: '14:00', days: ['ALL'] },
+  ];
+  const periodsGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: days,
+    startTime: '08:10',
+    endTime: '16:00',
+    lessonDurationMinutes: 40,
+    lessonsPerDay: 9,
+    breaks,
+  });
+
+  // 3 classes x 45 lessons (every subject <= 5/wk, 0 doubles) sharing specialists
+  const subjects = [
+    { id: 's-math', code: 'UP-MATH', name: 'Mathematics', teacherId: 't-math', lessons: 5 },
+    { id: 's-eng', code: 'UP-ENG', name: 'English', teacherId: 't-eng', lessons: 5 },
+    { id: 's-kisw', code: 'UP-KISW', name: 'Kiswahili', teacherId: 't-kisw', lessons: 5 },
+    { id: 's-sci', code: 'UP-SCITECH', name: 'Science & Tech', teacherId: 't-sci', lessons: 5 },
+    { id: 's-agri', code: 'UP-AGRINUT', name: 'Agriculture & Nutrition', teacherId: 't-agri', lessons: 5 },
+    { id: 's-soc', code: 'UP-SOC', name: 'Social Studies', teacherId: 't-soc', lessons: 4 },
+    { id: 's-ire', code: 'UP-IRE', name: 'Islamic Religious Education', teacherId: 't-ire', lessons: 4 },
+    { id: 's-art', code: 'UP-ARTS', name: 'Creative Arts', teacherId: 't-art', lessons: 4 },
+    { id: 's-arab', code: 'UP-ARAB', name: 'Arabic', teacherId: 't-arab', lessons: 4 },
+    { id: 's-phe', code: 'UP-PHE', name: 'Physical Education', teacherId: 't-phe', lessons: 4 },
+  ];
+  const classList = [
+    { id: 'c4', name: 'Grade 4' },
+    { id: 'c5', name: 'Grade 5' },
+    { id: 'c6', name: 'Grade 6' },
+  ];
+  const allocations: ClassSubjectTeacherItem[] = [];
+  for (const c of classList) {
+    for (const s of subjects) {
+      allocations.push({
+        classId: c.id,
+        className: c.name,
+        subjectId: s.id,
+        subjectCode: s.code,
+        subjectName: s.name,
+        teacherId: s.teacherId,
+        teacherName: s.teacherId,
+        lessonsPerWeek: s.lessons,
+        doubleLessonsCount: 0,
+      });
+    }
+  }
+  // Add a lighter teacher (6/wk across 3 classes) to verify no clumping into 2 days
+  allocations.push(
+    {
+      classId: 'c4',
+      className: 'Grade 4',
+      subjectId: 's-hlth',
+      subjectCode: 'JSS-HLTH',
+      subjectName: 'Health Ed',
+      teacherId: 't-light',
+      teacherName: 't-light',
+      lessonsPerWeek: 2,
+      doubleLessonsCount: 0,
+    },
+    {
+      classId: 'c5',
+      className: 'Grade 5',
+      subjectId: 's-hlth',
+      subjectCode: 'JSS-HLTH',
+      subjectName: 'Health Ed',
+      teacherId: 't-light',
+      teacherName: 't-light',
+      lessonsPerWeek: 2,
+      doubleLessonsCount: 0,
+    },
+    {
+      classId: 'c6',
+      className: 'Grade 6',
+      subjectId: 's-hlth',
+      subjectCode: 'JSS-HLTH',
+      subjectName: 'Health Ed',
+      teacherId: 't-light',
+      teacherName: 't-light',
+      lessonsPerWeek: 2,
+      doubleLessonsCount: 0,
+    }
+  );
+  // Adjust s-phe down by 2 per class to keep exact 45/class
+  for (const a of allocations) {
+    if (a.subjectId === 's-phe') a.lessonsPerWeek = 2;
+  }
+
+  const result = TimetableEngine.generate({
+    periodsGrid,
+    allocations,
+    teacherConstraints: { maxConsecutiveLessons: 3, minFreePeriodsPerWeek: 0 },
+  });
+
+  assert.equal(result.unplacedPeriodsCount, 0, 'All lessons must be placed');
+
+  // #1: Zero unintended same-day duplicate subjects
+  const sameDayDups = TimetableEngine.countUnintendedSameDayDuplicates(result.slots);
+  assert.equal(sameDayDups, 0, `Expected 0 unintended same-day duplicates, got ${sameDayDups}`);
+
+  // #3: Morning period diversity — 5/wk core subjects should not lock into the same period all 5 days
+  for (const c of classList) {
+    for (const subId of ['s-math', 's-eng', 's-kisw']) {
+      const pCounts = new Map<number, number>();
+      for (const s of result.slots) {
+        if (s.classId === c.id && s.subjectId === subId) {
+          pCounts.set(s.periodIndex, (pCounts.get(s.periodIndex) || 0) + 1);
+        }
+      }
+      const maxSamePeriod = Math.max(...pCounts.values());
+      assert.ok(
+        maxSamePeriod <= 3 && pCounts.size >= 2,
+        `Expected ${c.name} ${subId} to rotate periods across days (got maxSamePeriod=${maxSamePeriod}, distinct=${pCounts.size})`
+      );
+    }
+  }
+
+  // #4: Teacher daily load spread
+  for (const ts of result.teacherSummaries || []) {
+    const counts = days.map((d) => ts.dailyDistribution[d] || 0);
+    const spread = Math.max(...counts) - Math.min(...counts);
+    assert.ok(
+      spread <= 2,
+      `Teacher ${ts.teacherId} daily spread too uneven: ${JSON.stringify(counts)} (spread=${spread})`
+    );
+    if (ts.teacherId === 't-light') {
+      const zeroDays = counts.filter((c) => c === 0).length;
+      assert.ok(
+        zeroDays <= 1,
+        `Light teacher (6/wk) should be spread across >=4 days (got ${JSON.stringify(counts)})`
+      );
+    }
+  }
+});
