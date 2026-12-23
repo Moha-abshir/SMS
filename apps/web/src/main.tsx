@@ -11,6 +11,11 @@ window.addEventListener('vite:preloadError', (event) => {
   }
 });
 
+// Drop deprecated runtime script cache that could store SPA-fallback HTML under /assets/.
+if ('caches' in window) {
+  caches.delete('workspace-scripts').catch(() => {});
+}
+
 // Clean up any stale service worker registered previously in dev mode.
 if (import.meta.env.DEV && 'serviceWorker' in navigator) {
   navigator.serviceWorker
@@ -21,9 +26,6 @@ if (import.meta.env.DEV && 'serviceWorker' in navigator) {
       });
     })
     .catch(() => {});
-  if ('caches' in window) {
-    caches.delete('workspace-scripts').catch(() => {});
-  }
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
-import { isChunkLoadError } from '../lib/lazyWithRetry';
+import { forceFreshReload, isChunkLoadError } from '../lib/lazyWithRetry';
 
 interface WorkspaceErrorBoundaryProps {
   children: ReactNode;
@@ -34,7 +34,7 @@ export class WorkspaceErrorBoundary extends Component<WorkspaceErrorBoundaryProp
   };
 
   private handleReload = () => {
-    window.location.reload();
+    void forceFreshReload();
   };
 
   render() {

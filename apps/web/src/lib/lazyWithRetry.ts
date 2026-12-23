@@ -10,7 +10,42 @@ const CHUNK_ERROR_PATTERNS = [
   /loading chunk [\d]+ failed/i,
   /chunkloaderror/i,
   /unable to preload css/i,
+  /mime type of "text\/html"/i,
 ];
+
+const STALE_RUNTIME_CACHES = ['workspace-scripts', 'app-shell-pages'];
+
+/**
+ * Clears stale runtime caches, asks the Service Worker to update/activate any waiting worker,
+ * and reloads the page to pick up the latest deployed shell and chunk manifest.
+ */
+export async function forceFreshReload(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    if ('caches' in window) {
+      await Promise.allSettled(STALE_RUNTIME_CACHES.map((name) => caches.delete(name)));
+    }
+  } catch {
+    // Ignore cache cleanup errors and continue reloading.
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.allSettled(
+        registrations.map(async (registration) => {
+          await registration.update();
+          registration.waiting?.postMessage({ type: 'SKIP_WAITING' });
+        })
+      );
+    }
+  } catch {
+    // Ignore service worker update errors and continue reloading.
+  }
+
+  window.location.reload();
+}
 
 export function isChunkLoadError(error: unknown): boolean {
   if (!error) return false;
@@ -46,7 +81,7 @@ export function tryRecoverChunkError(): boolean {
     return false;
   }
 
-  window.location.reload();
+  void forceFreshReload();
   return true;
 }
 

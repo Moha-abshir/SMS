@@ -9,18 +9,21 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         cleanupOutdatedCaches: true,
-        // Precache the shell; cache route chunks when visited instead of downloading every role on first load.
-        globPatterns: ['**/*.{html,css,ico,png,svg}', '**/index-*.js'],
+        navigateFallback: null,
+        // Only precache static brand assets; keep HTML/entry JS network-first across deploys.
+        globPatterns: ['**/*.{ico,png,svg}'],
         runtimeCaching: [{
           urlPattern: ({ request, url }) =>
-            request.destination === 'script' &&
+            request.mode === 'navigate' &&
             url.origin === self.location.origin &&
-            url.pathname.startsWith('/assets/'),
-          handler: 'CacheFirst',
+            !url.pathname.startsWith('/api/') &&
+            !url.pathname.startsWith('/assets/'),
+          handler: 'NetworkFirst',
           options: {
-            cacheName: 'workspace-scripts',
+            cacheName: 'app-shell-pages',
+            networkTimeoutSeconds: 4,
             cacheableResponse: { statuses: [200] },
-            expiration: { maxEntries: 100, maxAgeSeconds: 7 * 86400 },
+            expiration: { maxEntries: 20, maxAgeSeconds: 24 * 60 * 60 },
           },
         }],
       },
