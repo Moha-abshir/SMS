@@ -145,6 +145,7 @@ interface SingleAttemptResult {
   totalRequiredLessons: number;
   totalPlacedLessons: number;
   unplacedPeriodsCount: number;
+  sameDayDupCount: number;
   unplacedLessons: GenerationReportItem[];
   warnings: GenerationReportItem[];
   teacherSummaries: TeacherSessionSummary[];
@@ -761,7 +762,11 @@ export class TimetableEngine {
     const best0 = this.runSingleAttempt(params, 0);
     let best = best0;
 
-    if (best.unplacedPeriodsCount > 0) {
+    if (
+      best.unplacedPeriodsCount > 0 ||
+      best.warnings.length > 0 ||
+      best.sameDayDupCount > 0
+    ) {
       for (let attempt = 1; attempt <= 3; attempt++) {
         const candidate = this.runSingleAttempt(params, attempt);
         const isBetter =
@@ -770,12 +775,23 @@ export class TimetableEngine {
             candidate.warnings.length < best.warnings.length) ||
           (candidate.unplacedPeriodsCount === best.unplacedPeriodsCount &&
             candidate.warnings.length === best.warnings.length &&
+            candidate.sameDayDupCount < best.sameDayDupCount) ||
+          (candidate.unplacedPeriodsCount === best.unplacedPeriodsCount &&
+            candidate.warnings.length === best.warnings.length &&
+            candidate.sameDayDupCount === best.sameDayDupCount &&
             candidate.totalDisparity < best.totalDisparity);
 
         if (isBetter) {
           best = candidate;
         }
-        if (best.unplacedPeriodsCount === 0 && best.warnings.length === 0) break;
+        if (
+          best.unplacedPeriodsCount === 0 &&
+          best.warnings.length === 0 &&
+          best.sameDayDupCount === 0 &&
+          best.totalDisparity === 0
+        ) {
+          break;
+        }
       }
     }
 
@@ -982,6 +998,17 @@ export class TimetableEngine {
     const bumpClassSubjectDay = (classId: string, subjectId: string, day: string, delta: number) => {
       const key = `${classId}_${subjectId}_${day}`;
       classSubjectDayCount.set(key, Math.max(0, (classSubjectDayCount.get(key) || 0) + delta));
+    };
+
+    const classSubjectPeriodCount = new Map<string, number>(); // `${classId}_${subjectId}_${periodIndex}` -> count
+    const bumpClassSubjectPeriod = (
+      classId: string,
+      subjectId: string,
+      periodIndex: number,
+      delta: number
+    ) => {
+      const key = `${classId}_${subjectId}_${periodIndex}`;
+      classSubjectPeriodCount.set(key, Math.max(0, (classSubjectPeriodCount.get(key) || 0) + delta));
     };
 
     const findSlotDef = (
@@ -1195,7 +1222,7 @@ export class TimetableEngine {
 
       const dailyTarget = Math.max(1, Math.ceil(totalWeekly / Math.max(1, schoolDays.length)));
       const dayCount = teacherDayCounts.get(teacherId)?.get(day) || 0;
-      if (dayCount >= dailyTarget + 1) penalty += 45 * (dayCount - dailyTarget);
+      if (dayCount >= dailyTarget) penalty += 25 * (dayCount - dailyTarget + 1);
       else if (dayCount === 0) penalty -= 30;
 
       const lastPeriodOnDay = getLastPeriodOnDay(day, item.levelCategory);
@@ -1206,7 +1233,17 @@ export class TimetableEngine {
         penalty += 65;
       }
 
-      penalty += slot.periodIndex * 0.4;
+      const samePeriodCount =
+        classSubjectPeriodCount.get(`${item.classId}_${item.subjectId}_${slot.periodIndex}`) || 0;
+      if (samePeriodCount > 0) {
+        penalty += samePeriodCount * 38;
+      }
+
+      const jitter =
+        (hashString(`${attemptIndex}:${item.classId}:${item.subjectId}:${day}:${slot.periodIndex}`) %
+          100) *
+        0.003;
+      penalty += slot.periodIndex * 0.4 + jitter;
       return penalty;
     };
 
@@ -1225,6 +1262,7 @@ export class TimetableEngine {
       classSlotMap.delete(`${oldDay}_${oldPeriodIndex}_${occupant.classId}`);
       removeTeacherSlotTracker(occupant.teacherId, oldDay, oldSlotDef, occupantIdx);
       bumpClassSubjectDay(occupant.classId, occupant.subjectId, oldDay, -1);
+      bumpClassSubjectPeriod(occupant.classId, occupant.subjectId, oldPeriodIndex, -1);
 
       occupant.dayOfWeek = altDay;
       occupant.periodIndex = altSlot.periodIndex;
@@ -1235,6 +1273,7 @@ export class TimetableEngine {
       classSlotMap.set(`${altDay}_${altSlot.periodIndex}_${occupant.classId}`, occupantIdx);
       addTeacherSlotTracker(occupant.teacherId, altDay, altSlot, occupantIdx);
       bumpClassSubjectDay(occupant.classId, occupant.subjectId, altDay, 1);
+      bumpClassSubjectPeriod(occupant.classId, occupant.subjectId, altSlot.periodIndex, 1);
     };
 
     const placeSingleTask = (task: SchedulingTask): boolean => {
@@ -1250,7 +1289,7 @@ export class TimetableEngine {
         return dayA.localeCompare(dayB);
       });
 
-      for (const allowMultipleOnSameDay of [false, true]) {
+      const tryDirectSingle = (allowMultipleOnSameDay: boolean): boolean => {
         const validCandidates: Array<{ day: string; slot: DayPeriodSlot; penalty: number }> = [];
 
         for (const day of candidateDays) {
@@ -1290,12 +1329,14 @@ export class TimetableEngine {
           classSlotMap.set(`${best.day}_${best.slot.periodIndex}_${item.classId}`, newIdx);
           addTeacherSlotTracker(item.teacherId, best.day, best.slot, newIdx);
           bumpClassSubjectDay(item.classId, item.subjectId, best.day, 1);
+          bumpClassSubjectPeriod(item.classId, item.subjectId, best.slot.periodIndex, 1);
           return true;
         }
-      }
+        return false;
+      };
 
       // Pass 3: 1-Step Ejection Chain
-      for (const enforceSameDay of [true, false]) {
+      const tryEjectSingle = (enforceSameDay: boolean): boolean => {
         for (const day of candidateDays) {
           if (
             enforceSameDay &&
@@ -1366,13 +1407,19 @@ export class TimetableEngine {
                 classSlotMap.set(`${day}_${s.periodIndex}_${item.classId}`, newIdx);
                 addTeacherSlotTracker(item.teacherId, day, s, newIdx);
                 bumpClassSubjectDay(item.classId, item.subjectId, day, 1);
+                bumpClassSubjectPeriod(item.classId, item.subjectId, s.periodIndex, 1);
                 return true;
               }
             }
           }
         }
-      }
+        return false;
+      };
 
+      if (tryDirectSingle(false)) return true;
+      if (tryEjectSingle(true)) return true;
+      if (tryDirectSingle(true)) return true;
+      if (tryEjectSingle(false)) return true;
       return false;
     };
 
@@ -1422,9 +1469,11 @@ export class TimetableEngine {
         addTeacherSlotTracker(item.teacherId, day, slot1, idx1);
         addTeacherSlotTracker(item.teacherId, day, slot2, idx2);
         bumpClassSubjectDay(item.classId, item.subjectId, day, 2);
+        bumpClassSubjectPeriod(item.classId, item.subjectId, slot1.periodIndex, 1);
+        bumpClassSubjectPeriod(item.classId, item.subjectId, slot2.periodIndex, 1);
       };
 
-      for (const allowMultipleOnSameDay of [false, true]) {
+      const tryDirectDouble = (allowMultipleOnSameDay: boolean): boolean => {
         const validCandidates: Array<{
           day: string;
           slot1: DayPeriodSlot;
@@ -1468,10 +1517,11 @@ export class TimetableEngine {
           commitDouble(best.day, best.slot1, best.slot2);
           return true;
         }
-      }
+        return false;
+      };
 
       // Pass 3b: 2-Slot Ejection for double lessons
-      for (const enforceSameDay of [true, false]) {
+      const tryEjectDouble = (enforceSameDay: boolean): boolean => {
         for (const day of candidateDays) {
           if (
             enforceSameDay &&
@@ -1599,8 +1649,13 @@ export class TimetableEngine {
             }
           }
         }
-      }
+        return false;
+      };
 
+      if (tryDirectDouble(false)) return true;
+      if (tryEjectDouble(true)) return true;
+      if (tryDirectDouble(true)) return true;
+      if (tryEjectDouble(false)) return true;
       return false;
     };
 
@@ -1665,6 +1720,7 @@ export class TimetableEngine {
     // Stage 4: Deterministic Post-Placement Local Search Swap Optimizer
     this.optimizePostPlacementSwaps({
       resultSlots,
+      schoolDays,
       periodsGrid,
       periodsGridByLevel,
       classLevelById,
@@ -1683,9 +1739,16 @@ export class TimetableEngine {
       getTeacherWeeklyCapacity,
     });
 
+    const sameDayDupCount = this.countUnintendedSameDayDuplicates(resultSlots);
+
     const totalDisparity = teacherSummaries.reduce((sum, ts) => {
       const morning = ts.earlyMorning + ts.midMorning;
-      return sum + (ts.afternoon > morning + 1 ? (ts.afternoon - morning) * 10 : 0);
+      const maDisp = ts.afternoon > morning + 1 ? (ts.afternoon - morning) * 10 : 0;
+      const counts = schoolDays.map((d) => ts.dailyDistribution[d] || 0);
+      const maxD = counts.length ? Math.max(...counts) : 0;
+      const minD = counts.length ? Math.min(...counts) : 0;
+      const spreadPenalty = maxD - minD > 1 ? (maxD - minD - 1) * 18 : 0;
+      return sum + maDisp + spreadPenalty;
     }, 0);
 
     const totalPlacedLessons = resultSlots.length;
@@ -1696,6 +1759,7 @@ export class TimetableEngine {
       totalRequiredLessons,
       totalPlacedLessons,
       unplacedPeriodsCount,
+      sameDayDupCount,
       unplacedLessons,
       warnings,
       teacherSummaries,
@@ -1704,12 +1768,57 @@ export class TimetableEngine {
   }
 
   /**
+   * Counts unintended same-day duplicate periods for a class + subject.
+   * A single contiguous 2-slot double-lesson pair on a day counts as 0 duplicates.
+   */
+  static countUnintendedSameDayDuplicates(slots: GeneratedSlot[]): number {
+    const groups = new Map<string, GeneratedSlot[]>();
+    for (const s of slots) {
+      const key = `${s.classId}|${s.subjectId}|${s.dayOfWeek}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(s);
+    }
+
+    let dupCount = 0;
+    for (const list of groups.values()) {
+      if (list.length <= 1) continue;
+      const sorted = [...list].sort((a, b) => a.periodIndex - b.periodIndex);
+      const isCleanDouble =
+        sorted.length === 2 &&
+        sorted[0].isDoubleLesson &&
+        sorted[1].isDoubleLesson &&
+        sorted[1].periodIndex === sorted[0].periodIndex + 1 &&
+        sorted[0].endTime === sorted[1].startTime;
+      if (isCleanDouble) continue;
+
+      let hasValidDoublePair = false;
+      for (let i = 0; i < sorted.length - 1; i++) {
+        if (
+          sorted[i].isDoubleLesson &&
+          sorted[i + 1].isDoubleLesson &&
+          sorted[i + 1].periodIndex === sorted[i].periodIndex + 1 &&
+          sorted[i].endTime === sorted[i + 1].startTime
+        ) {
+          hasValidDoublePair = true;
+          break;
+        }
+      }
+      dupCount += sorted.length - (hasValidDoublePair ? 2 : 1);
+    }
+
+    return dupCount;
+  }
+
+  /**
    * Deterministic post-placement local search optimizer.
-   * Performs conflict-free intra-class swaps on single lessons while STRICTLY preserving
-   * clock-time teacher separation, chronological maxConsecutiveLessons, and day-spreading.
+   * Stage 4a eliminates unintended same-day duplicate subjects via valid intra-class swaps.
+   * Stage 4b optimizes morning/afternoon disparity, teacher daily load spread, high-concentration
+   * session placement, and period-index diversity while STRICTLY preserving clock-time teacher
+   * separation, chronological maxConsecutiveLessons, and zero newly created same-day duplicates.
    */
   private static optimizePostPlacementSwaps(ctx: {
     resultSlots: GeneratedSlot[];
+    schoolDays: string[];
     periodsGrid: Map<string, DayPeriodSlot[]>;
     periodsGridByLevel?: Record<string, Map<string, DayPeriodSlot[]>>;
     classLevelById: Map<string, string | undefined>;
@@ -1719,6 +1828,7 @@ export class TimetableEngine {
   }) {
     const {
       resultSlots,
+      schoolDays,
       periodsGrid,
       periodsGridByLevel,
       classLevelById,
@@ -1750,7 +1860,9 @@ export class TimetableEngine {
       Map<string, Array<{ slotIdx: number; startMins: number; endMins: number }>>
     >();
     const teacherSessionStats = new Map<string, { morning: number; afternoon: number }>();
+    const teacherDayCounts = new Map<string, Map<string, number>>();
     const classSubjectDayCount = new Map<string, number>();
+    const classSubjectPeriodCount = new Map<string, number>();
     const singleSlotsByClass = new Map<string, number[]>();
 
     for (let i = 0; i < resultSlots.length; i++) {
@@ -1764,6 +1876,10 @@ export class TimetableEngine {
         endMins: this.timeToMinutes(s.endTime),
       });
 
+      if (!teacherDayCounts.has(s.teacherId)) teacherDayCounts.set(s.teacherId, new Map());
+      const dMap = teacherDayCounts.get(s.teacherId)!;
+      dMap.set(s.dayOfWeek, (dMap.get(s.dayOfWeek) || 0) + 1);
+
       if (!teacherSessionStats.has(s.teacherId)) {
         teacherSessionStats.set(s.teacherId, { morning: 0, afternoon: 0 });
       }
@@ -1774,6 +1890,9 @@ export class TimetableEngine {
 
       const csKey = `${s.classId}_${s.subjectId}_${s.dayOfWeek}`;
       classSubjectDayCount.set(csKey, (classSubjectDayCount.get(csKey) || 0) + 1);
+
+      const cpKey = `${s.classId}_${s.subjectId}_${s.periodIndex}`;
+      classSubjectPeriodCount.set(cpKey, (classSubjectPeriodCount.get(cpKey) || 0) + 1);
 
       if (!s.isDoubleLesson) {
         if (!singleSlotsByClass.has(s.classId)) singleSlotsByClass.set(s.classId, []);
@@ -1814,11 +1933,225 @@ export class TimetableEngine {
 
     const getDisparity = (m: number, a: number) => (a > m + 1 ? (a - m) * 10 : 0);
 
+    const getTeacherSpreadPenalty = (
+      teacherId: string,
+      overrideFromDay?: string,
+      overrideToDay?: string
+    ): number => {
+      const dMap = teacherDayCounts.get(teacherId);
+      if (!dMap || schoolDays.length === 0) return 0;
+      let sumSq = 0;
+      let maxD = 0;
+      let minD = Infinity;
+      for (const d of schoolDays) {
+        let c = dMap.get(d) || 0;
+        if (overrideFromDay !== undefined && d === overrideFromDay) c = Math.max(0, c - 1);
+        if (overrideToDay !== undefined && d === overrideToDay) c += 1;
+        sumSq += c * c;
+        if (c > maxD) maxD = c;
+        if (c < minD) minD = c;
+      }
+      const range = maxD - minD;
+      return sumSq * 10 + (range > 1 ? (range - 1) * 18 : 0);
+    };
+
+    const periodPenaltyForCount = (count: number) => {
+      const excess = Math.max(0, count - 1);
+      return 14 * excess * excess;
+    };
+
+    const executeSingleSwap = (
+      idxA: number,
+      idxB: number,
+      aStart: number,
+      aEnd: number,
+      bStart: number,
+      bEnd: number,
+      tierA: DaySessionTier,
+      tierB: DaySessionTier
+    ) => {
+      const slotA = resultSlots[idxA];
+      const slotB = resultSlots[idxB];
+      const oldDayA = slotA.dayOfWeek;
+      const oldPIdxA = slotA.periodIndex;
+      const oldStartA = slotA.startTime;
+      const oldEndA = slotA.endTime;
+      const oldDayB = slotB.dayOfWeek;
+      const oldPIdxB = slotB.periodIndex;
+
+      // 1. Update teacherDayIntervals
+      const listAOld = teacherDayIntervals.get(slotA.teacherId)?.get(oldDayA);
+      if (listAOld) {
+        const p = listAOld.findIndex((iv) => iv.slotIdx === idxA);
+        if (p !== -1) listAOld.splice(p, 1);
+      }
+      if (!teacherDayIntervals.get(slotA.teacherId)!.has(oldDayB)) {
+        teacherDayIntervals.get(slotA.teacherId)!.set(oldDayB, []);
+      }
+      teacherDayIntervals.get(slotA.teacherId)!.get(oldDayB)!.push({
+        slotIdx: idxA,
+        startMins: bStart,
+        endMins: bEnd,
+      });
+
+      const listBOld = teacherDayIntervals.get(slotB.teacherId)?.get(oldDayB);
+      if (listBOld) {
+        const p = listBOld.findIndex((iv) => iv.slotIdx === idxB);
+        if (p !== -1) listBOld.splice(p, 1);
+      }
+      if (!teacherDayIntervals.get(slotB.teacherId)!.has(oldDayA)) {
+        teacherDayIntervals.get(slotB.teacherId)!.set(oldDayA, []);
+      }
+      teacherDayIntervals.get(slotB.teacherId)!.get(oldDayA)!.push({
+        slotIdx: idxB,
+        startMins: aStart,
+        endMins: aEnd,
+      });
+
+      // 2. Update teacherSessionStats
+      const statsA = teacherSessionStats.get(slotA.teacherId)!;
+      const statsB = teacherSessionStats.get(slotB.teacherId)!;
+      statsA.morning += (tierB === 'AFTERNOON' ? 0 : 1) - (tierA === 'AFTERNOON' ? 0 : 1);
+      statsA.afternoon += (tierB === 'AFTERNOON' ? 1 : 0) - (tierA === 'AFTERNOON' ? 1 : 0);
+      statsB.morning += (tierA === 'AFTERNOON' ? 0 : 1) - (tierB === 'AFTERNOON' ? 0 : 1);
+      statsB.afternoon += (tierA === 'AFTERNOON' ? 1 : 0) - (tierB === 'AFTERNOON' ? 1 : 0);
+
+      // 3. Update teacherDayCounts
+      if (oldDayA !== oldDayB && slotA.teacherId !== slotB.teacherId) {
+        const dA = teacherDayCounts.get(slotA.teacherId)!;
+        dA.set(oldDayA, Math.max(0, (dA.get(oldDayA) || 0) - 1));
+        dA.set(oldDayB, (dA.get(oldDayB) || 0) + 1);
+
+        const dB = teacherDayCounts.get(slotB.teacherId)!;
+        dB.set(oldDayB, Math.max(0, (dB.get(oldDayB) || 0) - 1));
+        dB.set(oldDayA, (dB.get(oldDayA) || 0) + 1);
+      }
+
+      // 4. Update classSubjectDayCount
+      if (oldDayA !== oldDayB && slotA.subjectId !== slotB.subjectId) {
+        const kAA = `${slotA.classId}_${slotA.subjectId}_${oldDayA}`;
+        const kAB = `${slotA.classId}_${slotA.subjectId}_${oldDayB}`;
+        const kBB = `${slotB.classId}_${slotB.subjectId}_${oldDayB}`;
+        const kBA = `${slotB.classId}_${slotB.subjectId}_${oldDayA}`;
+        classSubjectDayCount.set(kAA, Math.max(0, (classSubjectDayCount.get(kAA) || 0) - 1));
+        classSubjectDayCount.set(kAB, (classSubjectDayCount.get(kAB) || 0) + 1);
+        classSubjectDayCount.set(kBB, Math.max(0, (classSubjectDayCount.get(kBB) || 0) - 1));
+        classSubjectDayCount.set(kBA, (classSubjectDayCount.get(kBA) || 0) + 1);
+      }
+
+      // 5. Update classSubjectPeriodCount
+      if (oldPIdxA !== oldPIdxB && slotA.subjectId !== slotB.subjectId) {
+        const pAA = `${slotA.classId}_${slotA.subjectId}_${oldPIdxA}`;
+        const pAB = `${slotA.classId}_${slotA.subjectId}_${oldPIdxB}`;
+        const pBB = `${slotB.classId}_${slotB.subjectId}_${oldPIdxB}`;
+        const pBA = `${slotB.classId}_${slotB.subjectId}_${oldPIdxA}`;
+        classSubjectPeriodCount.set(pAA, Math.max(0, (classSubjectPeriodCount.get(pAA) || 0) - 1));
+        classSubjectPeriodCount.set(pAB, (classSubjectPeriodCount.get(pAB) || 0) + 1);
+        classSubjectPeriodCount.set(pBB, Math.max(0, (classSubjectPeriodCount.get(pBB) || 0) - 1));
+        classSubjectPeriodCount.set(pBA, (classSubjectPeriodCount.get(pBA) || 0) + 1);
+      }
+
+      // 6. Commit slot positions
+      slotA.dayOfWeek = oldDayB;
+      slotA.periodIndex = oldPIdxB;
+      slotA.startTime = slotB.startTime;
+      slotA.endTime = slotB.endTime;
+
+      slotB.dayOfWeek = oldDayA;
+      slotB.periodIndex = oldPIdxA;
+      slotB.startTime = oldStartA;
+      slotB.endTime = oldEndA;
+    };
+
     const classEntries = Array.from(singleSlotsByClass.entries()).sort(([a], [b]) =>
       a.localeCompare(b)
     );
 
-    const maxIters = 300;
+    // Stage 4a: Deterministic Same-Day Deduplication Pass
+    for (let pass = 0; pass < 20; pass++) {
+      let improved = false;
+      for (const [classId, classIndices] of classEntries) {
+        for (const idxA of classIndices) {
+          const slotA = resultSlots[idxA];
+          const curDayCount =
+            classSubjectDayCount.get(`${classId}_${slotA.subjectId}_${slotA.dayOfWeek}`) || 0;
+          if (curDayCount <= 1) continue;
+
+          const aStart = this.timeToMinutes(slotA.startTime);
+          const aEnd = this.timeToMinutes(slotA.endTime);
+          const tierA = getSlotTier(slotA.classId, slotA.dayOfWeek, slotA.periodIndex);
+
+          let bestIdxB = -1;
+          let bestScore = Infinity;
+
+          for (const idxB of classIndices) {
+            if (idxB === idxA) continue;
+            const slotB = resultSlots[idxB];
+            if (slotB.dayOfWeek === slotA.dayOfWeek) continue;
+            if (slotB.subjectId === slotA.subjectId) continue;
+
+            const aOnB =
+              classSubjectDayCount.get(`${classId}_${slotA.subjectId}_${slotB.dayOfWeek}`) || 0;
+            const bOnA =
+              classSubjectDayCount.get(`${classId}_${slotB.subjectId}_${slotA.dayOfWeek}`) || 0;
+            if (aOnB > 0 || bOnA > 0) continue;
+
+            const bStart = this.timeToMinutes(slotB.startTime);
+            const bEnd = this.timeToMinutes(slotB.endTime);
+            if (isBusy(slotA.teacherId, slotB.dayOfWeek, bStart, bEnd, idxA)) continue;
+            if (isBusy(slotB.teacherId, slotA.dayOfWeek, aStart, aEnd, idxB)) continue;
+            if (
+              exceedsConsecutiveOnDay(slotA.teacherId, slotB.dayOfWeek, {
+                startMins: bStart,
+                endMins: bEnd,
+              })
+            ) {
+              continue;
+            }
+            if (
+              exceedsConsecutiveOnDay(slotB.teacherId, slotA.dayOfWeek, {
+                startMins: aStart,
+                endMins: aEnd,
+              })
+            ) {
+              continue;
+            }
+
+            const tierB = getSlotTier(slotB.classId, slotB.dayOfWeek, slotB.periodIndex);
+            let score = 0;
+            if (isHighConcSubjectId.get(slotA.subjectId) && tierB === 'AFTERNOON') score += 30;
+            if (isHighConcSubjectId.get(slotB.subjectId) && tierA === 'AFTERNOON') score += 30;
+            if (slotA.teacherId !== slotB.teacherId) {
+              score +=
+                getTeacherSpreadPenalty(slotA.teacherId, slotA.dayOfWeek, slotB.dayOfWeek) -
+                getTeacherSpreadPenalty(slotA.teacherId) +
+                getTeacherSpreadPenalty(slotB.teacherId, slotB.dayOfWeek, slotA.dayOfWeek) -
+                getTeacherSpreadPenalty(slotB.teacherId);
+            }
+
+            if (score < bestScore) {
+              bestScore = score;
+              bestIdxB = idxB;
+            }
+          }
+
+          if (bestIdxB !== -1) {
+            const slotB = resultSlots[bestIdxB];
+            const bStart = this.timeToMinutes(slotB.startTime);
+            const bEnd = this.timeToMinutes(slotB.endTime);
+            const tierB = getSlotTier(slotB.classId, slotB.dayOfWeek, slotB.periodIndex);
+            executeSingleSwap(idxA, bestIdxB, aStart, aEnd, bStart, bEnd, tierA, tierB);
+            improved = true;
+          }
+        }
+      }
+      if (!improved) break;
+    }
+
+    // Stage 4b: Multi-Objective Local Search Swap Optimizer
+    // Minimizes: morning/afternoon disparity + teacher daily load spread + high-conc afternoon
+    // penalty + same-period-index repetition across days.
+    const maxIters = 600;
     for (let iter = 0; iter < maxIters; iter++) {
       for (const [, classIndices] of classEntries) {
         if (classIndices.length < 2) continue;
@@ -1830,10 +2163,12 @@ export class TimetableEngine {
         const slotA = resultSlots[idxA];
         const slotB = resultSlots[idxB];
         if (slotA.teacherId === slotB.teacherId) continue;
+        if (slotA.dayOfWeek === slotB.dayOfWeek && slotA.periodIndex === slotB.periodIndex) {
+          continue;
+        }
 
         const tierA = getSlotTier(slotA.classId, slotA.dayOfWeek, slotA.periodIndex);
         const tierB = getSlotTier(slotB.classId, slotB.dayOfWeek, slotB.periodIndex);
-        if (tierA === tierB) continue;
 
         const aStart = this.timeToMinutes(slotA.startTime);
         const aEnd = this.timeToMinutes(slotA.endTime);
@@ -1875,7 +2210,8 @@ export class TimetableEngine {
 
         const statsA = teacherSessionStats.get(slotA.teacherId)!;
         const statsB = teacherSessionStats.get(slotB.teacherId)!;
-        const before =
+
+        let before =
           getDisparity(statsA.morning, statsA.afternoon) +
           getDisparity(statsB.morning, statsB.afternoon);
 
@@ -1888,82 +2224,62 @@ export class TimetableEngine {
         const nextBAfternoon =
           statsB.afternoon + (tierA === 'AFTERNOON' ? 1 : 0) - (tierB === 'AFTERNOON' ? 1 : 0);
 
+        let after =
+          getDisparity(nextAMorning, nextAAfternoon) +
+          getDisparity(nextBMorning, nextBAfternoon);
+
+        // Daily load spread delta (when moving across days)
+        if (!sameDay) {
+          before +=
+            getTeacherSpreadPenalty(slotA.teacherId) +
+            getTeacherSpreadPenalty(slotB.teacherId);
+          after +=
+            getTeacherSpreadPenalty(slotA.teacherId, slotA.dayOfWeek, slotB.dayOfWeek) +
+            getTeacherSpreadPenalty(slotB.teacherId, slotB.dayOfWeek, slotA.dayOfWeek);
+        }
+
+        // High-concentration afternoon avoidance delta
         const isToughA = isHighConcSubjectId.get(slotA.subjectId) || false;
         const isToughB = isHighConcSubjectId.get(slotB.subjectId) || false;
+        if (tierA !== tierB) {
+          if (isToughA && tierB === 'AFTERNOON') after += 15;
+          if (isToughB && tierA === 'AFTERNOON') after += 15;
+          if (isToughA && tierA === 'AFTERNOON') after -= 15;
+          if (isToughB && tierB === 'AFTERNOON') after -= 15;
+        }
 
-        let pedPenalty = 0;
-        if (isToughA && tierB === 'AFTERNOON') pedPenalty += 15;
-        if (isToughB && tierA === 'AFTERNOON') pedPenalty += 15;
-        if (isToughA && tierA === 'AFTERNOON') pedPenalty -= 15;
-        if (isToughB && tierB === 'AFTERNOON') pedPenalty -= 15;
-
-        const after =
-          getDisparity(nextAMorning, nextAAfternoon) +
-          getDisparity(nextBMorning, nextBAfternoon) +
-          pedPenalty;
+        // Period-index diversity delta (discourage repeating the same subject in the same period across days)
+        if (slotA.periodIndex !== slotB.periodIndex && slotA.subjectId !== slotB.subjectId) {
+          const cAA =
+            classSubjectPeriodCount.get(
+              `${slotA.classId}_${slotA.subjectId}_${slotA.periodIndex}`
+            ) || 0;
+          const cAB =
+            classSubjectPeriodCount.get(
+              `${slotA.classId}_${slotA.subjectId}_${slotB.periodIndex}`
+            ) || 0;
+          const cBB =
+            classSubjectPeriodCount.get(
+              `${slotB.classId}_${slotB.subjectId}_${slotB.periodIndex}`
+            ) || 0;
+          const cBA =
+            classSubjectPeriodCount.get(
+              `${slotB.classId}_${slotB.subjectId}_${slotA.periodIndex}`
+            ) || 0;
+          before +=
+            periodPenaltyForCount(cAA) +
+            periodPenaltyForCount(cAB) +
+            periodPenaltyForCount(cBB) +
+            periodPenaltyForCount(cBA);
+          after +=
+            periodPenaltyForCount(cAA - 1) +
+            periodPenaltyForCount(cAB + 1) +
+            periodPenaltyForCount(cBB - 1) +
+            periodPenaltyForCount(cBA + 1);
+        }
 
         if (after < before) {
-          const oldDayA = slotA.dayOfWeek;
-          const oldPIdxA = slotA.periodIndex;
-          const oldStartA = slotA.startTime;
-          const oldEndA = slotA.endTime;
-          const oldDayB = slotB.dayOfWeek;
-          const oldPIdxB = slotB.periodIndex;
-
-          // Update teacherDayIntervals
-          const listAOld = teacherDayIntervals.get(slotA.teacherId)?.get(oldDayA);
-          if (listAOld) {
-            const p = listAOld.findIndex((iv) => iv.slotIdx === idxA);
-            if (p !== -1) listAOld.splice(p, 1);
-          }
-          if (!teacherDayIntervals.get(slotA.teacherId)!.has(oldDayB)) {
-            teacherDayIntervals.get(slotA.teacherId)!.set(oldDayB, []);
-          }
-          teacherDayIntervals.get(slotA.teacherId)!.get(oldDayB)!.push({
-            slotIdx: idxA,
-            startMins: bStart,
-            endMins: bEnd,
-          });
-
-          const listBOld = teacherDayIntervals.get(slotB.teacherId)?.get(oldDayB);
-          if (listBOld) {
-            const p = listBOld.findIndex((iv) => iv.slotIdx === idxB);
-            if (p !== -1) listBOld.splice(p, 1);
-          }
-          if (!teacherDayIntervals.get(slotB.teacherId)!.has(oldDayA)) {
-            teacherDayIntervals.get(slotB.teacherId)!.set(oldDayA, []);
-          }
-          teacherDayIntervals.get(slotB.teacherId)!.get(oldDayA)!.push({
-            slotIdx: idxB,
-            startMins: aStart,
-            endMins: aEnd,
-          });
-
-          statsA.morning = nextAMorning;
-          statsA.afternoon = nextAAfternoon;
-          statsB.morning = nextBMorning;
-          statsB.afternoon = nextBAfternoon;
-
-          if (oldDayA !== oldDayB && slotA.subjectId !== slotB.subjectId) {
-            const kAA = `${slotA.classId}_${slotA.subjectId}_${oldDayA}`;
-            const kAB = `${slotA.classId}_${slotA.subjectId}_${oldDayB}`;
-            const kBB = `${slotB.classId}_${slotB.subjectId}_${oldDayB}`;
-            const kBA = `${slotB.classId}_${slotB.subjectId}_${oldDayA}`;
-            classSubjectDayCount.set(kAA, Math.max(0, (classSubjectDayCount.get(kAA) || 0) - 1));
-            classSubjectDayCount.set(kAB, (classSubjectDayCount.get(kAB) || 0) + 1);
-            classSubjectDayCount.set(kBB, Math.max(0, (classSubjectDayCount.get(kBB) || 0) - 1));
-            classSubjectDayCount.set(kBA, (classSubjectDayCount.get(kBA) || 0) + 1);
-          }
-
-          slotA.dayOfWeek = oldDayB;
-          slotA.periodIndex = oldPIdxB;
-          slotA.startTime = slotB.startTime;
-          slotA.endTime = slotB.endTime;
-
-          slotB.dayOfWeek = oldDayA;
-          slotB.periodIndex = oldPIdxA;
-          slotB.startTime = oldStartA;
-          slotB.endTime = oldEndA;
+          executeSingleSwap(idxA, idxB, aStart, aEnd, bStart, bEnd, tierA, tierB);
         }
       }
     }
