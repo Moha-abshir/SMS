@@ -253,6 +253,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       permission: 'timetable:manage',
     },
     {
+      path: '/my-timetable',
+      label: 'My Timetable',
+      group: 'Classes & Teaching',
+      roles: ['DEPUTY_HEAD', 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY'],
+    },
+    {
       path: '/inventory',
       label: 'School Inventory',
       group: 'School Administration',
@@ -510,6 +516,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       return false;
     }
 
+    const canManageTimetable =
+      isDeputy ||
+      (Array.isArray(user?.delegatedPermissions) &&
+        user.delegatedPermissions.includes('timetable:manage'));
+    if (item.path === '/my-timetable') {
+      if (!canManageTimetable) return false;
+      if (!isDeputy) {
+        if ((officeTeacher || userRole === 'DOS') && !isClassTeacher && !hasSubjectAllocations) return false;
+        if (isClassTeacher && isLowerPrimaryOrPP) return false;
+      }
+    }
+
     if (officeTeacher && ['/timetable', '/marks-entry', '/cat-entry'].includes(item.path) &&
         !isClassTeacher && !hasSubjectAllocations && !(item.path === '/timetable' && hasDelegated)) return false;
     if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations && !hasDelegated) return false;
@@ -543,7 +561,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
 
   const activeItem = navItems.find(({ path }) =>
     location.pathname === path || location.pathname.startsWith(`${path}/`) ||
-    (path === '/overview' && location.pathname === '/')
+    (path === '/overview' && location.pathname === '/') ||
+    (path === '/timetable' &&
+      location.pathname === '/my-timetable' &&
+      !navItems.some((n) => n.path === '/my-timetable'))
   );
   const activeGroup = activeItem?.group;
 

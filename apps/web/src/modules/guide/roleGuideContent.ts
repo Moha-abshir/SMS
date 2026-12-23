@@ -202,6 +202,28 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
         : ['My Timetable is hidden for self-contained PP1–Grade 3 Class Teachers who manage their own full-day schedule.'],
       keywords: ['timetable', 'schedule', 'period', 'lesson', 'swap', 'generate', 'clash'],
     });
+
+    if (
+      canManageTimetable &&
+      (isDeputy || ((ctx.isClassTeacher || ctx.hasSubjectAllocations) && !ctx.isLowerPrimaryOrPP))
+    ) {
+      topics.push({
+        id: 'my-timetable',
+        path: '/my-timetable',
+        title: 'My Timetable',
+        summary: 'View and print your personal weekly teaching schedule directly without browsing School Timetable.',
+        category: 'Classes & Teaching',
+        steps: [
+          'Open My Timetable from the sidebar.',
+          'Review your assigned lessons across Monday–Friday with exact class names and times.',
+          'Use A4 Print Preview to print or save a clean copy of your personal timetable.',
+        ],
+        notes: [
+          'Updates automatically whenever the School Timetable is regenerated or a lesson is swapped.',
+        ],
+        keywords: ['my timetable', 'personal', 'schedule', 'teaching', 'deputy', 'print'],
+      });
+    }
   }
 
   if (ctx.isClassTeacher) {

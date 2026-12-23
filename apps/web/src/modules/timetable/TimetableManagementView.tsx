@@ -20,6 +20,7 @@ import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
 interface TimetableManagementViewProps {
   user: any;
+  personalOnly?: boolean;
 }
 
 const SUBJECT_COLORS: Record<string, string> = {
@@ -326,13 +327,14 @@ const GradeSelectDropdown: React.FC<{
   );
 };
 
-export const TimetableManagementView: React.FC<TimetableManagementViewProps> = ({ user }) => {
+export const TimetableManagementView: React.FC<TimetableManagementViewProps> = ({ user, personalOnly = false }) => {
   const navigate = useNavigate();
   const userRole = user?.roleName || user?.role || 'TEACHER';
-  const isDeputy =
+  const canManageTimetable =
     userRole === 'DEPUTY_HEAD' ||
     userRole === 'DEPUTY_HEAD_TEACHER' ||
     (Array.isArray(user?.delegatedPermissions) && user.delegatedPermissions.includes('timetable:manage'));
+  const isDeputy = !personalOnly && canManageTimetable;
   const isHeadTeacher = userRole === 'HEAD_TEACHER';
 
   // Navigation mode: 'class' | 'teacher' (Master Timetable removed as requested)
@@ -757,12 +759,14 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
   const activeClassName =
     classesList.find((c) => c.id === selectedClassId)?.name || 'Class Timetable';
 
-  const activeTeacherName = isHeadTeacher
-    ? `${user?.firstName || 'Head Teacher'} ${user?.lastName || ''}`
+  const activeTeacherName = isHeadTeacher && !isDeputy
+    ? `${user?.firstName || 'Head Teacher'} ${user?.lastName || ''}`.trim()
     : teachersList.find((t) => t.id === (isDeputy ? selectedTeacherId : user?.id))
     ? `${teachersList.find((t) => t.id === (isDeputy ? selectedTeacherId : user?.id))?.firstName} ${
         teachersList.find((t) => t.id === (isDeputy ? selectedTeacherId : user?.id))?.lastName
-      }`
+      }`.trim()
+    : !isDeputy && user?.firstName
+    ? `${user.firstName} ${user.lastName || ''}`.trim()
     : 'Teacher Schedule';
 
   if (initialError && !initialLoading) return <RequestError message={initialError} onRetry={() => setInitialAttempt(value => value + 1)} />;
@@ -770,7 +774,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
   return (
     <PageLoadingWrapper
       isLoading={initialLoading}
-      title="School Timetable Management"
+      title={isDeputy ? 'School Timetable Management' : 'My Timetable'}
       subtitle="Compiling teaching periods, room allocations, and weekly schedules..."
       icon={Calendar}
     >

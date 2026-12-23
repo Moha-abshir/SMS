@@ -1028,7 +1028,7 @@ export class TimetableService {
       }
       await enqueueStaffNotification(tx, changed, {
         key: `timetable:${year}:${t}`, category: 'teaching', title: 'Your timetable was updated',
-        message: `The Deputy Head updated your lessons for Term ${t}, ${year}.`, href: '/timetable',
+        message: `The Deputy Head updated your lessons for Term ${t}, ${year}.`, href: '/my-timetable',
       });
     });
 
@@ -1507,7 +1507,7 @@ export class TimetableService {
           category: 'teaching',
           title: 'Lesson times changed',
           message: `A double-lesson swap changed your timetable for Term ${slotA.term}, ${slotA.academicYear}.`,
-          href: '/timetable',
+          href: '/my-timetable',
         });
       });
 
@@ -1581,7 +1581,7 @@ export class TimetableService {
         .where(eq(timetableSlots.id, slotA.id));
       await enqueueStaffNotification(tx, [...new Set([slotA.teacherId, slotB.teacherId])], {
         key: `timetable-swap:${slotA.id}:${slotB.id}`, category: 'teaching', title: 'Lesson times changed',
-        message: `A lesson swap changed your timetable for Term ${slotA.term}, ${slotA.academicYear}.`, href: '/timetable',
+        message: `A lesson swap changed your timetable for Term ${slotA.term}, ${slotA.academicYear}.`, href: '/my-timetable',
       });
     });
 

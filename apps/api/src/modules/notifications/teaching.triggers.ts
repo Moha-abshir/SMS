@@ -55,7 +55,7 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
       PERFORM notify_staff(ARRAY[NEW.teacher_id], 'subject-teacher:' || NEW.id || ':' || txid_current() || ':' || removed,
         'teaching', CASE WHEN removed THEN 'Subject allocation ended' ELSE 'Subject allocated' END,
         CASE WHEN removed THEN format('Your allocation for %s has ended.', label) ELSE format('You have been allocated %s.', label) END,
-        CASE WHEN removed THEN '/overview' ELSE '/timetable' END,
+        CASE WHEN removed THEN '/overview' ELSE '/my-timetable' END,
         CASE WHEN removed THEN 'View overview' ELSE 'View timetable' END);
       RETURN NEW;
     END

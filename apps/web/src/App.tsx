@@ -401,7 +401,15 @@ const AppContent: React.FC = () => {
             path="/timetable"
             element={
               <RoleGuard allowedRoles={[...DEPUTY_ROLES, 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} requiredPermission="timetable:manage" user={currentUser}>
-                <TimetableManagementView user={currentUser} />
+                <TimetableManagementView key="school-timetable" user={currentUser} />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/my-timetable"
+            element={
+              <RoleGuard allowedRoles={[...DEPUTY_ROLES, 'HEAD_TEACHER', 'TEACHER', 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
+                <TimetableManagementView key="my-timetable" user={currentUser} personalOnly />
               </RoleGuard>
             }
           />
