@@ -56,20 +56,21 @@ test(
       const bursarRoleId = await ensureRole('BURSAR');
       const secretaryRoleId = await ensureRole('SECRETARY');
 
-      const [tA, tB, tLower, tSub, uBursarNoSubj, uSecWithSubj, deputy, dos] = await db
+      const [tA, tB, tLower, tSub, tUpperOnly, uBursarNoSubj, uSecWithSubj, deputy, dos] = await db
         .insert(s.users)
         .values([
           { roleId: teacherRoleId, email: `ld-a-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDA${suffix}`.slice(0, 18), phoneNumber: `0711${String(suffix).slice(-6)}`, firstName: 'Alpha', lastName: 'Cover', tscNumber: 'TSC-LDA', isActive: true },
           { roleId: teacherRoleId, email: `ld-b-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDB${suffix}`.slice(0, 18), phoneNumber: `0712${String(suffix).slice(-6)}`, firstName: 'Bravo', lastName: 'Absent', tscNumber: 'TSC-LDB', isActive: true },
           { roleId: teacherRoleId, email: `ld-l-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDL${suffix}`.slice(0, 18), phoneNumber: `0715${String(suffix).slice(-6)}`, firstName: 'Lower', lastName: 'Primary', tscNumber: 'TSC-LDL', isActive: true },
           { roleId: teacherRoleId, email: `ld-s-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDS${suffix}`.slice(0, 18), phoneNumber: `0716${String(suffix).slice(-6)}`, firstName: 'Sub', lastName: 'Teacher', tscNumber: 'TSC-LDS', isActive: true },
-          { roleId: bursarRoleId, email: `ld-br-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDBR${suffix}`.slice(0, 18), phoneNumber: `0717${String(suffix).slice(-6)}`, firstName: 'NoSubj', lastName: 'Bursar', isActive: true },
-          { roleId: secretaryRoleId, email: `ld-sc-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDSC${suffix}`.slice(0, 18), phoneNumber: `0718${String(suffix).slice(-6)}`, firstName: 'Teach', lastName: 'Secretary', tscNumber: 'TSC-LDSC', isActive: true },
+          { roleId: teacherRoleId, email: `ld-u-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDU${suffix}`.slice(0, 18), phoneNumber: `0719${String(suffix).slice(-6)}`, firstName: 'Upper', lastName: 'Specialist', isActive: true },
+          { roleId: bursarRoleId, email: `ld-br-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDBR${suffix}`.slice(0, 18), phoneNumber: `0717${String(suffix).slice(-6)}`, firstName: 'NoSubj', lastName: 'Bursar', tscNumber: 'TSC-LDBR', isActive: true },
+          { roleId: secretaryRoleId, email: `ld-sc-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDSC${suffix}`.slice(0, 18), phoneNumber: `0718${String(suffix).slice(-6)}`, firstName: 'Teach', lastName: 'Secretary', isActive: true },
           { roleId: deputyRoleId, email: `ld-d-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDD${suffix}`.slice(0, 18), phoneNumber: `0713${String(suffix).slice(-6)}`, firstName: 'Deputy', lastName: 'Lead', tscNumber: 'TSC-LDD', isActive: true },
           { roleId: dosRoleId, email: `ld-o-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDO${suffix}`.slice(0, 18), phoneNumber: `0714${String(suffix).slice(-6)}`, firstName: 'Director', lastName: 'Studies', tscNumber: 'TSC-LDO', isActive: true },
         ])
         .returning();
-      userIds.push(tA.id, tB.id, tLower.id, tSub.id, uBursarNoSubj.id, uSecWithSubj.id, deputy.id, dos.id);
+      userIds.push(tA.id, tB.id, tLower.id, tSub.id, tUpperOnly.id, uBursarNoSubj.id, uSecWithSubj.id, deputy.id, dos.id);
 
       const [cPP1, cA, cB] = await db
         .insert(s.classes)
@@ -123,18 +124,30 @@ test(
       });
 
       const activeYear = new Date().getFullYear();
-      await db.insert(s.teacherSubjectAllocations).values({
-        teacherId: tA.id,
-        classId: cA.id,
-        subjectId: subj.id,
-        academicYear: activeYear,
-      });
+      await db.insert(s.teacherSubjectAllocations).values([
+        {
+          teacherId: tA.id,
+          classId: cA.id,
+          subjectId: subj.id,
+          academicYear: activeYear,
+        },
+        {
+          teacherId: tUpperOnly.id,
+          classId: cB.id,
+          subjectId: subj.id,
+          academicYear: activeYear,
+        },
+      ]);
 
-      // Strict substitute pool eligibility
+      // Simplified substitute pool eligibility (no TSC gating)
       const formData = await LeaveRequestsService.getFormData();
       assert.ok(
         formData.upperTeachingTeacherIds.includes(tA.id),
         'Grade 4 class/subject teacher must be included in upperTeachingTeacherIds'
+      );
+      assert.ok(
+        formData.upperTeachingTeacherIds.includes(tUpperOnly.id),
+        'Non-CT upper subject teacher must be included in upperTeachingTeacherIds'
       );
       assert.ok(
         formData.upperTeachingTeacherIds.includes(tB.id),
@@ -146,11 +159,11 @@ test(
       );
       assert.ok(
         formData.nonTeachingStaffIds.includes(uBursarNoSubj.id),
-        'Bursar with no teaching subjects must be in nonTeachingStaffIds'
+        'Bursar with TSC number but no teaching subjects must still be in nonTeachingStaffIds'
       );
       assert.ok(
         !formData.nonTeachingStaffIds.includes(uSecWithSubj.id),
-        'Secretary with teaching subjects must NOT be in nonTeachingStaffIds'
+        'Secretary with teaching subjects (no TSC) must NOT be in nonTeachingStaffIds'
       );
 
       // Existing Class Teacher CANNOT stand in for another class
@@ -171,7 +184,7 @@ test(
         'Existing Class Teacher must be rejected as substitute'
       );
 
-      // Non-teaching Bursar CANNOT stand in as Class Teacher
+      // Non-teaching Bursar (even with TSC number) CANNOT stand in as Class Teacher
       await assert.rejects(
         () =>
           LeaveRequestsService.createLeaveRequest(
@@ -186,10 +199,27 @@ test(
             deputy.id
           ),
         /no allocated teaching subjects/i,
-        'Non-teaching Bursar must be rejected as substitute'
+        'Non-teaching Bursar must be rejected as substitute even with TSC number'
       );
 
-      // Special role (even with teaching subjects) CANNOT cover Pre-Primary / Lower Primary
+      // Secretary with teaching subjects (no TSC) CAN stand in for PP1 / Lower Primary
+      const secCoverLeave = await LeaveRequestsService.createLeaveRequest(
+        {
+          teacherId: tLower.id,
+          leaveType: 'PERSONAL',
+          startDate: today,
+          duration: '1 Day',
+          standingInTeacherId: uSecWithSubj.id,
+          reason: 'Secretary with teaching subjects covering PP1',
+        },
+        deputy.id
+      );
+      leaveIds.push(secCoverLeave.id);
+      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(uSecWithSubj.id, cPP1.id), true);
+      await LeaveRequestsService.markReportedBack(secCoverLeave.id, deputy.id);
+      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tLower.id, cPP1.id), true);
+
+      // Non-CT upper timetable teacher CANNOT stand in for PP1 / lower primary
       await assert.rejects(
         () =>
           LeaveRequestsService.createLeaveRequest(
@@ -198,13 +228,13 @@ test(
               leaveType: 'PERSONAL',
               startDate: today,
               duration: '1 Day',
-              standingInTeacherId: uSecWithSubj.id,
-              reason: 'Special role lower cover rejected',
+              standingInTeacherId: tUpperOnly.id,
+              reason: 'Lower covered by upper specialist test',
             },
             deputy.id
           ),
-        /cannot stand in as Class Teacher/i,
-        'Special role must be rejected as PP1 substitute'
+        /scheduled on the Grades 4–9 timetable/i,
+        'Non-CT upper timetable teacher must be rejected as PP1 substitute'
       );
 
       // Upper timetable teacher CANNOT stand in for PP1 / lower primary

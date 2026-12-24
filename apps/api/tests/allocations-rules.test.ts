@@ -39,19 +39,20 @@ test(
         roleIds.set(rName, await ensureRole(rName));
       }
 
-      const [tReg1, tReg2, uHead, uDeputy, uDos, uBursar, uSec] = await db
+      const [tReg1, tReg2, uHead, uDeputy, uDos, uBursar, uBursarNoSubj, uSec] = await db
         .insert(s.users)
         .values([
           { roleId: roleIds.get('TEACHER')!, email: `ar-t1-${suffix}@test.local`, passwordHash: 'x', nationalId: `AR1${suffix}`.slice(0, 18), phoneNumber: `0701${String(suffix).slice(-6)}`, firstName: 'Regular', lastName: 'One', tscNumber: 'TSC-AR1', isActive: true },
           { roleId: roleIds.get('TEACHER')!, email: `ar-t2-${suffix}@test.local`, passwordHash: 'x', nationalId: `AR2${suffix}`.slice(0, 18), phoneNumber: `0702${String(suffix).slice(-6)}`, firstName: 'Regular', lastName: 'Two', tscNumber: 'TSC-AR2', isActive: true },
           { roleId: roleIds.get('HEAD_TEACHER')!, email: `ar-ht-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARH${suffix}`.slice(0, 18), phoneNumber: `0703${String(suffix).slice(-6)}`, firstName: 'Head', lastName: 'Teacher', tscNumber: 'TSC-ARH', isActive: true },
           { roleId: roleIds.get('DEPUTY_HEAD')!, email: `ar-dh-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARD${suffix}`.slice(0, 18), phoneNumber: `0704${String(suffix).slice(-6)}`, firstName: 'Deputy', lastName: 'Head', tscNumber: 'TSC-ARD', isActive: true },
-          { roleId: roleIds.get('DOS')!, email: `ar-dos-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARO${suffix}`.slice(0, 18), phoneNumber: `0705${String(suffix).slice(-6)}`, firstName: 'Director', lastName: 'Studies', tscNumber: 'TSC-ARO', isActive: true },
+          { roleId: roleIds.get('DOS')!, email: `ar-dos-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARO${suffix}`.slice(0, 18), phoneNumber: `0705${String(suffix).slice(-6)}`, firstName: 'Director', lastName: 'Studies', isActive: true },
           { roleId: roleIds.get('BURSAR')!, email: `ar-bur-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARB${suffix}`.slice(0, 18), phoneNumber: `0706${String(suffix).slice(-6)}`, firstName: 'School', lastName: 'Bursar', tscNumber: 'TSC-ARB', isActive: true },
-          { roleId: roleIds.get('SECRETARY')!, email: `ar-sec-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARS${suffix}`.slice(0, 18), phoneNumber: `0707${String(suffix).slice(-6)}`, firstName: 'School', lastName: 'Secretary', tscNumber: 'TSC-ARS', isActive: true },
+          { roleId: roleIds.get('BURSAR')!, email: `ar-burn-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARBN${suffix}`.slice(0, 18), phoneNumber: `0708${String(suffix).slice(-6)}`, firstName: 'NoSubj', lastName: 'Bursar', tscNumber: 'TSC-ARBN', isActive: true },
+          { roleId: roleIds.get('SECRETARY')!, email: `ar-sec-${suffix}@test.local`, passwordHash: 'x', nationalId: `ARS${suffix}`.slice(0, 18), phoneNumber: `0707${String(suffix).slice(-6)}`, firstName: 'School', lastName: 'Secretary', isActive: true },
         ])
         .returning();
-      userIds.push(tReg1.id, tReg2.id, uHead.id, uDeputy.id, uDos.id, uBursar.id, uSec.id);
+      userIds.push(tReg1.id, tReg2.id, uHead.id, uDeputy.id, uDos.id, uBursar.id, uBursarNoSubj.id, uSec.id);
 
       const [cPP1, cPP2, cG3, cG4, cG6, cG7] = await db
         .insert(s.classes)
@@ -75,12 +76,14 @@ test(
         .returning();
       subjectIds.push(subG4.id, subG7.id);
 
-      // Qualify both regular teachers for both upper subjects
+      // Qualify both regular teachers for both upper subjects, and bursar/secretary for Grade 4 math
       await db.insert(s.userSubjects).values([
         { userId: tReg1.id, subjectId: subG4.id },
         { userId: tReg1.id, subjectId: subG7.id },
         { userId: tReg2.id, subjectId: subG4.id },
         { userId: tReg2.id, subjectId: subG7.id },
+        { userId: uBursar.id, subjectId: subG4.id },
+        { userId: uSec.id, subjectId: subG4.id },
       ]);
 
       // 1. Special/administrative roles CANNOT be Class Teachers of PP1 / Grade 3
@@ -103,7 +106,20 @@ test(
         );
       }
 
-      // Special roles CAN still be Class Teachers of Grades 4–9
+      // BURSAR with TSC number but no teaching subjects CANNOT be assigned as Class Teacher
+      await assert.rejects(
+        () => AllocationsService.assignClassTeacher(cG6.id, uBursarNoSubj.id, year),
+        /teaching qualifications/i,
+        'Bursar with TSC number but no teaching subjects must be rejected as Grade 6 Class Teacher'
+      );
+
+      // SECRETARY with teaching subjects (and no TSC) CAN be assigned as Grade 6 Class Teacher
+      await AllocationsService.assignClassTeacher(cG6.id, uSec.id, year);
+      const [g6Sec] = await db.select().from(s.classes).where(s.eq(s.classes.id, cG6.id));
+      assert.equal(g6Sec.classTeacherId, uSec.id, 'Secretary with teaching subjects (no TSC) must be allowed as Grade 6 Class Teacher');
+      await AllocationsService.assignClassTeacher(cG6.id, null, year);
+
+      // Special roles (including DOS with no TSC) CAN still be Class Teachers of Grades 4–9
       await AllocationsService.assignClassTeacher(cG6.id, uDos.id, year);
       const [g6After] = await db.select().from(s.classes).where(s.eq(s.classes.id, cG6.id));
       assert.equal(g6After.classTeacherId, uDos.id, 'DOS must be allowed as Grade 6 Class Teacher');
