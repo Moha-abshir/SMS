@@ -61,6 +61,12 @@ apiClient.interceptors.response.use(
         }
       }
 
+      if (error.response.status === 403 && error.response.data?.code === 'ON_LEAVE_RESTRICTED') {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth-on-leave-locked'));
+        }
+      }
+
       // Sanitize raw SQL/DB traceback messages if present in server response
       if (error.response.data && typeof error.response.data.message === 'string') {
         error.response.data.message = sanitizeErrorMessage(error.response.data.message);

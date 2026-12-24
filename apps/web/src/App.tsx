@@ -41,6 +41,7 @@ const FinancialManagementView = lazyWithRetry(() => import('./modules/finance/Fi
 const AllocationView = lazyWithRetry(() => import('./modules/allocations/AllocationView').then(module => ({ default: module.AllocationView })));
 const InventoryView = lazyWithRetry(() => import('./modules/inventory/InventoryView').then(module => ({ default: module.InventoryView })));
 const LeaveManagementView = lazyWithRetry(() => import('./modules/leave/LeaveManagementView').then(module => ({ default: module.LeaveManagementView })));
+const OnLeaveStatusView = lazyWithRetry(() => import('./modules/leave/OnLeaveStatusView').then(module => ({ default: module.OnLeaveStatusView })));
 const AttendanceOversightView = lazyWithRetry(() => import('./modules/attendance/AttendanceOversightView').then(module => ({ default: module.AttendanceOversightView })));
 const ClassRegisterView = lazyWithRetry(() => import('./modules/attendance/ClassRegisterView').then(module => ({ default: module.ClassRegisterView })));
 const MarkReviewView = lazyWithRetry(() => import('./modules/marks/MarkReviewView').then(module => ({ default: module.MarkReviewView })));
@@ -134,31 +135,67 @@ const AppContent: React.FC = () => {
     return () => window.removeEventListener('auth-user-updated', syncAuthUser);
   }, []);
 
-  useEffect(() => {
-    if (!currentUser?.id || !localStorage.getItem('auth_token')) return;
-    let active = true;
-    apiClient.get('/api/auth/me').then((res) => {
-      if (!active) return;
+  const refreshAuthProfile = React.useCallback(async (): Promise<boolean> => {
+    if (!localStorage.getItem('auth_token')) return false;
+    try {
+      const res = await apiClient.get('/api/auth/me');
       const profile = res.data?.data;
-      if (!profile || !Array.isArray(profile.delegatedPermissions)) return;
-      const nextPerms = [...profile.delegatedPermissions].sort();
-      const prevPerms = Array.isArray(currentUser.delegatedPermissions)
+      if (!profile) return Boolean(currentUser?.isOnLeave);
+      const nextPerms = Array.isArray(profile.delegatedPermissions)
+        ? [...profile.delegatedPermissions].sort()
+        : [];
+      const nextOnLeave = Boolean(profile.isOnLeave);
+      const prevPerms = Array.isArray(currentUser?.delegatedPermissions)
         ? [...currentUser.delegatedPermissions].sort()
         : [];
-      if (JSON.stringify(prevPerms) !== JSON.stringify(nextPerms)) {
-        const updated = { ...currentUser, delegatedPermissions: nextPerms };
-        localStorage.setItem('auth_user', JSON.stringify(updated));
-        setCurrentUser(updated);
+      const prevOnLeave = Boolean(currentUser?.isOnLeave);
+
+      if (
+        JSON.stringify(prevPerms) !== JSON.stringify(nextPerms) ||
+        prevOnLeave !== nextOnLeave
+      ) {
+        setCurrentUser((prev: any) => {
+          if (!prev) return prev;
+          const updated = {
+            ...prev,
+            delegatedPermissions: nextPerms,
+            isOnLeave: nextOnLeave,
+            activeLeaveId: profile.activeLeaveId ?? null,
+          };
+          localStorage.setItem('auth_user', JSON.stringify(updated));
+          return updated;
+        });
       }
-    }).catch(() => {});
-    return () => { active = false; };
+
+      if (nextOnLeave && pathname !== '/on-leave') {
+        navigate('/on-leave', { replace: true });
+      } else if (!nextOnLeave && prevOnLeave && pathname === '/on-leave') {
+        navigate('/overview', { replace: true });
+      }
+      return nextOnLeave;
+    } catch {
+      return Boolean(currentUser?.isOnLeave);
+    }
+  }, [currentUser?.id, currentUser?.isOnLeave, currentUser?.delegatedPermissions, navigate, pathname]);
+
+  useEffect(() => {
+    if (!currentUser?.id || !localStorage.getItem('auth_token')) return;
+    void refreshAuthProfile();
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    const handleOnLeaveLocked = () => {
+      void refreshAuthProfile();
+    };
+    window.addEventListener('auth-on-leave-locked', handleOnLeaveLocked);
+    return () => window.removeEventListener('auth-on-leave-locked', handleOnLeaveLocked);
+  }, [refreshAuthProfile]);
 
   const handleLoginSuccess = (user: any, token: string) => {
     localStorage.setItem('auth_user', JSON.stringify(user));
     localStorage.setItem('auth_token', token);
     setCurrentUser(user);
-    navigate('/overview');
+    navigate(user?.isOnLeave ? '/on-leave' : '/overview');
   };
 
   const handleLogout = () => {
@@ -169,6 +206,8 @@ const AppContent: React.FC = () => {
     navigate('/login');
   };
 
+  const isOnLeave = Boolean(currentUser?.isOnLeave);
+
   return (
     <PullToRefresh>
       <div className="min-h-screen bg-gradient-to-br from-sky-50/40 via-white to-sky-50/30 text-slate-800 antialiased selection:bg-sky-100 selection:text-sky-800 dark:from-[#060c18] dark:via-[#081020] dark:to-[#060c18] dark:text-slate-100 dark:selection:bg-sky-900/60 dark:selection:text-sky-200 transition-colors duration-200">
@@ -178,7 +217,7 @@ const AppContent: React.FC = () => {
           path="/login"
           element={
             currentUser ? (
-              <Navigate to="/overview" replace />
+              <Navigate to={isOnLeave ? '/on-leave' : '/overview'} replace />
             ) : (
               <LoginPage onLoginSuccess={handleLoginSuccess} />
             )
@@ -188,6 +227,22 @@ const AppContent: React.FC = () => {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/verify-email-change" element={<VerifyEmailChangePage />} />
 
+        {isOnLeave ? (
+          <>
+            <Route
+              path="/on-leave"
+              element={
+                <OnLeaveStatusView
+                  user={currentUser}
+                  onLogout={handleLogout}
+                  onCheckStatus={refreshAuthProfile}
+                />
+              }
+            />
+            <Route path="*" element={<Navigate to="/on-leave" replace />} />
+          </>
+        ) : (
+        <>
         {/* Protected App Routes under AppLayout Shell */}
         <Route
           element={
@@ -494,6 +549,8 @@ const AppContent: React.FC = () => {
 
         {/* Catch-all Fallback */}
         <Route path="*" element={<Navigate to="/overview" replace />} />
+        </>
+        )}
       </Routes></Suspense></WorkspaceErrorBoundary>
       <ToastContainer position="top-right" autoClose={3500} theme="colored" />
     </div>
