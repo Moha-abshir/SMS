@@ -10,6 +10,7 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { printElement } from '../../lib/printElement';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { LeaveOutSheetPaper } from './LeaveOutSheetPaper';
+import { leadershipSeat } from '@school/shared/types';
 
 export const LeaveManagementView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -124,7 +125,7 @@ export const LeaveManagementView: React.FC = () => {
             lastName: t.lastName,
             email: t.email,
             phoneNumber: t.phoneNumber,
-            roleName: 'TEACHER',
+            roleName: t.roleName || 'TEACHER',
           });
         }
       });
@@ -196,6 +197,7 @@ export const LeaveManagementView: React.FC = () => {
     }
   });
 
+  const leaveEligibleTeachers = teachers.filter((t) => !leadershipSeat(t.roleName));
   const selectedTeacherClass = form.teacherId ? classTeacherMap.get(form.teacherId) : null;
   const isTargetLower =
     selectedTeacherClass?.levelCategory === 'PPE' ||
@@ -540,7 +542,7 @@ export const LeaveManagementView: React.FC = () => {
                 }}
                 placeholder="-- Select Teacher --"
                 searchPlaceholder="Search teacher by name or phone..."
-                options={teachers.map((t) => {
+                options={leaveEligibleTeachers.map((t) => {
                   const ct = classTeacherMap.get(t.id);
                   return {
                     value: t.id,

@@ -4,6 +4,7 @@ import {
   teacherLeaveRequests,
   teacherSubjectAllocations,
   userSubjects,
+  leadershipSeat,
   users,
   classes,
   roles,
@@ -205,6 +206,27 @@ export class LeaveRequestsService {
     deputyReason?: string;
     notes?: string;
   }, createdById: string) {
+    const [targetTeacher] = await db
+      .select({
+        firstName: users.firstName,
+        lastName: users.lastName,
+        roleName: roles.name,
+      })
+      .from(users)
+      .leftJoin(roles, eq(users.roleId, roles.id))
+      .where(and(eq(users.id, data.teacherId), eq(users.isActive, true), isNull(users.deletedAt)))
+      .limit(1);
+    if (!targetTeacher) {
+      throw new Error('Selected teacher not found.');
+    }
+    const targetSeat = leadershipSeat(targetTeacher.roleName);
+    if (targetSeat) {
+      const targetTeacherName = `${targetTeacher.firstName} ${targetTeacher.lastName}`.trim();
+      throw new Error(
+        `${targetTeacherName} (${targetSeat}) cannot be placed on a teacher leave-out sheet. Leave-out sheets apply to teaching staff only.`
+      );
+    }
+
     if (data.standingInTeacherId) {
       if (data.standingInTeacherId === data.teacherId) {
         throw new Error('The teacher going on leave cannot be their own substitute.');
