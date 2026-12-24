@@ -172,6 +172,8 @@ export const LeaveManagementView: React.FC = () => {
   });
 
   const selectedTeacherClass = form.teacherId ? classTeacherMap.get(form.teacherId) : null;
+  const selectedStandInClass = form.standingInTeacherId ? classTeacherMap.get(form.standingInTeacherId) : null;
+  const selectedStandInTeacher = form.standingInTeacherId ? teachers.find((t) => t.id === form.standingInTeacherId) : null;
 
   const handleOpenModal = () => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -517,7 +519,16 @@ export const LeaveManagementView: React.FC = () => {
                 <SearchableSelect
                   required
                   value={form.standingInTeacherId}
-                  onChange={(val) => setForm({ ...form, standingInTeacherId: val })}
+                  onChange={(val) => {
+                    setForm({ ...form, standingInTeacherId: val });
+                    const standInClass = val ? classTeacherMap.get(val) : null;
+                    if (standInClass) {
+                      const standInTeacher = teachers.find((t) => t.id === val);
+                      toast.warning(
+                        `${standInTeacher ? `${standInTeacher.firstName} ${standInTeacher.lastName}` : 'The selected teacher'} is already the Class Teacher of ${standInClass.name}.`
+                      );
+                    }
+                  }}
                   placeholder="-- Select Substitute Class Teacher --"
                   searchPlaceholder="Search substitute teacher by name or phone..."
                   options={teachers
@@ -534,6 +545,26 @@ export const LeaveManagementView: React.FC = () => {
                       };
                     })}
                 />
+                {selectedStandInClass && (
+                  <div
+                    role="status"
+                    className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-[#1f1906] border border-amber-200 dark:border-[#63490b] text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="leading-snug">
+                      <span className="font-bold">Already a Class Teacher: </span>
+                      <span>
+                        <strong>
+                          {selectedStandInTeacher
+                            ? `${selectedStandInTeacher.firstName} ${selectedStandInTeacher.lastName}`
+                            : 'This teacher'}
+                        </strong>{' '}
+                        is currently the Class Teacher of <strong>{selectedStandInClass.name}</strong>. If you proceed, they will manage both{' '}
+                        <strong>{selectedStandInClass.name}</strong> and <strong>{selectedTeacherClass.name}</strong> until return.
+                      </span>
+                    </div>
+                  </div>
+                )}
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                   This teacher will temporarily assume all class teacher duties (marking daily attendance registers, learner rosters, and report card reviews) for <strong>{selectedTeacherClass.name}</strong> until the permanent class teacher reports back.
                 </p>
