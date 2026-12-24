@@ -10,6 +10,7 @@ import { invalidateUserSessionCache } from '../src/middleware/auth.js';
 import { LeaveRequestsService } from '../src/modules/leave-requests/leaveRequests.service.js';
 import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import { ClassWorkspaceService } from '../src/modules/exams/class-workspace.service.js';
+import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
 
 const testDbUrl = process.env.LEAVE_TEST_DATABASE_URL || process.env.SECURITY_TEST_DATABASE_URL;
@@ -300,6 +301,10 @@ test(
         'Lower primary teacher must be rejected as Grade 5 substitute'
       );
 
+      // Baseline Deputy Dashboard leave count excludes already-returned leave
+      const dashBefore = await DashboardService.getDeputyOverview();
+      assert.equal(dashBefore.staffOnLeaveToday, 0, 'Returned leave must not be counted in staffOnLeaveToday');
+
       // tB (Class Teacher of cB) takes a 2-day leave starting today, covered by eligible non-CT tSub
       const createdLeave = await LeaveRequestsService.createLeaveRequest(
         {
@@ -349,6 +354,9 @@ test(
 
       // tB is currently on active approved leave, so tB must NOT retain effective Class Teacher authority
       assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tB.id, cB.id), false);
+      const dashDuring = await DashboardService.getDeputyOverview();
+      assert.equal(dashDuring.staffOnLeaveToday, 1, 'Unreturned active leave must be counted in staffOnLeaveToday');
+      assert.equal(dashDuring.staffOnLeaveTodayCount, 1);
 
       // HTTP lockdown: tB can only hit /api/auth/me and /api/leave-requests/my-active
       invalidateUserSessionCache(tB.id);
@@ -396,6 +404,9 @@ test(
 
         // Marking tB reported back ends cover for cB, unlocks tB immediately, and keeps cA intact
         await LeaveRequestsService.markReportedBack(createdLeave.id, deputy.id);
+        const dashAfter = await DashboardService.getDeputyOverview();
+        assert.equal(dashAfter.staffOnLeaveToday, 0, 'staffOnLeaveToday must return to 0 immediately after markReportedBack');
+        assert.equal(dashAfter.staffOnLeaveTodayCount, 0);
         assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cA.id), true);
         assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tSub.id, cB.id), false);
         assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tB.id, cB.id), true);
