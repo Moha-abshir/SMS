@@ -220,10 +220,10 @@ export const LeaveManagementView: React.FC = () => {
     const durationStr = `${form.durationValue} ${unitLabel}`;
 
     let computedEndDate = form.startDate;
-    if (form.durationUnit === 'Days' && form.durationValue > 1) {
+    if (form.durationUnit === 'Days' && form.durationValue >= 1) {
       const parsed = new Date(`${form.startDate}T00:00:00.000Z`);
       if (Number.isFinite(parsed.getTime())) {
-        parsed.setUTCDate(parsed.getUTCDate() + (form.durationValue - 1));
+        parsed.setUTCDate(parsed.getUTCDate() + form.durationValue);
         computedEndDate = parsed.toISOString().slice(0, 10);
       }
     }

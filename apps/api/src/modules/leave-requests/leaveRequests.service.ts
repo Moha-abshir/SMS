@@ -23,11 +23,11 @@ import {
 function computeEffectiveEndDate(startDate: string, endDate?: string, duration?: string): string {
   if (endDate && endDate > startDate) return endDate;
   const match = typeof duration === 'string' ? duration.trim().match(/^(\d+)\s*days?$/i) : null;
-  const days = match ? parseInt(match[1], 10) : 1;
-  if (Number.isFinite(days) && days > 1) {
+  const days = match ? parseInt(match[1], 10) : 0;
+  if (Number.isFinite(days) && days >= 1) {
     const parsed = new Date(`${startDate}T00:00:00.000Z`);
     if (Number.isFinite(parsed.getTime())) {
-      parsed.setUTCDate(parsed.getUTCDate() + (days - 1));
+      parsed.setUTCDate(parsed.getUTCDate() + days);
       return parsed.toISOString().slice(0, 10);
     }
   }
