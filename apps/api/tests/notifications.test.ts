@@ -195,7 +195,9 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
     WHERE recipient_id=${head.id} AND title='Class register not completed'`;
   assert.ok(missingNotice, 'Expected 2pm missing register alert for head teacher');
   assert.ok(missingNotice.message.includes(cohort.name));
+  assert.ok(missingNotice.message.toLowerCase().includes('stand-in'), 'Expected 2pm alert to identify stand-in teacher');
   assert.ok(missingNotice.message.includes(cover.firstName));
+  assert.ok(missingNotice.message.includes(teacher.firstName), 'Expected 2pm alert to name absent permanent teacher');
   assert.equal(missingNotice.href, `/attendance?date=${today}`);
   const [submittedReg] = await db.insert(s.attendanceRegisters).values({ classId: cohort.id, takenById: cover.id, date: today, isSubmitted: true }).returning();
   assert.ok((await titles(deputy.id)).includes('Overdue register submitted'));
@@ -234,6 +236,23 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   }).returning();
   await db.insert(s.invigilatorAllocations).values({ examSessionId: paper.id, classId: cohort.id, teacherId: cover.id });
   assert.ok((await titles(cover.id)).includes('Invigilation assigned'));
+
+  // Approving a leave overlapping an active invigilation session notifies the DoS
+  await db.insert(s.teacherLeaveRequests).values({
+    teacherId: cover.id,
+    startDate: today,
+    endDate: today,
+    leaveType: 'PERSONAL',
+    status: 'APPROVED',
+    reason: 'Invigilation conflict test',
+    notes: JSON.stringify({}),
+  });
+  const [conflictNotice] = await client`SELECT title, message, href, action_label FROM staff_notifications
+    WHERE recipient_id=${dos.id} AND title='Exam invigilation conflict'`;
+  assert.ok(conflictNotice, 'Expected DoS notification for overlapping exam invigilation');
+  assert.ok(conflictNotice.message.includes(cover.firstName));
+  assert.equal(conflictNotice.href, `/exams?examId=${exam.id}`);
+  assert.equal(conflictNotice.action_label, 'Reassign invigilator');
   await db.update(s.examinations).set({ status: 'APPROVED' }).where(s.eq(s.examinations.id, exam.id));
   assert.ok((await titles(teacher.id)).includes('Exam timetable published'));
   const [marksheet] = await db.insert(s.markSubmissions).values({
