@@ -2,6 +2,7 @@ import { db } from '../../config/db.js';
 import { invalidateUserSessionCache } from '../../middleware/auth.js';
 import {
   teacherLeaveRequests,
+  teacherSubjectAllocations,
   users,
   classes,
   roles,
@@ -35,8 +36,17 @@ function computeEffectiveEndDate(startDate: string, endDate?: string, duration?:
   return startDate;
 }
 
+const isLowerLevel = (level?: string | null) => level === 'PPE' || level === 'LOWER_PRIMARY';
+const isUpperLevel = (level?: string | null) => level === 'UPPER_PRIMARY' || level === 'JUNIOR';
+
 export class LeaveRequestsService {
   static async getFormData() {
+    const [settings] = await db
+      .select({ currentAcademicYear: systemSettings.currentAcademicYear })
+      .from(systemSettings)
+      .limit(1);
+    const activeAcademicYear = settings?.currentAcademicYear || new Date().getFullYear();
+
     // 1. Fetch active teachers and staff with their roles
     const teachersList = await db
       .select({
@@ -73,9 +83,39 @@ export class LeaveRequestsService {
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder);
 
+    // 3. Identify upper (Grades 4-9 timetable pool) vs lower (PP/Grades 1-3) teachers
+    const activeAllocations = await db
+      .select({
+        teacherId: teacherSubjectAllocations.teacherId,
+        levelCategory: classes.levelCategory,
+      })
+      .from(teacherSubjectAllocations)
+      .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
+      .where(
+        and(
+          eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
+          isNull(teacherSubjectAllocations.deletedAt),
+          isNull(classes.deletedAt)
+        )
+      );
+
+    const upperTeacherSet = new Set<string>();
+    const lowerTeacherSet = new Set<string>();
+    for (const alloc of activeAllocations) {
+      if (isUpperLevel(alloc.levelCategory)) upperTeacherSet.add(alloc.teacherId);
+      if (isLowerLevel(alloc.levelCategory)) lowerTeacherSet.add(alloc.teacherId);
+    }
+    for (const cls of classesList) {
+      if (cls.classTeacherId && isLowerLevel(cls.levelCategory)) {
+        lowerTeacherSet.add(cls.classTeacherId);
+      }
+    }
+
     return {
       teachers: teachersList,
       classes: classesList,
+      upperTeachingTeacherIds: [...upperTeacherSet],
+      lowerTeachingTeacherIds: [...lowerTeacherSet],
     };
   }
 
@@ -149,6 +189,95 @@ export class LeaveRequestsService {
     deputyReason?: string;
     notes?: string;
   }, createdById: string) {
+    if (data.standingInTeacherId) {
+      if (data.standingInTeacherId === data.teacherId) {
+        throw new Error('The teacher going on leave cannot be their own substitute.');
+      }
+      const [targetClass] = await db
+        .select({
+          id: classes.id,
+          name: classes.name,
+          levelCategory: classes.levelCategory,
+        })
+        .from(classes)
+        .where(and(eq(classes.classTeacherId, data.teacherId), isNull(classes.deletedAt)))
+        .limit(1);
+
+      if (targetClass) {
+        const [settings] = await db
+          .select({ currentAcademicYear: systemSettings.currentAcademicYear })
+          .from(systemSettings)
+          .limit(1);
+        const activeAcademicYear = settings?.currentAcademicYear || new Date().getFullYear();
+
+        const [standIn] = await db
+          .select({ firstName: users.firstName, lastName: users.lastName })
+          .from(users)
+          .where(eq(users.id, data.standingInTeacherId))
+          .limit(1);
+        const standInName = standIn ? `${standIn.firstName} ${standIn.lastName}`.trim() : 'This teacher';
+
+        if (isLowerLevel(targetClass.levelCategory)) {
+          const upperAllocs = await db
+            .select({ className: classes.name })
+            .from(teacherSubjectAllocations)
+            .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
+            .where(
+              and(
+                eq(teacherSubjectAllocations.teacherId, data.standingInTeacherId),
+                eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
+                isNull(teacherSubjectAllocations.deletedAt),
+                isNull(classes.deletedAt),
+                inArray(classes.levelCategory, ['UPPER_PRIMARY', 'JUNIOR'])
+              )
+            );
+          if (upperAllocs.length > 0) {
+            const classNames = [...new Set(upperAllocs.map((a) => a.className))].join(', ');
+            throw new Error(
+              `${standInName} is scheduled on the Grades 4–9 timetable (${classNames}) and cannot stand in for ${targetClass.name}. Select a teacher who does not teach Upper Primary or Junior School classes.`
+            );
+          }
+        } else if (isUpperLevel(targetClass.levelCategory)) {
+          const [lowerClasses, lowerAllocs] = await Promise.all([
+            db
+              .select({ name: classes.name })
+              .from(classes)
+              .where(
+                and(
+                  eq(classes.classTeacherId, data.standingInTeacherId),
+                  inArray(classes.levelCategory, ['PPE', 'LOWER_PRIMARY']),
+                  isNull(classes.deletedAt)
+                )
+              ),
+            db
+              .select({ className: classes.name })
+              .from(teacherSubjectAllocations)
+              .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
+              .where(
+                and(
+                  eq(teacherSubjectAllocations.teacherId, data.standingInTeacherId),
+                  eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
+                  isNull(teacherSubjectAllocations.deletedAt),
+                  isNull(classes.deletedAt),
+                  inArray(classes.levelCategory, ['PPE', 'LOWER_PRIMARY'])
+                )
+              ),
+          ]);
+          const lowerClassNames = [
+            ...new Set([
+              ...lowerClasses.map((c) => c.name),
+              ...lowerAllocs.map((a) => a.className),
+            ]),
+          ];
+          if (lowerClassNames.length > 0) {
+            throw new Error(
+              `${standInName} teaches Pre-Primary/Lower Primary (${lowerClassNames.join(', ')}) and cannot stand in for ${targetClass.name}. Select an Upper Primary or Junior School teacher.`
+            );
+          }
+        }
+      }
+    }
+
     const reasonsList = data.reasons && data.reasons.length > 0
       ? data.reasons.filter(Boolean)
       : [data.reason];

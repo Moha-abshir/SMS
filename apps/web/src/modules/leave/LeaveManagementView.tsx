@@ -16,6 +16,8 @@ export const LeaveManagementView: React.FC = () => {
   const [requests, setRequests] = useState<any[]>([]);
   const [teachers, setTeachers] = useState<any[]>([]);
   const [classes, setClasses] = useState<any[]>([]);
+  const [upperTeachingTeacherIds, setUpperTeachingTeacherIds] = useState<string[]>([]);
+  const [lowerTeachingTeacherIds, setLowerTeachingTeacherIds] = useState<string[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [markingReturnId, setMarkingReturnId] = useState<string | null>(null);
   const [loadingSlipId, setLoadingSlipId] = useState<string | null>(null);
@@ -136,6 +138,24 @@ export const LeaveManagementView: React.FC = () => {
         ? formDataRes.data.data.classes
         : (allocRes.data?.data?.classes || []);
       setClasses(rawClasses);
+
+      const upperSet = new Set<string>(formDataRes.data?.data?.upperTeachingTeacherIds || []);
+      const lowerSet = new Set<string>(formDataRes.data?.data?.lowerTeachingTeacherIds || []);
+      const allocSubjects = allocRes.data?.data?.subjectAllocations || [];
+      for (const sa of allocSubjects) {
+        const tid = sa.teacher?.id || sa.allocation?.teacherId;
+        const level = sa.class?.levelCategory;
+        if (!tid) continue;
+        if (level === 'UPPER_PRIMARY' || level === 'JUNIOR') upperSet.add(tid);
+        if (level === 'PPE' || level === 'LOWER_PRIMARY') lowerSet.add(tid);
+      }
+      for (const cItem of rawClasses) {
+        const tid = cItem.classTeacherId || cItem.classTeacher?.id || cItem.class?.classTeacherId;
+        const level = (cItem.class || cItem)?.levelCategory;
+        if (tid && (level === 'PPE' || level === 'LOWER_PRIMARY')) lowerSet.add(tid);
+      }
+      setUpperTeachingTeacherIds([...upperSet]);
+      setLowerTeachingTeacherIds([...lowerSet]);
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to load leave requests');
     } finally {
@@ -480,11 +500,10 @@ export const LeaveManagementView: React.FC = () => {
                 required
                 value={form.teacherId}
                 onChange={(val) => {
-                  const isCt = classTeacherMap.has(val);
                   setForm({
                     ...form,
                     teacherId: val,
-                    standingInTeacherId: isCt ? form.standingInTeacherId : '',
+                    standingInTeacherId: '',
                   });
                 }}
                 placeholder="-- Select Teacher --"
@@ -533,7 +552,26 @@ export const LeaveManagementView: React.FC = () => {
                   placeholder="-- Select Substitute Class Teacher --"
                   searchPlaceholder="Search substitute teacher by name or phone..."
                   options={teachers
-                    .filter((t) => t.id !== form.teacherId)
+                    .filter((t) => {
+                      if (t.id === form.teacherId) return false;
+                      const targetLevel = selectedTeacherClass?.levelCategory;
+                      const isTargetLower = targetLevel === 'PPE' || targetLevel === 'LOWER_PRIMARY';
+                      const isTargetUpper = targetLevel === 'UPPER_PRIMARY' || targetLevel === 'JUNIOR';
+                      if (isTargetLower && upperTeachingTeacherIds.includes(t.id)) {
+                        return false;
+                      }
+                      if (isTargetUpper) {
+                        const ctLevel = classTeacherMap.get(t.id)?.levelCategory;
+                        if (
+                          lowerTeachingTeacherIds.includes(t.id) ||
+                          ctLevel === 'PPE' ||
+                          ctLevel === 'LOWER_PRIMARY'
+                        ) {
+                          return false;
+                        }
+                      }
+                      return true;
+                    })
                     .map((t) => {
                       const ct = classTeacherMap.get(t.id);
                       return {
@@ -546,6 +584,18 @@ export const LeaveManagementView: React.FC = () => {
                       };
                     })}
                 />
+                {(selectedTeacherClass?.levelCategory === 'PPE' ||
+                  selectedTeacherClass?.levelCategory === 'LOWER_PRIMARY') && (
+                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
+                    Only showing teachers who are not scheduled on the Grades 4–9 timetable.
+                  </p>
+                )}
+                {(selectedTeacherClass?.levelCategory === 'UPPER_PRIMARY' ||
+                  selectedTeacherClass?.levelCategory === 'JUNIOR') && (
+                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
+                    Pre-Primary and Lower Primary teachers are excluded from Grades 4–9 cover.
+                  </p>
+                )}
                 {selectedStandInClass && (
                   <div
                     role="status"
