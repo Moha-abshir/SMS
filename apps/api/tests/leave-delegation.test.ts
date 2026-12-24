@@ -25,6 +25,9 @@ test(
     const tomorrowDate = new Date(`${today}T00:00:00.000Z`);
     tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
     const tomorrow = tomorrowDate.toISOString().slice(0, 10);
+    const twoDaysLaterDate = new Date(`${today}T00:00:00.000Z`);
+    twoDaysLaterDate.setUTCDate(twoDaysLaterDate.getUTCDate() + 2);
+    const twoDaysLater = twoDaysLaterDate.toISOString().slice(0, 10);
 
     const userIds: string[] = [];
     const classIds: string[] = [];
@@ -117,7 +120,7 @@ test(
       );
       leaveIds.push(createdLeave.id);
 
-      assert.equal(createdLeave.endDate, tomorrow, '2 Days leave should compute endDate as tomorrow');
+      assert.equal(createdLeave.endDate, twoDaysLater, '2 Days leave should compute endDate as startDate + 2 days');
       assert.equal(createdLeave.invigilationConflicts.length, 1, 'Expected 1 overlapping invigilation conflict');
       assert.equal(createdLeave.invigilationConflicts[0].examId, exam.id);
       assert.equal(createdLeave.invigilationConflicts[0].sessionDate, tomorrow);
