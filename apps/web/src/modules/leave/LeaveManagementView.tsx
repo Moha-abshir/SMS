@@ -10,7 +10,6 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { printElement } from '../../lib/printElement';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { LeaveOutSheetPaper } from './LeaveOutSheetPaper';
-import { leadershipSeat } from '@school/shared/types';
 
 export const LeaveManagementView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -198,6 +197,24 @@ export const LeaveManagementView: React.FC = () => {
   });
 
   const selectedTeacherClass = form.teacherId ? classTeacherMap.get(form.teacherId) : null;
+  const isTargetLower =
+    selectedTeacherClass?.levelCategory === 'PPE' ||
+    selectedTeacherClass?.levelCategory === 'LOWER_PRIMARY';
+  const isTargetUpper =
+    selectedTeacherClass?.levelCategory === 'UPPER_PRIMARY' ||
+    selectedTeacherClass?.levelCategory === 'JUNIOR';
+  const substituteRules = isTargetLower
+    ? [
+        'Other Class Teachers are omitted.',
+        'Upper/Junior subject teachers cannot be selected.',
+      ]
+    : isTargetUpper
+      ? [
+          'Other Class Teachers are omitted.',
+          'Pre-Primary/Lower Primary teachers cannot be selected.',
+        ]
+      : ['Other Class Teachers are omitted.'];
+
   const eligibleSubstitutes = selectedTeacherClass
     ? teachers.filter((t) => {
         if (t.id === form.teacherId) return false;
@@ -205,16 +222,8 @@ export const LeaveManagementView: React.FC = () => {
         if (classTeacherMap.has(t.id)) return false;
         // Exclude BURSAR / SECRETARY accounts with no teaching subjects
         if (nonTeachingStaffIds.includes(t.id)) return false;
-        const targetLevel = selectedTeacherClass.levelCategory;
-        const isTargetLower = targetLevel === 'PPE' || targetLevel === 'LOWER_PRIMARY';
-        const isTargetUpper = targetLevel === 'UPPER_PRIMARY' || targetLevel === 'JUNIOR';
-        if (isTargetLower) {
-          if (leadershipSeat(t.roleName)) return false;
-          if (upperTeachingTeacherIds.includes(t.id)) return false;
-        }
-        if (isTargetUpper) {
-          if (lowerTeachingTeacherIds.includes(t.id)) return false;
-        }
+        if (isTargetLower && upperTeachingTeacherIds.includes(t.id)) return false;
+        if (isTargetUpper && lowerTeachingTeacherIds.includes(t.id)) return false;
         return true;
       })
     : [];
@@ -546,10 +555,9 @@ export const LeaveManagementView: React.FC = () => {
               {selectedTeacherClass && (
                 <div className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-[#1f1906] border border-amber-200 dark:border-[#63490b] text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                  <div className="leading-snug">
-                    <span className="font-bold">Assigned Class Teacher: </span>
-                    <span>This teacher is the class teacher for <strong>{selectedTeacherClass.name}</strong>. A Substitute Class Teacher is required to temporarily hold all class teacher responsibilities until return.</span>
-                  </div>
+                  <span className="leading-snug">
+                    Class Teacher (<strong>{selectedTeacherClass.name}</strong>) — assign a substitute to hold class duties until return.
+                  </span>
                 </div>
               )}
             </div>
@@ -578,24 +586,22 @@ export const LeaveManagementView: React.FC = () => {
                     className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-[#1f1906] border border-amber-200 dark:border-[#63490b] text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2"
                   >
                     <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                    <span className="leading-snug">
-                      No eligible substitute teacher is currently available for <strong>{selectedTeacherClass.name}</strong>. Existing Class Teachers, non-teaching staff without allocated subjects, and teachers from the opposite timetable pool are excluded.
-                    </span>
+                    <div className="leading-snug">
+                      <div>No eligible substitute available for <strong>{selectedTeacherClass.name}</strong>.</div>
+                      <ul className="mt-1 list-disc list-inside space-y-0.5 text-[11px]">
+                        {substituteRules.map((rule) => (
+                          <li key={rule}>{rule}</li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
-                ) : (selectedTeacherClass?.levelCategory === 'PPE' ||
-                  selectedTeacherClass?.levelCategory === 'LOWER_PRIMARY') ? (
-                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
-                    Excludes existing Class Teachers, special/administrative roles, and Grades 4–9 timetable teachers.
-                  </p>
-                ) : (selectedTeacherClass?.levelCategory === 'UPPER_PRIMARY' ||
-                  selectedTeacherClass?.levelCategory === 'JUNIOR') ? (
-                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
-                    Excludes existing Class Teachers and Pre-Primary/Lower Primary teachers.
-                  </p>
-                ) : null}
-                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  This teacher will temporarily assume all class teacher duties (marking daily attendance registers, learner rosters, and report card reviews) for <strong>{selectedTeacherClass.name}</strong> until the permanent class teacher reports back.
-                </p>
+                ) : (
+                  <ul className="mt-1.5 list-disc list-inside space-y-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    {substituteRules.map((rule) => (
+                      <li key={rule}>{rule}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
           </div>

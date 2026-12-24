@@ -20,9 +20,9 @@ export interface SuggestedClassTeacher {
 
 const assignableClassTeacher = and(
   eq(users.isActive, true), isNull(users.deletedAt),
-  sql`(${roles.name} NOT IN ('DOS','BURSAR','SECRETARY')
-    OR nullif(btrim(${users.tscNumber}), '') IS NOT NULL
+  sql`(${roles.name} NOT IN ('BURSAR','SECRETARY')
     OR EXISTS (SELECT 1 FROM user_subjects WHERE user_id = ${users.id})
+    OR EXISTS (SELECT 1 FROM teacher_subject_allocations WHERE teacher_id = ${users.id} AND deleted_at IS NULL)
     OR EXISTS (SELECT 1 FROM classes WHERE class_teacher_id = ${users.id} AND deleted_at IS NULL))`,
 );
 

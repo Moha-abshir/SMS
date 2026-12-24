@@ -4,7 +4,6 @@ import {
   teacherLeaveRequests,
   teacherSubjectAllocations,
   userSubjects,
-  leadershipSeat,
   users,
   classes,
   roles,
@@ -280,14 +279,7 @@ export class LeaveRequestsService {
 
       if (targetClass) {
         if (isLowerLevel(targetClass.levelCategory)) {
-          // Rule C: Special/administrative roles and Grades 4-9 timetable teachers cannot cover lower classes
-          const seatLabel = leadershipSeat(standIn?.roleName);
-          if (seatLabel) {
-            throw new Error(
-              `${standInName} (${seatLabel}) cannot stand in as Class Teacher for ${targetClass.name}. Special/administrative roles cannot cover Pre-Primary or Lower Primary classes.`
-            );
-          }
-
+          // Rule C: Grades 4-9 timetable teachers cannot cover Pre-Primary or Lower Primary classes
           const upperAllocs = await db
             .select({ className: classes.name })
             .from(teacherSubjectAllocations)
