@@ -1,4 +1,5 @@
 import { db } from '../../config/db.js';
+import { invalidateUserSessionCache } from '../../middleware/auth.js';
 import {
   teacherLeaveRequests,
   users,
@@ -205,6 +206,7 @@ export class LeaveRequestsService {
       )
       .orderBy(examSessions.sessionDate, examSessions.sessionTime);
 
+    invalidateUserSessionCache(data.teacherId);
     return { ...created, invigilationConflicts };
   }
 
@@ -221,6 +223,7 @@ export class LeaveRequestsService {
       .where(eq(teacherLeaveRequests.id, id))
       .returning();
 
+    if (updated?.teacherId) invalidateUserSessionCache(updated.teacherId);
     return updated;
   }
 
@@ -252,7 +255,42 @@ export class LeaveRequestsService {
       .where(eq(teacherLeaveRequests.id, id))
       .returning();
 
+    if (updated?.teacherId) invalidateUserSessionCache(updated.teacherId);
     return updated;
+  }
+
+  static async getActiveLeaveIdForTeacher(userId: string, reader: Pick<typeof db, 'select'> = db): Promise<string | null> {
+    const rows = await reader
+      .select({ id: teacherLeaveRequests.id, notes: teacherLeaveRequests.notes })
+      .from(teacherLeaveRequests)
+      .where(
+        and(
+          eq(teacherLeaveRequests.teacherId, userId),
+          eq(teacherLeaveRequests.status, 'APPROVED'),
+          sql`${teacherLeaveRequests.startDate} <= (now() AT TIME ZONE 'Africa/Nairobi')::date`,
+          isNull(teacherLeaveRequests.deletedAt),
+        )
+      )
+      .orderBy(desc(teacherLeaveRequests.createdAt));
+
+    for (const row of rows) {
+      let parsedNotes: any = {};
+      try {
+        if (row.notes && row.notes.startsWith('{')) parsedNotes = JSON.parse(row.notes);
+      } catch {
+        parsedNotes = {};
+      }
+      if (!parsedNotes || parsedNotes.isReturned !== true) {
+        return row.id;
+      }
+    }
+    return null;
+  }
+
+  static async getActiveLeaveForTeacher(userId: string) {
+    const activeId = await this.getActiveLeaveIdForTeacher(userId);
+    if (!activeId) return null;
+    return this.getLeaveSlipPrintData(activeId);
   }
 
   static async getActiveStandInDelegationsForTeacher(userId: string, reader: Pick<typeof db, 'select'> = db) {
@@ -322,7 +360,9 @@ export class LeaveRequestsService {
       .where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
 
     if (!cls) return false;
-    if (cls.classTeacherId === userId) return true;
+    if (cls.classTeacherId === userId) {
+      return !(await this.getActiveLeaveIdForTeacher(userId, reader));
+    }
 
     const delegations = await this.getActiveStandInDelegationsForTeacher(userId, reader);
     return delegations.some((d) => d.assignedClass.id === classId);
@@ -356,7 +396,13 @@ export class LeaveRequestsService {
     const standingInId = (request.leave as any).standingInTeacherId || parsedNotes.standingInTeacherId;
     if (standingInId) {
       const [st] = await db
-        .select({ id: users.id, firstName: users.firstName, lastName: users.lastName })
+        .select({
+          id: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          email: users.email,
+          phoneNumber: users.phoneNumber,
+        })
         .from(users)
         .where(eq(users.id, standingInId));
       standingInTeacher = st || null;

@@ -50,6 +50,15 @@ export class LeaveRequestsController {
     }
   }
 
+  static async getMyActiveLeave(req: Request, res: Response) {
+    try {
+      const data = await LeaveRequestsService.getActiveLeaveForTeacher(req.user!.id);
+      return res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch active leave status') });
+    }
+  }
+
   static async markReportedBack(req: Request, res: Response) {
     try {
       const { id } = req.params;

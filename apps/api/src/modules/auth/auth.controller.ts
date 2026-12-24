@@ -9,6 +9,7 @@ import { users, roles, userDelegatedPermissions, loginSchema, verifyOtpSchema, e
 import { EmailService } from '../../services/email.service.js';
 import { AuditService } from '../../services/audit.service.js';
 import { ROLE_DEFAULT_PERMISSIONS, invalidateUserSessionCache, setUserSessionCache } from '../../middleware/auth.js';
+import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
 import { validateChangePasswordInput } from './accountValidation.js';
 
 export class AuthController {
@@ -115,11 +116,14 @@ export class AuthController {
 
       const token = jwt.sign(payload, env.JWT_SECRET, { expiresIn: env.JWT_EXPIRES_IN as any });
 
-      const delegatedRows = await db
-        .select({ permissionCode: userDelegatedPermissions.permissionCode })
-        .from(userDelegatedPermissions)
-        .where(eq(userDelegatedPermissions.userId, user.id))
-        .catch(() => []);
+      const [delegatedRows, activeLeaveId] = await Promise.all([
+        db
+          .select({ permissionCode: userDelegatedPermissions.permissionCode })
+          .from(userDelegatedPermissions)
+          .where(eq(userDelegatedPermissions.userId, user.id))
+          .catch(() => []),
+        LeaveRequestsService.getActiveLeaveIdForTeacher(user.id).catch(() => null),
+      ]);
       const delegatedPermissions = delegatedRows.map((row) => row.permissionCode).sort();
 
       // Pre-seed session cache so initial requests immediately pass authentication without DB latency
@@ -127,6 +131,7 @@ export class AuthController {
         tokenVersion,
         isActive: true,
         delegatedPermissions,
+        activeLeaveId,
       });
 
       return res.status(200).json({
@@ -141,6 +146,8 @@ export class AuthController {
           lastName: user.lastName,
           role: roleName,
           delegatedPermissions,
+          isOnLeave: Boolean(activeLeaveId),
+          activeLeaveId,
         },
       });
     } catch (error: any) {
@@ -208,6 +215,7 @@ export class AuthController {
           lastName: users.lastName,
           phoneNumber: users.phoneNumber,
           isActive: users.isActive,
+          tokenVersion: users.tokenVersion,
           twoFactorResetRequired: users.twoFactorResetRequired,
           lastLoginAt: users.lastLoginAt,
           createdAt: users.createdAt,
@@ -221,14 +229,33 @@ export class AuthController {
         return res.status(404).json({ success: false, message: 'User account not found.' });
       }
 
-      const delegatedRows = await db
-        .select({ permissionCode: userDelegatedPermissions.permissionCode })
-        .from(userDelegatedPermissions)
-        .where(eq(userDelegatedPermissions.userId, userId))
-        .catch(() => []);
+      const [delegatedRows, activeLeaveId] = await Promise.all([
+        db
+          .select({ permissionCode: userDelegatedPermissions.permissionCode })
+          .from(userDelegatedPermissions)
+          .where(eq(userDelegatedPermissions.userId, userId))
+          .catch(() => []),
+        LeaveRequestsService.getActiveLeaveIdForTeacher(userId).catch(() => null),
+      ]);
       const delegatedPermissions = delegatedRows.map((row) => row.permissionCode).sort();
 
-      return res.status(200).json({ success: true, data: { ...profile, delegatedPermissions } });
+      setUserSessionCache(userId, {
+        tokenVersion: profile.tokenVersion,
+        isActive: profile.isActive,
+        delegatedPermissions,
+        activeLeaveId,
+      });
+
+      const { tokenVersion: _tokenVersion, ...publicProfile } = profile;
+      return res.status(200).json({
+        success: true,
+        data: {
+          ...publicProfile,
+          delegatedPermissions,
+          isOnLeave: Boolean(activeLeaveId),
+          activeLeaveId,
+        },
+      });
     } catch (error: any) {
       logServerError('Get profile error:', error);
       return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Could not load account profile.') });

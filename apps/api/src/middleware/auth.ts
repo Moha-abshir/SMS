@@ -3,7 +3,8 @@ import jwt from 'jsonwebtoken';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from '../config/env.js';
 import { db } from '../config/db.js';
-import { users, userDelegatedPermissions, eq } from '@school/shared';
+import { users, userDelegatedPermissions, teacherLeaveRequests, eq, and, isNull, desc, sql } from '@school/shared';
+import { AuditService } from '../services/audit.service.js';
 
 export interface AuthenticatedUser {
   id: string;
@@ -13,6 +14,8 @@ export interface AuthenticatedUser {
   tokenVersion: number;
   permissions: string[];
   delegatedPermissions?: string[];
+  isOnLeave?: boolean;
+  activeLeaveId?: string | null;
 }
 
 declare global {
@@ -41,9 +44,15 @@ interface CachedSession {
   tokenVersion: number;
   isActive: boolean;
   delegatedPermissions: string[];
+  activeLeaveId: string | null;
   cachedAt: number;
 }
 const userSessionCache = new Map<string, CachedSession>();
+
+const ON_LEAVE_ALLOWED_ENDPOINTS: ReadonlyArray<{ method: string; path: string }> = [
+  { method: 'GET', path: '/api/auth/me' },
+  { method: 'GET', path: '/api/leave-requests/my-active' },
+];
 
 export function invalidateUserSessionCache(userId: string) {
   userSessionCache.delete(userId);
@@ -51,13 +60,19 @@ export function invalidateUserSessionCache(userId: string) {
 
 export function setUserSessionCache(
   userId: string,
-  session: { tokenVersion: number; isActive: boolean; delegatedPermissions?: string[] }
+  session: {
+    tokenVersion: number;
+    isActive: boolean;
+    delegatedPermissions?: string[];
+    activeLeaveId?: string | null;
+  }
 ) {
   if (userSessionCache.size >= 1000) userSessionCache.delete(userSessionCache.keys().next().value!);
   userSessionCache.set(userId, {
     tokenVersion: session.tokenVersion,
     isActive: session.isActive,
     delegatedPermissions: session.delegatedPermissions ?? [],
+    activeLeaveId: session.activeLeaveId ?? null,
     cachedAt: Date.now(),
   });
 }
@@ -78,6 +93,40 @@ async function fetchDelegatedPermissions(userId: string): Promise<string[]> {
   } catch (err: any) {
     const pgCode = err?.code || err?.cause?.code;
     if (pgCode === '42P01') return [];
+    throw err;
+  }
+}
+
+async function fetchActiveLeaveId(userId: string): Promise<string | null> {
+  try {
+    const rows = await db
+      .select({ id: teacherLeaveRequests.id, notes: teacherLeaveRequests.notes })
+      .from(teacherLeaveRequests)
+      .where(
+        and(
+          eq(teacherLeaveRequests.teacherId, userId),
+          eq(teacherLeaveRequests.status, 'APPROVED'),
+          sql`${teacherLeaveRequests.startDate} <= (now() AT TIME ZONE 'Africa/Nairobi')::date`,
+          isNull(teacherLeaveRequests.deletedAt),
+        )
+      )
+      .orderBy(desc(teacherLeaveRequests.createdAt));
+
+    for (const row of rows) {
+      let parsedNotes: any = {};
+      try {
+        if (row.notes && row.notes.startsWith('{')) parsedNotes = JSON.parse(row.notes);
+      } catch {
+        parsedNotes = {};
+      }
+      if (!parsedNotes || parsedNotes.isReturned !== true) {
+        return row.id;
+      }
+    }
+    return null;
+  } catch (err: any) {
+    const pgCode = err?.code || err?.cause?.code;
+    if (pgCode === '42P01') return null;
     throw err;
   }
 }
@@ -111,11 +160,15 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       if (!dbUser) {
         return res.status(401).json({ success: false, message: 'User account not found' });
       }
-      const delegatedPermissions = await fetchDelegatedPermissions(decoded.id);
+      const [delegatedPermissions, activeLeaveId] = await Promise.all([
+        fetchDelegatedPermissions(decoded.id),
+        fetchActiveLeaveId(decoded.id),
+      ]);
       userRecord = {
         tokenVersion: dbUser.tokenVersion,
         isActive: dbUser.isActive,
         delegatedPermissions,
+        activeLeaveId,
         cachedAt: now,
       };
       setUserSessionCache(decoded.id, userRecord);
@@ -133,7 +186,40 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     ...decoded,
     delegatedPermissions: userRecord.delegatedPermissions,
     permissions: [...new Set([...(decoded.permissions || []), ...userRecord.delegatedPermissions])],
+    isOnLeave: Boolean(userRecord.activeLeaveId),
+    activeLeaveId: userRecord.activeLeaveId,
   };
+
+  if (userRecord.activeLeaveId) {
+    const normalizedPath = req.originalUrl.split('?')[0].replace(/\/+$/, '');
+    const method = req.method.toUpperCase();
+    const isAllowed = ON_LEAVE_ALLOWED_ENDPOINTS.some(
+      (endpoint) => endpoint.method === method && endpoint.path === normalizedPath
+    );
+    if (!isAllowed) {
+      void AuditService.log({
+        actorId: decoded.id,
+        action: 'ON_LEAVE_BLOCKED_ACCESS',
+        entityName: 'teacher_leave_requests',
+        entityId: userRecord.activeLeaveId,
+        userIdentifier: decoded.email,
+        newValues: {
+          method,
+          path: req.originalUrl,
+          role: decoded.roleName,
+          ip: req.ip || null,
+          userAgent: req.get('user-agent') || null,
+          attemptedAt: new Date().toISOString(),
+        },
+      });
+      return res.status(403).json({
+        success: false,
+        code: 'ON_LEAVE_RESTRICTED',
+        message: 'Your account is currently on approved leave. School workspace access is paused until your return is recorded.',
+      });
+    }
+  }
+
   next();
 }
 
