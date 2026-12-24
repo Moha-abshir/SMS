@@ -65,6 +65,9 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
     CREATE OR REPLACE FUNCTION notify_leave_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
     DECLARE notes jsonb := notification_leave_notes(NEW.notes); before_notes jsonb := '{}'; cover uuid; previous_cover uuid;
     DECLARE event text := 'leave:' || NEW.id || ':' || txid_current();
+    DECLARE covered_class_id uuid; covered_class_name text;
+    DECLARE teacher_name text;
+    DECLARE conflict_count integer := 0; first_exam_id uuid; conflict_summary text;
     BEGIN
       IF TG_OP = 'UPDATE' THEN before_notes := notification_leave_notes(OLD.notes); END IF;
       SELECT id INTO cover FROM users WHERE id::text=notes->>'standingInTeacherId';
@@ -76,8 +79,50 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
       END IF;
       IF NEW.status='APPROVED' AND coalesce(notes->>'isReturned','false') <> 'true'
         AND (TG_OP='INSERT' OR OLD.status <> 'APPROVED' OR cover IS DISTINCT FROM previous_cover) THEN
+        SELECT c.id, c.name INTO covered_class_id, covered_class_name
+          FROM classes c WHERE c.class_teacher_id = NEW.teacher_id AND c.deleted_at IS NULL
+          ORDER BY c.numeric_order ASC LIMIT 1;
         PERFORM notify_staff(ARRAY[cover], event || ':cover', 'teaching', 'Class cover assigned',
-          format('You have been assigned class cover from %s to %s.', NEW.start_date, NEW.end_date), '/overview', 'View overview');
+          CASE WHEN covered_class_name IS NOT NULL THEN
+            format('You have been assigned to cover %s from %s to %s.', covered_class_name, NEW.start_date, NEW.end_date)
+          ELSE
+            format('You have been assigned class cover from %s to %s.', NEW.start_date, NEW.end_date)
+          END,
+          CASE WHEN covered_class_id IS NOT NULL THEN '/class-register?classId=' || covered_class_id ELSE '/overview' END,
+          CASE WHEN covered_class_id IS NOT NULL THEN 'Open register' ELSE 'View overview' END);
+      END IF;
+      IF NEW.status='APPROVED' AND coalesce(notes->>'isReturned','false') <> 'true'
+        AND (TG_OP='INSERT' OR OLD.status <> 'APPROVED'
+          OR NEW.start_date IS DISTINCT FROM OLD.start_date
+          OR NEW.end_date IS DISTINCT FROM OLD.end_date) THEN
+        SELECT count(*)::int,
+               (array_agg(x.id ORDER BY es.session_date, es.session_time))[1],
+               string_agg(format('%s (%s on %s, %s)', s.name, c.name, to_char(es.session_date, 'DD Mon'), es.session_time), '; ' ORDER BY es.session_date, es.session_time)
+          INTO conflict_count, first_exam_id, conflict_summary
+        FROM invigilator_allocations ia
+        JOIN exam_sessions es ON es.id = ia.exam_session_id AND es.deleted_at IS NULL
+        JOIN examinations x ON x.id = es.exam_id AND x.deleted_at IS NULL AND x.status <> 'LOCKED'
+        JOIN subjects s ON s.id = es.subject_id
+        JOIN classes c ON c.id = ia.class_id
+        WHERE ia.teacher_id = NEW.teacher_id
+          AND ia.deleted_at IS NULL
+          AND es.session_date BETWEEN NEW.start_date AND NEW.end_date;
+        IF conflict_count > 0 AND first_exam_id IS NOT NULL THEN
+          SELECT coalesce(nullif(trim(coalesce(u.first_name,'') || ' ' || coalesce(u.last_name,'')), ''), 'A teacher')
+            INTO teacher_name FROM users u WHERE u.id = NEW.teacher_id;
+          PERFORM notify_staff(
+            notification_role_users('DOS'),
+            event || ':invigilation-conflict',
+            'exams',
+            'Exam invigilation conflict',
+            format('%s is on approved leave (%s to %s) and has %s scheduled invigilation %s: %s. Reassign invigilation before the exam.',
+              teacher_name, NEW.start_date, NEW.end_date, conflict_count,
+              CASE WHEN conflict_count = 1 THEN 'session' ELSE 'sessions' END,
+              conflict_summary),
+            '/exams?examId=' || first_exam_id,
+            'Reassign invigilator'
+          );
+        END IF;
       END IF;
       IF notes->>'isReturned' = 'true' AND before_notes->>'isReturned' IS DISTINCT FROM 'true' THEN
         PERFORM notify_staff(ARRAY[NEW.teacher_id, cover], event || ':return', 'teaching',
@@ -92,5 +137,5 @@ export async function installTeachingNotifications(tx: FinanceTransaction) {
   `);
   await installNotificationTrigger(tx, 'classes', 'INSERT OR UPDATE OF class_teacher_id', 'notify_class_teacher_change');
   await installNotificationTrigger(tx, 'teacher_subject_allocations', 'INSERT OR UPDATE OF deleted_at', 'notify_subject_teacher_change');
-  await installNotificationTrigger(tx, 'teacher_leave_requests', 'INSERT OR UPDATE OF status, notes', 'notify_leave_change');
+  await installNotificationTrigger(tx, 'teacher_leave_requests', 'INSERT OR UPDATE OF status, notes, start_date, end_date', 'notify_leave_change');
 }

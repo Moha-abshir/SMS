@@ -63,9 +63,18 @@ export async function processNotificationDeadlines() {
             'attendance',
             'Class register not completed',
             CASE
-              WHEN nullif(trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')), '') IS NOT NULL THEN
+              WHEN nullif(trim(coalesce(cover_u.first_name, '') || ' ' || coalesce(cover_u.last_name, '')), '') IS NOT NULL
+                AND nullif(trim(coalesce(orig_u.first_name, '') || ' ' || coalesce(orig_u.last_name, '')), '') IS NOT NULL THEN
+                format('The stand-in class teacher of %s, %s (covering for %s on leave), did not complete the register for today. Contact them to do so before the day ends.',
+                  c.name,
+                  trim(coalesce(cover_u.first_name, '') || ' ' || coalesce(cover_u.last_name, '')),
+                  trim(coalesce(orig_u.first_name, '') || ' ' || coalesce(orig_u.last_name, '')))
+              WHEN nullif(trim(coalesce(cover_u.first_name, '') || ' ' || coalesce(cover_u.last_name, '')), '') IS NOT NULL THEN
+                format('The stand-in class teacher of %s, %s, did not complete the register for today. Contact them to do so before the day ends.',
+                  c.name, trim(coalesce(cover_u.first_name, '') || ' ' || coalesce(cover_u.last_name, '')))
+              WHEN nullif(trim(coalesce(orig_u.first_name, '') || ' ' || coalesce(orig_u.last_name, '')), '') IS NOT NULL THEN
                 format('The class teacher of %s, %s, did not complete the register for today. Contact them to do so before the day ends.',
-                  c.name, trim(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')))
+                  c.name, trim(coalesce(orig_u.first_name, '') || ' ' || coalesce(orig_u.last_name, '')))
               ELSE
                 format('The register for %s was not completed today (no class teacher assigned). Follow up before the day ends.', c.name)
             END,
@@ -74,7 +83,8 @@ export async function processNotificationDeadlines() {
           )
           FROM classes c
           CROSS JOIN LATERAL (SELECT notification_class_teachers(c.id, ${job.school_date}::date) AS responsible) teachers
-          LEFT JOIN users u ON u.id = coalesce(teachers.responsible[2], teachers.responsible[1], c.class_teacher_id) AND u.deleted_at IS NULL
+          LEFT JOIN users cover_u ON cover_u.id = teachers.responsible[2] AND cover_u.deleted_at IS NULL
+          LEFT JOIN users orig_u ON orig_u.id = coalesce(teachers.responsible[1], c.class_teacher_id) AND orig_u.deleted_at IS NULL
           WHERE c.deleted_at IS NULL
             AND EXISTS (
               SELECT 1 FROM students s
@@ -94,7 +104,7 @@ export async function processNotificationDeadlines() {
             ${deputy ? sql`notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER')` : sql`ARRAY[coalesce(teachers.responsible[2],teachers.responsible[1])]`},
             ${job.kind} || ':' || c.id || ':' || ${job.school_date}::text, 'attendance', 'Class register overdue',
             format('The %s register for %s has not been submitted.', c.name, to_char(${job.school_date}::date,'DD Mon YYYY')),
-            ${deputy ? '/attendance?date=' + job.school_date : '/class-register?date=' + job.school_date},
+            ${deputy ? sql`'/attendance?date=' || ${job.school_date}::text` : sql`'/class-register?date=' || ${job.school_date}::text || '&classId=' || c.id`},
             ${deputy ? 'View attendance' : 'Submit register'}
           )
           FROM classes c

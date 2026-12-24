@@ -195,6 +195,10 @@ const migrations = [
       });
     },
   },
+  {
+    version: '016-leave-invigilation-conflict-notifications',
+    run: initializeNotificationSchema,
+  },
 ];
 
 async function migrate() {
