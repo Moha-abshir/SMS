@@ -54,25 +54,27 @@ test(
       const deputyRoleId = await ensureRole('DEPUTY_HEAD');
       const dosRoleId = await ensureRole('DOS');
 
-      const [tA, tB, deputy, dos] = await db
+      const [tA, tB, tLower, deputy, dos] = await db
         .insert(s.users)
         .values([
           { roleId: teacherRoleId, email: `ld-a-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDA${suffix}`.slice(0, 18), phoneNumber: `0711${String(suffix).slice(-6)}`, firstName: 'Alpha', lastName: 'Cover', tscNumber: 'TSC-LDA', isActive: true },
           { roleId: teacherRoleId, email: `ld-b-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDB${suffix}`.slice(0, 18), phoneNumber: `0712${String(suffix).slice(-6)}`, firstName: 'Bravo', lastName: 'Absent', tscNumber: 'TSC-LDB', isActive: true },
+          { roleId: teacherRoleId, email: `ld-l-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDL${suffix}`.slice(0, 18), phoneNumber: `0715${String(suffix).slice(-6)}`, firstName: 'Lower', lastName: 'Primary', tscNumber: 'TSC-LDL', isActive: true },
           { roleId: deputyRoleId, email: `ld-d-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDD${suffix}`.slice(0, 18), phoneNumber: `0713${String(suffix).slice(-6)}`, firstName: 'Deputy', lastName: 'Lead', tscNumber: 'TSC-LDD', isActive: true },
           { roleId: dosRoleId, email: `ld-o-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDO${suffix}`.slice(0, 18), phoneNumber: `0714${String(suffix).slice(-6)}`, firstName: 'Director', lastName: 'Studies', tscNumber: 'TSC-LDO', isActive: true },
         ])
         .returning();
-      userIds.push(tA.id, tB.id, deputy.id, dos.id);
+      userIds.push(tA.id, tB.id, tLower.id, deputy.id, dos.id);
 
-      const [cA, cB] = await db
+      const [cPP1, cA, cB] = await db
         .insert(s.classes)
         .values([
+          { name: `PP1-${suffix}`, levelCategory: 'PPE', numericOrder: 2, classTeacherId: tLower.id },
           { name: `Grade 4-${suffix}`, levelCategory: 'UPPER_PRIMARY', numericOrder: 7, classTeacherId: tA.id },
           { name: `Grade 5-${suffix}`, levelCategory: 'UPPER_PRIMARY', numericOrder: 8, classTeacherId: tB.id },
         ])
         .returning();
-      classIds.push(cA.id, cB.id);
+      classIds.push(cPP1.id, cA.id, cB.id);
 
       const [subj] = await db
         .insert(s.subjects)
@@ -109,6 +111,61 @@ test(
         classId: cB.id,
         teacherId: tB.id,
       });
+
+      const activeYear = new Date().getFullYear();
+      await db.insert(s.teacherSubjectAllocations).values({
+        teacherId: tA.id,
+        classId: cA.id,
+        subjectId: subj.id,
+        academicYear: activeYear,
+      });
+
+      // Lower/upper substitute pool eligibility
+      const formData = await LeaveRequestsService.getFormData();
+      assert.ok(
+        formData.upperTeachingTeacherIds.includes(tA.id),
+        'Grade 4 subject teacher must be included in upperTeachingTeacherIds'
+      );
+      assert.ok(
+        formData.lowerTeachingTeacherIds.includes(tLower.id),
+        'PP1 class teacher must be included in lowerTeachingTeacherIds'
+      );
+
+      // Upper timetable teacher CANNOT stand in for PP1 / lower primary
+      await assert.rejects(
+        () =>
+          LeaveRequestsService.createLeaveRequest(
+            {
+              teacherId: tLower.id,
+              leaveType: 'PERSONAL',
+              startDate: today,
+              duration: '1 Day',
+              standingInTeacherId: tA.id,
+              reason: 'Lower covered by upper test',
+            },
+            deputy.id
+          ),
+        /scheduled on the Grades 4–9 timetable/i,
+        'Upper timetable teacher must be rejected as PP1 substitute'
+      );
+
+      // Lower primary teacher CANNOT stand in for Grade 5 / upper primary
+      await assert.rejects(
+        () =>
+          LeaveRequestsService.createLeaveRequest(
+            {
+              teacherId: tB.id,
+              leaveType: 'PERSONAL',
+              startDate: today,
+              duration: '1 Day',
+              standingInTeacherId: tLower.id,
+              reason: 'Upper covered by lower test',
+            },
+            deputy.id
+          ),
+        /Pre-Primary\/Lower Primary/i,
+        'Lower primary teacher must be rejected as Grade 5 substitute'
+      );
 
       // tB (Class Teacher of cB) takes a 2-day leave starting today, covered by tA (already Class Teacher of cA)
       const createdLeave = await LeaveRequestsService.createLeaveRequest(
@@ -243,6 +300,7 @@ test(
         await db.delete(s.academicTerms).where(s.inArray(s.academicTerms.id, termIds));
       }
       if (classIds.length) {
+        await db.delete(s.teacherSubjectAllocations).where(s.inArray(s.teacherSubjectAllocations.classId, classIds));
         await db.delete(s.classes).where(s.inArray(s.classes.id, classIds));
       }
       if (subjectIds.length) {
