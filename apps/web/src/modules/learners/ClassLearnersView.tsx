@@ -17,6 +17,7 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
   const [sortBy, setSortBy] = useState<'NAME' | 'ATTENDANCE' | 'ACADEMIC'>('NAME');
 
   const [classInfo, setClassInfo] = useState<any>(null);
+  const [managedClasses, setManagedClasses] = useState<any[]>([]);
   const [learners, setLearners] = useState<any[]>([]);
   const [summary, setSummary] = useState({
     totalLearners: 0,
@@ -25,8 +26,9 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
   });
   const [notAssignedMessage, setNotAssignedMessage] = useState<string | null>(null);
 
-  // URL-driven slide-over state (?studentId=xxx)
+  // URL-driven slide-over state (?studentId=xxx) & class switcher (?classId=xxx)
   const [searchParams, setSearchParams] = useSearchParams();
+  const requestedClassId = searchParams.get('classId') || undefined;
   const activeStudentId = showExamResults ? searchParams.get('studentId') : null;
   const openProfile = (event: React.MouseEvent<HTMLElement>, studentId: string) => {
     event.currentTarget.querySelector('button')?.focus();
@@ -38,14 +40,27 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
     });
   };
 
+  const handleSelectClass = (classId: string) => {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set('classId', classId);
+      next.delete('studentId');
+      next.delete('panel');
+      return next;
+    });
+  };
+
   useEffect(() => {
     const fetchLearners = async () => {
       setLoading(true);
       try {
-        const res = await apiClient.get('/api/teacher/class-learners');
+        const res = await apiClient.get('/api/teacher/class-learners', {
+          params: requestedClassId ? { classId: requestedClassId } : undefined,
+        });
         const data = res.data?.data;
         if (data) {
           setClassInfo(data.class);
+          setManagedClasses(data.managedClasses || []);
           setLearners(data.learners || []);
           setSummary({
             totalLearners: data.totalLearners,
@@ -65,7 +80,7 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
     };
 
     fetchLearners();
-  }, []);
+  }, [requestedClassId]);
 
   // Filter and sort learners
   const filteredLearners = learners
@@ -124,8 +139,36 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
         <div className="workspace-page">
       {/* Top Header */}
       <WorkspaceHeader icon={Users} title="Class Learners" description="View learner profiles, attendance, and guardian contacts.">
-<span className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300">{classInfo?.name} · {learners.length} learners</span>
+        <span className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300">{classInfo?.name} · {learners.length} learners</span>
       </WorkspaceHeader>
+
+      {managedClasses.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Switch managed class">
+          {managedClasses.map((mc) => {
+            const isSelected = classInfo?.id === mc.classId;
+            return (
+              <button
+                key={mc.classId}
+                type="button"
+                onClick={() => handleSelectClass(mc.classId)}
+                aria-pressed={isSelected}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  isSelected
+                    ? mc.isStandingIn
+                      ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                      : 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300 dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-300'
+                }`}
+              >
+                <span>{mc.className}</span>
+                <span className="text-[10px] font-bold uppercase opacity-75">
+                  {mc.isStandingIn ? 'Standing In' : 'My Class'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-[#091326]/90 p-3 rounded-lg border border-slate-200 dark:border-[#162b4d] shadow-xs">

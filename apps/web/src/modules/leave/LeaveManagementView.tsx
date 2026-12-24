@@ -217,13 +217,22 @@ export const LeaveManagementView: React.FC = () => {
       : form.durationUnit;
     const durationStr = `${form.durationValue} ${unitLabel}`;
 
+    let computedEndDate = form.startDate;
+    if (form.durationUnit === 'Days' && form.durationValue > 1) {
+      const parsed = new Date(`${form.startDate}T00:00:00.000Z`);
+      if (Number.isFinite(parsed.getTime())) {
+        parsed.setUTCDate(parsed.getUTCDate() + (form.durationValue - 1));
+        computedEndDate = parsed.toISOString().slice(0, 10);
+      }
+    }
+
     try {
       setSubmitting(true);
-      await apiClient.post('/api/leave-requests', {
+      const res = await apiClient.post('/api/leave-requests', {
         teacherId: form.teacherId,
         leaveType: form.leaveType,
         startDate: form.startDate,
-        endDate: form.endDate,
+        endDate: computedEndDate,
         departureTime: form.departureTime || getCurrentTimeString(),
         duration: durationStr,
         standingInTeacherId: selectedTeacherClass ? form.standingInTeacherId : undefined,
@@ -232,6 +241,13 @@ export const LeaveManagementView: React.FC = () => {
         deputyReason: form.deputyReason || 'Approved official leave request',
       });
       toast.success('Official Teacher Leave-Out Sheet logged & approved');
+      const conflicts = res.data?.data?.invigilationConflicts || [];
+      if (conflicts.length > 0) {
+        toast.warning(
+          `${conflicts.length} exam invigilation session${conflicts.length === 1 ? '' : 's'} overlap this leave. The DoS has been notified to reassign invigilation.`,
+          { autoClose: 8000 }
+        );
+      }
       setShowModal(false);
       fetchData();
     } catch (error: any) {

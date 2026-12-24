@@ -54,27 +54,30 @@ export class ClassWorkspaceService {
     const leadershipRoles = ['HEAD_TEACHER', 'DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'ADMIN'];
     const isLeadership = leadershipRoles.includes(user.roleName);
 
-    // Check direct class teacher assignment
-    const assignedClass = await db
+    // Check direct class teacher assignments AND active stand-in delegations together
+    const assignedClasses = await db
       .select({ id: classes.id })
       .from(classes)
-      .where(and(eq(classes.classTeacherId, user.id), isNull(classes.deletedAt)))
-      .limit(1);
+      .where(and(eq(classes.classTeacherId, user.id), isNull(classes.deletedAt)));
 
-    let assignedClassId = assignedClass.length > 0 ? assignedClass[0].id : null;
-
-    // Check stand-in delegation if no direct assignment
-    if (!assignedClassId) {
-      try {
-        const delegation = await LeaveRequestsService.getActiveStandInDelegationForTeacher(user.id);
+    const managedClassIds = new Set<string>(assignedClasses.map((c) => c.id));
+    try {
+      const delegations = await LeaveRequestsService.getActiveStandInDelegationsForTeacher(user.id);
+      for (const delegation of delegations) {
         if (delegation?.assignedClass) {
-          assignedClassId = delegation.assignedClass.id;
+          managedClassIds.add(delegation.assignedClass.id);
         }
-      } catch (e) {
-        // proceed if delegation check fails
       }
+    } catch (e) {
+      // proceed if delegation check fails
     }
-    const isAssignedClassTeacher = assignedClassId !== null && (targetClassId ? assignedClassId === targetClassId : true);
+
+    const assignedClassId =
+      targetClassId && managedClassIds.has(targetClassId)
+        ? targetClassId
+        : ([...managedClassIds][0] ?? null);
+    const isAssignedClassTeacher =
+      managedClassIds.size > 0 && (targetClassId ? managedClassIds.has(targetClassId) : true);
 
     return {
       isLeadership,

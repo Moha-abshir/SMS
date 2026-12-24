@@ -55,9 +55,11 @@ export class DosService {
       }
 
       try {
-        const delegation = await LeaveRequestsService.getActiveStandInDelegationForTeacher(user.id);
-        if (delegation?.assignedClass) {
-          managedClassIds.add(delegation.assignedClass.id);
+        const delegations = await LeaveRequestsService.getActiveStandInDelegationsForTeacher(user.id);
+        for (const delegation of delegations) {
+          if (delegation?.assignedClass) {
+            managedClassIds.add(delegation.assignedClass.id);
+          }
         }
       } catch (e) {
         // proceed if delegation check fails
@@ -243,9 +245,11 @@ export class DosService {
 
       // Check stand-in delegation
       try {
-        const delegation = await LeaveRequestsService.getActiveStandInDelegationForTeacher(user.id);
-        if (delegation?.assignedClass) {
-          managedClassIds.add(delegation.assignedClass.id);
+        const delegations = await LeaveRequestsService.getActiveStandInDelegationsForTeacher(user.id);
+        for (const delegation of delegations) {
+          if (delegation?.assignedClass) {
+            managedClassIds.add(delegation.assignedClass.id);
+          }
         }
       } catch (e) {
         // proceed if delegation check fails

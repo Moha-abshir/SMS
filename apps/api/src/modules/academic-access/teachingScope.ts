@@ -10,7 +10,7 @@ import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js
 
 /** Teaching ownership is independent of historical examination marking duties. */
 export async function teachingScope(userId: string) {
-  const [ownedClasses, allocations, delegation] = await Promise.all([
+  const [ownedClasses, allocations, delegations] = await Promise.all([
     db
       .select()
       .from(classes)
@@ -29,10 +29,11 @@ export async function teachingScope(userId: string) {
           isNull(teacherSubjectAllocations.deletedAt),
         ),
       ),
-    LeaveRequestsService.getActiveStandInDelegationForTeacher(userId),
+    LeaveRequestsService.getActiveStandInDelegationsForTeacher(userId),
   ]);
   const managed = new Map(ownedClasses.map((cls) => [cls.id, cls]));
-  if (delegation)
+  for (const delegation of delegations) {
     managed.set(delegation.assignedClass.id, delegation.assignedClass);
+  }
   return { managedClasses: [...managed.values()], allocations };
 }

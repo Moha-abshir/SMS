@@ -104,9 +104,11 @@ export class MarkSubmissionsService {
     const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName);
     if (!leadership && !isAssignedTeachingRole(actor.roleName)) throw Object.assign(new Error('Review access denied'), { status: 403 });
     const assigned = leadership ? [] : await db.select({ id: classes.id }).from(classes).where(eq(classes.classTeacherId, actor.id));
-    const delegation = leadership ? null : await LeaveRequestsService.getActiveStandInDelegationForTeacher(actor.id);
-    const allowedClassIds = assigned.map(c => c.id);
-    if (delegation) allowedClassIds.push(delegation.assignedClass.id);
+    const delegations = leadership ? [] : await LeaveRequestsService.getActiveStandInDelegationsForTeacher(actor.id);
+    const allowedClassIds = [...new Set([
+      ...assigned.map(c => c.id),
+      ...delegations.map(d => d.assignedClass.id),
+    ])];
     if (classId && !leadership && !allowedClassIds.includes(classId)) return [];
     const classScope = classId ? [classId] : leadership ? undefined : allowedClassIds;
     // 1. Fetch participating classes ordered by numericOrder (excludes Playgroup and Term 3 excluded classes)

@@ -58,8 +58,9 @@ export const ClassRegisterView: React.FC = () => {
 
   // A missed-register notification can open its original school date.
   const todayDateStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Nairobi' });
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedDate = searchParams.get('date');
+  const requestedClassId = searchParams.get('classId');
   const selectedDate = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) &&
     requestedDate <= todayDateStr && Number.isFinite(Date.parse(requestedDate)) ? requestedDate : todayDateStr;
   const todayDisplayStr = new Date(selectedDate + 'T12:00:00+03:00').toLocaleDateString('en-KE', {
@@ -74,11 +75,13 @@ export const ClassRegisterView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PRESENT' | 'ABSENT'>('ALL');
 
   // Teacher & Class state
+  const [managedClasses, setManagedClasses] = useState<any[]>([]);
   const [assignedClass, setAssignedClass] = useState<any>(null);
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [students, setStudents] = useState<StudentRegisterRow[]>([]);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
   const [hasRestoredDraft, setHasRestoredDraft] = useState<boolean>(false);
+  const initializedRef = React.useRef(false);
 
   const draftStorageKey = selectedClassId ? `attendance_draft_${selectedClassId}_${selectedDate}` : null;
 
@@ -108,10 +111,21 @@ export const ClassRegisterView: React.FC = () => {
       try {
         const workstationRes = await apiClient.get('/api/teacher/workstation');
         const workstation = workstationRes.data?.data;
+        const available: any[] = workstation?.managedClasses?.length
+          ? workstation.managedClasses
+          : workstation?.classTeacher
+            ? [workstation.classTeacher]
+            : [];
+        setManagedClasses(available);
 
-        if (workstation?.classTeacher) {
-          setAssignedClass(workstation.classTeacher);
-          const classId = workstation.classTeacher.classId;
+        const initialClass =
+          (requestedClassId && available.find((c) => c.classId === requestedClassId)) ||
+          available[0] ||
+          null;
+
+        if (initialClass) {
+          setAssignedClass(initialClass);
+          const classId = initialClass.classId;
           setSelectedClassId(classId);
 
           if (classId) {
@@ -134,12 +148,26 @@ export const ClassRegisterView: React.FC = () => {
       } catch (err: any) {
         toast.error(err.response?.data?.message || 'Failed to load teacher class assignment');
       } finally {
+        initializedRef.current = true;
         setLoading(false);
       }
     };
 
     fetchInitialData();
   }, []);
+
+  const handleSelectManagedClass = (mc: any) => {
+    if (mc.classId === selectedClassId) return;
+    setAssignedClass(mc);
+    setSelectedClassId(mc.classId);
+    setHistoryData(null);
+    setHasRestoredDraft(false);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('classId', mc.classId);
+      return next;
+    });
+  };
 
   // 2. Load register whenever selectedClassId or selectedDate changes
   const fetchRegister = async () => {
@@ -205,6 +233,7 @@ export const ClassRegisterView: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!initializedRef.current) return;
     fetchRegister();
   }, [selectedClassId, selectedDate]);
 
@@ -393,7 +422,7 @@ export const ClassRegisterView: React.FC = () => {
                 </h1>
                 {assignedClass?.isStandingIn && (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                    Standing In
+                    Standing In{assignedClass?.standingInFor ? ` · Covering ${assignedClass.standingInFor}` : ''}
                   </span>
                 )}
                 {isSubmitted ? (
@@ -428,6 +457,33 @@ export const ClassRegisterView: React.FC = () => {
                 <Calendar className="w-3.5 h-3.5 text-sky-500" />
                 <span>{todayDisplayStr}</span>
               </div>
+              {managedClasses.length > 1 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Switch managed class">
+                  {managedClasses.map((mc) => {
+                    const isSelected = mc.classId === selectedClassId;
+                    return (
+                      <button
+                        key={mc.classId}
+                        type="button"
+                        onClick={() => handleSelectManagedClass(mc)}
+                        aria-pressed={isSelected}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                          isSelected
+                            ? mc.isStandingIn
+                              ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                              : 'border-sky-400 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300 dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-300'
+                        }`}
+                      >
+                        <span>{mc.className}</span>
+                        <span className="text-[10px] font-bold uppercase opacity-75">
+                          {mc.isStandingIn ? 'Standing In' : 'My Class'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Tab Switcher & Desktop Fast Actions */}

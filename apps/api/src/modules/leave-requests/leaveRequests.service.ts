@@ -1,5 +1,38 @@
 import { db } from '../../config/db.js';
-import { teacherLeaveRequests, users, classes, roles, systemSettings, eq, and, isNull, desc, inArray, sql } from '@school/shared';
+import {
+  teacherLeaveRequests,
+  users,
+  classes,
+  roles,
+  systemSettings,
+  invigilatorAllocations,
+  examSessions,
+  examinations,
+  subjects,
+  eq,
+  and,
+  ne,
+  gte,
+  lte,
+  isNull,
+  desc,
+  inArray,
+  sql,
+} from '@school/shared';
+
+function computeEffectiveEndDate(startDate: string, endDate?: string, duration?: string): string {
+  if (endDate && endDate > startDate) return endDate;
+  const match = typeof duration === 'string' ? duration.trim().match(/^(\d+)\s*days?$/i) : null;
+  const days = match ? parseInt(match[1], 10) : 1;
+  if (Number.isFinite(days) && days > 1) {
+    const parsed = new Date(`${startDate}T00:00:00.000Z`);
+    if (Number.isFinite(parsed.getTime())) {
+      parsed.setUTCDate(parsed.getUTCDate() + (days - 1));
+      return parsed.toISOString().slice(0, 10);
+    }
+  }
+  return startDate;
+}
 
 export class LeaveRequestsService {
   static async getFormData() {
@@ -128,13 +161,15 @@ export class LeaveRequestsService {
       customNotes: data.notes || '',
     });
 
+    const effectiveEndDate = computeEffectiveEndDate(data.startDate, data.endDate, data.duration);
+
     const [created] = await db
       .insert(teacherLeaveRequests)
       .values({
         teacherId: data.teacherId,
         leaveType: data.leaveType || 'PERSONAL',
         startDate: data.startDate,
-        endDate: data.endDate || data.startDate,
+        endDate: effectiveEndDate,
         reason: reasonsList.join('; '),
         notes: notesPayload,
         status: 'APPROVED', // Deputy recording or approving leave
@@ -143,7 +178,34 @@ export class LeaveRequestsService {
       })
       .returning();
 
-    return created;
+    const invigilationConflicts = await db
+      .select({
+        examId: examinations.id,
+        examTitle: examinations.title,
+        className: classes.name,
+        subjectName: subjects.name,
+        sessionDate: examSessions.sessionDate,
+        sessionTime: examSessions.sessionTime,
+      })
+      .from(invigilatorAllocations)
+      .innerJoin(examSessions, eq(invigilatorAllocations.examSessionId, examSessions.id))
+      .innerJoin(examinations, eq(examSessions.examId, examinations.id))
+      .innerJoin(subjects, eq(examSessions.subjectId, subjects.id))
+      .innerJoin(classes, eq(invigilatorAllocations.classId, classes.id))
+      .where(
+        and(
+          eq(invigilatorAllocations.teacherId, data.teacherId),
+          isNull(invigilatorAllocations.deletedAt),
+          isNull(examSessions.deletedAt),
+          isNull(examinations.deletedAt),
+          ne(examinations.status, 'LOCKED'),
+          gte(examSessions.sessionDate, data.startDate),
+          lte(examSessions.sessionDate, effectiveEndDate),
+        )
+      )
+      .orderBy(examSessions.sessionDate, examSessions.sessionTime);
+
+    return { ...created, invigilationConflicts };
   }
 
   static async updateLeaveStatus(id: string, status: 'APPROVED' | 'REJECTED', approvedById: string, notes?: string) {
@@ -193,7 +255,7 @@ export class LeaveRequestsService {
     return updated;
   }
 
-  static async getActiveStandInDelegationForTeacher(userId: string, reader: Pick<typeof db, 'select'> = db) {
+  static async getActiveStandInDelegationsForTeacher(userId: string, reader: Pick<typeof db, 'select'> = db) {
     const approvedRequests = await reader
       .select({
         request: teacherLeaveRequests,
@@ -224,12 +286,33 @@ export class LeaveRequestsService {
       .where(and(inArray(classes.classTeacherId, candidates.map(({ item }) => item.originalTeacher.id)), isNull(classes.deletedAt))) : [];
     const classesByTeacher = new Map<string, typeof assignedClasses[number]>();
     for (const cls of assignedClasses) if (cls.classTeacherId && !classesByTeacher.has(cls.classTeacherId)) classesByTeacher.set(cls.classTeacherId, cls);
+    const seenClassIds = new Set<string>();
+    const delegations: Array<{
+      assignedClass: typeof assignedClasses[number];
+      originalTeacher: { id: string; firstName: string; lastName: string };
+      leaveRequestId: string;
+      departureTime: any;
+      duration: any;
+    }> = [];
     for (const { item, notes } of candidates) {
       const assignedClass = classesByTeacher.get(item.originalTeacher.id);
-      if (assignedClass) return { assignedClass, originalTeacher: item.originalTeacher, leaveRequestId: item.request.id,
-        departureTime: notes.departureTime, duration: notes.duration };
+      if (assignedClass && !seenClassIds.has(assignedClass.id)) {
+        seenClassIds.add(assignedClass.id);
+        delegations.push({
+          assignedClass,
+          originalTeacher: item.originalTeacher,
+          leaveRequestId: item.request.id,
+          departureTime: notes.departureTime,
+          duration: notes.duration,
+        });
+      }
     }
-    return null;
+    return delegations;
+  }
+
+  static async getActiveStandInDelegationForTeacher(userId: string, reader: Pick<typeof db, 'select'> = db) {
+    const delegations = await this.getActiveStandInDelegationsForTeacher(userId, reader);
+    return delegations[0] ?? null;
   }
 
   static async isEffectiveClassTeacher(userId: string, classId: string, reader: Pick<typeof db, 'select'> = db): Promise<boolean> {
@@ -241,12 +324,8 @@ export class LeaveRequestsService {
     if (!cls) return false;
     if (cls.classTeacherId === userId) return true;
 
-    const delegation = await this.getActiveStandInDelegationForTeacher(userId, reader);
-    if (delegation && delegation.assignedClass.id === classId) {
-      return true;
-    }
-
-    return false;
+    const delegations = await this.getActiveStandInDelegationsForTeacher(userId, reader);
+    return delegations.some((d) => d.assignedClass.id === classId);
   }
 
   static async getLeaveSlipPrintData(id: string) {

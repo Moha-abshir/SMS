@@ -67,46 +67,54 @@ export class TeacherService {
     const activeTerm = await AcademicTermsService.getActiveTerm();
     const activeAcademicYear = activeTerm?.year ?? new Date().getFullYear();
 
-    // 2. Check if assigned as Class Teacher for any active class, or standing in for a class teacher on leave
-    let [assignedClass] = await db
+    // 2. Check if assigned as Class Teacher for any active class AND any stand-in cover classes
+    const [ownClass] = await db
       .select()
       .from(classes)
       .where(and(eq(classes.classTeacherId, userId), isNull(classes.deletedAt)));
 
-    let isStandingIn = false;
-    let standingInFor: string | null = null;
+    const delegations = await LeaveRequestsService.getActiveStandInDelegationsForTeacher(userId);
+    const managedClassEntries: Array<{
+      cls: NonNullable<typeof ownClass>;
+      isStandingIn: boolean;
+      standingInFor: string | null;
+    }> = [];
 
-    if (!assignedClass) {
-      const delegation = await LeaveRequestsService.getActiveStandInDelegationForTeacher(userId);
-      if (delegation) {
-        assignedClass = delegation.assignedClass;
-        isStandingIn = true;
-        standingInFor = `${delegation.originalTeacher.firstName} ${delegation.originalTeacher.lastName}`;
+    if (ownClass) {
+      managedClassEntries.push({ cls: ownClass, isStandingIn: false, standingInFor: null });
+    }
+    for (const delegation of delegations) {
+      if (!managedClassEntries.some((entry) => entry.cls.id === delegation.assignedClass.id)) {
+        managedClassEntries.push({
+          cls: delegation.assignedClass,
+          isStandingIn: true,
+          standingInFor: `${delegation.originalTeacher.firstName} ${delegation.originalTeacher.lastName}`.trim(),
+        });
       }
     }
 
-    let classTeacherInfo: any = null;
+    const assignedClass = managedClassEntries[0]?.cls;
+    const managedClasses: any[] = [];
 
-    if (assignedClass) {
-      // Count enrolled active students
+    for (const entry of managedClassEntries) {
+      const cls = entry.cls;
       const enrolledStudents = await db
         .select({ id: students.id })
         .from(students)
         .where(
           and(
-            eq(students.classId, assignedClass.id),
+            eq(students.classId, cls.id),
             eq(students.status, 'ACTIVE'),
             isNull(students.deletedAt)
           )
         );
 
-      // Check today's register
       const [todayRegister] = await db
         .select()
         .from(attendanceRegisters)
         .where(
           and(
-            eq(attendanceRegisters.classId, assignedClass.id),
+            eq(attendanceRegisters.classId, cls.id),
             eq(attendanceRegisters.date, todayStr),
             isNull(attendanceRegisters.deletedAt)
           )
@@ -135,17 +143,19 @@ export class TeacherService {
         };
       }
 
-      classTeacherInfo = {
-        classId: assignedClass.id,
-        className: assignedClass.name,
-        levelCategory: assignedClass.levelCategory,
-        numericOrder: assignedClass.numericOrder,
+      managedClasses.push({
+        classId: cls.id,
+        className: cls.name,
+        levelCategory: cls.levelCategory,
+        numericOrder: cls.numericOrder,
         studentCount: enrolledStudents.length,
         todayAttendance: todayStats,
-        isStandingIn,
-        standingInFor,
-      };
+        isStandingIn: entry.isStandingIn,
+        standingInFor: entry.standingInFor,
+      });
     }
+
+    const classTeacherInfo: any = managedClasses[0] ?? null;
 
     // 3. Fetch Subject Allocations where teacher is allocated
     const allYearAllocations = await db
@@ -418,14 +428,14 @@ export class TeacherService {
     return {
       teacher,
       classTeacher: classTeacherInfo,
+      managedClasses,
       subjectAllocations: allTeachingAreas,
       markEntryTasks,
       academicYear: activeTerm?.year || new Date().getFullYear(),
       currentTermNumber: activeTerm?.termNumber || 1,
       alerts: {
         pendingCorrections: pendingCorrectionsCount,
-        hasUnmarkedAttendanceToday:
-          classTeacherInfo && !classTeacherInfo.todayAttendance.isSubmitted,
+        hasUnmarkedAttendanceToday: managedClasses.some((c) => !c.todayAttendance.isSubmitted),
       },
     };
   }
@@ -435,25 +445,45 @@ export class TeacherService {
    * attendance history %, and recent academic standing
    */
   static async getClassLearners(userId: string, requestedClassId: string | undefined, actor: AuthenticatedUser) {
+    const [ownClass] = await db
+      .select()
+      .from(classes)
+      .where(and(eq(classes.classTeacherId, userId), isNull(classes.deletedAt)));
+
+    const delegations = await LeaveRequestsService.getActiveStandInDelegationsForTeacher(userId);
+    const managedClasses: Array<{
+      classId: string;
+      className: string;
+      isStandingIn: boolean;
+      standingInFor: string | null;
+    }> = [];
+
+    if (ownClass) {
+      managedClasses.push({
+        classId: ownClass.id,
+        className: ownClass.name,
+        isStandingIn: false,
+        standingInFor: null,
+      });
+    }
+    for (const delegation of delegations) {
+      if (!managedClasses.some((c) => c.classId === delegation.assignedClass.id)) {
+        managedClasses.push({
+          classId: delegation.assignedClass.id,
+          className: delegation.assignedClass.name,
+          isStandingIn: true,
+          standingInFor: `${delegation.originalTeacher.firstName} ${delegation.originalTeacher.lastName}`.trim(),
+        });
+      }
+    }
+
     let targetClassId = requestedClassId;
 
     if (!targetClassId) {
-      let [assignedClass] = await db
-        .select()
-        .from(classes)
-        .where(and(eq(classes.classTeacherId, userId), isNull(classes.deletedAt)));
-
-      if (!assignedClass) {
-        const delegation = await LeaveRequestsService.getActiveStandInDelegationForTeacher(userId);
-        if (delegation) {
-          assignedClass = delegation.assignedClass;
-        }
-      }
-
-      if (!assignedClass) {
+      if (!managedClasses[0]) {
         throw new Error('No class assigned to you as Class Teacher');
       }
-      targetClassId = assignedClass.id;
+      targetClassId = managedClasses[0].classId;
     }
 
     const [targetClass] = await db
@@ -534,6 +564,7 @@ export class TeacherService {
 
     return {
       class: targetClass,
+      managedClasses,
       totalLearners: learners.length,
       overallClassAverage,
       chronicAbsenteeCount,

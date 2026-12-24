@@ -33,6 +33,12 @@ export const TeacherDashboardView: React.FC = () => {
 
   const teacher = data?.teacher;
   const classTeacher = data?.classTeacher;
+  const managedClasses: any[] = data?.managedClasses?.length
+    ? data.managedClasses
+    : classTeacher
+      ? [classTeacher]
+      : [];
+  const standInClasses = managedClasses.filter((c: any) => c.isStandingIn);
   const allocations = data?.subjectAllocations || [];
   const markTasks = data?.markEntryTasks || [];
   const alerts = data?.alerts || { pendingCorrections: 0, hasUnmarkedAttendanceToday: false };
@@ -93,7 +99,7 @@ export const TeacherDashboardView: React.FC = () => {
               <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300 border border-sky-200 dark:border-sky-800/80">
                 {classTeacher ? `Class Teacher · ${classTeacher.className}` : 'Subject Specialist'}
               </span>
-              {classTeacher?.isStandingIn && (
+              {standInClasses.length > 0 && (
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 uppercase">
                   Standing-In
                 </span>
@@ -216,6 +222,53 @@ export const TeacherDashboardView: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* 2.5 Active Class Cover Strip (shown when a Class Teacher also stands in for another class) */}
+        {standInClasses.length > 0 && managedClasses.length > 1 && (
+          <div className="space-y-2">
+            {standInClasses.map((coverClass: any) => (
+              <div
+                key={coverClass.classId}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs dark:border-amber-800/70 dark:bg-amber-950/35"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-amber-900 dark:text-amber-200">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    <strong>Covering {coverClass.className}</strong>
+                    {coverClass.standingInFor ? ` for ${coverClass.standingInFor}` : ''}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      coverClass.todayAttendance?.isSubmitted
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : 'border-amber-300 bg-white text-amber-800 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-300'
+                    }`}
+                  >
+                    {coverClass.todayAttendance?.isSubmitted ? 'Register Taken' : 'Pending Register'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/class-register?classId=${coverClass.classId}`)}
+                    className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-amber-700 cursor-pointer"
+                  >
+                    <CalendarCheck className="h-3.5 w-3.5" />
+                    <span>{coverClass.todayAttendance?.isSubmitted ? 'View Register' : 'Take Register'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/my-learners?classId=${coverClass.classId}`)}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-800 transition-colors hover:bg-amber-100/60 dark:border-amber-700 dark:bg-[#0c1830] dark:text-amber-300 cursor-pointer"
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    <span>Learners ({coverClass.studentCount})</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* 3. Streamlined Class Operations Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white/70 dark:bg-[#0c1830]/70 backdrop-blur-xs shadow-xs">
