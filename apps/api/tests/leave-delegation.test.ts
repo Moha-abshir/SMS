@@ -51,12 +51,13 @@ test(
       await initializeNotificationSchema();
 
       const teacherRoleId = await ensureRole('TEACHER');
+      const headRoleId = await ensureRole('HEAD_TEACHER');
       const deputyRoleId = await ensureRole('DEPUTY_HEAD');
       const dosRoleId = await ensureRole('DOS');
       const bursarRoleId = await ensureRole('BURSAR');
       const secretaryRoleId = await ensureRole('SECRETARY');
 
-      const [tA, tB, tLower, tSub, tUpperOnly, uBursarNoSubj, uSecWithSubj, deputy, dos] = await db
+      const [tA, tB, tLower, tSub, tUpperOnly, uBursarNoSubj, uSecWithSubj, head, deputy, dos] = await db
         .insert(s.users)
         .values([
           { roleId: teacherRoleId, email: `ld-a-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDA${suffix}`.slice(0, 18), phoneNumber: `0711${String(suffix).slice(-6)}`, firstName: 'Alpha', lastName: 'Cover', tscNumber: 'TSC-LDA', isActive: true },
@@ -66,11 +67,12 @@ test(
           { roleId: teacherRoleId, email: `ld-u-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDU${suffix}`.slice(0, 18), phoneNumber: `0719${String(suffix).slice(-6)}`, firstName: 'Upper', lastName: 'Specialist', isActive: true },
           { roleId: bursarRoleId, email: `ld-br-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDBR${suffix}`.slice(0, 18), phoneNumber: `0717${String(suffix).slice(-6)}`, firstName: 'NoSubj', lastName: 'Bursar', tscNumber: 'TSC-LDBR', isActive: true },
           { roleId: secretaryRoleId, email: `ld-sc-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDSC${suffix}`.slice(0, 18), phoneNumber: `0718${String(suffix).slice(-6)}`, firstName: 'Teach', lastName: 'Secretary', isActive: true },
+          { roleId: headRoleId, email: `ld-h-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDH${suffix}`.slice(0, 18), phoneNumber: `0710${String(suffix).slice(-6)}`, firstName: 'Head', lastName: 'Lead', isActive: true },
           { roleId: deputyRoleId, email: `ld-d-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDD${suffix}`.slice(0, 18), phoneNumber: `0713${String(suffix).slice(-6)}`, firstName: 'Deputy', lastName: 'Lead', tscNumber: 'TSC-LDD', isActive: true },
           { roleId: dosRoleId, email: `ld-o-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDO${suffix}`.slice(0, 18), phoneNumber: `0714${String(suffix).slice(-6)}`, firstName: 'Director', lastName: 'Studies', tscNumber: 'TSC-LDO', isActive: true },
         ])
         .returning();
-      userIds.push(tA.id, tB.id, tLower.id, tSub.id, tUpperOnly.id, uBursarNoSubj.id, uSecWithSubj.id, deputy.id, dos.id);
+      userIds.push(tA.id, tB.id, tLower.id, tSub.id, tUpperOnly.id, uBursarNoSubj.id, uSecWithSubj.id, head.id, deputy.id, dos.id);
 
       const [cPP1, cA, cB] = await db
         .insert(s.classes)
@@ -165,6 +167,31 @@ test(
         !formData.nonTeachingStaffIds.includes(uSecWithSubj.id),
         'Secretary with teaching subjects (no TSC) must NOT be in nonTeachingStaffIds'
       );
+
+      // Leadership and office roles CANNOT be placed on a teacher leave-out sheet
+      for (const [label, user] of [
+        ['HEAD_TEACHER', head],
+        ['DEPUTY_HEAD', deputy],
+        ['DOS', dos],
+        ['BURSAR', uBursarNoSubj],
+        ['SECRETARY', uSecWithSubj],
+      ] as const) {
+        await assert.rejects(
+          () =>
+            LeaveRequestsService.createLeaveRequest(
+              {
+                teacherId: user.id,
+                leaveType: 'PERSONAL',
+                startDate: today,
+                duration: '1 Day',
+                reason: `${label} cannot seek leave-out`,
+              },
+              deputy.id
+            ),
+          /cannot be placed on a teacher leave-out sheet/i,
+          `${label} must be rejected as leave-out applicant`
+        );
+      }
 
       // Existing Class Teacher CANNOT stand in for another class
       await assert.rejects(
