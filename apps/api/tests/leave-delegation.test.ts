@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import jwt from 'jsonwebtoken';
 import postgres from 'postgres';
 import * as s from '@school/shared';
+import app from '../src/app.js';
+import { env } from '../src/config/env.js';
 import { db } from '../src/config/db.js';
+import { invalidateUserSessionCache } from '../src/middleware/auth.js';
 import { LeaveRequestsService } from '../src/modules/leave-requests/leaveRequests.service.js';
 import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import { ClassWorkspaceService } from '../src/modules/exams/class-workspace.service.js';
@@ -159,14 +163,76 @@ test(
       assert.equal(dosAlert.href, `/exams?examId=${exam.id}`);
       assert.equal(dosAlert.action_label, 'Reassign invigilator');
 
-      // Marking tB reported back ends cover for cB while keeping cA intact
-      await LeaveRequestsService.markReportedBack(createdLeave.id, deputy.id);
-      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cA.id), true);
-      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cB.id), false);
-      const afterWorkstation = await TeacherService.getTeacherWorkstation(tA.id);
-      assert.equal(afterWorkstation.managedClasses.length, 1);
-      assert.equal(afterWorkstation.managedClasses[0].classId, cA.id);
+      // tB is currently on active approved leave, so tB must NOT retain effective Class Teacher authority
+      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tB.id, cB.id), false);
+
+      // HTTP lockdown: tB can only hit /api/auth/me and /api/leave-requests/my-active
+      invalidateUserSessionCache(tB.id);
+      const tokenB = jwt.sign(
+        { id: tB.id, email: tB.email, roleId: teacherRoleId, roleName: 'TEACHER', tokenVersion: tB.tokenVersion ?? 1, permissions: [] },
+        env.JWT_SECRET,
+        { expiresIn: '1h' }
+      );
+      const server = app.listen(0);
+      await new Promise<void>((resolve) => server.once('listening', resolve));
+      const { port } = server.address() as { port: number };
+      const headers = { Authorization: `Bearer ${tokenB}` };
+
+      try {
+        const meRes = await fetch(`http://127.0.0.1:${port}/api/auth/me`, { headers });
+        assert.equal(meRes.status, 200);
+        const meBody = await meRes.json() as any;
+        assert.equal(meBody.data?.isOnLeave, true);
+        assert.equal(meBody.data?.activeLeaveId, createdLeave.id);
+
+        const activeLeaveRes = await fetch(`http://127.0.0.1:${port}/api/leave-requests/my-active`, { headers });
+        assert.equal(activeLeaveRes.status, 200);
+        const activeLeaveBody = await activeLeaveRes.json() as any;
+        assert.equal(activeLeaveBody.data?.request?.endDate, twoDaysLater);
+        assert.equal(activeLeaveBody.data?.standingInTeacher?.id, tA.id);
+
+        for (const blockedPath of [
+          '/api/teacher/workstation',
+          `/api/attendance/classes/${cB.id}/register`,
+          '/api/notifications',
+        ]) {
+          const blockedRes = await fetch(`http://127.0.0.1:${port}${blockedPath}`, { headers });
+          assert.equal(blockedRes.status, 403, `Expected 403 for on-leave access to ${blockedPath}`);
+          const blockedBody = await blockedRes.json() as any;
+          assert.equal(blockedBody.code, 'ON_LEAVE_RESTRICTED');
+        }
+
+        // Wait briefly for non-blocking audit log inserts to finish
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        const auditRows = await client`
+          SELECT action, entity_id, new_values FROM audit_logs
+          WHERE actor_id = ${tB.id} AND action = 'ON_LEAVE_BLOCKED_ACCESS'
+        `;
+        assert.ok(auditRows.length >= 3, `Expected at least 3 ON_LEAVE_BLOCKED_ACCESS audit rows, got ${auditRows.length}`);
+
+        // Marking tB reported back ends cover for cB, unlocks tB immediately, and keeps cA intact
+        await LeaveRequestsService.markReportedBack(createdLeave.id, deputy.id);
+        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cA.id), true);
+        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cB.id), false);
+        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tB.id, cB.id), true);
+        const afterWorkstation = await TeacherService.getTeacherWorkstation(tA.id);
+        assert.equal(afterWorkstation.managedClasses.length, 1);
+        assert.equal(afterWorkstation.managedClasses[0].classId, cA.id);
+
+        const meAfterRes = await fetch(`http://127.0.0.1:${port}/api/auth/me`, { headers });
+        assert.equal(meAfterRes.status, 200);
+        const meAfterBody = await meAfterRes.json() as any;
+        assert.equal(meAfterBody.data?.isOnLeave, false);
+
+        const unlockedRes = await fetch(`http://127.0.0.1:${port}/api/teacher/workstation`, { headers });
+        assert.equal(unlockedRes.status, 200, 'Expected workstation access restored immediately after return recorded');
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     } finally {
+      if (userIds.length) {
+        await client`DELETE FROM audit_logs WHERE actor_id = ANY(${userIds}::uuid[])`;
+      }
       if (leaveIds.length) {
         await db.delete(s.teacherLeaveRequests).where(s.inArray(s.teacherLeaveRequests.id, leaveIds));
       }
