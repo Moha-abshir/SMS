@@ -10,6 +10,7 @@ import { SearchableSelect } from '../../components/SearchableSelect';
 import { printElement } from '../../lib/printElement';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { LeaveOutSheetPaper } from './LeaveOutSheetPaper';
+import { leadershipSeat } from '@school/shared/types';
 
 export const LeaveManagementView: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -18,6 +19,7 @@ export const LeaveManagementView: React.FC = () => {
   const [classes, setClasses] = useState<any[]>([]);
   const [upperTeachingTeacherIds, setUpperTeachingTeacherIds] = useState<string[]>([]);
   const [lowerTeachingTeacherIds, setLowerTeachingTeacherIds] = useState<string[]>([]);
+  const [nonTeachingStaffIds, setNonTeachingStaffIds] = useState<string[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [markingReturnId, setMarkingReturnId] = useState<string | null>(null);
   const [loadingSlipId, setLoadingSlipId] = useState<string | null>(null);
@@ -152,10 +154,13 @@ export const LeaveManagementView: React.FC = () => {
       for (const cItem of rawClasses) {
         const tid = cItem.classTeacherId || cItem.classTeacher?.id || cItem.class?.classTeacherId;
         const level = (cItem.class || cItem)?.levelCategory;
-        if (tid && (level === 'PPE' || level === 'LOWER_PRIMARY')) lowerSet.add(tid);
+        if (!tid) continue;
+        if (level === 'PPE' || level === 'LOWER_PRIMARY') lowerSet.add(tid);
+        if (level === 'UPPER_PRIMARY' || level === 'JUNIOR') upperSet.add(tid);
       }
       setUpperTeachingTeacherIds([...upperSet]);
       setLowerTeachingTeacherIds([...lowerSet]);
+      setNonTeachingStaffIds(formDataRes.data?.data?.nonTeachingStaffIds || []);
     } catch (error: any) {
       toast.error(error.response?.data?.message || 'Failed to load leave requests');
     } finally {
@@ -193,8 +198,26 @@ export const LeaveManagementView: React.FC = () => {
   });
 
   const selectedTeacherClass = form.teacherId ? classTeacherMap.get(form.teacherId) : null;
-  const selectedStandInClass = form.standingInTeacherId ? classTeacherMap.get(form.standingInTeacherId) : null;
-  const selectedStandInTeacher = form.standingInTeacherId ? teachers.find((t) => t.id === form.standingInTeacherId) : null;
+  const eligibleSubstitutes = selectedTeacherClass
+    ? teachers.filter((t) => {
+        if (t.id === form.teacherId) return false;
+        // Strictly exclude every existing Class Teacher
+        if (classTeacherMap.has(t.id)) return false;
+        // Exclude BURSAR / SECRETARY accounts with no teaching subjects
+        if (nonTeachingStaffIds.includes(t.id)) return false;
+        const targetLevel = selectedTeacherClass.levelCategory;
+        const isTargetLower = targetLevel === 'PPE' || targetLevel === 'LOWER_PRIMARY';
+        const isTargetUpper = targetLevel === 'UPPER_PRIMARY' || targetLevel === 'JUNIOR';
+        if (isTargetLower) {
+          if (leadershipSeat(t.roleName)) return false;
+          if (upperTeachingTeacherIds.includes(t.id)) return false;
+        }
+        if (isTargetUpper) {
+          if (lowerTeachingTeacherIds.includes(t.id)) return false;
+        }
+        return true;
+      })
+    : [];
 
   const handleOpenModal = () => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -539,83 +562,37 @@ export const LeaveManagementView: React.FC = () => {
                 <SearchableSelect
                   required
                   value={form.standingInTeacherId}
-                  onChange={(val) => {
-                    setForm({ ...form, standingInTeacherId: val });
-                    const standInClass = val ? classTeacherMap.get(val) : null;
-                    if (standInClass) {
-                      const standInTeacher = teachers.find((t) => t.id === val);
-                      toast.warning(
-                        `${standInTeacher ? `${standInTeacher.firstName} ${standInTeacher.lastName}` : 'The selected teacher'} is already the Class Teacher of ${standInClass.name}.`
-                      );
-                    }
-                  }}
+                  onChange={(val) => setForm({ ...form, standingInTeacherId: val })}
                   placeholder="-- Select Substitute Class Teacher --"
                   searchPlaceholder="Search substitute teacher by name or phone..."
-                  options={teachers
-                    .filter((t) => {
-                      if (t.id === form.teacherId) return false;
-                      const targetLevel = selectedTeacherClass?.levelCategory;
-                      const isTargetLower = targetLevel === 'PPE' || targetLevel === 'LOWER_PRIMARY';
-                      const isTargetUpper = targetLevel === 'UPPER_PRIMARY' || targetLevel === 'JUNIOR';
-                      if (isTargetLower && upperTeachingTeacherIds.includes(t.id)) {
-                        return false;
-                      }
-                      if (isTargetUpper) {
-                        const ctLevel = classTeacherMap.get(t.id)?.levelCategory;
-                        if (
-                          lowerTeachingTeacherIds.includes(t.id) ||
-                          ctLevel === 'PPE' ||
-                          ctLevel === 'LOWER_PRIMARY'
-                        ) {
-                          return false;
-                        }
-                      }
-                      return true;
-                    })
-                    .map((t) => {
-                      const ct = classTeacherMap.get(t.id);
-                      return {
-                        value: t.id,
-                        label: `${t.firstName} ${t.lastName}`,
-                        badge: ct
-                          ? `Class Teacher (${ct.name})`
-                          : (t.roleName ? t.roleName.replace(/_/g, ' ') : 'Available'),
-                        sublabel: t.phoneNumber ? `Phone: ${t.phoneNumber}` : (t.email || undefined),
-                      };
-                    })}
+                  options={eligibleSubstitutes.map((t) => ({
+                    value: t.id,
+                    label: `${t.firstName} ${t.lastName}`,
+                    badge: t.roleName ? t.roleName.replace(/_/g, ' ') : 'Available',
+                    sublabel: t.phoneNumber ? `Phone: ${t.phoneNumber}` : (t.email || undefined),
+                  }))}
                 />
-                {(selectedTeacherClass?.levelCategory === 'PPE' ||
-                  selectedTeacherClass?.levelCategory === 'LOWER_PRIMARY') && (
-                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
-                    Only showing teachers who are not scheduled on the Grades 4–9 timetable.
-                  </p>
-                )}
-                {(selectedTeacherClass?.levelCategory === 'UPPER_PRIMARY' ||
-                  selectedTeacherClass?.levelCategory === 'JUNIOR') && (
-                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
-                    Pre-Primary and Lower Primary teachers are excluded from Grades 4–9 cover.
-                  </p>
-                )}
-                {selectedStandInClass && (
+                {eligibleSubstitutes.length === 0 ? (
                   <div
                     role="status"
                     className="mt-2 p-2.5 rounded-xl bg-amber-50 dark:bg-[#1f1906] border border-amber-200 dark:border-[#63490b] text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2"
                   >
                     <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                    <div className="leading-snug">
-                      <span className="font-bold">Already a Class Teacher: </span>
-                      <span>
-                        <strong>
-                          {selectedStandInTeacher
-                            ? `${selectedStandInTeacher.firstName} ${selectedStandInTeacher.lastName}`
-                            : 'This teacher'}
-                        </strong>{' '}
-                        is currently the Class Teacher of <strong>{selectedStandInClass.name}</strong>. If you proceed, they will manage both{' '}
-                        <strong>{selectedStandInClass.name}</strong> and <strong>{selectedTeacherClass.name}</strong> until return.
-                      </span>
-                    </div>
+                    <span className="leading-snug">
+                      No eligible substitute teacher is currently available for <strong>{selectedTeacherClass.name}</strong>. Existing Class Teachers, non-teaching staff without allocated subjects, and teachers from the opposite timetable pool are excluded.
+                    </span>
                   </div>
-                )}
+                ) : (selectedTeacherClass?.levelCategory === 'PPE' ||
+                  selectedTeacherClass?.levelCategory === 'LOWER_PRIMARY') ? (
+                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
+                    Excludes existing Class Teachers, special/administrative roles, and Grades 4–9 timetable teachers.
+                  </p>
+                ) : (selectedTeacherClass?.levelCategory === 'UPPER_PRIMARY' ||
+                  selectedTeacherClass?.levelCategory === 'JUNIOR') ? (
+                  <p className="mt-1 text-[11px] text-sky-700 dark:text-sky-400">
+                    Excludes existing Class Teachers and Pre-Primary/Lower Primary teachers.
+                  </p>
+                ) : null}
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                   This teacher will temporarily assume all class teacher duties (marking daily attendance registers, learner rosters, and report card reviews) for <strong>{selectedTeacherClass.name}</strong> until the permanent class teacher reports back.
                 </p>

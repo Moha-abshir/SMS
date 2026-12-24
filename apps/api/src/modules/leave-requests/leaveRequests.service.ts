@@ -3,6 +3,8 @@ import { invalidateUserSessionCache } from '../../middleware/auth.js';
 import {
   teacherLeaveRequests,
   teacherSubjectAllocations,
+  userSubjects,
+  leadershipSeat,
   users,
   classes,
   roles,
@@ -84,38 +86,53 @@ export class LeaveRequestsService {
       .orderBy(classes.numericOrder);
 
     // 3. Identify upper (Grades 4-9 timetable pool) vs lower (PP/Grades 1-3) teachers
-    const activeAllocations = await db
-      .select({
-        teacherId: teacherSubjectAllocations.teacherId,
-        levelCategory: classes.levelCategory,
-      })
-      .from(teacherSubjectAllocations)
-      .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
-      .where(
-        and(
-          eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
-          isNull(teacherSubjectAllocations.deletedAt),
-          isNull(classes.deletedAt)
-        )
-      );
+    //    and non-teaching BURSAR/SECRETARY accounts (no allocated/qualified subjects)
+    const [activeAllocations, qualifiedSubjectRows] = await Promise.all([
+      db
+        .select({
+          teacherId: teacherSubjectAllocations.teacherId,
+          levelCategory: classes.levelCategory,
+        })
+        .from(teacherSubjectAllocations)
+        .innerJoin(classes, eq(teacherSubjectAllocations.classId, classes.id))
+        .where(
+          and(
+            eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
+            isNull(teacherSubjectAllocations.deletedAt),
+            isNull(classes.deletedAt)
+          )
+        ),
+      db.select({ userId: userSubjects.userId }).from(userSubjects),
+    ]);
 
     const upperTeacherSet = new Set<string>();
     const lowerTeacherSet = new Set<string>();
+    const hasTeachingSubjectsSet = new Set<string>(qualifiedSubjectRows.map((row) => row.userId));
     for (const alloc of activeAllocations) {
+      hasTeachingSubjectsSet.add(alloc.teacherId);
       if (isUpperLevel(alloc.levelCategory)) upperTeacherSet.add(alloc.teacherId);
       if (isLowerLevel(alloc.levelCategory)) lowerTeacherSet.add(alloc.teacherId);
     }
     for (const cls of classesList) {
-      if (cls.classTeacherId && isLowerLevel(cls.levelCategory)) {
-        lowerTeacherSet.add(cls.classTeacherId);
-      }
+      if (!cls.classTeacherId) continue;
+      if (isLowerLevel(cls.levelCategory)) lowerTeacherSet.add(cls.classTeacherId);
+      if (isUpperLevel(cls.levelCategory)) upperTeacherSet.add(cls.classTeacherId);
     }
+
+    const nonTeachingStaffIds = teachersList
+      .filter(
+        (t) =>
+          (t.roleName === 'BURSAR' || t.roleName === 'SECRETARY') &&
+          !hasTeachingSubjectsSet.has(t.id)
+      )
+      .map((t) => t.id);
 
     return {
       teachers: teachersList,
       classes: classesList,
       upperTeachingTeacherIds: [...upperTeacherSet],
       lowerTeachingTeacherIds: [...lowerTeacherSet],
+      nonTeachingStaffIds,
     };
   }
 
@@ -193,6 +210,64 @@ export class LeaveRequestsService {
       if (data.standingInTeacherId === data.teacherId) {
         throw new Error('The teacher going on leave cannot be their own substitute.');
       }
+
+      const [standIn] = await db
+        .select({
+          firstName: users.firstName,
+          lastName: users.lastName,
+          roleName: roles.name,
+        })
+        .from(users)
+        .leftJoin(roles, eq(users.roleId, roles.id))
+        .where(eq(users.id, data.standingInTeacherId))
+        .limit(1);
+      const standInName = standIn ? `${standIn.firstName} ${standIn.lastName}`.trim() : 'This teacher';
+
+      // Rule A: Existing Class Teachers cannot stand in for another class
+      const [existingStandInClass] = await db
+        .select({ id: classes.id, name: classes.name })
+        .from(classes)
+        .where(and(eq(classes.classTeacherId, data.standingInTeacherId), isNull(classes.deletedAt)))
+        .limit(1);
+      if (existingStandInClass) {
+        throw new Error(
+          `${standInName} is already the Class Teacher of ${existingStandInClass.name} and cannot stand in for another class.`
+        );
+      }
+
+      const [settings] = await db
+        .select({ currentAcademicYear: systemSettings.currentAcademicYear })
+        .from(systemSettings)
+        .limit(1);
+      const activeAcademicYear = settings?.currentAcademicYear || new Date().getFullYear();
+
+      // Rule B: BURSAR and SECRETARY are only eligible if they have teaching subjects
+      if (standIn?.roleName === 'BURSAR' || standIn?.roleName === 'SECRETARY') {
+        const [qualifiedSubj, activeAlloc] = await Promise.all([
+          db
+            .select({ userId: userSubjects.userId })
+            .from(userSubjects)
+            .where(eq(userSubjects.userId, data.standingInTeacherId))
+            .limit(1),
+          db
+            .select({ id: teacherSubjectAllocations.id })
+            .from(teacherSubjectAllocations)
+            .where(
+              and(
+                eq(teacherSubjectAllocations.teacherId, data.standingInTeacherId),
+                eq(teacherSubjectAllocations.academicYear, activeAcademicYear),
+                isNull(teacherSubjectAllocations.deletedAt)
+              )
+            )
+            .limit(1),
+        ]);
+        if (qualifiedSubj.length === 0 && activeAlloc.length === 0) {
+          throw new Error(
+            `${standInName} (${standIn.roleName}) has no allocated teaching subjects and cannot stand in as a Class Teacher.`
+          );
+        }
+      }
+
       const [targetClass] = await db
         .select({
           id: classes.id,
@@ -204,20 +279,15 @@ export class LeaveRequestsService {
         .limit(1);
 
       if (targetClass) {
-        const [settings] = await db
-          .select({ currentAcademicYear: systemSettings.currentAcademicYear })
-          .from(systemSettings)
-          .limit(1);
-        const activeAcademicYear = settings?.currentAcademicYear || new Date().getFullYear();
-
-        const [standIn] = await db
-          .select({ firstName: users.firstName, lastName: users.lastName })
-          .from(users)
-          .where(eq(users.id, data.standingInTeacherId))
-          .limit(1);
-        const standInName = standIn ? `${standIn.firstName} ${standIn.lastName}`.trim() : 'This teacher';
-
         if (isLowerLevel(targetClass.levelCategory)) {
+          // Rule C: Special/administrative roles and Grades 4-9 timetable teachers cannot cover lower classes
+          const seatLabel = leadershipSeat(standIn?.roleName);
+          if (seatLabel) {
+            throw new Error(
+              `${standInName} (${seatLabel}) cannot stand in as Class Teacher for ${targetClass.name}. Special/administrative roles cannot cover Pre-Primary or Lower Primary classes.`
+            );
+          }
+
           const upperAllocs = await db
             .select({ className: classes.name })
             .from(teacherSubjectAllocations)
@@ -238,6 +308,7 @@ export class LeaveRequestsService {
             );
           }
         } else if (isUpperLevel(targetClass.levelCategory)) {
+          // Rule D: Pre-Primary / Lower Primary teachers cannot cover Grades 4-9
           const [lowerClasses, lowerAllocs] = await Promise.all([
             db
               .select({ name: classes.name })
