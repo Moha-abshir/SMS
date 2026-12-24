@@ -190,9 +190,29 @@ export class DashboardService {
       return false;
     });
 
-    // Active staff on leave today
-    const allLeaves = await db.select().from(teacherLeaveRequests).where(eq(teacherLeaveRequests.status, 'APPROVED'));
-    const leavesToday = allLeaves.filter((l) => l.startDate <= todayStr && l.endDate >= todayStr);
+    // Active staff on leave (approved, started, and not yet marked as returned)
+    const allLeaves = await db
+      .select({
+        teacherId: teacherLeaveRequests.teacherId,
+        startDate: teacherLeaveRequests.startDate,
+        notes: teacherLeaveRequests.notes,
+      })
+      .from(teacherLeaveRequests)
+      .where(and(eq(teacherLeaveRequests.status, 'APPROVED'), isNull(teacherLeaveRequests.deletedAt)));
+    const activeLeaveTeacherIds = new Set<string>();
+    for (const l of allLeaves) {
+      if (l.startDate > todayStr) continue;
+      let parsedNotes: any = {};
+      try {
+        if (l.notes && l.notes.startsWith('{')) parsedNotes = JSON.parse(l.notes);
+      } catch {
+        parsedNotes = {};
+      }
+      if (!parsedNotes || parsedNotes.isReturned !== true) {
+        activeLeaveTeacherIds.add(l.teacherId);
+      }
+    }
+    const activeStaffOnLeaveCount = activeLeaveTeacherIds.size;
 
     const [settings] = await db.select().from(systemSettings).limit(1);
     const currentTerm = await AcademicTermsService.getActiveTerm();
@@ -215,12 +235,12 @@ export class DashboardService {
         activeCheckouts: activeCheckouts.length,
         overdueCheckouts: overdueCheckouts.length,
       },
-      staffOnLeaveToday: leavesToday.length,
+      staffOnLeaveToday: activeStaffOnLeaveCount,
       todayAttendancePercentage: attendancePercentage,
       todayAbsentCount: absentCount,
       activeCheckoutsCount: activeCheckouts.length,
       overdueCheckoutsCount: overdueCheckouts.length,
-      staffOnLeaveTodayCount: leavesToday.length,
+      staffOnLeaveTodayCount: activeStaffOnLeaveCount,
       schoolName: settings?.schoolName || 'Eldoret Muslim Academy',
       academicYear: settings?.currentAcademicYear || new Date().getFullYear(),
       currentTermNumber: currentTerm?.termNumber || 1,
