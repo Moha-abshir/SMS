@@ -53,18 +53,23 @@ test(
       const teacherRoleId = await ensureRole('TEACHER');
       const deputyRoleId = await ensureRole('DEPUTY_HEAD');
       const dosRoleId = await ensureRole('DOS');
+      const bursarRoleId = await ensureRole('BURSAR');
+      const secretaryRoleId = await ensureRole('SECRETARY');
 
-      const [tA, tB, tLower, deputy, dos] = await db
+      const [tA, tB, tLower, tSub, uBursarNoSubj, uSecWithSubj, deputy, dos] = await db
         .insert(s.users)
         .values([
           { roleId: teacherRoleId, email: `ld-a-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDA${suffix}`.slice(0, 18), phoneNumber: `0711${String(suffix).slice(-6)}`, firstName: 'Alpha', lastName: 'Cover', tscNumber: 'TSC-LDA', isActive: true },
           { roleId: teacherRoleId, email: `ld-b-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDB${suffix}`.slice(0, 18), phoneNumber: `0712${String(suffix).slice(-6)}`, firstName: 'Bravo', lastName: 'Absent', tscNumber: 'TSC-LDB', isActive: true },
           { roleId: teacherRoleId, email: `ld-l-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDL${suffix}`.slice(0, 18), phoneNumber: `0715${String(suffix).slice(-6)}`, firstName: 'Lower', lastName: 'Primary', tscNumber: 'TSC-LDL', isActive: true },
+          { roleId: teacherRoleId, email: `ld-s-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDS${suffix}`.slice(0, 18), phoneNumber: `0716${String(suffix).slice(-6)}`, firstName: 'Sub', lastName: 'Teacher', tscNumber: 'TSC-LDS', isActive: true },
+          { roleId: bursarRoleId, email: `ld-br-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDBR${suffix}`.slice(0, 18), phoneNumber: `0717${String(suffix).slice(-6)}`, firstName: 'NoSubj', lastName: 'Bursar', isActive: true },
+          { roleId: secretaryRoleId, email: `ld-sc-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDSC${suffix}`.slice(0, 18), phoneNumber: `0718${String(suffix).slice(-6)}`, firstName: 'Teach', lastName: 'Secretary', tscNumber: 'TSC-LDSC', isActive: true },
           { roleId: deputyRoleId, email: `ld-d-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDD${suffix}`.slice(0, 18), phoneNumber: `0713${String(suffix).slice(-6)}`, firstName: 'Deputy', lastName: 'Lead', tscNumber: 'TSC-LDD', isActive: true },
           { roleId: dosRoleId, email: `ld-o-${suffix}@test.local`, passwordHash: 'x', nationalId: `LDO${suffix}`.slice(0, 18), phoneNumber: `0714${String(suffix).slice(-6)}`, firstName: 'Director', lastName: 'Studies', tscNumber: 'TSC-LDO', isActive: true },
         ])
         .returning();
-      userIds.push(tA.id, tB.id, tLower.id, deputy.id, dos.id);
+      userIds.push(tA.id, tB.id, tLower.id, tSub.id, uBursarNoSubj.id, uSecWithSubj.id, deputy.id, dos.id);
 
       const [cPP1, cA, cB] = await db
         .insert(s.classes)
@@ -112,6 +117,11 @@ test(
         teacherId: tB.id,
       });
 
+      await db.insert(s.userSubjects).values({
+        userId: uSecWithSubj.id,
+        subjectId: subj.id,
+      });
+
       const activeYear = new Date().getFullYear();
       await db.insert(s.teacherSubjectAllocations).values({
         teacherId: tA.id,
@@ -120,15 +130,81 @@ test(
         academicYear: activeYear,
       });
 
-      // Lower/upper substitute pool eligibility
+      // Strict substitute pool eligibility
       const formData = await LeaveRequestsService.getFormData();
       assert.ok(
         formData.upperTeachingTeacherIds.includes(tA.id),
-        'Grade 4 subject teacher must be included in upperTeachingTeacherIds'
+        'Grade 4 class/subject teacher must be included in upperTeachingTeacherIds'
+      );
+      assert.ok(
+        formData.upperTeachingTeacherIds.includes(tB.id),
+        'Grade 5 class teacher (even with 0 subject allocations) must be included in upperTeachingTeacherIds'
       );
       assert.ok(
         formData.lowerTeachingTeacherIds.includes(tLower.id),
         'PP1 class teacher must be included in lowerTeachingTeacherIds'
+      );
+      assert.ok(
+        formData.nonTeachingStaffIds.includes(uBursarNoSubj.id),
+        'Bursar with no teaching subjects must be in nonTeachingStaffIds'
+      );
+      assert.ok(
+        !formData.nonTeachingStaffIds.includes(uSecWithSubj.id),
+        'Secretary with teaching subjects must NOT be in nonTeachingStaffIds'
+      );
+
+      // Existing Class Teacher CANNOT stand in for another class
+      await assert.rejects(
+        () =>
+          LeaveRequestsService.createLeaveRequest(
+            {
+              teacherId: tB.id,
+              leaveType: 'PERSONAL',
+              startDate: today,
+              duration: '1 Day',
+              standingInTeacherId: tA.id,
+              reason: 'Existing CT cover rejected',
+            },
+            deputy.id
+          ),
+        /already the Class Teacher of/i,
+        'Existing Class Teacher must be rejected as substitute'
+      );
+
+      // Non-teaching Bursar CANNOT stand in as Class Teacher
+      await assert.rejects(
+        () =>
+          LeaveRequestsService.createLeaveRequest(
+            {
+              teacherId: tB.id,
+              leaveType: 'PERSONAL',
+              startDate: today,
+              duration: '1 Day',
+              standingInTeacherId: uBursarNoSubj.id,
+              reason: 'Non-teaching bursar rejected',
+            },
+            deputy.id
+          ),
+        /no allocated teaching subjects/i,
+        'Non-teaching Bursar must be rejected as substitute'
+      );
+
+      // Special role (even with teaching subjects) CANNOT cover Pre-Primary / Lower Primary
+      await assert.rejects(
+        () =>
+          LeaveRequestsService.createLeaveRequest(
+            {
+              teacherId: tLower.id,
+              leaveType: 'PERSONAL',
+              startDate: today,
+              duration: '1 Day',
+              standingInTeacherId: uSecWithSubj.id,
+              reason: 'Special role lower cover rejected',
+            },
+            deputy.id
+          ),
+        /cannot stand in as Class Teacher/i,
+        'Special role must be rejected as PP1 substitute'
       );
 
       // Upper timetable teacher CANNOT stand in for PP1 / lower primary
@@ -145,7 +221,7 @@ test(
             },
             deputy.id
           ),
-        /scheduled on the Grades 4–9 timetable/i,
+        /already the Class Teacher of|scheduled on the Grades 4–9 timetable/i,
         'Upper timetable teacher must be rejected as PP1 substitute'
       );
 
@@ -163,18 +239,18 @@ test(
             },
             deputy.id
           ),
-        /Pre-Primary\/Lower Primary/i,
+        /already the Class Teacher of|Pre-Primary\/Lower Primary/i,
         'Lower primary teacher must be rejected as Grade 5 substitute'
       );
 
-      // tB (Class Teacher of cB) takes a 2-day leave starting today, covered by tA (already Class Teacher of cA)
+      // tB (Class Teacher of cB) takes a 2-day leave starting today, covered by eligible non-CT tSub
       const createdLeave = await LeaveRequestsService.createLeaveRequest(
         {
           teacherId: tB.id,
           leaveType: 'PERSONAL',
           startDate: today,
           duration: '2 Days',
-          standingInTeacherId: tA.id,
+          standingInTeacherId: tSub.id,
           reason: 'Conference attendance',
         },
         deputy.id
@@ -186,31 +262,25 @@ test(
       assert.equal(createdLeave.invigilationConflicts[0].examId, exam.id);
       assert.equal(createdLeave.invigilationConflicts[0].sessionDate, tomorrow);
 
-      // tA must have effective Class Teacher authority over BOTH cA and cB
+      // tSub must have effective Class Teacher authority over cB; tA keeps cA
       assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cA.id), true);
-      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cB.id), true);
+      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tSub.id, cB.id), true);
 
-      // Workstation returns managedClasses with BOTH own class and standing-in class
-      const workstation = await TeacherService.getTeacherWorkstation(tA.id);
-      assert.equal(workstation.managedClasses.length, 2, 'Expected both own class and covered class');
-      const ownEntry = workstation.managedClasses.find((mc: any) => mc.classId === cA.id);
+      // Workstation for tSub returns managedClasses containing covered class cB
+      const workstation = await TeacherService.getTeacherWorkstation(tSub.id);
+      assert.equal(workstation.managedClasses.length, 1, 'Expected covered class cB for tSub');
       const coverEntry = workstation.managedClasses.find((mc: any) => mc.classId === cB.id);
-      assert.equal(ownEntry?.isStandingIn, false);
       assert.equal(coverEntry?.isStandingIn, true);
       assert.equal(coverEntry?.standingInFor, 'Bravo Absent');
 
-      // Class learners endpoint works for BOTH cA and cB
-      const actor = { id: tA.id, email: tA.email, roleName: 'TEACHER', roleId: teacherRoleId, firstName: tA.firstName, lastName: tA.lastName };
-      const learnersA = await TeacherService.getClassLearners(tA.id, cA.id, actor as any);
-      const learnersB = await TeacherService.getClassLearners(tA.id, cB.id, actor as any);
-      assert.equal(learnersA.class.id, cA.id);
+      // Class learners endpoint works for tSub on cB
+      const actorSub = { id: tSub.id, email: tSub.email, roleName: 'TEACHER', roleId: teacherRoleId, firstName: tSub.firstName, lastName: tSub.lastName };
+      const learnersB = await TeacherService.getClassLearners(tSub.id, cB.id, actorSub as any);
       assert.equal(learnersB.class.id, cB.id);
-      assert.equal(learnersB.managedClasses.length, 2);
+      assert.equal(learnersB.managedClasses.length, 1);
 
-      // ClassWorkspaceService grants full access to BOTH classes
-      const accessA = await ClassWorkspaceService.resolveUserScope(actor as any, cA.id);
-      const accessB = await ClassWorkspaceService.resolveUserScope(actor as any, cB.id);
-      assert.equal(accessA.isAssignedClassTeacher, true);
+      // ClassWorkspaceService grants full access to tSub for cB
+      const accessB = await ClassWorkspaceService.resolveUserScope(actorSub as any, cB.id);
       assert.equal(accessB.isAssignedClassTeacher, true);
 
       // Verify DoS received invigilation conflict notification via Postgres trigger
@@ -246,7 +316,7 @@ test(
         assert.equal(activeLeaveRes.status, 200);
         const activeLeaveBody = await activeLeaveRes.json() as any;
         assert.equal(activeLeaveBody.data?.request?.endDate, twoDaysLater);
-        assert.equal(activeLeaveBody.data?.standingInTeacher?.id, tA.id);
+        assert.equal(activeLeaveBody.data?.standingInTeacher?.id, tSub.id);
 
         for (const blockedPath of [
           '/api/teacher/workstation',
@@ -270,11 +340,10 @@ test(
         // Marking tB reported back ends cover for cB, unlocks tB immediately, and keeps cA intact
         await LeaveRequestsService.markReportedBack(createdLeave.id, deputy.id);
         assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cA.id), true);
-        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tA.id, cB.id), false);
+        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tSub.id, cB.id), false);
         assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tB.id, cB.id), true);
-        const afterWorkstation = await TeacherService.getTeacherWorkstation(tA.id);
-        assert.equal(afterWorkstation.managedClasses.length, 1);
-        assert.equal(afterWorkstation.managedClasses[0].classId, cA.id);
+        const afterWorkstation = await TeacherService.getTeacherWorkstation(tSub.id);
+        assert.equal(afterWorkstation.managedClasses.length, 0);
 
         const meAfterRes = await fetch(`http://127.0.0.1:${port}/api/auth/me`, { headers });
         assert.equal(meAfterRes.status, 200);
@@ -304,6 +373,7 @@ test(
         await db.delete(s.classes).where(s.inArray(s.classes.id, classIds));
       }
       if (subjectIds.length) {
+        await db.delete(s.userSubjects).where(s.inArray(s.userSubjects.subjectId, subjectIds));
         await db.delete(s.subjects).where(s.inArray(s.subjects.id, subjectIds));
       }
       if (userIds.length) {
