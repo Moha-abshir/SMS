@@ -1,4 +1,4 @@
-import { requireExamAccess } from '../../middleware/examAccess.js';
+import { requireExamAccess, requireSchoolwideResultsAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middleware/auth.js';
@@ -10,8 +10,8 @@ const router = Router();
 
 router.use(authenticate, requireExamAccess);
 
-router.get('/', SchoolwideOverviewController.getSchoolwideOverview);
-router.get('/classes/:classId', SchoolwideOverviewController.getGradeOverview);
+router.get('/', requireSchoolwideResultsAccess, SchoolwideOverviewController.getSchoolwideOverview);
+router.get('/classes/:classId', requireSchoolwideResultsAccess, SchoolwideOverviewController.getGradeOverview);
 router.route('/exams/:examId/result-sms').all((req, res, next) => {
   if (req.user?.roleName !== 'HEAD_TEACHER') {
     res.status(403).json({ success: false, message: 'Only the Headteacher can dispatch exam results.' });

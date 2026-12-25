@@ -1,4 +1,4 @@
-import { requireExamAccess } from '../../middleware/examAccess.js';
+import { requireExamAccess, requireSchoolwideResultsAccess } from '../../middleware/examAccess.js';
 import { Router } from 'express';
 import { authenticate, authorizePermission } from '../../middleware/auth.js';
 import { ExamsController } from './exams.controller.js';
@@ -8,8 +8,8 @@ const router = Router();
 
 router.use(authenticate, requireExamAccess);
 
-router.get('/schoolwide-overview', SchoolwideOverviewController.getSchoolwideOverview);
-router.get('/schoolwide-overview/classes/:classId', SchoolwideOverviewController.getGradeOverview);
+router.get('/schoolwide-overview', requireSchoolwideResultsAccess, SchoolwideOverviewController.getSchoolwideOverview);
+router.get('/schoolwide-overview/classes/:classId', requireSchoolwideResultsAccess, SchoolwideOverviewController.getGradeOverview);
 
 router.get('/', ExamsController.getExams);
 router.get('/my-invigilation', ExamsController.getMyInvigilation);

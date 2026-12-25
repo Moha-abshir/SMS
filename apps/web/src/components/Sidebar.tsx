@@ -35,7 +35,7 @@ interface SidebarProps {
   onNavigate?: (viewId: any) => void;
 }
 
-export const publishedTimetableRoles = ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'BURSAR'];
+export const publishedTimetableRoles = ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'BURSAR', 'SECRETARY'];
 
 export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedExam }) => {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
@@ -331,7 +331,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       path: '/marks-entry',
       label: 'Marksheet Entry',
       group: 'Exams',
-      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR'],
+      roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/class-exam-progress',
@@ -345,6 +345,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         'DEPUTY_HEAD_TEACHER',
         'DOS',
         'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -366,6 +367,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         'DEPUTY_HEAD_TEACHER',
         'DOS',
         'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -380,6 +382,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         'DEPUTY_HEAD_TEACHER',
         'DOS',
         'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -393,6 +396,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         'DOS',
         'TEACHER',
         'BURSAR',
+        'SECRETARY',
       ],
     },
     {
@@ -528,7 +532,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       }
     }
 
-    if (officeTeacher && ['/timetable', '/marks-entry', '/cat-entry'].includes(item.path) &&
+    if (officeTeacher && ['/timetable', '/marks-entry', '/cat-entry', '/exam-timetables'].includes(item.path) &&
         !isClassTeacher && !hasSubjectAllocations && !(item.path === '/timetable' && hasDelegated)) return false;
     if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations && !hasDelegated) return false;
 
