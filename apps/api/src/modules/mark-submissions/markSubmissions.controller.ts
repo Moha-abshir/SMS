@@ -44,7 +44,7 @@ export class MarkSubmissionsController {
         message: `Successfully submitted class marksheet (${result.length} subject papers) to Deputy Head for final review and locking.`,
       });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to submit class marksheet to Deputy Head') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to submit class marksheet to Deputy Head') });
     }
   }
 
@@ -66,7 +66,7 @@ export class MarkSubmissionsController {
         message: `Successfully permanently locked ${result.length} marksheet(s) for this class.`,
       });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to lock class submissions') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to lock class submissions') });
     }
   }
 
@@ -81,7 +81,7 @@ export class MarkSubmissionsController {
       const data = await MarkSubmissionsService.approveClassSubmissions(classId, examId, reviewedById);
       return res.status(200).json({ success: true, data, message: `Approved ${data.length} submitted paper(s) for this class` });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to approve class submissions') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to approve class submissions') });
     }
   }
 
@@ -91,7 +91,7 @@ export class MarkSubmissionsController {
       const data = await MarkSubmissionsService.getSubmissionScores(id, req.user!);
       return res.status(200).json({ success: true, data });
     } catch (error: any) {
-      return res.status(error.status || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch marksheet scores') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch marksheet scores') });
     }
   }
 
@@ -115,11 +115,12 @@ export class MarkSubmissionsController {
         classId,
         subjectId,
         userId,
-        userRole
+        userRole,
+        req.user!,
       );
       return res.status(200).json({ success: true, data });
     } catch (error: any) {
-      return res.status(400).json({
+      return res.status(error.status || error.statusCode || 400).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to load marksheet entry'),
       });
@@ -149,7 +150,7 @@ export class MarkSubmissionsController {
       );
       return res.status(200).json({ success: true, data: result, message: result.message });
     } catch (error: any) {
-      return res.status(400).json({
+      return res.status(error.status || error.statusCode || 400).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to save marksheet draft'),
       });
@@ -179,7 +180,7 @@ export class MarkSubmissionsController {
       );
       return res.status(200).json({ success: true, data: result, message: result.message });
     } catch (error: any) {
-      return res.status(400).json({
+      return res.status(error.status || error.statusCode || 400).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to submit marksheet'),
       });
@@ -211,7 +212,7 @@ export class MarkSubmissionsController {
         message: 'Correction requested. The Class Teacher has been notified.',
       });
     } catch (error: any) {
-      return res.status(400).json({
+      return res.status(error.status || error.statusCode || 400).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to submit correction request'),
       });
@@ -224,7 +225,7 @@ export class MarkSubmissionsController {
       const updated = await MarkSubmissionsService.approveSubmission(id, req.user!.id);
       return res.status(200).json({ success: true, data: updated, message: 'Marksheet approved successfully' });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to approve submission') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to approve submission') });
     }
   }
 
@@ -235,7 +236,7 @@ export class MarkSubmissionsController {
       const updated = await MarkSubmissionsService.requestCorrection(id, reason);
       return res.status(200).json({ success: true, data: updated, message: 'Correction request returned to subject teacher' });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to request correction') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to request correction') });
     }
   }
 
@@ -245,7 +246,7 @@ export class MarkSubmissionsController {
       const updated = await MarkSubmissionsService.lockSubmission(id, req.user!.id, req.user?.roleName);
       return res.status(200).json({ success: true, data: updated, message: 'Marksheet locked successfully' });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to lock submission') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to lock submission') });
     }
   }
 
@@ -253,9 +254,9 @@ export class MarkSubmissionsController {
     try {
       const { id } = req.params;
       const updated = await MarkSubmissionsService.unlockSubmission(id, req.user!.id, req.user?.roleName);
-      return res.status(200).json({ success: true, data: updated, message: 'Marksheet unlocked for subject teacher editing' });
+      return res.status(200).json({ success: true, data: updated, message: 'Marksheet returned for subject teacher editing' });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to unlock submission') });
+      return res.status(error.status || error.statusCode || 400).json({ success: false, message: publicErrorMessage(error, 'Failed to return submission for correction') });
     }
   }
 }

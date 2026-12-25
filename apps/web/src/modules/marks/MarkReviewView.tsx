@@ -165,7 +165,7 @@ export const MarkReviewView: React.FC = () => {
     const fetchInitialData = async () => {
       setLoading(true);
       try {
-        const res = await apiClient.get('/api/exams');
+        const res = await apiClient.get('/api/exams?publishedOnly=true');
         const list = res.data.data || [];
         setExams(list);
 
@@ -625,36 +625,57 @@ export const MarkReviewView: React.FC = () => {
                         </div>
 
                         {/* Subject Quick Stats */}
-                        {subjectScoresData?.stats && (
+                        {subjectScoresData?.summary && (
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="px-2.5 py-1 rounded-xl bg-white dark:bg-[#081020] border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                              Mean: <strong className="text-sky-600 dark:text-sky-400">{Math.round(subjectScoresData.stats.meanScore || 0)}%</strong>
+                              Mean: <strong className="text-sky-600 dark:text-sky-400">{Math.round((subjectScoresData.summary.averageMark ?? 0) * 10) / 10}%</strong>
                             </span>
                             <span className="px-2.5 py-1 rounded-xl bg-white dark:bg-[#081020] border border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                              Learners: <strong className="text-slate-900 dark:text-white">{subjectScoresData.stats.totalStudents || 0}</strong>
+                              Learners: <strong className="text-slate-900 dark:text-white">{subjectScoresData.summary.scoredStudents ?? 0} / {subjectScoresData.summary.totalStudents ?? 0}</strong>
                             </span>
                           </div>
                         )}
                       </div>
 
                       {/* Rubric / Points Distribution Pill Bar */}
-                      {subjectScoresData?.rubricSummary && !isSelectedJunior && (
+                      {subjectScoresData?.summary?.rubricBreakdown && !isSelectedJunior && (
                         <div className="pt-2 border-t border-sky-100/60 dark:border-[#112038] flex items-center gap-2 flex-wrap text-xs">
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">
                             Rubrics:
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-[11px]">
-                            EE: {subjectScoresData.rubricSummary.EE || 0}
+                            EE: {subjectScoresData.summary.rubricBreakdown.EE || 0}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold text-[11px]">
-                            ME: {subjectScoresData.rubricSummary.ME || 0}
+                            ME: {subjectScoresData.summary.rubricBreakdown.ME || 0}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold text-[11px]">
-                            AE: {subjectScoresData.rubricSummary.AE || 0}
+                            AE: {subjectScoresData.summary.rubricBreakdown.AE || 0}
                           </span>
                           <span className="px-2 py-0.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-[11px]">
-                            BE: {subjectScoresData.rubricSummary.BE || 0}
+                            BE: {subjectScoresData.summary.rubricBreakdown.BE || 0}
                           </span>
+                        </div>
+                      )}
+                      {subjectScoresData?.summary?.pointsBreakdown && isSelectedJunior && (
+                        <div className="pt-2 border-t border-sky-100/60 dark:border-[#112038] flex items-center gap-1.5 flex-wrap text-xs">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">
+                            8-Point Scale:
+                          </span>
+                          {[
+                            [8, 'EE1', 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'],
+                            [7, 'EE2', 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'],
+                            [6, 'ME1', 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800'],
+                            [5, 'ME2', 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'],
+                            [4, 'AE1', 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'],
+                            [3, 'AE2', 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'],
+                            [2, 'BE1', 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'],
+                            [1, 'BE2', 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'],
+                          ].map(([pt, label, cls]) => (
+                            <span key={pt as number} className={`px-2 py-0.5 rounded-lg border font-bold text-[11px] ${cls}`}>
+                              {label} ({pt}): {subjectScoresData.summary.pointsBreakdown[pt as number] || 0}
+                            </span>
+                          ))}
                         </div>
                       )}
                     </div>

@@ -10,10 +10,12 @@ import {
   subjects,
   users,
   examinations,
+  academicTerms,
   examScores,
   teacherSubjectAllocations,
   markingAllocations,
   examSessions,
+  teacherLeaveRequests,
   calculateCbcRubric,
   calculateJuniorPoints,
   isJuniorSecondaryClass,
@@ -21,11 +23,96 @@ import {
   ne,
   inArray,
   and,
+  or,
   isNull,
+  isNotNull,
   desc,
   sql,
 } from '@school/shared';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
+
+const LEADERSHIP_ROLES = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'];
+
+function isReviewerOrLeader(actor?: Pick<AuthenticatedUser, 'roleName' | 'delegatedPermissions' | 'permissions'> | string) {
+  if (!actor) return false;
+  if (typeof actor === 'string') return LEADERSHIP_ROLES.includes(actor);
+  if (LEADERSHIP_ROLES.includes(actor.roleName)) return true;
+  const delegated = actor.delegatedPermissions || [];
+  if (delegated.includes('marks:review') || delegated.includes('marks:approve')) return true;
+  if (actor.roleName !== 'SECRETARY') {
+    const perms = actor.permissions || [];
+    if (perms.includes('marks:review') || perms.includes('marks:approve')) return true;
+  }
+  return false;
+}
+
+async function getExamAcademicYear(examId: string, reader: Pick<typeof db, 'select'> = db): Promise<number | null> {
+  const [row] = await reader
+    .select({ year: academicTerms.year })
+    .from(examinations)
+    .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
+    .where(eq(examinations.id, examId))
+    .limit(1);
+  return row?.year ?? null;
+}
+
+async function getActiveStandInsByOriginalTeacher(
+  teacherIds: string[],
+  reader: Pick<typeof db, 'select'> = db,
+) {
+  const map = new Map<string, { id: string; firstName: string; lastName: string; email: string | null; phoneNumber: string | null }>();
+  const uniqueIds = [...new Set(teacherIds.filter(Boolean))];
+  if (!uniqueIds.length) return map;
+
+  const leaveRows = await reader
+    .select({
+      teacherId: teacherLeaveRequests.teacherId,
+      notes: teacherLeaveRequests.notes,
+    })
+    .from(teacherLeaveRequests)
+    .where(
+      and(
+        inArray(teacherLeaveRequests.teacherId, uniqueIds),
+        eq(teacherLeaveRequests.status, 'APPROVED'),
+        sql`${teacherLeaveRequests.startDate} <= (now() AT TIME ZONE 'Africa/Nairobi')::date`,
+        isNull(teacherLeaveRequests.deletedAt),
+      ),
+    )
+    .orderBy(desc(teacherLeaveRequests.createdAt));
+
+  const standInIdByOriginal = new Map<string, string>();
+  for (const row of leaveRows) {
+    if (standInIdByOriginal.has(row.teacherId)) continue;
+    let parsed: any = {};
+    try {
+      if (row.notes && row.notes.startsWith('{')) parsed = JSON.parse(row.notes);
+    } catch {
+      continue;
+    }
+    if (parsed && parsed.isReturned !== true && typeof parsed.standingInTeacherId === 'string' && parsed.standingInTeacherId) {
+      standInIdByOriginal.set(row.teacherId, parsed.standingInTeacherId);
+    }
+  }
+  const standInIds = [...new Set(standInIdByOriginal.values())];
+  if (!standInIds.length) return map;
+
+  const standInUsers = await reader
+    .select({
+      id: users.id,
+      firstName: users.firstName,
+      lastName: users.lastName,
+      email: users.email,
+      phoneNumber: users.phoneNumber,
+    })
+    .from(users)
+    .where(inArray(users.id, standInIds));
+  const usersById = new Map(standInUsers.map((u) => [u.id, u]));
+  for (const [origId, subId] of standInIdByOriginal.entries()) {
+    const subUser = usersById.get(subId);
+    if (subUser) map.set(origId, subUser);
+  }
+  return map;
+}
 
 function computeGradeMetrics(marksObtained: number, maxMarks: number = 100, isJunior: boolean) {
   const percentage = maxMarks > 0 ? (marksObtained / maxMarks) * 100 : marksObtained;
@@ -46,16 +133,37 @@ async function persistExamScores(tx: Transaction, examId: string, classId: strin
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate learners in marksheet');
   const candidateIds = new Set((await getExamRoster(examId, classId, tx)).map((learner) => learner.id));
   if (ids.some((id) => !candidateIds.has(id))) throw new Error('Marksheet contains learners outside the examination roster');
+  const clearedIds: string[] = [];
   const values = scores.flatMap(item => {
-    if (item.marksObtained === null || item.marksObtained === '') return [];
+    if (item.marksObtained === null || item.marksObtained === '' || item.marksObtained === undefined) {
+      clearedIds.push(item.studentId);
+      return [];
+    }
     const mark = Number(item.marksObtained);
     const maxMarks = item.maxMarks ?? 100;
-    if (!Number.isFinite(mark) || !Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 1000 || mark < 0 || mark > maxMarks)
-      throw new Error('Invalid mark or maximum marks');
+    if (
+      !Number.isFinite(mark) ||
+      !Number.isInteger(maxMarks) ||
+      maxMarks < 1 ||
+      maxMarks > 999 ||
+      mark < 0 ||
+      mark > maxMarks
+    ) {
+      throw new Error('Invalid mark or maximum marks (maxMarks must be an integer between 1 and 999).');
+    }
     const { cbcRubricLevel, juniorPoints } = computeGradeMetrics(mark, maxMarks, isJunior);
     return [{ examId, studentId: item.studentId, subjectId, marksObtained: mark.toFixed(2), maxMarks,
       cbcRubricLevel, juniorPoints, teacherRemarks: null, enteredById: userId }];
   });
+  if (clearedIds.length) {
+    await tx.delete(examScores).where(
+      and(
+        eq(examScores.examId, examId),
+        eq(examScores.subjectId, subjectId),
+        inArray(examScores.studentId, clearedIds),
+      ),
+    );
+  }
   if (values.length) await tx.insert(examScores).values(values).onConflictDoUpdate({
     target: [examScores.examId, examScores.studentId, examScores.subjectId],
     set: { marksObtained: sql`excluded.marks_obtained`, maxMarks: sql`excluded.max_marks`,
@@ -66,6 +174,15 @@ async function persistExamScores(tx: Transaction, examId: string, classId: strin
 
 export class MarkSubmissionsService {
   static async getSubmissions(filterStatus?: string) {
+    const conditions = [
+      isNull(markSubmissions.deletedAt),
+      isNull(examinations.deletedAt),
+      inArray(examinations.status, ['APPROVED', 'LOCKED']),
+      or(isNotNull(markSubmissions.forwardedToDeputyAt), eq(examinations.status, 'LOCKED')),
+    ];
+    if (filterStatus && ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'CORRECTION_REQUESTED', 'RESUBMITTED', 'APPROVED', 'LOCKED'].includes(filterStatus)) {
+      conditions.push(eq(markSubmissions.status, filterStatus as any));
+    }
     const list = await db
       .select({
         submission: markSubmissions,
@@ -82,7 +199,7 @@ export class MarkSubmissionsService {
       .innerJoin(classes, eq(markSubmissions.classId, classes.id))
       .innerJoin(subjects, eq(markSubmissions.subjectId, subjects.id))
       .innerJoin(users, eq(markSubmissions.teacherId, users.id))
-      .where(and(isNull(markSubmissions.deletedAt), isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+      .where(and(...conditions))
       .orderBy(desc(markSubmissions.updatedAt));
 
     return list;
@@ -101,7 +218,7 @@ export class MarkSubmissionsService {
       examId = latest.id;
     }
     const examination = await publishedExam(examId);
-    const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName);
+    const leadership = isReviewerOrLeader(actor);
     if (!leadership && !isAssignedTeachingRole(actor.roleName)) throw Object.assign(new Error('Review access denied'), { status: 403 });
     const assigned = leadership ? [] : await db.select({ id: classes.id }).from(classes).where(eq(classes.classTeacherId, actor.id));
     const delegations = leadership ? [] : await LeaveRequestsService.getActiveStandInDelegationsForTeacher(actor.id);
@@ -172,8 +289,9 @@ export class MarkSubmissionsService {
       subMapByClass.set(s.class.id, arr);
     }
 
-    // 2b. Fetch teacher allocations (teacherSubjectAllocations & markingAllocations)
-    const [regularAllocs, examMarkingAllocs] = await Promise.all([
+    // 2b. Fetch teacher allocations (teacherSubjectAllocations & markingAllocations) scoped to exam year
+    const examAcademicYear = await getExamAcademicYear(examId);
+    const [regularAllocs, examMarkingAllocs, standInByTeacher] = await Promise.all([
       db
         .select({
           classId: teacherSubjectAllocations.classId,
@@ -188,7 +306,13 @@ export class MarkSubmissionsService {
         })
         .from(teacherSubjectAllocations)
         .innerJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
-        .where(and(isNull(teacherSubjectAllocations.deletedAt), classScope && inArray(teacherSubjectAllocations.classId, classScope))),
+        .where(
+          and(
+            isNull(teacherSubjectAllocations.deletedAt),
+            examAcademicYear !== null ? eq(teacherSubjectAllocations.academicYear, examAcademicYear) : undefined,
+            classScope && inArray(teacherSubjectAllocations.classId, classScope),
+          ),
+        ),
       examId
         ? db
             .select({
@@ -212,6 +336,9 @@ export class MarkSubmissionsService {
               )
             )
         : Promise.resolve([]),
+      getActiveStandInsByOriginalTeacher(
+        allClasses.map((row) => row.class.classTeacherId || '').filter(Boolean),
+      ),
     ]);
 
     const allocMap = new Map<string, any>();
@@ -263,9 +390,11 @@ export class MarkSubmissionsService {
 
       const overallStatus: 'AWAITING' | 'RECEIVED' = isReceived ? 'RECEIVED' : 'AWAITING';
 
+      const standIn = cls.classTeacherId ? standInByTeacher.get(cls.classTeacherId) : undefined;
+      const effectiveClassTeacher = standIn || (classTeacher?.id ? classTeacher : null);
       return {
         class: cls,
-        classTeacher: classTeacher?.id ? classTeacher : null,
+        classTeacher: effectiveClassTeacher,
         totalExpected,
         lockedCount,
         isReceived,
@@ -283,21 +412,26 @@ export class MarkSubmissionsService {
 
   static async submitClassToDeputy(classId: string, examId: string, userId: string, userRole?: string) {
     return db.transaction(async tx => {
-      await writableExam(tx, examId);
+      const exam = await writableExam(tx, examId);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`notification-exam-forward:${examId}`}, 0))`);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${examId}:${classId}`}, 0))`);
 
-      const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
       const isClassTeacher = await LeaveRequestsService.isEffectiveClassTeacher(userId, classId, tx);
 
+      if (!isAssignedTeachingRole(userRole) && !LEADERSHIP_ROLES.includes(userRole || '')) {
+        throw Object.assign(new Error('Only the assigned Class Teacher can submit the class marksheet to the Deputy Head'), { status: 403 });
+      }
       if (!isClassTeacher) {
-        throw new Error('Only the assigned Class Teacher can submit the class marksheet to the Deputy Head');
+        throw Object.assign(new Error('Only the assigned Class Teacher can submit the class marksheet to the Deputy Head'), { status: 403 });
       }
 
       const [cls] = await tx.select().from(classes).where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
       if (!cls) {
         throw new Error('Class stream not found');
+      }
+      if (!isClassIncludedInExam(cls, exam.excludedClassIds)) {
+        throw new Error(`${cls.name} is excluded from this examination.`);
       }
 
       const classSubjects = await tx.select({ id: examSessions.subjectId }).from(examSessions)
@@ -335,7 +469,7 @@ export class MarkSubmissionsService {
         .set({
           status: 'LOCKED',
           forwardedToDeputyAt: new Date(),
-          submittedAt: new Date(),
+          submittedAt: sql`COALESCE(${markSubmissions.submittedAt}, now())`,
           reviewedAt: new Date(),
           reviewedById: userId,
           updatedAt: new Date(),
@@ -364,9 +498,9 @@ export class MarkSubmissionsService {
         throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
       }
 
-      const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
+      const isPrivileged = isReviewerOrLeader(userRole);
       if (!isPrivileged) {
-        throw new Error('Only the Deputy Head or Head Teacher is authorized to permanently lock class marksheets');
+        throw Object.assign(new Error('Only the Deputy Head or Head Teacher is authorized to permanently lock class marksheets'), { status: 403 });
       }
 
       const updated = await tx
@@ -381,6 +515,7 @@ export class MarkSubmissionsService {
           and(
             eq(markSubmissions.classId, classId),
             eq(markSubmissions.examId, examId),
+            eq(markSubmissions.status, 'SUBMITTED'),
             isNull(markSubmissions.deletedAt)
           )
         )
@@ -443,18 +578,32 @@ export class MarkSubmissionsService {
       .innerJoin(subjects, eq(markSubmissions.subjectId, subjects.id))
       .innerJoin(examinations, eq(markSubmissions.examId, examinations.id))
       .innerJoin(users, eq(markSubmissions.teacherId, users.id))
-      .where(eq(markSubmissions.id, id));
+      .where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
 
     if (!subData) {
-      throw new Error('Marksheet submission not found');
+      throw Object.assign(new Error('Marksheet submission not found'), { status: 404 });
     }
 
-    const leadership = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(actor.roleName);
-    if (!leadership && (!isAssignedTeachingRole(actor.roleName) || !(await LeaveRequestsService.isEffectiveClassTeacher(actor.id, subData.submission.classId) ||
-      await this.verifyTeacherEligibility(subData.submission.examId, subData.submission.classId, subData.submission.subjectId, actor.id))))
+    if (!isClassIncludedInExam(subData.class, subData.examination.excludedClassIds)) {
+      throw Object.assign(new Error(`${subData.class.name} is excluded from this examination.`), { status: 403 });
+    }
+
+    const leadership = isReviewerOrLeader(actor);
+    const isClassTeacher = isAssignedTeachingRole(actor.roleName) && (await LeaveRequestsService.isEffectiveClassTeacher(actor.id, subData.submission.classId));
+    const isMarker = isAssignedTeachingRole(actor.roleName) && (await this.verifyTeacherEligibility(subData.submission.examId, subData.submission.classId, subData.submission.subjectId, actor.id));
+    if (!leadership && !isClassTeacher && !isMarker) {
       throw Object.assign(new Error('Marksheet access denied'), { status: 403 });
+    }
 
     await publishedExam(subData.submission.examId);
+    // Gate pre-forward viewing for leadership/delegated reviewers
+    if (!isMarker && !isClassTeacher && !subData.submission.forwardedToDeputyAt && subData.examination.status !== 'LOCKED') {
+      throw Object.assign(new Error('Marksheet cannot be viewed until the Class Teacher forwards this class to the Deputy Head.'), { status: 403 });
+    }
+    // Gate draft viewing for non-marker Class Teachers
+    if (isClassTeacher && !isMarker && !leadership && subData.submission.status === 'DRAFT' && !subData.submission.submittedAt) {
+      throw Object.assign(new Error('Subject teacher is currently marking. You can view marks once submitted.'), { status: 403 });
+    }
     const classStudents = await getExamRoster(subData.submission.examId, subData.class.id);
     // Fetch exam scores for this exam and subject
     const scores = await db
@@ -463,7 +612,8 @@ export class MarkSubmissionsService {
       .where(
         and(
           eq(examScores.examId, subData.submission.examId),
-          eq(examScores.subjectId, subData.submission.subjectId)
+          eq(examScores.subjectId, subData.submission.subjectId),
+          isNull(examScores.deletedAt)
         )
       );
 
@@ -473,26 +623,27 @@ export class MarkSubmissionsService {
     const isJunior = isJuniorSecondaryClass(subData.class);
     const gradingType: 'POINTS' | 'RUBRIC' = isJunior ? 'POINTS' : 'RUBRIC';
 
-    let totalMarks = 0;
+    let totalPercentage = 0;
     let scoredCount = 0;
     let highestMark = 0;
-    let lowestMark = 100;
+    let lowestMark = Infinity;
     const rubricCount: Record<'EE' | 'ME' | 'AE' | 'BE', number> = { EE: 0, ME: 0, AE: 0, BE: 0 };
     const pointsCount: Record<number, number> = { 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
     const studentScores = classStudents.map((st) => {
       const sc = scoresMap.get(st.id);
       const markNum = sc ? parseFloat(sc.marksObtained) : null;
+      const maxMarks = sc?.maxMarks || 100;
+      const pct = markNum !== null ? (markNum / maxMarks) * 100 : 0;
       let rubric: 'EE' | 'ME' | 'AE' | 'BE' | null = null;
       let points: number | null = null;
 
       if (markNum !== null) {
-        totalMarks += markNum;
+        totalPercentage += pct;
         scoredCount++;
         if (markNum > highestMark) highestMark = markNum;
         if (markNum < lowestMark) lowestMark = markNum;
 
-        const maxMarks = sc?.maxMarks || 100;
         if (isJunior) {
           points = sc?.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks);
           if (points !== null && points in pointsCount) {
@@ -515,9 +666,9 @@ export class MarkSubmissionsService {
         gender: st.gender,
         marksObtained: markNum,
         score: markNum,
-        maxMarks: sc?.maxMarks || 100,
-        maxScore: sc?.maxMarks || 100,
-        percentage: markNum !== null ? Math.round(((markNum / (sc?.maxMarks || 100)) * 100) * 10) / 10 : 0,
+        maxMarks,
+        maxScore: maxMarks,
+        percentage: markNum !== null ? Math.round(pct * 10) / 10 : 0,
         cbcRubricLevel: isJunior ? null : rubric,
         rubric: isJunior ? null : rubric,
         juniorPoints: isJunior ? points : null,
@@ -525,7 +676,7 @@ export class MarkSubmissionsService {
       };
     });
 
-    const averageMark = scoredCount > 0 ? Math.round((totalMarks / scoredCount) * 10) / 10 : 0;
+    const averageMark = scoredCount > 0 ? Math.round((totalPercentage / scoredCount) * 10) / 10 : 0;
 
     return {
       submission: subData.submission,
@@ -584,7 +735,8 @@ export class MarkSubmissionsService {
       if (isEffective) return true;
     }
 
-    // Check teacher_subject_allocations
+    // Check teacher_subject_allocations scoped to the examination's academic year
+    const examAcademicYear = await getExamAcademicYear(examId, reader);
     const [allocation] = await reader
       .select()
       .from(teacherSubjectAllocations)
@@ -593,6 +745,7 @@ export class MarkSubmissionsService {
           eq(teacherSubjectAllocations.classId, classId),
           eq(teacherSubjectAllocations.subjectId, subjectId),
           eq(teacherSubjectAllocations.teacherId, userId),
+          examAcademicYear !== null ? eq(teacherSubjectAllocations.academicYear, examAcademicYear) : undefined,
           isNull(teacherSubjectAllocations.deletedAt)
         )
       );
@@ -624,14 +777,18 @@ export class MarkSubmissionsService {
     classId: string,
     subjectId: string,
     userId: string,
-    userRole?: string
+    userRole?: string,
+    actor?: AuthenticatedUser,
   ) {
-    const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
+    const isPrivileged = isReviewerOrLeader(actor ?? userRole);
+    if (!isPrivileged && !isAssignedTeachingRole(actor?.roleName ?? userRole)) {
+      throw Object.assign(new Error('You are not authorized to view or enter marks for this class and subject'), { status: 403 });
+    }
     const isAllocatedSubjectTeacher = isPrivileged || (await this.verifyTeacherEligibility(examId, classId, subjectId, userId));
     const isClassTeacher = await LeaveRequestsService.isEffectiveClassTeacher(userId, classId);
 
     if (!isPrivileged && !isAllocatedSubjectTeacher && !isClassTeacher) {
-      throw new Error('You are not authorized to view or enter marks for this class and subject');
+      throw Object.assign(new Error('You are not authorized to view or enter marks for this class and subject'), { status: 403 });
     }
 
     const examination = await publishedExam(examId);
@@ -677,25 +834,36 @@ export class MarkSubmissionsService {
       examination.status === 'APPROVED' && (isAllocatedSubjectTeacher || isPrivileged) &&
       (currentStatus === 'DRAFT' || !submission);
 
-    // Fetch Class Teacher details (name & phone) to provide contact info to Subject Teacher
+    // Fetch Class Teacher details (name & phone), preferring active stand-in when permanent CT is on leave
     let classTeacherInfo: { id: string; firstName: string; lastName: string; phoneNumber?: string | null } | null = null;
     if (targetClass.classTeacherId) {
-      const [ctUser] = await db
-        .select({
-          id: users.id,
-          firstName: users.firstName,
-          lastName: users.lastName,
-          phoneNumber: users.phoneNumber,
-        })
-        .from(users)
-        .where(eq(users.id, targetClass.classTeacherId));
-      if (ctUser) {
+      const standInMap = await getActiveStandInsByOriginalTeacher([targetClass.classTeacherId]);
+      const standInUser = standInMap.get(targetClass.classTeacherId);
+      if (standInUser) {
         classTeacherInfo = {
-          id: ctUser.id,
-          firstName: ctUser.firstName,
-          lastName: ctUser.lastName,
-          phoneNumber: ctUser.phoneNumber || null,
+          id: standInUser.id,
+          firstName: standInUser.firstName,
+          lastName: standInUser.lastName,
+          phoneNumber: standInUser.phoneNumber || null,
         };
+      } else {
+        const [ctUser] = await db
+          .select({
+            id: users.id,
+            firstName: users.firstName,
+            lastName: users.lastName,
+            phoneNumber: users.phoneNumber,
+          })
+          .from(users)
+          .where(eq(users.id, targetClass.classTeacherId));
+        if (ctUser) {
+          classTeacherInfo = {
+            id: ctUser.id,
+            firstName: ctUser.firstName,
+            lastName: ctUser.lastName,
+            phoneNumber: ctUser.phoneNumber || null,
+          };
+        }
       }
     }
 
@@ -740,6 +908,7 @@ export class MarkSubmissionsService {
       }
     }
     if (!markerInfo) {
+      const examAcademicYear = await getExamAcademicYear(examId);
       const [regularAlloc] = await db
         .select({
           id: users.id,
@@ -754,6 +923,7 @@ export class MarkSubmissionsService {
           and(
             eq(teacherSubjectAllocations.classId, classId),
             eq(teacherSubjectAllocations.subjectId, subjectId),
+            examAcademicYear !== null ? eq(teacherSubjectAllocations.academicYear, examAcademicYear) : undefined,
             isNull(teacherSubjectAllocations.deletedAt)
           )
         );
@@ -783,26 +953,26 @@ export class MarkSubmissionsService {
     const isJunior = isJuniorSecondaryClass(targetClass);
     const gradingType: 'POINTS' | 'RUBRIC' = isJunior ? 'POINTS' : 'RUBRIC';
 
-    let totalMarks = 0;
+    let totalPercentage = 0;
     let scoredCount = 0;
     let highestMark = 0;
-    let lowestMark = 100;
+    let lowestMark = Infinity;
     const rubricCount: Record<'EE' | 'ME' | 'AE' | 'BE', number> = { EE: 0, ME: 0, AE: 0, BE: 0 };
     const pointsCount: Record<number, number> = { 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
     const studentRows = classStudents.map((st) => {
       const sc = scoreMap.get(st.id);
       const markNum = sc ? parseFloat(sc.marksObtained) : null;
+      const maxMarks = sc?.maxMarks || 100;
       let rubric: 'EE' | 'ME' | 'AE' | 'BE' | null = null;
       let points: number | null = null;
 
       if (markNum !== null) {
-        totalMarks += markNum;
+        totalPercentage += (markNum / maxMarks) * 100;
         scoredCount++;
         if (markNum > highestMark) highestMark = markNum;
         if (markNum < lowestMark) lowestMark = markNum;
 
-        const maxMarks = sc?.maxMarks || 100;
         if (isJunior) {
           points = sc?.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks);
           if (points !== null && points in pointsCount) {
@@ -823,13 +993,13 @@ export class MarkSubmissionsService {
         fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
         gender: st.gender,
         marksObtained: markNum,
-        maxMarks: sc?.maxMarks || 100,
+        maxMarks,
         cbcRubricLevel: isJunior ? null : rubric,
         juniorPoints: isJunior ? points : null,
       };
     });
 
-    const averageMark = scoredCount > 0 ? Math.round((totalMarks / scoredCount) * 10) / 10 : 0;
+    const averageMark = scoredCount > 0 ? Math.round((totalPercentage / scoredCount) * 10) / 10 : 0;
 
     return {
       examination,
@@ -882,11 +1052,14 @@ export class MarkSubmissionsService {
         throw new Error(`${scopeClass?.name || 'This class'} is excluded from this examination.`);
       }
 
-      const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
+      const isPrivileged = isReviewerOrLeader(userRole);
       if (!isPrivileged) {
+        if (!isAssignedTeachingRole(userRole)) {
+          throw Object.assign(new Error('You are not authorized to enter marks for this class and subject'), { status: 403 });
+        }
         const eligible = await this.verifyTeacherEligibility(examId, classId, subjectId, userId, tx);
         if (!eligible) {
-          throw new Error('You are not authorized to enter marks for this class and subject');
+          throw Object.assign(new Error('You are not authorized to enter marks for this class and subject'), { status: 403 });
         }
       }
 
@@ -909,30 +1082,28 @@ export class MarkSubmissionsService {
       const [targetClass] = await tx.select().from(classes).where(eq(classes.id, classId));
       const isJunior = isJuniorSecondaryClass(targetClass);
 
-      await tx.transaction(async (tx) => {
-        // Upsert scores
-        await persistExamScores(tx, examId, classId, subjectId, scores, userId, isJunior);
+      // Upsert scores (and delete cleared rows)
+      await persistExamScores(tx, examId, classId, subjectId, scores, userId, isJunior);
 
-        // Upsert submission record in DRAFT
-        if (existingSub) {
-          await tx
-            .update(markSubmissions)
-            .set({
-              status: existingSub.status === 'CORRECTION_REQUESTED' ? 'CORRECTION_REQUESTED' : 'DRAFT',
-              teacherId: userId,
-              updatedAt: new Date(),
-            })
-            .where(eq(markSubmissions.id, existingSub.id));
-        } else {
-          await tx.insert(markSubmissions).values({
-            examId,
-            classId,
-            subjectId,
-            teacherId: userId,
+      // Upsert submission record in DRAFT
+      if (existingSub) {
+        await tx
+          .update(markSubmissions)
+          .set({
             status: 'DRAFT',
-          });
-        }
-      });
+            teacherId: userId,
+            updatedAt: new Date(),
+          })
+          .where(eq(markSubmissions.id, existingSub.id));
+      } else {
+        await tx.insert(markSubmissions).values({
+          examId,
+          classId,
+          subjectId,
+          teacherId: userId,
+          status: 'DRAFT',
+        });
+      }
 
       return { success: true, message: 'Marksheet saved as draft successfully' };
 
@@ -966,11 +1137,14 @@ export class MarkSubmissionsService {
       const [state] = await tx.select().from(markSubmissions).where(and(eq(markSubmissions.examId, examId), eq(markSubmissions.classId, classId), eq(markSubmissions.subjectId, subjectId)));
       if (state && state.status !== 'DRAFT') throw new Error('Marksheet must be explicitly unlocked before resubmission');
 
-      const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
+      const isPrivileged = isReviewerOrLeader(userRole);
       if (!isPrivileged) {
+        if (!isAssignedTeachingRole(userRole)) {
+          throw Object.assign(new Error('You are not authorized to submit marks for this class and subject'), { status: 403 });
+        }
         const eligible = await this.verifyTeacherEligibility(examId, classId, subjectId, userId, tx);
         if (!eligible) {
-          throw new Error('You are not authorized to submit marks for this class and subject');
+          throw Object.assign(new Error('You are not authorized to submit marks for this class and subject'), { status: 403 });
         }
       }
 
@@ -998,48 +1172,46 @@ export class MarkSubmissionsService {
       const [targetClass] = await tx.select().from(classes).where(eq(classes.id, classId));
       const isJunior = isJuniorSecondaryClass(targetClass);
 
-      await tx.transaction(async (tx) => {
-        // Upsert all scores
-        await persistExamScores(tx, examId, classId, subjectId, scores, userId, isJunior);
+      // Upsert all scores
+      await persistExamScores(tx, examId, classId, subjectId, scores, userId, isJunior);
 
-        // Transition submission to SUBMITTED
-        const [existingSub] = await tx
-          .select()
-          .from(markSubmissions)
-          .where(
-            and(
-              eq(markSubmissions.examId, examId),
-              eq(markSubmissions.classId, classId),
-              eq(markSubmissions.subjectId, subjectId)
-            )
-          );
+      // Transition submission to SUBMITTED
+      const [existingSub] = await tx
+        .select()
+        .from(markSubmissions)
+        .where(
+          and(
+            eq(markSubmissions.examId, examId),
+            eq(markSubmissions.classId, classId),
+            eq(markSubmissions.subjectId, subjectId)
+          )
+        );
 
-        if (existingSub) {
-          await tx
-            .update(markSubmissions)
-            .set({
-              status: 'SUBMITTED',
-              teacherId: userId,
-              submittedAt: new Date(),
-              correctionReason: null,
-              updatedAt: new Date(),
-            })
-            .where(eq(markSubmissions.id, existingSub.id));
-        } else {
-          await tx.insert(markSubmissions).values({
-            examId,
-            classId,
-            subjectId,
-            teacherId: userId,
+      if (existingSub) {
+        await tx
+          .update(markSubmissions)
+          .set({
             status: 'SUBMITTED',
+            teacherId: userId,
             submittedAt: new Date(),
-          });
-        }
-      });
+            correctionReason: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(markSubmissions.id, existingSub.id));
+      } else {
+        await tx.insert(markSubmissions).values({
+          examId,
+          classId,
+          subjectId,
+          teacherId: userId,
+          status: 'SUBMITTED',
+          submittedAt: new Date(),
+        });
+      }
 
       return {
         success: true,
-        message: `Marksheet for ${classStudents.length} learners submitted successfully to the Deputy Head for review`,
+        message: `Marksheet for ${classStudents.length} learners submitted successfully to the Class Teacher for review`,
       };
 
     });
@@ -1107,15 +1279,17 @@ export class MarkSubmissionsService {
   }
 
   static async approveSubmission(id: string, reviewedById: string) {
-    const [scope] = await db.select().from(markSubmissions).where(eq(markSubmissions.id, id));
+    const [scope] = await db.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
     if (!scope) throw new Error('Marksheet submission not found');
 
     return db.transaction(async tx => {
       await writableExam(tx, scope.examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${scope.examId}:${scope.classId}`}, 0))`);
-      const [state] = await tx.select().from(markSubmissions).where(eq(markSubmissions.id, id));
-      if (!state || state.status === 'LOCKED') throw new Error('Marksheet must be explicitly unlocked before review changes');
+      const [state] = await tx.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
+      if (!state) throw new Error('Marksheet submission not found');
+      if (state.status === 'LOCKED' || state.forwardedToDeputyAt) throw new Error('Forwarded or permanently locked marksheets cannot be modified');
+      if (state.status !== 'SUBMITTED') throw new Error(`Only submitted marksheets can be approved (current: ${state.status})`);
 
       const [updated] = await tx
         .update(markSubmissions)
@@ -1125,7 +1299,7 @@ export class MarkSubmissionsService {
           reviewedAt: new Date(),
           updatedAt: new Date(),
         })
-        .where(and(eq(markSubmissions.id, id), ne(markSubmissions.status, 'LOCKED')))
+        .where(and(eq(markSubmissions.id, id), eq(markSubmissions.status, 'SUBMITTED'), isNull(markSubmissions.deletedAt)))
         .returning();
 
       return updated;
@@ -1134,15 +1308,17 @@ export class MarkSubmissionsService {
   }
 
   static async requestCorrection(id: string, reason: string) {
-    const [scope] = await db.select().from(markSubmissions).where(eq(markSubmissions.id, id));
+    const [scope] = await db.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
     if (!scope) throw new Error('Marksheet submission not found');
 
     return db.transaction(async tx => {
       await writableExam(tx, scope.examId);
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${scope.examId}:${scope.classId}`}, 0))`);
-      const [state] = await tx.select().from(markSubmissions).where(eq(markSubmissions.id, id));
-      if (!state || state.status === 'LOCKED') throw new Error('Marksheet must be explicitly unlocked before review changes');
+      const [state] = await tx.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
+      if (!state) throw new Error('Marksheet submission not found');
+      if (state.status === 'LOCKED' || state.forwardedToDeputyAt) throw new Error('Forwarded or permanently locked marksheets cannot be returned for correction');
+      if (state.status !== 'SUBMITTED') throw new Error(`Only submitted marksheets can be returned for correction (current: ${state.status})`);
 
       const [updated] = await tx
         .update(markSubmissions)
@@ -1151,7 +1327,7 @@ export class MarkSubmissionsService {
           correctionReason: reason,
           updatedAt: new Date(),
         })
-        .where(and(eq(markSubmissions.id, id), ne(markSubmissions.status, 'LOCKED')))
+        .where(and(eq(markSubmissions.id, id), eq(markSubmissions.status, 'SUBMITTED'), isNull(markSubmissions.deletedAt)))
         .returning();
 
       return updated;
@@ -1160,7 +1336,7 @@ export class MarkSubmissionsService {
   }
 
   static async lockSubmission(id: string, reviewedById: string, userRole?: string) {
-    const [scope] = await db.select().from(markSubmissions).where(eq(markSubmissions.id, id));
+    const [scope] = await db.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
     if (!scope) throw new Error('Marksheet submission not found');
 
     return db.transaction(async tx => {
@@ -1168,16 +1344,40 @@ export class MarkSubmissionsService {
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${scope.examId}:${scope.classId}`}, 0))`);
 
-      const [sub] = await tx.select().from(markSubmissions).where(eq(markSubmissions.id, id));
+      const [sub] = await tx.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
       if (!sub) {
         throw new Error('Marksheet submission not found');
       }
 
-      const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
-      const isClassTeacher = await LeaveRequestsService.isEffectiveClassTeacher(reviewedById, sub.classId, tx);
+      const isPrivileged = isReviewerOrLeader(userRole);
+      const isClassTeacher = isAssignedTeachingRole(userRole) && (await LeaveRequestsService.isEffectiveClassTeacher(reviewedById, sub.classId, tx));
 
       if (!isPrivileged && !isClassTeacher) {
-        throw new Error('You are not authorized to regulate locking for this class marksheet');
+        throw Object.assign(new Error('You are not authorized to regulate locking for this class marksheet'), { status: 403 });
+      }
+      if (sub.status === 'LOCKED') return sub;
+      if (sub.status !== 'SUBMITTED') {
+        throw new Error(`Only completed, submitted marksheets can be locked (current: ${sub.status}).`);
+      }
+
+      const roster = await getExamRoster(sub.examId, sub.classId, tx);
+      if (roster.length > 0) {
+        const existingScores = await tx
+          .select({ studentId: examScores.studentId })
+          .from(examScores)
+          .where(
+            and(
+              eq(examScores.examId, sub.examId),
+              eq(examScores.subjectId, sub.subjectId),
+              inArray(examScores.studentId, roster.map((r) => r.id)),
+              isNull(examScores.deletedAt),
+            ),
+          );
+        const scoredIds = new Set(existingScores.map((s) => s.studentId));
+        const missingCount = roster.filter((r) => !scoredIds.has(r.id)).length;
+        if (missingCount > 0) {
+          throw new Error(`Cannot lock marksheet: Missing scores for ${missingCount} exam candidate(s).`);
+        }
       }
 
       const [updated] = await tx
@@ -1197,7 +1397,7 @@ export class MarkSubmissionsService {
   }
 
   static async unlockSubmission(id: string, reviewedById: string, userRole?: string) {
-    const [scope] = await db.select().from(markSubmissions).where(eq(markSubmissions.id, id));
+    const [scope] = await db.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
     if (!scope) throw new Error('Marksheet submission not found');
 
     return db.transaction(async tx => {
@@ -1205,26 +1405,34 @@ export class MarkSubmissionsService {
       // Shared class/exam lock serializes entry, review and lock transitions across instances.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${scope.examId}:${scope.classId}`}, 0))`);
 
-      const [sub] = await tx.select().from(markSubmissions).where(eq(markSubmissions.id, id));
+      const [sub] = await tx.select().from(markSubmissions).where(and(eq(markSubmissions.id, id), isNull(markSubmissions.deletedAt)));
       if (!sub) {
         throw new Error('Marksheet submission not found');
       }
 
-      const isPrivileged = ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'].includes(userRole || '');
-      const isClassTeacher = await LeaveRequestsService.isEffectiveClassTeacher(reviewedById, sub.classId, tx);
+      const isPrivileged = isReviewerOrLeader(userRole);
+      const isClassTeacher = isAssignedTeachingRole(userRole) && (await LeaveRequestsService.isEffectiveClassTeacher(reviewedById, sub.classId, tx));
 
       if (!isPrivileged && !isClassTeacher) {
-        throw new Error('You are not authorized to regulate locking for this class marksheet');
+        throw Object.assign(new Error('You are not authorized to return this class marksheet for correction'), { status: 403 });
+      }
+      if (sub.status === 'LOCKED' || sub.forwardedToDeputyAt !== null) {
+        throw Object.assign(
+          new Error('Forwarded or permanently locked marksheets cannot be unlocked.'),
+          { status: 403 },
+        );
+      }
+      if (sub.status !== 'SUBMITTED' && sub.status !== 'CORRECTION_REQUESTED') {
+        throw new Error(`Only submitted marksheets awaiting forwarding can be returned for correction (current: ${sub.status}).`);
       }
 
       const [updated] = await tx
         .update(markSubmissions)
         .set({
           status: 'DRAFT',
-          forwardedToDeputyAt: null,
           reviewedById,
           reviewedAt: new Date(),
-          correctionReason: sub.correctionReason || 'UNLOCKED_FOR_CORRECTION',
+          correctionReason: sub.correctionReason || 'RETURNED_FOR_CORRECTION',
           updatedAt: new Date(),
         })
         .where(eq(markSubmissions.id, id))

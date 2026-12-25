@@ -18,7 +18,7 @@ import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { MarksheetEntrySlideOver } from './MarksheetEntrySlideOver';
-import { isJuniorSecondaryClass, isSubjectTeacherClass } from '@school/shared/types';
+import { isJuniorSecondaryClass } from '@school/shared/types';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
 interface SubjectMarkTask {
@@ -96,6 +96,7 @@ export const MarksheetEntryView: React.FC = () => {
           academicYear: typeof acadYear === 'object' ? 2026 : Number(acadYear) || 2026,
           term: typeof termNum === 'object' ? 1 : Number(termNum) || 1,
           status: examObj?.status || e.status || 'ACTIVE',
+          excludedClassIds: Array.isArray(examObj?.excludedClassIds) ? examObj.excludedClassIds : [],
         };
       });
 
@@ -103,11 +104,14 @@ export const MarksheetEntryView: React.FC = () => {
       setExams(normalizedExams);
       setSchoolSettings(settingsRes?.data?.data || settingsRes?.data || null);
 
-      // Select default exam
+      // Select default exam (honoring ?examId= deep link if present)
       if (!selectedExamId) {
         if (normalizedExams.length > 0) {
+          const linked = activeExamIdParam
+            ? normalizedExams.find((ex: any) => ex.id === activeExamIdParam)
+            : null;
           const approved = normalizedExams.find((ex: any) => ex.status === 'APPROVED' || ex.status === 'ACTIVE');
-          setSelectedExamId(approved ? approved.id : normalizedExams[0].id);
+          setSelectedExamId(linked ? linked.id : approved ? approved.id : normalizedExams[0].id);
         } else if (ws?.markEntryTasks?.length > 0 && ws.markEntryTasks[0].examId) {
           setSelectedExamId(ws.markEntryTasks[0].examId);
         }
@@ -123,33 +127,23 @@ export const MarksheetEntryView: React.FC = () => {
     fetchData(true);
   }, []);
 
-  // Filter subject papers for Grades 4 through 9 (Subject Specialists)
-  const isSubjectTeacherPaper = (task: any) => {
-    if (!task) return false;
-    return isSubjectTeacherClass({
-      levelCategory: task.levelCategory,
-      numericOrder: task.numericOrder,
-      name: task.className,
-    });
-  };
+  useEffect(() => {
+    if (activeExamIdParam && exams.some((e) => e.id === activeExamIdParam) && selectedExamId !== activeExamIdParam) {
+      setSelectedExamId(activeExamIdParam);
+    }
+  }, [activeExamIdParam, exams, selectedExamId]);
 
-  // Filter and sort tasks from Grade 4 to Grade 9
+  // Include ALL assigned examination papers for the selected exam (both PP1-Grade 3 self-contained and Grades 4-9 subject papers)
   const allocatedTasks: SubjectMarkTask[] = useMemo(() => {
     const rawTasks: SubjectMarkTask[] = workstation?.markEntryTasks || [];
 
-    // Filter by selected examination
+    // Filter strictly by selected examination — never fall back across exams
     const forExam = selectedExamId
       ? rawTasks.filter((t) => t.examId === selectedExamId)
       : rawTasks;
 
-    // Filter for Subject Teacher papers (Grades 4 - 9)
-    const upperPapers = forExam.filter(isSubjectTeacherPaper);
-
-    // If forExam filtered everything out (e.g. slight mismatch between exam ids), fallback to all upperPapers
-    const candidatePapers = upperPapers.length > 0 ? upperPapers : rawTasks.filter(isSubjectTeacherPaper);
-
-    // Sort from Grade 4 to Grade 9, then alphabetically by subject
-    return candidatePapers.sort((a, b) => {
+    // Sort by grade order (Playgroup -> Grade 9), then alphabetically by subject
+    return [...forExam].sort((a, b) => {
       const orderA = typeof a.numericOrder === 'number' ? a.numericOrder : 99;
       const orderB = typeof b.numericOrder === 'number' ? b.numericOrder : 99;
       if (orderA !== orderB) return orderA - orderB;
@@ -274,7 +268,9 @@ export const MarksheetEntryView: React.FC = () => {
                     No Examination Papers Found
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    You do not have any teaching allocations or paper marking assignments for Grades 4 through 9 in this examination.
+                    {activeExam?.excludedClassIds?.length
+                      ? 'You have no participating papers in this examination. Your class may be excluded from this Term 3 examination.'
+                      : 'You do not have any assigned examination papers for the selected examination.'}
                   </p>
                 </div>
               </div>
@@ -290,7 +286,7 @@ export const MarksheetEntryView: React.FC = () => {
                   const prefix =
                     task.subjectCode && task.subjectCode.includes('-')
                       ? task.subjectCode.split('-')[0] + '-'
-                      : task.levelCategory === 'JUNIOR_SECONDARY' || /Grade\s*[789]/i.test(task.className)
+                      : task.levelCategory === 'JUNIOR' || /Grade\s*[789]/i.test(task.className)
                       ? 'JSS-'
                       : task.levelCategory === 'UPPER_PRIMARY' || /Grade\s*[456]/i.test(task.className)
                       ? 'UP-'
@@ -383,7 +379,23 @@ export const MarksheetEntryView: React.FC = () => {
                             }}
                             className="h-9 px-4 text-xs font-semibold rounded-lg bg-sky-600 hover:bg-sky-500 text-white inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0"
                           >
-                            <span>{selectedExamStatus === 'LOCKED' ? 'View Marks' : 'Enter Marks'}</span>
+                            <span>
+                              {selectedExamStatus === 'LOCKED'
+                                ? 'View Marks'
+                                : task.status === 'LOCKED'
+                                ? 'View Locked'
+                                : task.status === 'APPROVED'
+                                ? 'View Approved'
+                                : task.status === 'SUBMITTED'
+                                ? 'View Submitted'
+                                : task.status === 'CORRECTION_REQUESTED'
+                                ? 'View Request'
+                                : task.isUnlockedForCorrection || (task.status === 'DRAFT' && Boolean(task.correctionReason))
+                                ? 'Fix Corrections'
+                                : task.status === 'DRAFT' && task.scoredStudents > 0
+                                ? 'Continue Draft'
+                                : 'Enter Marks'}
+                            </span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
                         </div>

@@ -1,5 +1,5 @@
 import { ContentSkeleton } from '../../components/ContentSkeleton';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Layers,
@@ -12,9 +12,12 @@ import {
   Phone,
   Clock,
   AlertCircle,
+  PenLine,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { isSelfContainedClass } from '@school/shared/types';
 import { apiClient } from '../../lib/apiClient';
+import { getPublicSettings } from '../../lib/publicSettings';
 import { useApiResource } from '../../hooks/useApiResource';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { RequestError } from '../../components/RequestError';
@@ -87,16 +90,38 @@ const submittedStatuses = new Set([
 export const ClassExamProgressView: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selection, setSelection] = useState(searchParams.get('examId') || '');
+  const [selectedClassId, setSelectedClassId] = useState(searchParams.get('classId') || '');
+  const [schoolSettings, setSchoolSettings] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    getPublicSettings()
+      .then((res) => setSchoolSettings(res.data?.data || res.data || null))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    const examParam = searchParams.get('examId');
+    const classParam = searchParams.get('classId');
+    if (examParam) setSelection(examParam);
+    if (classParam) setSelectedClassId(classParam);
+  }, [searchParams]);
   const ws = useApiResource<any>('/api/teacher/workstation');
   const examResource = useApiResource<any[]>(
     '/api/exams?publishedOnly=true',
     Array.isArray,
   );
-  const assignedClass = ws.data?.classTeacher;
+  const managedClasses: any[] = useMemo(() => {
+    if (Array.isArray(ws.data?.managedClasses) && ws.data.managedClasses.length > 0) {
+      return ws.data.managedClasses;
+    }
+    return ws.data?.classTeacher ? [ws.data.classTeacher] : [];
+  }, [ws.data]);
+  const assignedClass =
+    managedClasses.find((c) => c.classId === selectedClassId) ||
+    managedClasses[0] ||
+    null;
   const exams = useMemo(
     () =>
       (Array.isArray(examResource.data) ? examResource.data : []).map(
@@ -110,8 +135,18 @@ export const ClassExamProgressView: React.FC = () => {
     exams[0];
   const examId = activeExam?.id || '';
   const classId = assignedClass?.classId;
+  const isSelfContained = assignedClass
+    ? isSelfContainedClass({
+        levelCategory: assignedClass.levelCategory,
+        numericOrder: assignedClass.numericOrder,
+        name: assignedClass.className || assignedClass.name,
+      })
+    : false;
+  const isClassExcludedFromExam = Boolean(
+    classId && Array.isArray(activeExam?.excludedClassIds) && activeExam.excludedClassIds.includes(classId),
+  );
   const overview = useApiResource<ClassOverview[]>(
-    classId && examId
+    classId && examId && !isClassExcludedFromExam
       ? `/api/mark-submissions/classes-overview?${new URLSearchParams({ examId, classId })}`
       : null,
     Array.isArray,
@@ -131,7 +166,7 @@ export const ClassExamProgressView: React.FC = () => {
     papers.length > 0 &&
     papers.every(
       (paper) =>
-        Boolean(paper.forwardedToDeputyAt) &&
+        (activeExam?.status === 'LOCKED' || Boolean(paper.forwardedToDeputyAt)) &&
         ['LOCKED', 'APPROVED'].includes(paper.status),
     );
   const readyToForward =
@@ -243,8 +278,35 @@ export const ClassExamProgressView: React.FC = () => {
                   <div className="min-w-0 space-y-4">
                     <div>
                       <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{assignedClass?.className}</h2>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">Assigned class</p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        {assignedClass?.isStandingIn
+                          ? `Covering for ${assignedClass.standingInFor}`
+                          : isSelfContained
+                            ? 'Assigned class (enter & submit all subjects)'
+                            : 'Assigned class'}
+                      </p>
                     </div>
+                    {managedClasses.length > 1 && (
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Class</span>
+                        <select
+                          aria-label="Class"
+                          className="workspace-input w-full"
+                          value={classId || ''}
+                          onChange={(event) => {
+                            setSelectedClassId(event.target.value);
+                            setFilter('ALL');
+                            setSearchParams({ examId, classId: event.target.value }, { replace: true });
+                          }}
+                        >
+                          {managedClasses.map((cls) => (
+                            <option key={cls.classId} value={cls.classId}>
+                              {cls.className}{cls.isStandingIn ? ' (Stand-in)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label className="block space-y-1.5">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">Examination</span>
                       <select
@@ -269,18 +331,20 @@ export const ClassExamProgressView: React.FC = () => {
                       <div>
                         <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {locked && <Lock className="h-4 w-4 text-slate-500" aria-hidden="true" />}
-                          {locked ? 'Class marksheet locked'
+                          {isClassExcludedFromExam ? 'Excluded from this examination'
+                            : locked ? 'Class marksheet locked'
                             : forwarded ? 'Forwarded for review'
                             : readyToForward ? 'Ready to forward'
                             : overview.loading ? 'Loading submissions…'
                             : 'Submission progress'}
                         </h3>
                         <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                          {locked ? 'Submitted marks are available to review.'
+                          {isClassExcludedFromExam ? `${assignedClass?.className} is excluded from this Term 3 examination (national examination cohort).`
+                            : locked ? 'Submitted marks are available to review.'
                             : forwarded ? 'The Deputy Head can review this marksheet.'
                             : readyToForward ? 'All learning areas have submitted their marks.'
                             : overview.loading ? 'Checking the selected examination.'
-                            : papers.length ? 'Review the learning areas awaiting submission.' : 'No learning areas are allocated for this examination.'}
+                            : papers.length ? (isSelfContained ? 'Enter and submit marks for each learning area, then forward to the Deputy Head.' : 'Review the learning areas awaiting submission.') : 'No learning areas are allocated for this examination.'}
                         </p>
                       </div>
                       {showForward && (
@@ -354,7 +418,9 @@ export const ClassExamProgressView: React.FC = () => {
                   <ContentSkeleton layout="cards" rows={4}/>
                 ) : !visible.length ? (
                   <div className="p-8 text-center text-sm text-slate-500">
-                    {papers.length
+                    {isClassExcludedFromExam
+                      ? `${assignedClass?.className} is excluded from this Term 3 examination.`
+                      : papers.length
                       ? 'No learning areas match these filters.'
                       : 'No learning areas are allocated to this class for this examination.'}
                   </div>
@@ -414,15 +480,40 @@ export const ClassExamProgressView: React.FC = () => {
                               </p>
                             )}
                           </div>
-                          <button
-                            className="workspace-button-secondary w-full md:w-auto"
-                            onClick={() => openSheet(paper)}
-                          >
-                            <Eye className="h-4 w-4" />
-                            {paper.status === 'CORRECTION_REQUESTED'
-                              ? 'Review & unlock'
-                              : 'Review marks'}
-                          </button>
+                          {(() => {
+                            const isUnsubmitted = paper.status === 'NOT_STARTED' || paper.status === 'DRAFT';
+                            const canOpenUnsubmitted = isSelfContained && !forwarded && activeExam?.status === 'APPROVED';
+                            if (isUnsubmitted && !canOpenUnsubmitted) {
+                              return (
+                                <button
+                                  type="button"
+                                  disabled
+                                  title="Available once the subject teacher submits marks"
+                                  className="workspace-button-secondary w-full md:w-auto opacity-50 cursor-not-allowed"
+                                >
+                                  <Clock className="h-4 w-4" />
+                                  {paper.status === 'DRAFT' ? 'Marking in progress' : 'Awaiting marks'}
+                                </button>
+                              );
+                            }
+                            return (
+                              <button
+                                className="workspace-button-secondary w-full md:w-auto"
+                                onClick={() => openSheet(paper)}
+                              >
+                                {isUnsubmitted && canOpenUnsubmitted ? (
+                                  <PenLine className="h-4 w-4" />
+                                ) : (
+                                  <Eye className="h-4 w-4" />
+                                )}
+                                {isUnsubmitted && canOpenUnsubmitted
+                                  ? paper.status === 'DRAFT' ? 'Continue marks' : 'Enter marks'
+                                  : paper.status === 'CORRECTION_REQUESTED'
+                                    ? 'Review & return'
+                                    : 'Review marks'}
+                              </button>
+                            );
+                          })()}
                         </article>
                       );
                     })}
@@ -443,9 +534,11 @@ export const ClassExamProgressView: React.FC = () => {
         examId={examId || null}
         classId={classId || null}
         subjectId={searchParams.get('subjectId')}
+        schoolSettings={schoolSettings}
         onClose={closeSheet}
+        onSaved={overview.refresh}
         onSubmitted={overview.refresh}
-        isClassTeacherOversight
+        isClassTeacherOversight={!isSelfContained}
       />
       <Modal
         isOpen={confirmOpen}
@@ -456,8 +549,8 @@ export const ClassExamProgressView: React.FC = () => {
       >
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
           Forward {assignedClass?.className} for {activeExam?.title} to the
-          Deputy Head. This locks the subject marksheets; further changes
-          require an explicit unlock.
+          Deputy Head. This permanently locks the subject marksheets; once
+          forwarded they can no longer be edited or unlocked.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <button

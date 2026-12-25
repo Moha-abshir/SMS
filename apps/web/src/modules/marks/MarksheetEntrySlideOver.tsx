@@ -95,8 +95,19 @@ interface LocalDraftData {
   >;
 }
 
+const getDraftUserId = () => {
+  try {
+    const saved = localStorage.getItem('auth_user');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed?.id) return String(parsed.id);
+    }
+  } catch {}
+  return 'anon';
+};
+
 const getDraftStorageKey = (eId: string, cId: string, sId: string) =>
-  `marksheet_draft_${eId}_${cId}_${sId}`;
+  `marksheet_draft_${getDraftUserId()}_${eId}_${cId}_${sId}`;
 
 const loadDraftFromStorage = (eId: string, cId: string, sId: string): LocalDraftData | null => {
   try {
@@ -236,8 +247,16 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
         ? false
         : (data?.canEdit ?? (sheetStatus === 'DRAFT' || sheetStatus === 'NOT_STARTED'));
 
-      // If editable, check if an unsaved draft exists in localStorage
-      const localDraft = isSheetEditable ? loadDraftFromStorage(examId, classId, subjectId) : null;
+      // If editable, check if a newer unsaved draft exists in localStorage (scoped to current user)
+      const rawLocalDraft = isSheetEditable ? loadDraftFromStorage(examId, classId, subjectId) : null;
+      const serverUpdatedAtMs = data.submission?.updatedAt ? new Date(data.submission.updatedAt).getTime() : 0;
+      const localDraft =
+        rawLocalDraft && rawLocalDraft.scores && (!serverUpdatedAtMs || rawLocalDraft.updatedAt > serverUpdatedAtMs)
+          ? rawLocalDraft
+          : null;
+      if (rawLocalDraft && !localDraft) {
+        removeDraftFromStorage(examId, classId, subjectId);
+      }
 
       if (localDraft && localDraft.scores) {
         // Merge local draft values over server scores
@@ -525,13 +544,14 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
     (s) => s.marksObtained !== null && s.marksObtained !== '' && s.marksObtained !== undefined
   ).length;
 
-  let totalScoreSum = 0;
+  let totalPctSum = 0;
   studentRows.forEach((s) => {
     if (s.marksObtained !== null && s.marksObtained !== '' && s.marksObtained !== undefined) {
-      totalScoreSum += parseFloat(s.marksObtained as string);
+      const max = s.maxMarks || 100;
+      totalPctSum += (parseFloat(s.marksObtained as string) / max) * 100;
     }
   });
-  const averageScore = scoredCount > 0 ? Math.round((totalScoreSum / scoredCount) * 10) / 10 : 0;
+  const averageScore = scoredCount > 0 ? Math.round((totalPctSum / scoredCount) * 10) / 10 : 0;
   const isComplete = studentRows.length > 0 && scoredCount === studentRows.length;
 
   if (!isOpen) return null;
@@ -661,21 +681,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                   )}
                 </div>
 
-                {status === 'SUBMITTED' && !isClassTeacherOversight && (
-                  <button
-                    type="button"
-                    onClick={handleRequestCorrection}
-                    disabled={requestingCorrection}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {requestingCorrection ? (
-                      <div className="w-3.5 h-3.5 border-2 border-amber-600 border-t-transparent rounded-full animate-spin shrink-0" />
-                    ) : (
-                      <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                    )}
-                    Request Correction
-                  </button>
-                )}
+                {/* Single action button lives in the status banner below */}
               </div>
 
               {/* Search bar inside drawer */}
@@ -734,28 +740,18 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                 </div>
               ) : (
                 <>
-                  {/* Subject teacher permanently locked banner */}
+                  {/* Subject teacher permanently locked banner (no unlock allowed after forwarding) */}
                   {!isClassTeacherOversight && status === 'LOCKED' && (
-                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2.5 text-xs">
-                        <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <div>
-                          <span className="font-bold text-slate-900 dark:text-slate-100">
-                            Marksheet Permanently Locked:
-                          </span>{' '}
-                          <span className="text-slate-600 dark:text-slate-300">
-                            Submitted to the Deputy Head. All scores are final and archived.
-                          </span>
-                        </div>
+                    <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 flex items-center gap-2.5 text-xs">
+                      <Lock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div>
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
+                          Marksheet Permanently Locked:
+                        </span>{' '}
+                        <span className="text-slate-600 dark:text-slate-300">
+                          Forwarded to the Deputy Head. All scores are final and cannot be unlocked.
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={handleRequestCorrection}
-                        disabled={requestingCorrection}
-                        className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer disabled:opacity-50"
-                      >
-                        {requestingCorrection ? 'Requesting...' : 'Need a correction? Request Unlock'}
-                      </button>
                     </div>
                   )}
 
@@ -795,20 +791,22 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleRequestCorrection}
-                        disabled={requestingCorrection}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95 shrink-0"
-                        title="Request Class Teacher to unlock marksheet for correction"
-                      >
-                        {requestingCorrection ? (
-                          <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                        ) : (
-                          <RotateCcw className="w-3.5 h-3.5" />
-                        )}
-                        Request Correction
-                      </button>
+                      {sheetData?.examination?.status === 'APPROVED' && (
+                        <button
+                          type="button"
+                          onClick={handleRequestCorrection}
+                          disabled={requestingCorrection}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95 shrink-0"
+                          title="Request Class Teacher to return marksheet for correction before forwarding"
+                        >
+                          {requestingCorrection ? (
+                            <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                          ) : (
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          )}
+                          Request Correction
+                        </button>
+                      )}
                     </div>
                   )}
 
@@ -951,8 +949,10 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                               <td className="py-2.5 px-3 text-center">
                                 {!isEditable ? (
                                   <span className="inline-flex items-center justify-center min-w-[40px] px-2.5 py-1 rounded-lg text-xs font-black bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700">
-                                    {row.marksObtained !== null && row.marksObtained !== undefined
-                                      ? row.marksObtained
+                                    {row.marksObtained !== null && row.marksObtained !== undefined && row.marksObtained !== ''
+                                      ? row.maxMarks && row.maxMarks !== 100
+                                        ? `${row.marksObtained} / ${row.maxMarks}`
+                                        : row.marksObtained
                                       : '—'}
                                   </span>
                                 ) : (
@@ -1085,35 +1085,38 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                           </a>
                         )}
 
-                        {status === 'LOCKED' ? (
+                        {status === 'LOCKED' || Boolean(sheetData?.submission?.forwardedToDeputyAt) ? (
                           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold">
                             <Lock className="w-3.5 h-3.5 text-emerald-600" />
-                            Permanently Locked (Submitted to Deputy)
+                            Permanently Locked
                           </span>
-                        ) : (status === 'SUBMITTED' || status === 'CORRECTION_REQUESTED') ? (
+                        ) : (status === 'SUBMITTED' || status === 'CORRECTION_REQUESTED') &&
+                          sheetData?.examination?.status === 'APPROVED' ? (
                           <button
                             type="button"
                             onClick={handleUnlockSubmission}
                             disabled={loading || regulatingLock}
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95"
-                            title="Unlock marksheet to allow teacher corrections"
+                            title="Return marksheet to subject teacher for corrections before forwarding"
                           >
                             {regulatingLock ? (
                               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
                             ) : (
                               <RotateCcw className="w-3.5 h-3.5" />
                             )}
-                            Unlock for Correction
+                            Return for Correction
                           </button>
                         ) : null}
 
-                        {status === 'DRAFT' && (
+                        {status === 'SUBMITTED' &&
+                          !sheetData?.submission?.forwardedToDeputyAt &&
+                          sheetData?.examination?.status === 'APPROVED' && (
                           <button
                             type="button"
                             onClick={handleLockSubmission}
                             disabled={loading || regulatingLock}
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95"
-                            title="Lock marksheet"
+                            title="Lock completed marksheet"
                           >
                             {regulatingLock ? (
                               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
