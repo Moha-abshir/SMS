@@ -86,7 +86,8 @@ export class ExamsController {
 
   static async getMyInvigilation(req: Request, res: Response) {
     try {
-      const data = await ExamsService.getInvigilationAssignments(req.user!.id);
+      const examId = typeof req.query.examId === 'string' && req.query.examId.trim() ? req.query.examId.trim() : undefined;
+      const data = await ExamsService.getInvigilationAssignments(req.user!.id, examId);
       return res.json({ success: true, data });
     } catch (error: any) {
       return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch invigilation assignments') });

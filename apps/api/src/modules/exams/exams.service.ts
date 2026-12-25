@@ -21,6 +21,9 @@ import {
   markingAllocations,
   classes,
   users,
+  roles,
+  userSubjects,
+  teacherLeaveRequests,
   teacherSubjectAllocations,
   markSubmissions,
   examScores,
@@ -29,10 +32,38 @@ import {
   ne,
   inArray,
   isNull,
+  lte,
+  gte,
   desc,
   count,
   sql,
 } from '@school/shared';
+
+function isLeaveUnreturned(notes?: string | null): boolean {
+  if (!notes || !notes.startsWith('{')) return true;
+  try {
+    const parsed = JSON.parse(notes);
+    return parsed?.isReturned !== true;
+  } catch {
+    return true;
+  }
+}
+
+async function assertNoLiveExamMarks(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], examId: string, message: string) {
+  const [[subCount], [scoreCount]] = await Promise.all([
+    tx
+      .select({ total: count() })
+      .from(markSubmissions)
+      .where(and(eq(markSubmissions.examId, examId), isNull(markSubmissions.deletedAt))),
+    tx
+      .select({ total: count() })
+      .from(examScores)
+      .where(and(eq(examScores.examId, examId), isNull(examScores.deletedAt))),
+  ]);
+  if ((Number(subCount?.total) || 0) > 0 || (Number(scoreCount?.total) || 0) > 0) {
+    throw new Error(message);
+  }
+}
 
 export class ExamsService {
   static async getExams(actor?: Pick<AuthenticatedUser, 'roleName'>, publishedOnly = false) {
@@ -98,7 +129,19 @@ export class ExamsService {
         fields.title = data.title.trim();
       }
       const nextTermId = data.termId || existing.termId;
-      if (data.termId) fields.termId = data.termId;
+      if (data.termId) {
+        fields.termId = data.termId;
+        if (data.excludedClassIds === undefined && data.termId !== existing.termId) {
+          const [termRow] = await tx
+            .select({ termNumber: academicTerms.termNumber })
+            .from(academicTerms)
+            .where(and(eq(academicTerms.id, data.termId), isNull(academicTerms.deletedAt)))
+            .limit(1);
+          if (termRow && termRow.termNumber !== 3) {
+            fields.excludedClassIds = [];
+          }
+        }
+      }
       if (data.startDate !== undefined)
         fields.startDate = data.startDate || null;
       if (data.endDate !== undefined) fields.endDate = data.endDate || null;
@@ -230,7 +273,26 @@ export class ExamsService {
         );
       }
 
-      // Soft delete child sessions
+      // Soft delete child invigilator allocations, marking allocations, and sessions
+      const sessionRows = await tx
+        .select({ id: examSessions.id })
+        .from(examSessions)
+        .where(and(eq(examSessions.examId, id), isNull(examSessions.deletedAt)));
+      if (sessionRows.length) {
+        await tx
+          .update(invigilatorAllocations)
+          .set({ deletedAt: new Date() })
+          .where(
+            and(
+              inArray(invigilatorAllocations.examSessionId, sessionRows.map((s) => s.id)),
+              isNull(invigilatorAllocations.deletedAt),
+            ),
+          );
+      }
+      await tx
+        .update(markingAllocations)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(markingAllocations.examId, id), isNull(markingAllocations.deletedAt)));
       await tx
         .update(examSessions)
         .set({ deletedAt: new Date() })
@@ -260,6 +322,13 @@ export class ExamsService {
     return db.transaction(async (tx) => {
       const exam = await lockExamSchedule(tx, id);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${id}`}, 0))`);
+      if (status === 'DRAFT' && exam.status === 'APPROVED') {
+        await assertNoLiveExamMarks(
+          tx,
+          id,
+          'Cannot return this examination to draft because student marks or submissions already exist.',
+        );
+      }
       if (status === 'APPROVED') {
         validateExamSchedule(exam.scheduleConfig);
         const papers = await tx
@@ -387,11 +456,17 @@ export class ExamsService {
     }));
   }
 
-  static async getInvigilationAssignments(teacherId: string) {
+  static async getInvigilationAssignments(teacherId: string, examId?: string) {
     const currentExam = db
       .select({ id: examinations.id, title: examinations.title })
       .from(examinations)
-      .where(and(eq(examinations.status, 'APPROVED'), isNull(examinations.deletedAt)))
+      .where(
+        and(
+          examId ? eq(examinations.id, examId) : eq(examinations.status, 'APPROVED'),
+          inArray(examinations.status, ['APPROVED', 'LOCKED']),
+          isNull(examinations.deletedAt),
+        ),
+      )
       .orderBy(desc(examinations.createdAt), desc(examinations.id))
       .limit(1)
       .as('current_exam');
@@ -403,6 +478,7 @@ export class ExamsService {
         className: sql<string>`${classes.name}`.as('class_name'),
         sessionDate: examSessions.sessionDate,
         sessionTime: examSessions.sessionTime,
+        durationMinutes: examSessions.durationMinutes,
       })
       .from(invigilatorAllocations)
       .innerJoin(examSessions, eq(examSessions.id, invigilatorAllocations.examSessionId))
@@ -423,6 +499,7 @@ export class ExamsService {
           className: duties.className,
           sessionDate: duties.sessionDate,
           sessionTime: duties.sessionTime,
+          durationMinutes: duties.durationMinutes,
         },
       })
       .from(currentExam)
@@ -492,188 +569,219 @@ export class ExamsService {
     if (!testingIntervals.length)
       throw new Error('Examination hours must include time outside breaks.');
 
-    // Fetch all active school classes (PP1 to Grade 9)
-    const schoolClasses = await db
-      .select()
-      .from(classes)
-      .where(isNull(classes.deletedAt))
-      .orderBy(classes.numericOrder);
+    const invigilatorIds = [...new Set(Object.values(data.classInvigilators || {}).filter((v): v is string => typeof v === 'string' && v.trim().length > 0))];
 
-    // Soft delete existing sessions for this exam
     let totalSessionsGenerated = 0;
-    const plannedSessions: Array<typeof examSessions.$inferInsert> = [];
-    const plannedInvigilators: Array<
-      typeof invigilatorAllocations.$inferInsert
-    > = [];
-    const allSubjects = await db
-      .select()
-      .from(subjects)
-      .where(isNull(subjects.deletedAt))
-      .orderBy(subjects.name);
-    const excludedClassIds =
-      data.excludedClassIds !== undefined
-        ? exam.status === 'DRAFT'
-          ? await validateExcludedClassIds(db, exam.termId, data.excludedClassIds)
-          : (() => {
-              throw new Error(
-                'Excluded classes can only be changed while the examination is a Draft.',
-              );
-            })()
-        : exam.excludedClassIds ?? [];
-    const targetClasses = schoolClasses.filter((c) =>
-      isClassIncludedInExam(c, excludedClassIds),
-    );
-    if (targetClasses.length === 0) {
-      throw new Error('At least one participating class is required to generate an examination timetable.');
-    }
-
-    // Fit every full paper into a testing window. Shared invigilators are booked
-    // across classes; papers never wrap back onto an occupied date or cross breaks.
-    const bookings = new Map<string, Array<{ start: number; end: number }>>();
-    const book = (key: string, range: { start: number; end: number }) => {
-      if (!bookings.has(key)) bookings.set(key, []);
-      bookings.get(key)!.push(range);
-    };
-    for (const cls of targetClasses) {
-      const classSubjects = allSubjects.filter(
-        (subject) => subject.levelCategory === cls.levelCategory,
-      );
-      for (const subj of classSubjects) {
-        const duration =
-          data.gradeSubjectDurations?.[cls.name]?.[subj.id] ??
-          data.gradeSubjectDurations?.[cls.levelCategory]?.[subj.id] ??
-          (cls.levelCategory === 'PPE'
-            ? 45
-            : cls.levelCategory === 'LOWER_PRIMARY'
-              ? 60
-              : cls.levelCategory === 'UPPER_PRIMARY'
-                ? 80
-                : 90);
-        if (!Number.isInteger(duration) || duration <= 0 || duration > 1440)
-          throw new Error('Invalid examination duration');
-        const invigilatorId = data.classInvigilators?.[cls.id];
-        let placement: { date: string; start: number; end: number } | null =
-          null;
-        for (const date of examDates) {
-          for (const window of testingIntervals) {
-            let start = window.start;
-            const busy = [
-              ...(bookings.get(`class:${cls.id}:${date}`) || []),
-              ...(invigilatorId
-                ? bookings.get(`teacher:${invigilatorId}:${date}`) || []
-                : []),
-            ].sort((a, b) => a.start - b.start);
-            for (const occupied of busy) {
-              if (start + duration <= occupied.start) break;
-              if (start < occupied.end && start + duration > occupied.start)
-                start = occupied.end;
-            }
-            if (start + duration <= window.end) {
-              placement = { date, start, end: start + duration };
-              break;
-            }
-          }
-          if (placement) break;
-        }
-        if (!placement)
-          throw new Error(
-            `Not enough examination time for ${subj.name} in ${cls.name}. Extend the period or adjust hours, breaks or invigilators.`,
-          );
-        const id = randomUUID();
-        plannedSessions.push({
-          id,
-          examId: data.examId,
-          classId: cls.id,
-          subjectId: subj.id,
-          sessionDate: placement.date,
-          sessionTime: `${examTimeLabel(placement.start)} - ${examTimeLabel(placement.end)}`,
-          durationMinutes: duration,
-        });
-        book(`class:${cls.id}:${placement.date}`, placement);
-        if (invigilatorId) {
-          book(`teacher:${invigilatorId}:${placement.date}`, placement);
-          plannedInvigilators.push({
-            examSessionId: id,
-            classId: cls.id,
-            teacherId: invigilatorId,
-          });
-        }
-        totalSessionsGenerated++;
-      }
-    }
+    let classesCount = 0;
 
     await db.transaction(async (tx) => {
       const freshExam = await lockExamSchedule(tx, data.examId);
+      await assertNoLiveExamMarks(
+        tx,
+        data.examId,
+        'Cannot regenerate this examination timetable because student marks or submissions already exist. Use individual paper rescheduling or invigilator reassignment instead.',
+      );
+
+      // Allow unchanged excludedClassIds on APPROVED Term 3 exams; only reject actual changes
+      let excludedClassIds = freshExam.excludedClassIds ?? [];
+      if (data.excludedClassIds !== undefined) {
+        const incomingSet = new Set(data.excludedClassIds.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()));
+        const existingSet = new Set(excludedClassIds);
+        const unchanged = incomingSet.size === existingSet.size && [...incomingSet].every((id) => existingSet.has(id));
+        if (freshExam.status !== 'DRAFT') {
+          if (!unchanged) {
+            throw new Error('Excluded classes can only be changed while the examination is a Draft.');
+          }
+        } else {
+          excludedClassIds = await validateExcludedClassIds(tx as unknown as typeof db, freshExam.termId, [...incomingSet]);
+        }
+      }
+
+      // Validate assigned invigilators (active, non-deleted, teaching-capable, not on approved leave)
+      if (invigilatorIds.length > 0) {
+        const [termRow] = await tx
+          .select({ year: academicTerms.year })
+          .from(academicTerms)
+          .where(eq(academicTerms.id, freshExam.termId))
+          .limit(1);
+        const examYear = termRow?.year || new Date().getFullYear();
+
+        const [foundUsers, qualRows, allocRows, leaveRows] = await Promise.all([
+          tx
+            .select({ id: users.id, firstName: users.firstName, lastName: users.lastName, roleName: roles.name })
+            .from(users)
+            .leftJoin(roles, eq(users.roleId, roles.id))
+            .where(and(inArray(users.id, invigilatorIds), eq(users.isActive, true), isNull(users.deletedAt))),
+          tx.select({ userId: userSubjects.userId }).from(userSubjects).where(inArray(userSubjects.userId, invigilatorIds)),
+          tx
+            .select({ teacherId: teacherSubjectAllocations.teacherId })
+            .from(teacherSubjectAllocations)
+            .where(
+              and(
+                inArray(teacherSubjectAllocations.teacherId, invigilatorIds),
+                eq(teacherSubjectAllocations.academicYear, examYear),
+                isNull(teacherSubjectAllocations.deletedAt),
+              ),
+            ),
+          tx
+            .select({ teacherId: teacherLeaveRequests.teacherId, startDate: teacherLeaveRequests.startDate, endDate: teacherLeaveRequests.endDate, notes: teacherLeaveRequests.notes })
+            .from(teacherLeaveRequests)
+            .where(
+              and(
+                inArray(teacherLeaveRequests.teacherId, invigilatorIds),
+                eq(teacherLeaveRequests.status, 'APPROVED'),
+                lte(teacherLeaveRequests.startDate, data.endDate),
+                gte(teacherLeaveRequests.endDate, data.startDate),
+                isNull(teacherLeaveRequests.deletedAt),
+              ),
+            ),
+        ]);
+
+        const userMap = new Map(foundUsers.map((u) => [u.id, u]));
+        const teachingIds = new Set([...qualRows.map((r) => r.userId), ...allocRows.map((r) => r.teacherId)]);
+        const onLeaveMap = new Map<string, string>();
+        for (const l of leaveRows) {
+          if (isLeaveUnreturned(l.notes)) onLeaveMap.set(l.teacherId, `${l.startDate} to ${l.endDate}`);
+        }
+
+        for (const invId of invigilatorIds) {
+          const u = userMap.get(invId);
+          if (!u) {
+            throw new Error('One or more selected invigilators are inactive, pending invitation, or do not exist.');
+          }
+          if (['BURSAR', 'SECRETARY'].includes(u.roleName || '') && !teachingIds.has(u.id)) {
+            throw new Error(`${u.firstName} ${u.lastName} (${u.roleName}) has no teaching subjects and cannot be assigned as an invigilator.`);
+          }
+          if (onLeaveMap.has(u.id)) {
+            throw new Error(`${u.firstName} ${u.lastName} is on approved leave (${onLeaveMap.get(u.id)}) during this exam period.`);
+          }
+        }
+      }
+
+      const schoolClasses = await tx
+        .select()
+        .from(classes)
+        .where(isNull(classes.deletedAt))
+        .orderBy(classes.numericOrder);
+      const allSubjects = await tx
+        .select()
+        .from(subjects)
+        .where(isNull(subjects.deletedAt))
+        .orderBy(subjects.name);
+      const targetClasses = schoolClasses.filter((c) => isClassIncludedInExam(c, excludedClassIds));
+      if (targetClasses.length === 0) {
+        throw new Error('At least one participating class is required to generate an examination timetable.');
+      }
+      classesCount = targetClasses.length;
+
+      const plannedSessions: Array<typeof examSessions.$inferInsert> = [];
+      const plannedInvigilators: Array<typeof invigilatorAllocations.$inferInsert> = [];
+      const bookings = new Map<string, Array<{ start: number; end: number }>>();
+      const book = (key: string, range: { start: number; end: number }) => {
+        if (!bookings.has(key)) bookings.set(key, []);
+        bookings.get(key)!.push(range);
+      };
+      for (const cls of targetClasses) {
+        const classSubjects = allSubjects.filter((subject) => subject.levelCategory === cls.levelCategory);
+        for (const subj of classSubjects) {
+          const duration =
+            data.gradeSubjectDurations?.[cls.name]?.[subj.id] ??
+            data.gradeSubjectDurations?.[cls.levelCategory]?.[subj.id] ??
+            (cls.levelCategory === 'PPE' ? 45 : cls.levelCategory === 'LOWER_PRIMARY' ? 60 : cls.levelCategory === 'UPPER_PRIMARY' ? 80 : 90);
+          if (!Number.isInteger(duration) || duration <= 0 || duration > 1440) {
+            throw new Error('Invalid examination duration');
+          }
+          const invigilatorId = data.classInvigilators?.[cls.id];
+          let placement: { date: string; start: number; end: number } | null = null;
+          for (const date of examDates) {
+            for (const window of testingIntervals) {
+              let start = window.start;
+              const busy = [
+                ...(bookings.get(`class:${cls.id}:${date}`) || []),
+                ...(invigilatorId ? bookings.get(`teacher:${invigilatorId}:${date}`) || [] : []),
+              ].sort((a, b) => a.start - b.start);
+              for (const occupied of busy) {
+                if (start + duration <= occupied.start) break;
+                if (start < occupied.end && start + duration > occupied.start) start = occupied.end;
+              }
+              if (start + duration <= window.end) {
+                placement = { date, start, end: start + duration };
+                break;
+              }
+            }
+            if (placement) break;
+          }
+          if (!placement) {
+            throw new Error(
+              `Not enough examination time for ${subj.name} in ${cls.name}. Extend the period or adjust hours, breaks or invigilators.`,
+            );
+          }
+          const id = randomUUID();
+          plannedSessions.push({
+            id,
+            examId: data.examId,
+            classId: cls.id,
+            subjectId: subj.id,
+            sessionDate: placement.date,
+            sessionTime: `${examTimeLabel(placement.start)} - ${examTimeLabel(placement.end)}`,
+            durationMinutes: duration,
+          });
+          book(`class:${cls.id}:${placement.date}`, placement);
+          if (invigilatorId) {
+            book(`teacher:${invigilatorId}:${placement.date}`, placement);
+            plannedInvigilators.push({
+              examSessionId: id,
+              classId: cls.id,
+              teacherId: invigilatorId,
+            });
+          }
+          totalSessionsGenerated++;
+        }
+      }
+
       const previous = await tx
         .select({ id: examSessions.id })
         .from(examSessions)
-        .where(
-          and(
-            eq(examSessions.examId, data.examId),
-            isNull(examSessions.deletedAt),
-          ),
-        );
+        .where(and(eq(examSessions.examId, data.examId), isNull(examSessions.deletedAt)));
       await validatePaperEdits(
         tx,
-        {
-          ...freshExam,
-          startDate: data.startDate,
-          endDate: data.endDate,
-          scheduleConfig,
-        },
+        { ...freshExam, startDate: data.startDate, endDate: data.endDate, scheduleConfig },
         plannedSessions as Array<typeof examSessions.$inferSelect>,
         previous.map((row) => row.id),
-        plannedInvigilators as Array<
-          typeof invigilatorAllocations.$inferSelect
-        >,
+        plannedInvigilators as Array<typeof invigilatorAllocations.$inferSelect>,
       );
       if (previous.length) {
         await tx
           .update(invigilatorAllocations)
           .set({ deletedAt: new Date() })
-          .where(
-            and(
-              inArray(
-                invigilatorAllocations.examSessionId,
-                previous.map((session) => session.id),
-              ),
-              isNull(invigilatorAllocations.deletedAt),
-            ),
-          );
+          .where(and(inArray(invigilatorAllocations.examSessionId, previous.map((session) => session.id)), isNull(invigilatorAllocations.deletedAt)));
         await tx
           .update(examSessions)
           .set({ deletedAt: new Date() })
-          .where(
-            and(
-              eq(examSessions.examId, data.examId),
-              isNull(examSessions.deletedAt),
-            ),
-          );
+          .where(and(eq(examSessions.examId, data.examId), isNull(examSessions.deletedAt)));
       }
-      for (let offset = 0; offset < plannedSessions.length; offset += 500)
+      if (excludedClassIds.length > 0) {
         await tx
-          .insert(examSessions)
-          .values(plannedSessions.slice(offset, offset + 500));
-      for (let offset = 0; offset < plannedInvigilators.length; offset += 500)
-        await tx
-          .insert(invigilatorAllocations)
-          .values(plannedInvigilators.slice(offset, offset + 500));
+          .update(markingAllocations)
+          .set({ deletedAt: new Date() })
+          .where(and(eq(markingAllocations.examId, data.examId), inArray(markingAllocations.classId, excludedClassIds), isNull(markingAllocations.deletedAt)));
+      }
+      for (let offset = 0; offset < plannedSessions.length; offset += 500) {
+        await tx.insert(examSessions).values(plannedSessions.slice(offset, offset + 500));
+      }
+      for (let offset = 0; offset < plannedInvigilators.length; offset += 500) {
+        await tx.insert(invigilatorAllocations).values(plannedInvigilators.slice(offset, offset + 500));
+      }
       await tx
         .update(examinations)
-        .set({
-          startDate: data.startDate,
-          endDate: data.endDate,
-          scheduleConfig,
-          excludedClassIds,
-          updatedAt: new Date(),
-        })
+        .set({ startDate: data.startDate, endDate: data.endDate, scheduleConfig, excludedClassIds, updatedAt: new Date() })
         .where(eq(examinations.id, data.examId));
     });
 
     return {
       success: true,
       sessionsCount: totalSessionsGenerated,
-      classesCount: targetClasses.length,
+      classesCount,
       examDates,
     };
   }
@@ -762,6 +870,29 @@ export class ExamsService {
       if (!isClassIncludedInExam(targetClass, exam.excludedClassIds)) {
         throw new Error(`${targetClass.name} is excluded from this examination.`);
       }
+      const [targetSubject] = await tx
+        .select({ id: subjects.id, name: subjects.name, levelCategory: subjects.levelCategory })
+        .from(subjects)
+        .where(and(eq(subjects.id, data.subjectId), isNull(subjects.deletedAt)));
+      if (!targetSubject) throw new Error('Selected subject was not found.');
+      if (targetSubject.levelCategory !== targetClass.levelCategory) {
+        throw new Error(`${targetSubject.name} does not belong to ${targetClass.name}'s level (${targetClass.levelCategory}).`);
+      }
+      const [dup] = await tx
+        .select({ id: examSessions.id })
+        .from(examSessions)
+        .where(
+          and(
+            eq(examSessions.examId, data.examId),
+            eq(examSessions.classId, data.classId),
+            eq(examSessions.subjectId, data.subjectId),
+            isNull(examSessions.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (dup) {
+        throw new Error(`${targetSubject.name} is already scheduled for ${targetClass.name} in this examination.`);
+      }
       const range = examTimeRange(data.sessionTime);
       const paper = {
         id: randomUUID(),
@@ -780,7 +911,7 @@ export class ExamsService {
 
   static async updateExamSession(
     id: string,
-    data: { subjectId?: string; sessionDate?: string; sessionTime?: string },
+    data: { subjectId?: string; sessionDate?: string; sessionTime?: string; durationMinutes?: number },
   ) {
     return db.transaction(async (tx) => {
       await tx.execute(
@@ -796,10 +927,14 @@ export class ExamsService {
         throw new Error(
           'Change the schedule of this paper without changing its learning area.',
         );
+      const nextTime = data.sessionTime ?? paper.sessionTime;
+      const range = examTimeRange(nextTime);
+      const nextDuration = data.durationMinutes ?? (data.sessionTime ? range.end - range.start : paper.durationMinutes);
       const updated = {
         ...paper,
         sessionDate: data.sessionDate ?? paper.sessionDate,
-        sessionTime: data.sessionTime ?? paper.sessionTime,
+        sessionTime: nextTime,
+        durationMinutes: nextDuration,
       };
       await validatePaperEdits(tx, exam, [updated], [id]);
       const [result] = await tx
@@ -807,6 +942,7 @@ export class ExamsService {
         .set({
           sessionDate: updated.sessionDate,
           sessionTime: updated.sessionTime,
+          durationMinutes: updated.durationMinutes,
           updatedAt: new Date(),
         })
         .where(eq(examSessions.id, id))
@@ -826,6 +962,27 @@ export class ExamsService {
         .where(and(eq(examSessions.id, id), isNull(examSessions.deletedAt)));
       if (!paper) throw new Error('Exam paper session not found');
       await lockExamSchedule(tx, paper.examId);
+      if (paper.classId) {
+        const [sub] = await tx
+          .select({ id: markSubmissions.id })
+          .from(markSubmissions)
+          .where(
+            and(
+              eq(markSubmissions.examId, paper.examId),
+              eq(markSubmissions.classId, paper.classId),
+              eq(markSubmissions.subjectId, paper.subjectId),
+              isNull(markSubmissions.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (sub) {
+          throw new Error('Cannot remove this paper because a marksheet submission already exists for it.');
+        }
+      }
+      await tx
+        .update(invigilatorAllocations)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(invigilatorAllocations.examSessionId, id), isNull(invigilatorAllocations.deletedAt)));
       const [deleted] = await tx
         .update(examSessions)
         .set({ deletedAt: new Date() })

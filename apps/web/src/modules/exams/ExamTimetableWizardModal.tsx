@@ -191,6 +191,8 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
 
   // Term 3 National Exam Cohort Exclusions (Grades 3, 6, 9)
   const [excludedClassIds, setExcludedClassIds] = useState<string[]>([]);
+  const [existingExamStatus, setExistingExamStatus] = useState<string | null>(null);
+  const isExistingApproved = Boolean(existingExamId && existingExamStatus === 'APPROVED');
   const isTerm3 = activeTerm?.termNumber === 3;
   const nationalClasses = useMemo(
     () => classesList.filter((c) => isNationalExamClass(c)),
@@ -241,12 +243,14 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
         const classes = rawClasses.filter((c: any) => c.name.toLowerCase() !== 'playgroup');
         setClassesList(classes);
         setExcludedClassIds([]);
+        setExistingExamStatus(null);
 
         if (existingExamId) {
           try {
             const exRes = await apiClient.get('/api/exams', { signal: controller.signal });
             const matched = (exRes.data?.data || []).find((row: any) => row.exam?.id === existingExamId);
             if (matched?.term) setActiveTerm(matched.term);
+            if (matched?.exam?.status) setExistingExamStatus(matched.exam.status);
             if (Array.isArray(matched?.exam?.excludedClassIds)) {
               setExcludedClassIds(matched.exam.excludedClassIds);
             }
@@ -261,7 +265,16 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
         const staff = Array.isArray(stfRes.data?.data)
           ? stfRes.data.data
           : (stfRes.data?.data?.staff || []);
-        setTeachersList(staff);
+        const eligibleInvigilators = staff.filter((s: any) => {
+          if (s.isInvitation || s.isActive === false) return false;
+          if (s.roleName === 'BURSAR' || s.roleName === 'SECRETARY') {
+            const hasSubjects = Array.isArray(s.qualifiedSubjects) && s.qualifiedSubjects.length > 0;
+            const isClassTeacher = Array.isArray(s.classTeacherFor) && s.classTeacherFor.length > 0;
+            return hasSubjects || isClassTeacher;
+          }
+          return true;
+        });
+        setTeachersList(eligibleInvigilators);
 
         // Pre-fill defaults using date-fns
         if (currentTerm) {
@@ -308,7 +321,7 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
 
     loadData();
     return () => controller.abort();
-  }, [isOpen, loadAttempt]);
+  }, [isOpen, loadAttempt, existingExamId]);
 
   // Start Date Analysis using date-fns
   const startDateObj = useMemo(() => {
@@ -441,7 +454,7 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
         breaks,
         gradeSubjectDurations: subjectDurations,
         classInvigilators,
-        ...(isTerm3 ? { excludedClassIds: appliedExcludedClassIds } : {}),
+        ...(!isExistingApproved && isTerm3 ? { excludedClassIds: appliedExcludedClassIds } : {}),
       }, { timeout: 120_000 });
 
       toast.success(genRes.data.message || 'Exam timetable generated successfully!');
@@ -539,15 +552,17 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
+                            disabled={isExistingApproved}
                             onClick={() => setExcludedClassIds([])}
-                            className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-white dark:bg-[#0c1830] text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-white dark:bg-[#0c1830] text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Include all 3
                           </button>
                           <button
                             type="button"
+                            disabled={isExistingApproved}
                             onClick={() => setExcludedClassIds(nationalClasses.map((c) => c.id))}
-                            className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white dark:bg-[#0c1830] text-[11px] font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100/60 cursor-pointer"
+                            className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white dark:bg-[#0c1830] text-[11px] font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Exclude all 3
                           </button>
@@ -560,7 +575,9 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                           return (
                             <label
                               key={cls.id}
-                              className={`flex items-center gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors ${
+                              className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-colors ${
+                                isExistingApproved ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                              } ${
                                 included
                                   ? 'border-emerald-300 bg-white dark:bg-[#0c1830] text-slate-800 dark:text-slate-100'
                                   : 'border-amber-300 bg-amber-100/50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
@@ -569,8 +586,9 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                               <input
                                 type="checkbox"
                                 checked={included}
+                                disabled={isExistingApproved}
                                 onChange={() => toggleExcludedClass(cls.id)}
-                                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                                className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 disabled:cursor-not-allowed"
                               />
                               <div className="min-w-0">
                                 <span className="block font-bold">{cls.name}</span>
@@ -582,6 +600,11 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                           );
                         })}
                       </div>
+                      {isExistingApproved && (
+                        <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                          Included cohorts are locked while this examination is published. Return it to draft (before any marks are entered) to change them.
+                        </p>
+                      )}
                     </div>
                   )}
 

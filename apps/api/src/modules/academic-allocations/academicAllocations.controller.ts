@@ -15,14 +15,14 @@ export class AcademicAllocationsController {
 
   static async getAvailableInvigilators(req: Request, res: Response) {
     try {
-      const sessionId = req.query.sessionId as string;
+      const sessionId = (req.query.examSessionId || req.query.sessionId) as string;
       if (!sessionId) {
-        return res.status(400).json({ success: false, message: 'sessionId query parameter is required' });
+        return res.status(400).json({ success: false, message: 'examSessionId query parameter is required' });
       }
       const data = await AcademicAllocationsService.getAvailableInvigilators(sessionId);
       return res.status(200).json({ success: true, data });
     } catch (error: any) {
-      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch available invigilators') });
+      return res.status(error.status || error.statusCode || 500).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch available invigilators') });
     }
   }
 
@@ -67,16 +67,18 @@ export class AcademicAllocationsController {
     try {
       const rawSubjectId = typeof req.query.subjectId === 'string' ? req.query.subjectId.trim() : undefined;
       const rawClassId = typeof req.query.classId === 'string' ? req.query.classId.trim() : undefined;
+      const rawExamId = typeof req.query.examId === 'string' ? req.query.examId.trim() : undefined;
 
       const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const validSubjectId = rawSubjectId && UUID_REGEX.test(rawSubjectId) ? rawSubjectId : undefined;
       const validClassId = rawClassId && UUID_REGEX.test(rawClassId) ? rawClassId : undefined;
+      const validExamId = rawExamId && UUID_REGEX.test(rawExamId) ? rawExamId : undefined;
 
       if (!validSubjectId && !validClassId) {
         return res.status(400).json({ success: false, message: 'Valid subjectId or classId query parameter is required' });
       }
 
-      const data = await AcademicAllocationsService.getEligibleMarkingTeachers(validSubjectId, validClassId);
+      const data = await AcademicAllocationsService.getEligibleMarkingTeachers(validSubjectId, validClassId, validExamId);
       return res.status(200).json({ success: true, data });
     } catch (error: any) {
       logServerError('getEligibleMarkingTeachers error:', error);

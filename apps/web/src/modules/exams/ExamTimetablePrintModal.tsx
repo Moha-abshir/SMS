@@ -39,11 +39,35 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
 
   const sortedDates = Object.keys(groupedByDate).sort();
 
-  // Extract class invigilator (uniform across sessions for this class)
+  // Detect whether invigilators vary across sessions in this class
+  const invigilatorKeys = new Set(
+    sessions.map((s) =>
+      s.invigilator
+        ? s.invigilator.id || `${s.invigilator.firstName || ''} ${s.invigilator.lastName || ''}`.trim()
+        : '__NONE__',
+    ),
+  );
+  const invigilatorsVary = sessions.length > 1 && invigilatorKeys.size > 1;
   const classInvigilator = sessions.find((s) => s.invigilator)?.invigilator;
-  const invigilatorName = classInvigilator
-    ? `${classInvigilator.firstName} ${classInvigilator.lastName}`.trim()
-    : 'Allocated Staff';
+  const invigilatorName = invigilatorsVary
+    ? 'Varies by paper'
+    : classInvigilator
+      ? `${classInvigilator.firstName} ${classInvigilator.lastName}`.trim()
+      : 'Unassigned';
+
+  const normalizedBreaks = Array.isArray(breaks)
+    ? breaks
+        .filter((b) => b && b.name && b.startTime && b.endTime)
+        .slice()
+        .sort((a, b) => a.startTime.localeCompare(b.startTime))
+    : [];
+
+  const toStartKey = (timeSlot: string) => {
+    const first = String(timeSlot || '').split(/[-–]/)[0]?.trim() || '';
+    const match = first.match(/(\d{1,2}):(\d{2})/);
+    if (!match) return first;
+    return `${match[1].padStart(2, '0')}:${match[2]}`;
+  };
 
   const academicYear = term?.year || exam?.term?.year || schoolSettings?.currentAcademicYear || 2026;
   const termNumber = term?.termNumber || exam?.term?.termNumber || schoolSettings?.currentTermNumber || 1;
@@ -193,7 +217,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                       style={{
                         border: '1px solid #000000',
                         padding: '8px 12px',
-                        width: '24%',
+                        width: invigilatorsVary ? '20%' : '24%',
                         fontWeight: 800,
                         textTransform: 'uppercase',
                         fontSize: '10pt',
@@ -206,7 +230,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                       style={{
                         border: '1px solid #000000',
                         padding: '8px 12px',
-                        width: '24%',
+                        width: invigilatorsVary ? '20%' : '24%',
                         fontWeight: 800,
                         textTransform: 'uppercase',
                         fontSize: '10pt',
@@ -219,7 +243,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                       style={{
                         border: '1px solid #000000',
                         padding: '8px 12px',
-                        width: '40%',
+                        width: invigilatorsVary ? '28%' : '40%',
                         fontWeight: 800,
                         textTransform: 'uppercase',
                         fontSize: '10pt',
@@ -232,7 +256,7 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                       style={{
                         border: '1px solid #000000',
                         padding: '8px 12px',
-                        width: '12%',
+                        width: invigilatorsVary ? '10%' : '12%',
                         textAlign: 'center',
                         fontWeight: 800,
                         textTransform: 'uppercase',
@@ -242,18 +266,72 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                     >
                       Duration
                     </th>
+                    {invigilatorsVary && (
+                      <th
+                        style={{
+                          border: '1px solid #000000',
+                          padding: '8px 12px',
+                          width: '22%',
+                          fontWeight: 800,
+                          textTransform: 'uppercase',
+                          fontSize: '10pt',
+                          color: '#000000',
+                        }}
+                      >
+                        Invigilator
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {sortedDates.map((dateStr) => {
-                    const dateSessions = groupedByDate[dateStr];
+                    const dateSessions = groupedByDate[dateStr]
+                      .slice()
+                      .sort((a, b) =>
+                        toStartKey(a.session?.sessionTime).localeCompare(
+                          toStartKey(b.session?.sessionTime),
+                        ),
+                      );
                     const { day, formattedDate } = formatDateAndDay(dateStr);
 
-                    return dateSessions.map((row, idx) => (
-                      <tr key={row.session.id}>
+                    type DayEntry =
+                      | { kind: 'session'; key: string; sortKey: string; row: any }
+                      | { kind: 'break'; key: string; sortKey: string; brk: { name: string; startTime: string; endTime: string } };
+
+                    const dayEntries: DayEntry[] = dateSessions.map((row) => ({
+                      kind: 'session',
+                      key: row.session.id,
+                      sortKey: toStartKey(row.session?.sessionTime),
+                      row,
+                    }));
+
+                    if (dateSessions.length > 0 && normalizedBreaks.length > 0) {
+                      const firstStart = toStartKey(dateSessions[0]?.session?.sessionTime);
+                      const lastStart = toStartKey(dateSessions[dateSessions.length - 1]?.session?.sessionTime);
+                      for (const brk of normalizedBreaks) {
+                        const bStart = toStartKey(brk.startTime);
+                        if (bStart >= firstStart && bStart <= lastStart) {
+                          dayEntries.push({
+                            kind: 'break',
+                            key: `${dateStr}-break-${brk.name}-${brk.startTime}`,
+                            sortKey: bStart,
+                            brk,
+                          });
+                        }
+                      }
+                    }
+
+                    dayEntries.sort((a, b) => {
+                      const cmp = a.sortKey.localeCompare(b.sortKey);
+                      if (cmp !== 0) return cmp;
+                      return a.kind === 'break' ? -1 : 1;
+                    });
+
+                    return dayEntries.map((entry, idx) => (
+                      <tr key={entry.key}>
                         {idx === 0 && (
                           <td
-                            rowSpan={dateSessions.length}
+                            rowSpan={dayEntries.length}
                             style={{
                               border: '1px solid #000000',
                               padding: '8px 12px',
@@ -269,53 +347,103 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                             </div>
                           </td>
                         )}
-                        <td
-                          style={{
-                            border: '1px solid #000000',
-                            padding: '8px 12px',
-                            fontFamily: 'monospace',
-                            fontWeight: 700,
-                            color: '#000000',
-                            verticalAlign: 'middle',
-                            fontSize: '10pt',
-                          }}
-                        >
-                          {row.session.sessionTime}
-                        </td>
-                        <td
-                          style={{
-                            border: '1px solid #000000',
-                            padding: '8px 12px',
-                            verticalAlign: 'middle',
-                          }}
-                        >
-                          <span style={{ fontWeight: 800, color: '#000000' }}>{row.subject?.name}</span>
-                          {row.subject?.code && (
-                            <span
+                        {entry.kind === 'break' ? (
+                          <>
+                            <td
                               style={{
-                                fontSize: '9pt',
-                                color: '#444444',
+                                border: '1px solid #000000',
+                                padding: '6px 12px',
                                 fontFamily: 'monospace',
-                                marginLeft: '6px',
                                 fontWeight: 600,
+                                backgroundColor: '#f8fafc',
+                                color: '#333333',
+                                fontSize: '9.5pt',
                               }}
                             >
-                              ({row.subject.code})
-                            </span>
-                          )}
-                        </td>
-                        <td
-                          style={{
-                            border: '1px solid #000000',
-                            padding: '8px 12px',
-                            textAlign: 'center',
-                            fontWeight: 700,
-                            color: '#000000',
-                            verticalAlign: 'middle',
-                          }}
-                        >
-                          {row.session.durationMinutes || 60}m
-                        </td>
+                              {entry.brk.startTime} - {entry.brk.endTime}
+                            </td>
+                            <td
+                              colSpan={invigilatorsVary ? 3 : 2}
+                              style={{
+                                border: '1px solid #000000',
+                                padding: '6px 12px',
+                                backgroundColor: '#f8fafc',
+                                fontWeight: 700,
+                                fontStyle: 'italic',
+                                color: '#333333',
+                                fontSize: '9.5pt',
+                              }}
+                            >
+                              {entry.brk.name}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td
+                              style={{
+                                border: '1px solid #000000',
+                                padding: '8px 12px',
+                                fontFamily: 'monospace',
+                                fontWeight: 700,
+                                color: '#000000',
+                                verticalAlign: 'middle',
+                                fontSize: '10pt',
+                              }}
+                            >
+                              {entry.row.session.sessionTime}
+                            </td>
+                            <td
+                              style={{
+                                border: '1px solid #000000',
+                                padding: '8px 12px',
+                                verticalAlign: 'middle',
+                              }}
+                            >
+                              <span style={{ fontWeight: 800, color: '#000000' }}>{entry.row.subject?.name}</span>
+                              {entry.row.subject?.code && (
+                                <span
+                                  style={{
+                                    fontSize: '9pt',
+                                    color: '#444444',
+                                    fontFamily: 'monospace',
+                                    marginLeft: '6px',
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  ({entry.row.subject.code})
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              style={{
+                                border: '1px solid #000000',
+                                padding: '8px 12px',
+                                textAlign: 'center',
+                                fontWeight: 700,
+                                color: '#000000',
+                                verticalAlign: 'middle',
+                              }}
+                            >
+                              {entry.row.session.durationMinutes || 60}m
+                            </td>
+                            {invigilatorsVary && (
+                              <td
+                                style={{
+                                  border: '1px solid #000000',
+                                  padding: '8px 12px',
+                                  fontWeight: 600,
+                                  color: '#000000',
+                                  verticalAlign: 'middle',
+                                  fontSize: '9.5pt',
+                                }}
+                              >
+                                {entry.row.invigilator
+                                  ? `${entry.row.invigilator.firstName} ${entry.row.invigilator.lastName}`.trim()
+                                  : 'Unassigned'}
+                              </td>
+                            )}
+                          </>
+                        )}
                       </tr>
                     ));
                   })}

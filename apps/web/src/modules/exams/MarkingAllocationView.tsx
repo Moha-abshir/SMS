@@ -29,6 +29,7 @@ export const MarkingAllocationView: React.FC = () => {
 
   // Search filter for grade cards
   const [searchGrade, setSearchGrade] = useState('');
+  const [selectedExamId, setSelectedExamId] = useState('');
 
   // Deep-linkable Slide-Over URL search params
   const [searchParams, setSearchParams] = useSearchParams();
@@ -63,19 +64,24 @@ export const MarkingAllocationView: React.FC = () => {
     fetchData(true);
   }, []);
 
-  // Determine active exam (find APPROVED/Active exam, or fallback to first)
+  // Determine active exam (selected by user, else APPROVED -> DRAFT -> LOCKED)
   const activeExam = useMemo(() => {
     if (exams.length === 0) return null;
-    const approved = exams.find((e: any) => e.exam?.status === 'APPROVED' || e.status === 'APPROVED');
-    return approved || exams[0];
-  }, [exams]);
+    if (selectedExamId) {
+      const chosen = exams.find((e: any) => (e.exam?.id || e.id) === selectedExamId);
+      if (chosen) return chosen;
+    }
+    const approved = exams.find((e: any) => (e.exam?.status || e.status) === 'APPROVED');
+    const draft = exams.find((e: any) => (e.exam?.status || e.status) === 'DRAFT');
+    return approved || draft || exams[0];
+  }, [exams, selectedExamId]);
 
-  const hasActiveExams = useMemo(() => {
-    return exams.some((e: any) => e.exam?.status === 'APPROVED' || e.status === 'APPROVED');
-  }, [exams]);
+  const activeExamStatus = activeExam?.exam?.status || activeExam?.status || '';
+  const isExamLocked = !activeExam || activeExamStatus === 'LOCKED';
+  const hasActiveExams = exams.some((e: any) => (e.exam?.status || e.status) === 'APPROVED');
 
   const activeExamId = activeExam?.exam?.id || activeExam?.id || '';
-  const activeExamName = activeExam?.exam?.title || activeExam?.exam?.name || activeExam?.title || activeExam?.name || 'Active Examination';
+  const activeExamName = activeExam?.exam?.title || activeExam?.exam?.name || activeExam?.title || activeExam?.name || 'No Examination';
   const activeExamYear = activeExam?.term?.year || activeExam?.exam?.academicYear || activeExam?.academicYear || 2026;
 
   // Open slide-over for a grade
@@ -104,6 +110,10 @@ export const MarkingAllocationView: React.FC = () => {
       toast.error('No active examination found');
       return;
     }
+    if (isExamLocked) {
+      toast.error('This examination is concluded and cannot be modified.');
+      return;
+    }
 
     const prevMarkingList = markingList;
     const targetTeacher = teachersList.find((t) => t.id === teacherId);
@@ -124,12 +134,6 @@ export const MarkingAllocationView: React.FC = () => {
       previousAllocationId ||
       existingAlloc?.allocation?.id ||
       existingAlloc?.id;
-
-    const isReassigning = Boolean(
-      existingAllocId &&
-      !existingAllocId.startsWith('temp-') &&
-      (existingAlloc?.teacher?.id || (existingAlloc as any)?.teacherId) !== teacherId
-    );
 
     const tempId = existingAllocId || `temp-${Date.now()}`;
 
@@ -162,16 +166,6 @@ export const MarkingAllocationView: React.FC = () => {
     setMarkingList(nextMarking);
 
     try {
-      // If reassigning to a different examiner, remove the previous allocation first
-      // to guarantee zero conflict errors across all backend versions
-      if (isReassigning && existingAllocId) {
-        try {
-          await apiClient.delete(`/api/academic-allocations/marking/${existingAllocId}`);
-        } catch (delErr) {
-          console.warn('Could not remove previous marking allocation before reassignment:', delErr);
-        }
-      }
-
       await apiClient.post('/api/academic-allocations/marking', {
         examId: activeExamId,
         subjectId,
@@ -189,42 +183,6 @@ export const MarkingAllocationView: React.FC = () => {
       // Background refresh to sync DB ids
       await fetchData(false);
     } catch (err: any) {
-      // Auto conflict recovery: if backend threw conflict error because an allocation was still registered
-      if (
-        err.response?.data?.message?.includes('already assigned') ||
-        err.response?.data?.message?.includes('Conflict')
-      ) {
-        try {
-          const freshRes = await apiClient.get('/api/academic-allocations/marking');
-          const freshList = freshRes.data?.data || [];
-          const conflictAlloc = freshList.find(
-            (m: any) =>
-              (m.class?.id || m.classId) === classId &&
-              (m.subject?.id || m.subjectId) === subjectId &&
-              (m.exam?.id || m.examId) === activeExamId
-          );
-          const conflictId = conflictAlloc?.allocation?.id || conflictAlloc?.id;
-          if (conflictId) {
-            await apiClient.delete(`/api/academic-allocations/marking/${conflictId}`);
-            await apiClient.post('/api/academic-allocations/marking', {
-              examId: activeExamId,
-              subjectId,
-              classId,
-              teacherId,
-            });
-            const teacherLabel = targetTeacher
-              ? `${targetTeacher.firstName} ${targetTeacher.lastName}`
-              : 'Examiner';
-            const subjectLabel = targetSubject?.name || 'Subject';
-            toast.success(`${subjectLabel}: Assigned to ${teacherLabel}`, { autoClose: 1500 });
-            await fetchData(false);
-            return;
-          }
-        } catch (retryErr) {
-          console.error('Conflict recovery retry failed:', retryErr);
-        }
-      }
-
       setMarkingList(prevMarkingList);
       toast.error(err.response?.data?.message || 'Failed to assign examiner');
       throw err;
@@ -233,6 +191,10 @@ export const MarkingAllocationView: React.FC = () => {
 
   // Remove examiner handler (with optimistic update)
   const handleRemoveExaminer = async (allocationId: string) => {
+    if (isExamLocked) {
+      toast.error('This examination is concluded and cannot be modified.');
+      return;
+    }
     const prevMarkingList = markingList;
     const targetAlloc = prevMarkingList.find(
       (m) => (m.allocation?.id || m.id) === allocationId
@@ -299,14 +261,24 @@ export const MarkingAllocationView: React.FC = () => {
     return count;
   }, [classesList, subjectsList, excludedClassIds]);
 
+  const eligibleUpperClasses = useMemo(
+    () =>
+      classesList.filter((c) => {
+        const cls = c.class || c;
+        return isSubjectTeacherClass(cls) && !excludedClassIds.includes(cls.id);
+      }),
+    [classesList, excludedClassIds],
+  );
+
   const allocatedUpperSubjects = useMemo(() => {
     if (!activeExamId) return 0;
     return markingList.filter((m) => {
       const cls = m.class;
+      const clsId = cls?.id || m.classId;
       const exId = m.exam?.id || m.examId;
-      return isSubjectTeacherClass(cls) && exId === activeExamId;
+      return isSubjectTeacherClass(cls) && exId === activeExamId && !excludedClassIds.includes(clsId);
     }).length;
-  }, [markingList, activeExamId]);
+  }, [markingList, activeExamId, excludedClassIds]);
 
   if (loadError && !loading) return <RequestError message={loadError} onRetry={() => fetchData(true)} />;
 
@@ -344,20 +316,49 @@ export const MarkingAllocationView: React.FC = () => {
         </div>
 
         {/* Minimalist Summary Status Pill */}
-        <div className="flex items-center justify-around sm:justify-start gap-3 sm:gap-5 p-3 sm:px-5 sm:py-3 bg-sky-50/70 dark:bg-[#0c1830] border border-sky-100 dark:border-[#162b4d] rounded-xl sm:rounded-2xl backdrop-blur-md w-full sm:w-auto shrink-0 shadow-xs">
-          <div className="text-center">
-            <div className="flex items-center justify-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-sm sm:text-base font-black text-slate-800 dark:text-slate-100 leading-none">
-                {activeExamName}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3 sm:px-5 sm:py-3 bg-sky-50/70 dark:bg-[#0c1830] border border-sky-100 dark:border-[#162b4d] rounded-xl sm:rounded-2xl backdrop-blur-md w-full sm:w-auto shrink-0 shadow-xs">
+          <div className="min-w-[180px]">
+            <div className="flex items-center gap-1.5 mb-1">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  activeExamStatus === 'APPROVED'
+                    ? 'bg-emerald-500 animate-pulse'
+                    : activeExamStatus === 'LOCKED'
+                      ? 'bg-slate-400'
+                      : 'bg-amber-500'
+                }`}
+              />
+              <span className="text-[10px] font-bold tracking-wider text-sky-700 dark:text-sky-400 uppercase">
+                {activeExamStatus === 'LOCKED'
+                  ? 'Concluded (Read-Only)'
+                  : activeExamStatus === 'APPROVED'
+                    ? `Published (${activeExamYear})`
+                    : activeExamStatus === 'DRAFT'
+                      ? `Draft (${activeExamYear})`
+                      : 'Examination'}
               </span>
             </div>
-            <span className="text-[10px] font-bold tracking-wider text-sky-700 dark:text-sky-400 uppercase mt-1 block">
-              Active Exam ({activeExamYear})
-            </span>
+            <select
+              aria-label="Select Examination"
+              value={activeExamId}
+              onChange={(e) => setSelectedExamId(e.target.value)}
+              disabled={exams.length === 0}
+              className="w-full bg-white dark:bg-[#091326] border border-sky-200 dark:border-[#162b4d] rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-sky-500"
+            >
+              {exams.length === 0 && <option value="">No examinations</option>}
+              {exams.map((row: any) => {
+                const ex = row.exam || row;
+                const statusTag = ex.status === 'LOCKED' ? 'Concluded' : ex.status === 'APPROVED' ? 'Published' : 'Draft';
+                return (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.title || ex.name} ({statusTag})
+                  </option>
+                );
+              })}
+            </select>
           </div>
 
-          <div className="w-[1px] h-8 bg-sky-200 dark:bg-[#162b4d]" />
+          <div className="hidden sm:block w-[1px] h-10 bg-sky-200 dark:bg-[#162b4d]" />
 
           <div className="text-center">
             <span className="block text-lg sm:text-xl font-black text-sky-600 dark:text-sky-400 leading-none">
@@ -370,16 +371,24 @@ export const MarkingAllocationView: React.FC = () => {
         </div>
       </div>
 
-      {/* Standby Notice when Exam Period is Inactive / Concluded */}
-      {!hasActiveExams && (
+      {/* Standby / Read-Only Notice */}
+      {(isExamLocked || (!hasActiveExams && activeExamStatus === 'DRAFT')) && (
         <div className="p-4 sm:p-5 rounded-2xl bg-amber-500/10 dark:bg-amber-950/30 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3 shadow-xs">
           <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <div>
             <h4 className="font-bold text-sm text-amber-950 dark:text-amber-100">
-              No Active Examination Period
+              {activeExamStatus === 'LOCKED'
+                ? 'Concluded (Read-Only)'
+                : activeExamStatus === 'DRAFT'
+                  ? 'Draft Examination Selected'
+                  : 'No Active Examination Period'}
             </h4>
             <p className="mt-0.5 text-amber-800 dark:text-amber-300">
-              Paper marking allocations are only active during scheduled examination cycles. All current examinations have been concluded.
+              {activeExamStatus === 'LOCKED'
+                ? `${activeExamName} has been concluded. Examiner allocations are shown for reference and cannot be edited.`
+                : activeExamStatus === 'DRAFT'
+                  ? `You can prepare examiner allocations for ${activeExamName} before publishing.`
+                  : 'Paper marking allocations are only active during scheduled examination cycles. All current examinations have been concluded.'}
             </p>
           </div>
         </div>
@@ -525,14 +534,15 @@ export const MarkingAllocationView: React.FC = () => {
 
       {/* 3. Slide-Over Panel for Selected Grade Marking Allocations */}
       <ExamMarkingAllocationSlideOver
-        isOpen={Boolean(activeClassId)}
+        isOpen={Boolean(activeClassId) && !excludedClassIds.includes(activeClassId || '')}
         onClose={handleCloseSlideOver}
         classId={activeClassId}
-        classes={classesList}
+        classes={eligibleUpperClasses}
         subjects={subjectsList}
         teachers={teachersList}
         markingAllocations={markingList}
         activeExam={activeExam}
+        isExamLocked={isExamLocked}
         onAssignExaminer={handleAssignExaminer}
         onRemoveExaminer={handleRemoveExaminer}
       />

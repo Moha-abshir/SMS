@@ -15,6 +15,9 @@ import {
   BookOpen,
   Settings,
   Lock,
+  UserCheck,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -47,7 +50,19 @@ interface Paper {
     durationMinutes: number;
   };
   subject: { name: string; code?: string } | null;
-  invigilator?: { firstName: string; lastName: string } | null;
+  invigilator?: { id?: string; firstName: string; lastName: string } | null;
+}
+
+interface AvailableInvigilator {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  roleName?: string | null;
+  allocationId: string | null;
+  assignedToThisSession: boolean;
+  isAvailable: boolean;
+  conflictReason: string | null;
 }
 const dateLabel = (date: string, pattern = 'EEE, d MMM') => {
   const parsed = parseISO(date);
@@ -68,7 +83,9 @@ export const ExamTimetableView: React.FC = () => {
     if (id) setExamSelection(id);
   }, [searchParams]);
   const [classSelection, setClassSelection] = useState('');
-  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardMode, setWizardMode] = useState<'new' | 'regenerate' | null>(null);
+  const [invigPaper, setInvigPaper] = useState<Paper | null>(null);
+  const [invigSearch, setInvigSearch] = useState('');
   const [printOpen, setPrintOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [terminateOpen, setTerminateOpen] = useState(false);
@@ -128,6 +145,29 @@ export const ExamTimetableView: React.FC = () => {
     examId && !concluded ? `/api/exams/${examId}/termination-readiness` : null,
     (value: any) => typeof value?.canConclude === 'boolean' && typeof value?.reason === 'string',
   );
+  const availableInvigilators = useApiResource<AvailableInvigilator[]>(
+    invigPaper
+      ? `/api/academic-allocations/invigilators/available?examSessionId=${invigPaper.session.id}`
+      : null,
+    Array.isArray,
+  );
+  const filteredInvigilators = useMemo(() => {
+    const list = Array.isArray(availableInvigilators.data) ? availableInvigilators.data : [];
+    const q = invigSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (t) =>
+        `${t.firstName} ${t.lastName}`.toLowerCase().includes(q) ||
+        (t.email || '').toLowerCase().includes(q),
+    );
+  }, [availableInvigilators.data, invigSearch]);
+  const currentInvigAlloc = useMemo(
+    () =>
+      (Array.isArray(availableInvigilators.data) ? availableInvigilators.data : []).find(
+        (t) => t.assignedToThisSession,
+      ) || null,
+    [availableInvigilators.data],
+  );
   const byDate = useMemo(() => {
     const groups = new Map<string, Paper[]>();
     for (const paper of sessions) {
@@ -163,6 +203,8 @@ export const ExamTimetableView: React.FC = () => {
   useEffect(() => {
     setSwapPaper(null);
     setMovingPaper(null);
+    setInvigPaper(null);
+    setInvigSearch('');
     setHoursOpen(false);
     setMoveDate(undefined);
     setPrintOpen(false);
@@ -185,6 +227,7 @@ export const ExamTimetableView: React.FC = () => {
       toast.success(message);
       done?.();
       timetable.refresh();
+      readiness.refresh();
     } catch (error: any) {
       toast.error(
         error.response?.data?.message ||
@@ -248,13 +291,21 @@ export const ExamTimetableView: React.FC = () => {
           <RefreshCw className="h-4 w-4" /> Refresh
         </button>
         <button
-          className="workspace-button-primary"
-          onClick={() => setWizardOpen(true)}
+          className="workspace-button-secondary"
+          onClick={() => setWizardMode('new')}
           disabled={busy}
         >
-          <Sparkles className="h-4 w-4" />{' '}
-          {concluded ? 'New examination' : 'Generate timetable'}
+          <Plus className="h-4 w-4" /> New examination
         </button>
+        {selectedExam && !concluded && (
+          <button
+            className="workspace-button-primary"
+            onClick={() => setWizardMode('regenerate')}
+            disabled={busy}
+          >
+            <Sparkles className="h-4 w-4" /> Regenerate
+          </button>
+        )}
       </WorkspaceHeader>
       {error && <RequestError message={error} onRetry={refresh} />}
       <PageLoadingWrapper
@@ -445,9 +496,9 @@ export const ExamTimetableView: React.FC = () => {
                       </p>
                       <button
                         className="workspace-button-primary mx-auto mt-4"
-                        onClick={() => setWizardOpen(true)}
+                        onClick={() => setWizardMode(concluded ? 'new' : 'regenerate')}
                       >
-                        Generate timetable
+                        {concluded ? 'New examination' : 'Generate timetable'}
                       </button>
                     </div>
                   ) : (
@@ -507,20 +558,33 @@ export const ExamTimetableView: React.FC = () => {
                                     >
                                       Change date / time
                                     </button>
-                                    <button
-                                      className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 px-2 text-xs font-medium text-slate-600 hover:border-sky-400 dark:border-slate-700 dark:text-slate-300 disabled:opacity-50"
-                                      disabled={busy || concluded}
-                                      onClick={() => swap(paper)}
-                                    >
-                                      <ArrowLeftRight className="h-3.5 w-3.5" />
-                                      {swapPaper?.session.id ===
-                                      paper.session.id
-                                        ? 'Cancel'
-                                        : swapPaper
-                                          ? 'Swap here'
-                                          : 'Swap'}
-                                    </button>
-                                  </div>
+                                      <button
+                                        className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 px-2 text-xs font-medium text-slate-600 hover:border-sky-400 dark:border-slate-700 dark:text-slate-300 disabled:opacity-50"
+                                        disabled={busy || concluded}
+                                        onClick={() => swap(paper)}
+                                      >
+                                        <ArrowLeftRight className="h-3.5 w-3.5" />
+                                        {swapPaper?.session.id ===
+                                        paper.session.id
+                                          ? 'Cancel'
+                                          : swapPaper
+                                            ? 'Swap here'
+                                            : 'Swap'}
+                                      </button>
+                                      {!concluded && (
+                                        <button
+                                          className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-2 text-xs font-medium text-slate-600 hover:border-sky-400 dark:border-slate-700 dark:text-slate-300 disabled:opacity-50"
+                                          disabled={busy}
+                                          onClick={() => {
+                                            setInvigSearch('');
+                                            setInvigPaper(paper);
+                                          }}
+                                        >
+                                          <UserCheck className="h-3.5 w-3.5" />
+                                          Reassign invigilator
+                                        </button>
+                                      )}
+                                    </div>
                                 </article>
                               ))}
                               {!papers.length && (
@@ -674,15 +738,122 @@ export const ExamTimetableView: React.FC = () => {
           </button>
         </div>
       </Modal>
-      {wizardOpen && (
+      {invigPaper && (
+        <Modal
+          isOpen
+          onClose={() => {
+            if (!busy) setInvigPaper(null);
+          }}
+          title={`Reassign invigilator · ${invigPaper.subject?.name || 'Paper'}`}
+          maxWidth="max-w-lg"
+        >
+          <div className="space-y-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {selectedClass?.name} · {dateLabel(invigPaper.session.sessionDate, 'EEE, d MMM yyyy')} · {invigPaper.session.sessionTime}
+            </p>
+            {currentInvigAlloc && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs dark:border-emerald-800/70 dark:bg-emerald-950/30">
+                <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                  Current: {currentInvigAlloc.firstName} {currentInvigAlloc.lastName}
+                </span>
+                {currentInvigAlloc.allocationId && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      action(
+                        () => apiClient.delete(`/api/academic-allocations/invigilators/${currentInvigAlloc.allocationId}`),
+                        'Invigilator removed from paper.',
+                        () => {
+                          availableInvigilators.refresh();
+                          setInvigPaper(null);
+                        },
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" /> Remove
+                  </button>
+                )}
+              </div>
+            )}
+            <input
+              type="text"
+              placeholder="Search staff by name or email..."
+              value={invigSearch}
+              onChange={(e) => setInvigSearch(e.target.value)}
+              className="workspace-input w-full"
+            />
+            {availableInvigilators.error && (
+              <RequestError message={availableInvigilators.error} onRetry={availableInvigilators.refresh} />
+            )}
+            {availableInvigilators.loading && !availableInvigilators.data ? (
+              <p className="py-4 text-center text-xs text-slate-500">Checking teacher availability…</p>
+            ) : (
+              <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {filteredInvigilators.length === 0 ? (
+                  <p className="p-4 text-center text-xs text-slate-500">No matching staff found.</p>
+                ) : (
+                  filteredInvigilators.map((teacher) => {
+                    const blocked = !teacher.isAvailable && !teacher.assignedToThisSession;
+                    return (
+                      <div key={teacher.id} className="flex items-center justify-between gap-3 p-3 text-xs">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                            {teacher.firstName} {teacher.lastName}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {teacher.conflictReason ? (
+                              <span className="font-semibold text-amber-700 dark:text-amber-300">{teacher.conflictReason}</span>
+                            ) : teacher.assignedToThisSession ? (
+                              <span className="font-semibold text-emerald-700 dark:text-emerald-300">Currently assigned</span>
+                            ) : (
+                              'Available'
+                            )}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy || blocked || teacher.assignedToThisSession}
+                          onClick={() =>
+                            action(
+                              () =>
+                                apiClient.post('/api/academic-allocations/invigilators', {
+                                  examSessionId: invigPaper.session.id,
+                                  classId: invigPaper.session.classId,
+                                  teacherId: teacher.id,
+                                  replace: true,
+                                }),
+                              `Assigned ${teacher.firstName} ${teacher.lastName} as invigilator.`,
+                              () => {
+                                availableInvigilators.refresh();
+                                setInvigPaper(null);
+                              },
+                            )
+                          }
+                          className="shrink-0 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-bold text-sky-800 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
+                        >
+                          {teacher.assignedToThisSession ? 'Assigned' : 'Assign'}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+      {wizardMode && (
         <ExamTimetableWizardModal
           isOpen
-          onClose={() => setWizardOpen(false)}
-          existingExamId={concluded ? undefined : examId}
+          onClose={() => setWizardMode(null)}
+          existingExamId={wizardMode === 'regenerate' && !concluded ? examId : undefined}
           onGenerated={(id) => {
             if (id) setExamSelection(id);
             examsResource.refresh();
             timetable.refresh();
+            readiness.refresh();
           }}
         />
       )}

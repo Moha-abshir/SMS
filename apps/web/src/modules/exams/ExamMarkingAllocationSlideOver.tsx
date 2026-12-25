@@ -72,6 +72,7 @@ interface ExamMarkingAllocationSlideOverProps {
   teachers?: any[];
   markingAllocations: MarkingAllocationItem[];
   activeExam: any | null;
+  isExamLocked?: boolean;
   onAssignExaminer: (
     classId: string,
     subjectId: string,
@@ -90,6 +91,7 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
   teachers = [],
   markingAllocations,
   activeExam,
+  isExamLocked = false,
   onAssignExaminer,
   onRemoveExaminer,
 }) => {
@@ -98,9 +100,13 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
   const [savingSubjectIds, setSavingSubjectIds] = useState<Record<string, boolean>>({});
   const [removingAllocationIds, setRemovingAllocationIds] = useState<Record<string, boolean>>({});
 
+  const targetExamId = activeExam?.exam?.id || activeExam?.id || '';
+
   // Cache eligible teachers by subject ID
   const { data: eligibleData, loading: isLoadingBatch, error: eligibleError, refresh: refreshEligible } = useApiResource<{ bySubject: Record<string, TeacherMeta[]> }>(
-    isOpen && classId ? `/api/academic-allocations/marking/eligible-teachers?classId=${classId}` : null,
+    isOpen && classId
+      ? `/api/academic-allocations/marking/eligible-teachers?classId=${classId}${targetExamId ? `&examId=${targetExamId}` : ''}`
+      : null,
     (value: any) => value?.bySubject && typeof value.bySubject === 'object' && !Array.isArray(value.bySubject) && Object.values(value.bySubject).every(Array.isArray)
   );
   const eligibleTeachersCache = eligibleData?.bySubject || {};
@@ -358,6 +364,12 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
 
             {/* Scrollable Subjects Roster */}
             <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-2.5">
+              {isExamLocked && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>This examination is concluded (read-only). Marking allocations cannot be modified.</span>
+                </div>
+              )}
               {eligibleError && <RequestError message={eligibleError} onRetry={refreshEligible} />}
               {filteredSubjects.length === 0 ? (
                 <div className="py-12 text-center text-slate-400 dark:text-slate-500 text-xs">
@@ -367,9 +379,9 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                 filteredSubjects.map((subj, idx) => {
                   const currentAlloc = allocationBySubjectId.get(subj.id);
                   const isAllocated = Boolean(currentAlloc);
-                  // ONLY teachers who teach or specialize in this specific subject
+                  // All qualified teachers for this specific subject
                   const eligibleList = (eligibleTeachersCache[subj.id] || []).filter(
-                    (t) => t.isQualified !== false && t.priority !== 3
+                    (t) => t.isQualified !== false
                   );
                   const isLoadingTeachers = isLoadingBatch;
                   const isSaving = Boolean(savingSubjectIds[subj.id]);
@@ -399,7 +411,7 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                       value: t.id,
                       label: `${t.firstName} ${t.lastName}`,
                       sublabel: t.qualificationReason,
-                      badge: t.isBestMatch ? '⭐ Best Match' : '⭐ Specialist',
+                      badge: t.isBestMatch ? '⭐ Best Match' : t.priority === 2 ? '⭐ Specialist' : 'Qualified',
                     })),
                   ];
 
@@ -457,7 +469,7 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                                   handleRemove(currentAlloc.allocation.id);
                                 }
                               }}
-                              disabled={isSaving || isRemoving || isLoadingTeachers || (!currentAlloc && examinerOptions.length === 0)}
+                              disabled={isExamLocked || isSaving || isRemoving || isLoadingTeachers || (!currentAlloc && examinerOptions.length === 0)}
                               placeholder={
                                 isLoadingTeachers
                                   ? 'Loading subject teachers...'
@@ -479,7 +491,7 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                           )}
 
                           {/* Unassign button */}
-                          {currentAlloc && !isSaving && (
+                          {currentAlloc && !isSaving && !isExamLocked && (
                             <button
                               type="button"
                               onClick={() => handleRemove(currentAlloc.allocation.id)}
