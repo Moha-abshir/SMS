@@ -231,21 +231,72 @@ test(
       );
 
       // Secretary with teaching subjects (no TSC) CAN stand in for PP1 / Lower Primary
-      const secCoverLeave = await LeaveRequestsService.createLeaveRequest(
-        {
-          teacherId: tLower.id,
-          leaveType: 'PERSONAL',
-          startDate: today,
-          duration: '1 Day',
-          standingInTeacherId: uSecWithSubj.id,
-          reason: 'Secretary with teaching subjects covering PP1',
-        },
-        deputy.id
+      // and gains scoped exam workspace access ONLY during active stand-in cover
+      invalidateUserSessionCache(uSecWithSubj.id);
+      const secToken = jwt.sign(
+        { id: uSecWithSubj.id, email: uSecWithSubj.email, roleId: secretaryRoleId, roleName: 'SECRETARY', tokenVersion: uSecWithSubj.tokenVersion ?? 1, permissions: [] },
+        env.JWT_SECRET,
+        { expiresIn: '1h' }
       );
-      leaveIds.push(secCoverLeave.id);
-      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(uSecWithSubj.id, cPP1.id), true);
-      await LeaveRequestsService.markReportedBack(secCoverLeave.id, deputy.id);
-      assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tLower.id, cPP1.id), true);
+      const secServer = app.listen(0);
+      await new Promise<void>((resolve) => secServer.once('listening', resolve));
+      const { port: secPort } = secServer.address() as { port: number };
+      const secHeaders = { Authorization: `Bearer ${secToken}` };
+      try {
+        // Before stand-in: Secretary with no assigned/covered class or subject allocations is blocked
+        assert.equal(
+          (await fetch(`http://127.0.0.1:${secPort}/api/examinations/class-workspace/${cPP1.id}/summative-reports`, { headers: secHeaders })).status,
+          403,
+          'Non-teaching Secretary must be blocked from summative reports'
+        );
+        assert.equal(
+          (await fetch(`http://127.0.0.1:${secPort}/api/mark-submissions/classes-overview?examId=${exam.id}`, { headers: secHeaders })).status,
+          403,
+          'Non-teaching Secretary must be blocked from mark submissions overview'
+        );
+
+        const secCoverLeave = await LeaveRequestsService.createLeaveRequest(
+          {
+            teacherId: tLower.id,
+            leaveType: 'PERSONAL',
+            startDate: today,
+            duration: '1 Day',
+            standingInTeacherId: uSecWithSubj.id,
+            reason: 'Secretary with teaching subjects covering PP1',
+          },
+          deputy.id
+        );
+        leaveIds.push(secCoverLeave.id);
+        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(uSecWithSubj.id, cPP1.id), true);
+
+        // During active PP1 stand-in: covered class exam pages return 200; uncovered class & schoolwide stay 403
+        const secReportsRes = await fetch(`http://127.0.0.1:${secPort}/api/examinations/class-workspace/${cPP1.id}/summative-reports`, { headers: secHeaders });
+        assert.equal(secReportsRes.status, 200, 'Stand-in Secretary must access summative reports for covered class');
+        const secOverviewRes = await fetch(`http://127.0.0.1:${secPort}/api/mark-submissions/classes-overview?examId=${exam.id}`, { headers: secHeaders });
+        assert.equal(secOverviewRes.status, 200, 'Stand-in Secretary must access mark submissions overview for covered class');
+        assert.equal(
+          (await fetch(`http://127.0.0.1:${secPort}/api/examinations/class-workspace/${cB.id}`, { headers: secHeaders })).status,
+          403,
+          'Stand-in Secretary must be blocked from uncovered class workspace'
+        );
+        assert.equal(
+          (await fetch(`http://127.0.0.1:${secPort}/api/examinations/schoolwide-overview`, { headers: secHeaders })).status,
+          403,
+          'Stand-in Secretary must remain blocked from schoolwide exam overview'
+        );
+
+        await LeaveRequestsService.markReportedBack(secCoverLeave.id, deputy.id);
+        assert.equal(await LeaveRequestsService.isEffectiveClassTeacher(tLower.id, cPP1.id), true);
+
+        // After return: access is revoked again
+        assert.equal(
+          (await fetch(`http://127.0.0.1:${secPort}/api/examinations/class-workspace/${cPP1.id}/summative-reports`, { headers: secHeaders })).status,
+          403,
+          'Secretary must lose exam workspace access after stand-in ends'
+        );
+      } finally {
+        await new Promise<void>((resolve) => secServer.close(() => resolve()));
+      }
 
       // Non-CT upper timetable teacher CANNOT stand in for PP1 / lower primary
       await assert.rejects(
