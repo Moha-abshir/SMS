@@ -22,6 +22,7 @@ export interface BroadsheetLearner {
   points: number;
   deltaPoints: number | null;
   missingSubjectsCount: number;
+  absentSubjectsCount?: number;
   personalBottleneckSubject: {
     subjectId: string;
     name: string;
@@ -36,6 +37,7 @@ export interface BroadsheetLearner {
       marks: number | null;
       rubricOrPoints: string;
       isMissing: boolean;
+      isAbsent?: boolean;
       isBelowExpectations: boolean;
     }
   >;
@@ -268,7 +270,12 @@ export const ClassStudentBroadsheet: React.FC<ClassStudentBroadsheetProps> = ({
                           )}
                         </>
                       ) : (
-                        <span className="text-slate-400 text-xs font-mono">—</span>
+                        <span
+                          className="text-slate-400 text-xs font-mono"
+                          title={(learner.absentSubjectsCount || 0) > 0 ? 'Unranked (absent in one or more papers)' : undefined}
+                        >
+                          —
+                        </span>
                       )}
                     </div>
                   </td>
@@ -288,6 +295,21 @@ export const ClassStudentBroadsheet: React.FC<ClassStudentBroadsheetProps> = ({
                   {/* Dynamic Subject Cells */}
                   {subjects.map((sub) => {
                     const score = scoresBySubject[sub.subjectId];
+                    if (score?.isAbsent) {
+                      return (
+                        <td
+                          key={sub.subjectId}
+                          className="px-2 py-2 text-center border-l border-slate-100 dark:border-slate-800/60"
+                        >
+                          <span
+                            className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-[9px] font-black uppercase"
+                            title="Learner absent for this paper"
+                          >
+                            ABS
+                          </span>
+                        </td>
+                      );
+                    }
                     if (!score || score.isMissing) {
                       return (
                         <td

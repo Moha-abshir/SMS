@@ -394,7 +394,9 @@ export const ClassPerformanceView: React.FC = () => {
       l.admissionNo,
       l.fullName,
       l.gender || '—',
-      ...subjects.map((s: any) => l.scoresBySubject[s.subjectId]?.marks ?? '—'),
+      ...subjects.map((s: any) =>
+        l.scoresBySubject[s.subjectId]?.isAbsent ? 'ABS' : (l.scoresBySubject[s.subjectId]?.marks ?? '—'),
+      ),
       l.totalMarks,
       l.maxMarks,
       l.meanPct !== null ? l.meanPct : '—',

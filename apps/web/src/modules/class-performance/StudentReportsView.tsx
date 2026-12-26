@@ -15,11 +15,12 @@ import { printElement } from '../../lib/printElement';
 import { RequestError } from '../../components/RequestError';
 
 interface SummativeCell {
-  marksObtained: number;
+  marksObtained: number | null;
   maxMarks: number;
-  percentage: number;
-  scoreValue: number;
+  percentage: number | null;
+  scoreValue: number | null;
   commentCode: string;
+  isAbsent?: boolean;
 }
 
 interface SummativeLearnerRow {
@@ -639,23 +640,29 @@ export const StudentReportsView: React.FC = () => {
                           <React.Fragment key={slot}>
                             <td className="border border-slate-800 px-2 py-1.5 text-center">
                               {cell ? (
-                                <div className="leading-tight">
-                                  <span className="text-base font-extrabold tabular-nums text-sky-900">
-                                    {cell.scoreValue}
+                                cell.isAbsent ? (
+                                  <span className="text-xs font-extrabold tracking-wide text-amber-700">
+                                    ABS
                                   </span>
-                                  {showPercentages && (
-                                    <span className="block text-[10px] font-medium text-slate-500 tabular-nums">
-                                      {cell.percentage}%
+                                ) : (
+                                  <div className="leading-tight">
+                                    <span className="text-base font-extrabold tabular-nums text-sky-900">
+                                      {cell.scoreValue}
                                     </span>
-                                  )}
-                                </div>
+                                    {showPercentages && cell.percentage !== null && (
+                                      <span className="block text-[10px] font-medium text-slate-500 tabular-nums">
+                                        {cell.percentage}%
+                                      </span>
+                                    )}
+                                  </div>
+                                )
                               ) : (
                                 <span className="text-slate-300">—</span>
                               )}
                             </td>
                             <td className="border border-slate-800 px-2 py-1.5 text-center">
                               {cell ? (
-                                <span className="text-sm font-extrabold tracking-wide text-slate-900">
+                                <span className={`text-sm font-extrabold tracking-wide ${cell.isAbsent ? 'text-amber-700' : 'text-slate-900'}`}>
                                   {cell.commentCode}
                                 </span>
                               ) : (

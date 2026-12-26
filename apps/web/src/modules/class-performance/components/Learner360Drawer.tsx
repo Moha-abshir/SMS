@@ -320,7 +320,11 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
                               )}
 
                               <td className="px-2.5 py-2.5 text-center">
-                                {hasScore ? (
+                                {sub.isAbsent ? (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-[10px] font-black uppercase">
+                                    ABS
+                                  </span>
+                                ) : hasScore ? (
                                   <div className="flex items-center justify-center gap-1 font-bold">
                                     <span>{sub.learnerExamMarks}%</span>
                                     <span className="text-[10px] text-slate-400">
