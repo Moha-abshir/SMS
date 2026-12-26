@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   FileText,
+  BarChart3,
 } from 'lucide-react';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { downloadCsv } from '../../../lib/csvExport';
@@ -63,6 +64,8 @@ interface StudentBroadsheetItem {
   fullName: string;
   gender: string;
   hasMarks: boolean;
+  hasAbsent?: boolean;
+  absentCount?: number;
   totalMarks: number;
   maxPossibleMarks: number;
   meanPct: number;
@@ -70,7 +73,7 @@ interface StudentBroadsheetItem {
   overallRubric: string;
   overallPoints: number;
   overallRubricOrPoints: string;
-  subjects: Record<string, { marks: number; rubricOrPoints: string; rubric: string; points: number }>;
+  subjects: Record<string, { marks: number | null; isAbsent?: boolean; rubricOrPoints: string; rubric: string; points: number | null }>;
 }
 
 interface GradeDrilldownDrawerProps {
@@ -297,7 +300,9 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
       l.rank ?? '—',
       l.admissionNo,
       l.fullName,
-      ...data.subjects.map((s) => l.subjects[s.id]?.marks ?? '—'),
+      ...data.subjects.map((s) =>
+        l.subjects[s.id]?.isAbsent ? 'ABS' : (l.subjects[s.id]?.marks ?? '—'),
+      ),
       l.hasMarks ? `${l.meanPct}%` : '—',
       l.overallRubricOrPoints,
       l.deltaPct !== null ? `${l.deltaPct > 0 ? '+' : ''}${l.deltaPct}%` : '—',
@@ -372,15 +377,26 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                 )}
 
                 {classId && (
-                  <Link
-                    to={`/student-reports/${classId}`}
-                    onClick={onClose}
-                    className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200 text-xs font-bold transition-colors"
-                    title="Open CBC Summative Report Cards for this class"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>CBC Report Cards</span>
-                  </Link>
+                  <div className="hidden sm:flex items-center gap-2">
+                    <Link
+                      to={`/class-performance/${classId}${examId ? `?examId=${examId}` : ''}`}
+                      onClick={onClose}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200 text-xs font-bold transition-colors"
+                      title="Open Class Results & Learner 360 Diagnostics for this class"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      <span>Class Results</span>
+                    </Link>
+                    <Link
+                      to={`/student-reports/${classId}`}
+                      onClick={onClose}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200 text-xs font-bold transition-colors"
+                      title="Open CBC Summative Report Cards for this class"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>CBC Report Cards</span>
+                    </Link>
+                  </div>
                 )}
 
                 <button
@@ -1025,7 +1041,16 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                               <tr key={learner.studentId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                                 {/* Sticky Rank */}
                                 <td className="px-3 py-2.5 text-center font-black text-slate-700 dark:text-slate-300 sticky left-0 z-10 bg-white dark:bg-[#111827] border-r border-slate-200 dark:border-slate-800">
-                                  #{learner.rank}
+                                  {learner.rank !== null ? (
+                                    `#${learner.rank}`
+                                  ) : (
+                                    <span
+                                      className="text-slate-400 font-mono"
+                                      title={learner.hasAbsent ? 'Unranked (absent in one or more papers)' : undefined}
+                                    >
+                                      —
+                                    </span>
+                                  )}
                                 </td>
 
                                 {/* Sticky Name & Adm */}
@@ -1086,12 +1111,18 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                                       title="Click to view this subject alone"
                                     >
                                       {score ? (
-                                        <div>
-                                          <span>{score.marks}</span>
-                                          <span className="text-[9px] font-mono text-slate-400 block">
-                                            {score.rubricOrPoints}
+                                        score.isAbsent ? (
+                                          <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-[9px] font-black uppercase">
+                                            ABS
                                           </span>
-                                        </div>
+                                        ) : (
+                                          <div>
+                                            <span>{score.marks}</span>
+                                            <span className="text-[9px] font-mono text-slate-400 block">
+                                              {score.rubricOrPoints}
+                                            </span>
+                                          </div>
+                                        )
                                       ) : (
                                         <span className="text-slate-300 dark:text-slate-700">—</span>
                                       )}
