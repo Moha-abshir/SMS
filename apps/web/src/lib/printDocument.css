@@ -41,6 +41,12 @@ html, body {
   background: white !important;
 }
 
+.print-content#summative-report-sheet,
+#summative-report-sheet {
+  border: 2px solid #0f172a !important;
+  padding: 6mm !important;
+}
+
 .print-content .no-print {
   display: none !important;
 }

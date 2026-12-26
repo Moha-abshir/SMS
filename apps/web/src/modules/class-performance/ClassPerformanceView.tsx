@@ -55,6 +55,7 @@ export const ClassPerformanceView: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [resolutionAttempt, setResolutionAttempt] = useState(0);
   const workspaceRequest = useRef<AbortController | null>(null);
+  const lastFetchedKeyRef = useRef<string>('');
 
   // 1. Initial resolution of user's role and class assignment
   useEffect(() => {
@@ -140,9 +141,11 @@ export const ClassPerformanceView: React.FC = () => {
 
       if (controller.signal.aborted) return;
       if (res.data?.success && res.data?.data) {
+        const resolvedExamId = res.data.data.selectedExam?.id || selectedExamId || '';
+        lastFetchedKeyRef.current = `${selectedClassId}|${resolvedExamId}|${compareExamId}`;
         setWorkspace(res.data.data);
-        if (!selectedExamId && res.data.data.selectedExam?.id) {
-          setSelectedExamId(res.data.data.selectedExam.id);
+        if (!selectedExamId && resolvedExamId) {
+          setSelectedExamId(resolvedExamId);
         }
         if (res.data.data.targetMean?.targetMeanPercentage !== null && res.data.data.targetMean?.targetMeanPercentage !== undefined) {
           setTargetPercentageInput(String(res.data.data.targetMean.targetMeanPercentage));
@@ -162,11 +165,12 @@ export const ClassPerformanceView: React.FC = () => {
   }, [selectedClassId, selectedExamId, compareExamId]);
 
   useEffect(() => {
-    if (selectedClassId) {
-      fetchWorkspace();
-    }
+    if (!selectedClassId) return;
+    const key = `${selectedClassId}|${selectedExamId}|${compareExamId}`;
+    if (lastFetchedKeyRef.current === key) return;
+    fetchWorkspace();
     return () => workspaceRequest.current?.abort();
-  }, [selectedClassId, selectedExamId, fetchWorkspace]);
+  }, [selectedClassId, selectedExamId, compareExamId, fetchWorkspace]);
 
   // Handle baseline comparison switch
   const handleSelectCompareExam = (newCompareId: string) => {

@@ -106,6 +106,7 @@ export const StudentReportsView: React.FC = () => {
   const { classId: routeClassId } = useParams<{ classId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const sheetRef = useRef<HTMLDivElement>(null);
+  const lastFetchedKeyRef = useRef<string>('');
 
   const [classId, setClassId] = useState<string>(routeClassId || searchParams.get('classId') || '');
   const [managedClasses, setManagedClasses] = useState<Array<{ classId: string; className: string; isStandIn?: boolean }>>([]);
@@ -183,6 +184,10 @@ export const StudentReportsView: React.FC = () => {
           `/api/examinations/class-workspace/${classId}/summative-reports${qs ? `?${qs}` : ''}`,
         );
         const payload: SummativePayload = res.data?.data;
+        const resolvedTermId = opts?.termId || payload?.term?.id || '';
+        if (!(opts?.examIds?.length)) {
+          lastFetchedKeyRef.current = `${classId}|${resolvedTermId}`;
+        }
         setData(payload);
         if (!opts?.termId && payload?.term?.id) {
           setTermId(payload.term.id);
@@ -206,9 +211,10 @@ export const StudentReportsView: React.FC = () => {
   );
 
   useEffect(() => {
-    if (classId) {
-      void fetchReports({ termId: termId || undefined });
-    }
+    if (!classId) return;
+    const key = `${classId}|${termId}`;
+    if (lastFetchedKeyRef.current === key) return;
+    void fetchReports({ termId: termId || undefined });
   }, [classId, termId, fetchReports]);
 
   const filteredLearners = useMemo(() => {
@@ -502,6 +508,7 @@ export const StudentReportsView: React.FC = () => {
       {/* Printable Physical Booklet Sheet */}
       {!loading && !error && data && activeLearner && (
         <div
+          id="summative-report-sheet"
           ref={sheetRef}
           className="mx-auto max-w-4xl rounded-xl border-2 border-slate-800 bg-white p-5 text-slate-900 shadow-sm dark:border-slate-300 sm:p-7"
         >

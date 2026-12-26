@@ -184,6 +184,9 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
   const [sheetData, setSheetData] = useState<MarksheetData | null>(null);
   const [studentRows, setStudentRows] = useState<StudentScoreRow[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
+  const [isDirty, setIsDirty] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
 
   const [requestingCorrection, setRequestingCorrection] = useState(false);
 
@@ -259,12 +262,14 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
       }
 
       if (localDraft && localDraft.scores) {
+        const nextErrors: Record<string, string> = {};
         // Merge local draft values over server scores
         const mergedScores = (data.scores || []).map((row) => {
           const draftRow = localDraft.scores[row.studentId];
           if (!draftRow) return row;
 
           const scoreVal = draftRow.marksObtained;
+          const max = row.maxMarks || 100;
           let rubric = row.cbcRubricLevel;
           let points = row.juniorPoints;
           let marksObtained: number | string | null = row.marksObtained;
@@ -272,14 +277,20 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
           if (scoreVal !== undefined && scoreVal !== null && scoreVal !== '') {
             const num = typeof scoreVal === 'number' ? scoreVal : parseFloat(scoreVal as string);
             if (!isNaN(num)) {
-              const clamped = Math.max(0, Math.min(row.maxMarks || 100, num));
-              marksObtained = clamped;
-              if (isJuniorExam) {
-                points = calculateJuniorPoints(clamped, row.maxMarks || 100);
+              if (num < 0 || num > max) {
+                marksObtained = String(scoreVal);
                 rubric = null;
-              } else {
-                rubric = calculateCbcRubric(clamped, row.maxMarks || 100).code;
                 points = null;
+                nextErrors[row.studentId] = num < 0 ? 'Cannot be below 0' : `Max is ${max}`;
+              } else {
+                marksObtained = num;
+                if (isJuniorExam) {
+                  points = calculateJuniorPoints(num, max);
+                  rubric = null;
+                } else {
+                  rubric = calculateCbcRubric(num, max).code;
+                  points = null;
+                }
               }
             } else {
               marksObtained = '';
@@ -302,6 +313,9 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
 
         setSheetData(data);
         setStudentRows(mergedScores);
+        setRowErrors(nextErrors);
+        setIsDirty(true);
+        setShowCloseConfirm(false);
       } else {
         if (!isSheetEditable) {
           // If sheet is locked / submitted / non-editable, clear any lingering stale draft
@@ -309,6 +323,9 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
         }
         setSheetData(data);
         setStudentRows(data.scores || []);
+        setRowErrors({});
+        setIsDirty(false);
+        setShowCloseConfirm(false);
       }
     } catch (err: any) {
       if (request.signal.aborted) return;
@@ -346,25 +363,38 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
     ? false
     : (sheetData?.canEdit ?? (status === 'DRAFT' || status === 'NOT_STARTED'));
 
-  // Real-time score change with auto-save to localStorage
+  // Real-time score change with inline validation (no silent clamping) and auto-save to localStorage
   const handleScoreChange = (originalIndex: number, val: string) => {
     const copy = [...studentRows];
     const row = { ...copy[originalIndex] };
+    const max = row.maxMarks || 100;
+    const nextErrors = { ...rowErrors };
 
     if (val.trim() === '') {
       row.marksObtained = '';
       row.cbcRubricLevel = null;
       row.juniorPoints = null;
+      delete nextErrors[row.studentId];
     } else {
       const num = parseFloat(val);
-      if (!isNaN(num)) {
-        const clamped = Math.max(0, Math.min(row.maxMarks || 100, num));
-        row.marksObtained = clamped;
+      if (isNaN(num)) {
+        row.marksObtained = val;
+        row.cbcRubricLevel = null;
+        row.juniorPoints = null;
+        nextErrors[row.studentId] = 'Enter a valid number';
+      } else if (num < 0 || num > max) {
+        row.marksObtained = val;
+        row.cbcRubricLevel = null;
+        row.juniorPoints = null;
+        nextErrors[row.studentId] = num < 0 ? 'Cannot be below 0' : `Max is ${max}`;
+      } else {
+        row.marksObtained = num;
+        delete nextErrors[row.studentId];
         if (isJunior) {
-          row.juniorPoints = calculateJuniorPoints(clamped, row.maxMarks || 100);
+          row.juniorPoints = calculateJuniorPoints(num, max);
           row.cbcRubricLevel = null;
         } else {
-          row.cbcRubricLevel = calculateCbcRubric(clamped, row.maxMarks || 100).code;
+          row.cbcRubricLevel = calculateCbcRubric(num, max).code;
           row.juniorPoints = null;
         }
       }
@@ -372,11 +402,46 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
 
     copy[originalIndex] = row;
     setStudentRows(copy);
+    setRowErrors(nextErrors);
+    setIsDirty(true);
 
     if (examId && classId && subjectId) {
       saveDraftToStorage(examId, classId, subjectId, copy);
     }
   };
+
+  const hasRowErrors = Object.keys(rowErrors).length > 0;
+
+  const handleRequestClose = () => {
+    if (isDirty && isEditable && !saving && !submitting) {
+      setShowCloseConfirm(true);
+      return;
+    }
+    setShowCloseConfirm(false);
+    onClose();
+  };
+
+  const handleDiscardAndClose = () => {
+    if (examId && classId && subjectId) {
+      removeDraftFromStorage(examId, classId, subjectId);
+    }
+    setRowErrors({});
+    setIsDirty(false);
+    setShowCloseConfirm(false);
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen || showPrintModal || showCloseConfirm) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleRequestClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, showPrintModal, showCloseConfirm, isDirty, isEditable, saving, submitting]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, visibleIdx: number) => {
     if (e.key === 'Enter' || e.key === 'ArrowDown') {
@@ -395,8 +460,12 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
   };
 
   // Save as Draft (silent, keep page still, release localStorage draft)
-  const handleSaveDraft = async () => {
-    if (!examId || !classId || !subjectId || saving) return;
+  const handleSaveDraft = async (): Promise<boolean> => {
+    if (!examId || !classId || !subjectId || saving) return false;
+    if (hasRowErrors) {
+      toast.error('Please fix the highlighted invalid marks before saving.');
+      return false;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -413,6 +482,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
       await apiClient.post('/api/mark-submissions/save-draft', payload);
       // Release draft from localStorage upon successful server save
       removeDraftFromStorage(examId, classId, subjectId);
+      setIsDirty(false);
+      setRowErrors({});
 
       toast.success('Marksheet draft saved successfully!');
       setSheetData((prev) =>
@@ -420,8 +491,10 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
       );
       if (onSaved) onSaved();
       await fetchSheet(false);
+      return true;
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to save marksheet draft');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -430,6 +503,10 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
   // Submit Marksheet (silent, keep page still, release localStorage draft)
   const handleSubmit = async () => {
     if (!examId || !classId || !subjectId || submitting) return;
+    if (hasRowErrors) {
+      toast.error('Please fix the highlighted invalid marks before submitting.');
+      return;
+    }
 
     // Check for missing scores
     const missing = studentRows.filter(
@@ -460,6 +537,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
       await apiClient.post('/api/mark-submissions/submit', payload);
       // Release draft from localStorage upon successful submit
       removeDraftFromStorage(examId, classId, subjectId);
+      setIsDirty(false);
+      setRowErrors({});
 
       toast.success('Marksheet submitted to Class Teacher for review!');
       setSheetData((prev) => (prev ? { ...prev, status: 'SUBMITTED', canEdit: false } : prev));
@@ -539,20 +618,22 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
       );
     });
 
-  // Calculate live scored metrics
-  const scoredCount = studentRows.filter(
-    (s) => s.marksObtained !== null && s.marksObtained !== '' && s.marksObtained !== undefined
-  ).length;
+  // Calculate live scored metrics (skip rows with validation errors so average never becomes NaN)
+  const validScoredRows = studentRows.filter((s) => {
+    if (rowErrors[s.studentId]) return false;
+    if (s.marksObtained === null || s.marksObtained === '' || s.marksObtained === undefined) return false;
+    const num = parseFloat(String(s.marksObtained));
+    return !isNaN(num) && num >= 0 && num <= (s.maxMarks || 100);
+  });
+  const scoredCount = validScoredRows.length;
 
   let totalPctSum = 0;
-  studentRows.forEach((s) => {
-    if (s.marksObtained !== null && s.marksObtained !== '' && s.marksObtained !== undefined) {
-      const max = s.maxMarks || 100;
-      totalPctSum += (parseFloat(s.marksObtained as string) / max) * 100;
-    }
+  validScoredRows.forEach((s) => {
+    const max = s.maxMarks || 100;
+    totalPctSum += (parseFloat(String(s.marksObtained)) / max) * 100;
   });
   const averageScore = scoredCount > 0 ? Math.round((totalPctSum / scoredCount) * 10) / 10 : 0;
-  const isComplete = studentRows.length > 0 && scoredCount === studentRows.length;
+  const isComplete = studentRows.length > 0 && scoredCount === studentRows.length && !hasRowErrors;
 
   if (!isOpen) return null;
 
@@ -564,7 +645,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={handleRequestClose}
           className="absolute inset-0 bg-slate-900/40 dark:bg-black/60 backdrop-blur-xs transition-opacity"
         />
 
@@ -582,7 +663,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
-                    onClick={onClose}
+                    onClick={handleRequestClose}
                     className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-[#0f1f38] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer shrink-0"
                     aria-label="Back"
                   >
@@ -631,8 +712,9 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                     </button>
                   )}
                   <button
-                    onClick={onClose}
+                    onClick={handleRequestClose}
                     className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-[#0f1f38] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                    aria-label="Close marksheet"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -956,22 +1038,35 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                                       : '—'}
                                   </span>
                                 ) : (
-                                  <input
-                                    ref={(el) => (inputRefs.current[visibleIdx] = el)}
-                                    type="number"
-                                    min="0"
-                                    max={row.maxMarks || 100}
-                                    step="any"
-                                    value={
-                                      row.marksObtained !== null && row.marksObtained !== undefined
-                                        ? row.marksObtained
-                                        : ''
-                                    }
-                                    onChange={(e) => handleScoreChange(originalIndex, e.target.value)}
-                                    onKeyDown={(e) => handleKeyDown(e, visibleIdx)}
-                                    placeholder="0-100"
-                                    className="w-20 text-center bg-slate-50 dark:bg-[#0c1830] border border-sky-200 dark:border-[#162b4d] rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-[#091326] focus:border-sky-500 focus:ring-1 focus:ring-sky-400 outline-none transition-all"
-                                  />
+                                  <div className="flex flex-col items-center gap-0.5">
+                                    <input
+                                      ref={(el) => (inputRefs.current[visibleIdx] = el)}
+                                      type="number"
+                                      min="0"
+                                      max={row.maxMarks || 100}
+                                      step="any"
+                                      value={
+                                        row.marksObtained !== null && row.marksObtained !== undefined
+                                          ? row.marksObtained
+                                          : ''
+                                      }
+                                      onChange={(e) => handleScoreChange(originalIndex, e.target.value)}
+                                      onWheel={(e) => e.currentTarget.blur()}
+                                      onKeyDown={(e) => handleKeyDown(e, visibleIdx)}
+                                      aria-invalid={Boolean(rowErrors[row.studentId])}
+                                      placeholder={`0-${row.maxMarks || 100}`}
+                                      className={`w-20 text-center rounded-lg px-2 py-1 text-xs font-bold text-slate-900 dark:text-slate-100 outline-none transition-all border ${
+                                        rowErrors[row.studentId]
+                                          ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-500 ring-1 ring-rose-400 focus:border-rose-500 focus:ring-rose-500'
+                                          : 'bg-slate-50 dark:bg-[#0c1830] border-sky-200 dark:border-[#162b4d] focus:bg-white dark:focus:bg-[#091326] focus:border-sky-500 focus:ring-1 focus:ring-sky-400'
+                                      }`}
+                                    />
+                                    {rowErrors[row.studentId] && (
+                                      <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 leading-tight whitespace-nowrap">
+                                        {rowErrors[row.studentId]}
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </td>
 
@@ -1033,7 +1128,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                 <div className="flex items-center justify-end w-full">
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={handleRequestClose}
                     className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#0d1c38] transition-colors cursor-pointer"
                   >
                     Close
@@ -1053,20 +1148,27 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                       Class Average:{' '}
                       <strong className="text-sky-600 dark:text-sky-400">{averageScore}%</strong>
                     </span>
-                    {!isComplete && studentRows.length > 0 && (
+                    {hasRowErrors ? (
+                      <>
+                        <span className="hidden sm:inline">•</span>
+                        <span className="text-rose-600 dark:text-rose-400 font-semibold text-[11px]">
+                          {Object.keys(rowErrors).length} invalid mark(s)
+                        </span>
+                      </>
+                    ) : !isComplete && studentRows.length > 0 ? (
                       <>
                         <span className="hidden sm:inline">•</span>
                         <span className="hidden sm:inline text-amber-600 dark:text-amber-400 font-medium text-[11px]">
                           {studentRows.length - scoredCount} learner(s) remaining
                         </span>
                       </>
-                    )}
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={onClose}
+                      onClick={handleRequestClose}
                       className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#0d1c38] transition-colors cursor-pointer"
                     >
                       Close
@@ -1132,9 +1234,10 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                         <>
                           <button
                             type="button"
-                            onClick={handleSaveDraft}
-                            disabled={loading || saving || studentRows.length === 0}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-[#122244] border border-sky-300 dark:border-sky-800 text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                            onClick={() => void handleSaveDraft()}
+                            disabled={loading || saving || studentRows.length === 0 || hasRowErrors}
+                            title={hasRowErrors ? 'Fix highlighted invalid marks before saving' : 'Save progress as draft'}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-[#122244] border border-sky-300 dark:border-sky-800 text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {saving ? (
                               <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
@@ -1147,14 +1250,16 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                           <button
                             type="button"
                             onClick={handleSubmit}
-                            disabled={loading || submitting || !isComplete}
+                            disabled={loading || submitting || !isComplete || hasRowErrors}
                             title={
-                              !isComplete
+                              hasRowErrors
+                                ? 'Fix highlighted invalid marks before submitting'
+                                : !isComplete
                                 ? `All marks must be entered before submitting (${scoredCount}/${studentRows.length} scored)`
                                 : 'Submit marksheet to Class Teacher for verification'
                             }
                             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs ${
-                              isComplete && !submitting && !loading
+                              isComplete && !hasRowErrors && !submitting && !loading
                                 ? 'bg-sky-500 hover:bg-sky-600 text-white shadow-sky-500/20 cursor-pointer active:scale-95'
                                 : 'bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/60 cursor-not-allowed opacity-60'
                             }`}
@@ -1290,6 +1395,65 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {showCloseConfirm && (
+        <Modal
+          isOpen={showCloseConfirm}
+          onClose={() => setShowCloseConfirm(false)}
+          title="Unsaved Marksheet Changes"
+        >
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+              <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                You have unsaved marks that have not been saved to the server yet.
+                {hasRowErrors && (
+                  <span className="block mt-1 font-bold text-rose-700 dark:text-rose-300">
+                    {Object.keys(rowErrors).length} highlighted row(s) contain invalid marks. Fix them to save a draft, or discard your changes.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setShowCloseConfirm(false)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={handleDiscardAndClose}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 transition-colors cursor-pointer"
+              >
+                Discard &amp; Close
+              </button>
+              <button
+                type="button"
+                disabled={hasRowErrors || saving}
+                onClick={async () => {
+                  const ok = await handleSaveDraft();
+                  if (ok) {
+                    setShowCloseConfirm(false);
+                    onClose();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-600 text-white transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {saving ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                Save Draft &amp; Close
+              </button>
             </div>
           </div>
         </Modal>

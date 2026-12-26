@@ -381,7 +381,7 @@ export const SubjectPerformanceView: React.FC = () => {
 
             {/* Active Allocation Pill */}
             {(activeAllocInfo || (selectedSubject && selectedClass)) && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-500 dark:text-sky-400 border border-sky-500/20 max-w-full flex-wrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20 max-w-full flex-wrap">
                 <span className="break-words">{activeAllocInfo?.subjectName || selectedSubject?.name}</span>
                 <span className="opacity-60">·</span>
                 <span>{activeAllocInfo?.className || selectedClass?.name}</span>
@@ -533,12 +533,12 @@ export const SubjectPerformanceView: React.FC = () => {
                     loading ? 'cursor-wait' : 'cursor-pointer'
                   } ${
                     isActive
-                      ? 'border-sky-500 bg-sky-500/10 text-sky-400 ring-1 ring-sky-500/30 font-semibold'
+                      ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-400 ring-1 ring-sky-500/30 font-semibold'
                       : 'border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 hover:border-slate-300 dark:hover:border-slate-700 text-slate-700 dark:text-slate-300 font-medium'
                   }`}
                 >
                   {isPillLoading ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400 shrink-0" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600 dark:text-sky-400 shrink-0" />
                   ) : null}
 
                   <span className="font-bold text-slate-900 dark:text-slate-100">
@@ -654,7 +654,7 @@ export const SubjectPerformanceView: React.FC = () => {
                         ? `${metrics.juniorPointsAvg ?? 0} pts`
                         : `${metrics.averageScore}%`}
                     </span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                    <span className="text-[10px] px-1.5 py-0.2 rounded font-bold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20">
                       {isJunior
                         ? metrics.juniorPointsAvg >= 7
                           ? 'EE'
@@ -709,7 +709,7 @@ export const SubjectPerformanceView: React.FC = () => {
                       : metrics.submissionStatus === 'SUBMITTED' || metrics.submissionStatus === 'LOCKED'
                       ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
                       : metrics.submissionStatus === 'DRAFT'
-                      ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                      ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20'
                       : 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
                   }`}
                 >
@@ -1016,7 +1016,7 @@ export const SubjectPerformanceView: React.FC = () => {
                             <span className="text-slate-400">—</span>
                           ) : isJunior ? (
                             <div className="inline-flex items-center gap-1.5">
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20">
                                 {student.points} pts
                               </span>
                               <span className="text-slate-700 dark:text-slate-300 font-medium">
@@ -1030,7 +1030,7 @@ export const SubjectPerformanceView: React.FC = () => {
                                   student.rubric === 'EE'
                                     ? 'bg-emerald-500/10 text-emerald-500 border border-emerald-500/20'
                                     : student.rubric === 'ME'
-                                    ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                                    ? 'bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-500/20'
                                     : student.rubric === 'AE'
                                     ? 'bg-amber-500/10 text-amber-500 border border-amber-500/20'
                                     : 'bg-rose-500/10 text-rose-500 border border-rose-500/20'
