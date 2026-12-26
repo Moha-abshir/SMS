@@ -6,10 +6,15 @@ const router = Router();
 
 router.use(authenticate);
 
+// Shared authorization helper for timetable management endpoints
+export function canManageTimetable(req: any): boolean {
+  const role = req.user?.roleName;
+  return role === 'DEPUTY_HEAD' || role === 'DEPUTY_HEAD_TEACHER' || hasDelegatedPermission(req, 'timetable:manage');
+}
+
 // Middleware to restrict timetable setup & management to Deputy Head Teacher or explicitly delegated staff
 const requireDeputyHead = (req: any, res: any, next: any) => {
-  const role = req.user?.roleName;
-  if (role === 'DEPUTY_HEAD' || role === 'DEPUTY_HEAD_TEACHER' || hasDelegatedPermission(req, 'timetable:manage')) {
+  if (canManageTimetable(req)) {
     return next();
   }
   return res.status(403).json({
@@ -27,8 +32,8 @@ router.post('/generate', requireDeputyHead, TimetableController.generate);
 
 // Metadata & Status
 router.get('/classes', TimetableController.getTargetClasses);
-router.get('/teachers', TimetableController.getTargetTeachers);
-router.get('/status', TimetableController.getAllocationsStatus);
+router.get('/teachers', requireDeputyHead, TimetableController.getTargetTeachers);
+router.get('/status', requireDeputyHead, TimetableController.getAllocationsStatus);
 
 // Timetable views
 router.get('/master', requireDeputyHead, TimetableController.getMasterTimetable);
