@@ -48,6 +48,7 @@ const MarkReviewView = lazyWithRetry(() => import('./modules/marks/MarkReviewVie
 const MarksheetEntryView = lazyWithRetry(() => import('./modules/marks/MarksheetEntryView').then(module => ({ default: module.MarksheetEntryView })));
 const ClassExamProgressView = lazyWithRetry(() => import('./modules/marks/ClassExamProgressView').then(module => ({ default: module.ClassExamProgressView })));
 const SubjectPerformanceView = lazyWithRetry(() => import('./modules/dos/SubjectPerformanceView').then(module => ({ default: module.SubjectPerformanceView })));
+const SchoolwideSubjectResultsView = lazyWithRetry(() => import('./modules/dos/SchoolwideSubjectResultsView').then(module => ({ default: module.SchoolwideSubjectResultsView })));
 const SchoolResultsView = lazyWithRetry(() => import('./modules/dos/SchoolResultsView').then(module => ({ default: module.SchoolResultsView })));
 const ClassPerformanceView = lazyWithRetry(() => import('./modules/class-performance/ClassPerformanceView').then(module => ({ default: module.ClassPerformanceView })));
 const StudentReportsView = lazyWithRetry(() => import('./modules/class-performance/StudentReportsView').then(module => ({ default: module.StudentReportsView })));
@@ -412,6 +413,14 @@ const AppContent: React.FC = () => {
             element={
               <RoleGuard allowedRoles={['TEACHER', 'HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'BURSAR', 'SECRETARY']} user={currentUser}>
                 <StudentReportsView />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/school-subject-results"
+            element={
+              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS']} requiredPermission="results:schoolwide" user={currentUser}>
+                <SchoolwideSubjectResultsView />
               </RoleGuard>
             }
           />

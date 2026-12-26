@@ -415,15 +415,32 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
     topics.push({
       id: 'subject-performance',
       path: '/subject-performance',
-      title: 'Subject Results',
-      summary: 'Compare average scores and learner performance across classes for specific subjects.',
-      category: isSchoolwideExamRole ? 'Schoolwide Exams' : 'Class & Subject Exams',
+      title: 'My Subject Results',
+      summary: 'Review average scores, targets, and learner progress for the subjects you teach.',
+      category: 'Class & Subject Exams',
       steps: [
-        'Open Subject Results and select the examination and subject.',
-        'Review mean score, rubric distribution, and individual learner marks.',
-        'Use the insights to identify learners who need targeted revision.',
+        'Open My Subject Results and choose an examination and class-subject allocation.',
+        'Review mean score, proficiency, baseline changes, and individual learner ratings.',
+        'Use Needs attention and Top performers filters to plan targeted revision.',
       ],
-      keywords: ['subject results', 'performance', 'average', 'mean', 'exam'],
+      keywords: ['my subject results', 'subject results', 'performance', 'average', 'mean', 'exam'],
+    });
+  }
+
+  if (canViewSchoolResults) {
+    topics.push({
+      id: 'school-subject-results',
+      path: '/school-subject-results',
+      title: 'Subject Results',
+      summary: 'Compare schoolwide subject performance across grades, organized by education level.',
+      category: 'Schoolwide Exams',
+      badge: !isHeadTeacher && !isDeputy && !isDos ? 'Delegated' : undefined,
+      steps: [
+        'Open Subject Results under Schoolwide Exams and choose an examination.',
+        'Switch between Pre-Primary, Lower Primary, Upper Primary, and Junior Secondary tabs.',
+        'Click Breakdown on any subject to inspect grade-by-grade means, teachers, and learners needing attention.',
+      ],
+      keywords: ['subject results', 'schoolwide subjects', 'education level', 'comparison', 'exam'],
     });
   }
 

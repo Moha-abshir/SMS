@@ -389,8 +389,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     },
     {
       path: '/subject-performance',
-      label: 'Subject Results',
-      group: isSchoolwideExamRole ? 'Schoolwide Exams' : 'Class & Subject Exams',
+      label: 'My Subject Results',
+      group: 'Class & Subject Exams',
       roles: [
         'HEAD_TEACHER',
         'DEPUTY_HEAD',
@@ -400,6 +400,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         'BURSAR',
         'SECRETARY',
       ],
+    },
+    {
+      path: '/school-subject-results',
+      label: 'Subject Results',
+      group: 'Schoolwide Exams',
+      roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      permission: 'results:schoolwide',
     },
     {
       path: '/school-results',
@@ -538,6 +545,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         !isClassTeacher && !hasSubjectAllocations && !(item.path === '/timetable' && hasDelegated)) return false;
     if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations && !hasDelegated) return false;
 
+    // Personal Subject Results: visible ONLY for staff with active subject allocations (or PP1-G3 class teachers)
+    if (item.path === '/subject-performance' && !hasSubjectAllocations && !(isClassTeacher && isLowerPrimaryOrPP)) {
+      return false;
+    }
+
     // 3. Assignment-based teaching links
     if (userRole === 'TEACHER' || officeTeacher) {
       if (
@@ -548,11 +560,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         return false;
       // Class Performance: strictly visible ONLY for active Class Teachers
       if (item.path === '/class-performance' && !isClassTeacher) {
-        return false;
-      }
-
-      // Subject Performance: strictly visible ONLY for teachers with active subject allocations
-      if (item.path === '/subject-performance' && !hasSubjectAllocations) {
         return false;
       }
 
@@ -581,7 +588,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
 
   const renderLink = (item: NavItem, nested = false) => (
     <Link
-      key={item.label}
+      key={item.path}
       to={item.path}
       aria-current={item === activeItem ? 'page' : undefined}
       onClick={() => setMobileOpen(false)}

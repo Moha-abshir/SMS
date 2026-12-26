@@ -1527,3 +1527,279 @@ html.dark .workspace-subject-tab[aria-selected="true"] {
   border-block-end: 2px solid currentColor;
 }
 
+/* ==========================================================================
+   Responsive Subject Results & Schoolwide Subjects Tables (Modern Web Guidance)
+   ========================================================================== */
+.subject-results-table-wrap,
+.schoolwide-subjects-table-wrap {
+  container-type: inline-size;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.subject-results-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-rank: "Rank";
+  --label-score: "Score";
+  --label-prev: "vs Prev";
+  --label-rating: "Rating";
+}
+
+.schoolwide-subjects-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-mean: "Mean";
+  --label-proficiency: "Proficiency";
+  --label-grades: "By grade";
+  --label-action: "Details";
+}
+
+.subject-results-table thead,
+.schoolwide-subjects-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.subject-results-table thead th,
+.schoolwide-subjects-table thead th {
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.625rem 1rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+html.dark .subject-results-table thead th,
+html.dark .schoolwide-subjects-table thead th {
+  background-color: #0c1830 !important;
+  border-bottom-color: #162b4d !important;
+  color: #94a3b8 !important;
+}
+
+.subject-results-table tbody th,
+.schoolwide-subjects-table tbody th {
+  background-color: transparent;
+  color: #0f172a;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: middle;
+}
+
+html.dark .subject-results-table tbody th,
+html.dark .schoolwide-subjects-table tbody th {
+  background-color: transparent !important;
+  color: #f1f5f9 !important;
+}
+
+.subject-results-table tbody td,
+.subject-results-table tbody th,
+.schoolwide-subjects-table tbody td,
+.schoolwide-subjects-table tbody th {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+html.dark .subject-results-table tbody td,
+html.dark .subject-results-table tbody th,
+html.dark .schoolwide-subjects-table tbody td,
+html.dark .schoolwide-subjects-table tbody th {
+  border-bottom-color: #162b4d !important;
+}
+
+.subject-results-table tbody tr:last-child > th,
+.subject-results-table tbody tr:last-child > td,
+.schoolwide-subjects-table tbody tr:last-child > th,
+.schoolwide-subjects-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .subject-results-table tbody tr:hover > td,
+  .subject-results-table tbody tr:hover > th,
+  .schoolwide-subjects-table tbody tr:hover > td,
+  .schoolwide-subjects-table tbody tr:hover > th {
+    background-color: #f8fafc;
+  }
+  html.dark .subject-results-table tbody tr:hover > td,
+  html.dark .subject-results-table tbody tr:hover > th,
+  html.dark .schoolwide-subjects-table tbody tr:hover > td,
+  html.dark .schoolwide-subjects-table tbody tr:hover > th {
+    background-color: #0f2042 !important;
+  }
+}
+
+.subject-results-table :where(button, a):focus-visible,
+.schoolwide-subjects-table :where(button, a):focus-visible {
+  outline: 2px solid rgb(14 165 233);
+  outline-offset: 2px;
+}
+
+@container (width < 640px) {
+  .subject-results-table,
+  .subject-results-table tbody,
+  .subject-results-table tr,
+  .subject-results-table th,
+  .subject-results-table td,
+  .schoolwide-subjects-table,
+  .schoolwide-subjects-table tbody,
+  .schoolwide-subjects-table tr,
+  .schoolwide-subjects-table th,
+  .schoolwide-subjects-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .subject-results-table thead,
+  .schoolwide-subjects-table thead {
+    display: none;
+  }
+
+  .subject-results-table tbody,
+  .schoolwide-subjects-table tbody {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
+  .subject-results-table tbody tr,
+  .schoolwide-subjects-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background-color: #ffffff;
+  }
+
+  html.dark .subject-results-table tbody tr,
+  html.dark .schoolwide-subjects-table tbody tr {
+    border-color: #162b4d;
+    background-color: #091326;
+  }
+
+  .subject-results-table tbody th {
+    order: -1;
+    padding: 0.65rem 0.875rem;
+    background-color: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .schoolwide-subjects-table tbody th {
+    padding: 0.65rem 0.875rem;
+    background-color: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  html.dark .subject-results-table tbody th,
+  html.dark .schoolwide-subjects-table tbody th {
+    background-color: #0c1830 !important;
+    border-bottom-color: #162b4d !important;
+  }
+
+  .subject-results-table tbody td,
+  .schoolwide-subjects-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.875rem;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+  }
+
+  .subject-results-table tbody td:last-child,
+  .schoolwide-subjects-table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .subject-results-table tbody tr td:nth-child(1)::before {
+    content: var(--label-rank);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .subject-results-table tbody tr td:nth-child(3)::before {
+    content: var(--label-score);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .subject-results-table tbody tr td:nth-child(4)::before {
+    content: var(--label-prev);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .subject-results-table tbody tr td:nth-child(5)::before {
+    content: var(--label-rating);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .schoolwide-subjects-table tbody tr td:nth-child(2)::before {
+    content: var(--label-mean);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .schoolwide-subjects-table tbody tr td:nth-child(3)::before {
+    content: var(--label-proficiency);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .schoolwide-subjects-table tbody tr td:nth-child(4)::before {
+    content: var(--label-grades);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .schoolwide-subjects-table tbody tr td:nth-child(5)::before {
+    content: var(--label-action);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+}
+

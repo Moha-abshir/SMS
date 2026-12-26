@@ -50,6 +50,17 @@ export class DosController {
     }
   }
 
+  static async getSchoolwideSubjectResults(req: Request, res: Response) {
+    try {
+      const examId = req.query.examId as string | undefined;
+      const data = await DosService.getSchoolwideSubjectResults(examId);
+      return res.status(200).json({ success: true, data });
+    } catch (error: any) {
+      const statusCode = error.statusCode || 500;
+      return res.status(statusCode).json({ success: false, message: publicErrorMessage(error, 'Failed to fetch schoolwide subject results') });
+    }
+  }
+
   static async setSubjectTargetMean(req: Request, res: Response) {
     try {
       const { classId, subjectId } = req.params;

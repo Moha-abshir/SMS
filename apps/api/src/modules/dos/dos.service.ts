@@ -1951,5 +1951,388 @@ export class DosService {
       },
     };
   }
+
+  /**
+   * Schoolwide subject results categorized by CBC education level.
+   */
+  static async getSchoolwideSubjectResults(examId?: string) {
+    if (examId && examId !== 'latest') await publishedExam(examId);
+
+    const allExams = await db
+      .select({
+        exam: examinations,
+        term: academicTerms,
+      })
+      .from(examinations)
+      .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
+      .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+      .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt));
+
+    if (allExams.length === 0) {
+      return { examsList: [], selectedExam: null, categories: [] };
+    }
+
+    const scoreCounts = await db
+      .select({
+        examId: examScores.examId,
+        scoreCount: count(examScores.id),
+      })
+      .from(examScores)
+      .where(isNull(examScores.deletedAt))
+      .groupBy(examScores.examId);
+
+    const scoreCountMap = new Map(scoreCounts.map((s) => [s.examId, Number(s.scoreCount)]));
+
+    let selectedExamRecord =
+      examId && examId !== 'latest'
+        ? allExams.find((e) => e.exam.id === examId)
+        : null;
+
+    if (!selectedExamRecord) {
+      selectedExamRecord =
+        allExams.find((e) => (scoreCountMap.get(e.exam.id) || 0) > 0) ||
+        allExams.find((e) => e.exam.status !== 'DRAFT') ||
+        allExams[0];
+    }
+
+    const selectedExam = selectedExamRecord.exam;
+    const selectedTerm = selectedExamRecord.term;
+
+    const [
+      allSubjects,
+      allClassesRows,
+      roster,
+      scoreRows,
+      submissionRows,
+      teacherAllocRows,
+      markingAllocRows,
+    ] = await Promise.all([
+      db
+        .select()
+        .from(subjects)
+        .where(isNull(subjects.deletedAt))
+        .orderBy(subjects.name),
+      db
+        .select({
+          id: classes.id,
+          name: classes.name,
+          levelCategory: classes.levelCategory,
+          numericOrder: classes.numericOrder,
+          classTeacherFirstName: users.firstName,
+          classTeacherLastName: users.lastName,
+        })
+        .from(classes)
+        .leftJoin(users, eq(classes.classTeacherId, users.id))
+        .where(isNull(classes.deletedAt))
+        .orderBy(classes.numericOrder, classes.name),
+      getExamRoster(selectedExam.id),
+      db
+        .select({
+          studentId: examScores.studentId,
+          subjectId: examScores.subjectId,
+          marksObtained: examScores.marksObtained,
+          maxMarks: examScores.maxMarks,
+          isAbsent: examScores.isAbsent,
+        })
+        .from(examScores)
+        .where(and(eq(examScores.examId, selectedExam.id), isNull(examScores.deletedAt))),
+      db
+        .select({
+          classId: markSubmissions.classId,
+          subjectId: markSubmissions.subjectId,
+          status: markSubmissions.status,
+        })
+        .from(markSubmissions)
+        .where(and(eq(markSubmissions.examId, selectedExam.id), isNull(markSubmissions.deletedAt))),
+      db
+        .select({
+          classId: teacherSubjectAllocations.classId,
+          subjectId: teacherSubjectAllocations.subjectId,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(teacherSubjectAllocations)
+        .innerJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
+        .where(isNull(teacherSubjectAllocations.deletedAt)),
+      db
+        .select({
+          classId: markingAllocations.classId,
+          subjectId: markingAllocations.subjectId,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(markingAllocations)
+        .innerJoin(users, eq(markingAllocations.teacherId, users.id))
+        .where(and(eq(markingAllocations.examId, selectedExam.id), isNull(markingAllocations.deletedAt))),
+    ]);
+
+    const includedClasses = allClassesRows.filter((cls) =>
+      isClassIncludedInExam(cls, selectedExam.excludedClassIds),
+    );
+
+    const studentClassMap = new Map<string, string>();
+    const studentsByClass = new Map<string, number>();
+    for (const st of roster) {
+      studentClassMap.set(st.id, st.classId);
+      studentsByClass.set(st.classId, (studentsByClass.get(st.classId) || 0) + 1);
+    }
+
+    const submissionStatusMap = new Map<string, string>();
+    for (const sub of submissionRows) {
+      submissionStatusMap.set(`${sub.classId}:${sub.subjectId}`, sub.status);
+    }
+
+    const subjectTeacherMap = new Map<string, string>();
+    for (const row of teacherAllocRows) {
+      subjectTeacherMap.set(`${row.classId}:${row.subjectId}`, `${row.firstName} ${row.lastName}`.trim());
+    }
+    const markingTeacherMap = new Map<string, string>();
+    for (const row of markingAllocRows) {
+      markingTeacherMap.set(`${row.classId}:${row.subjectId}`, `${row.firstName} ${row.lastName}`.trim());
+    }
+
+    // Group scores by `${classId}:${subjectId}`
+    type ScoreEntry = { marksObtained: string | number | null; maxMarks: number | null; isAbsent: boolean };
+    const scoresByPair = new Map<string, ScoreEntry[]>();
+    for (const sc of scoreRows) {
+      const clsId = studentClassMap.get(sc.studentId);
+      if (!clsId) continue;
+      const key = `${clsId}:${sc.subjectId}`;
+      const list = scoresByPair.get(key);
+      if (list) list.push(sc);
+      else scoresByPair.set(key, [sc]);
+    }
+
+    const cleanSubjectCode = (code?: string | null, name?: string | null): string => {
+      const raw = code || name || 'SUBJ';
+      return raw.replace(/^(UP|LP|JSS|PPE|PP)-/i, '').trim() || raw;
+    };
+
+    const normalizeLevelCategory = (cat?: string | null): 'PPE' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'JUNIOR' => {
+      const upper = String(cat || '').toUpperCase();
+      if (upper === 'PPE') return 'PPE';
+      if (upper === 'LOWER_PRIMARY') return 'LOWER_PRIMARY';
+      if (upper === 'JUNIOR') return 'JUNIOR';
+      return 'UPPER_PRIMARY';
+    };
+
+    const toShortClassName = (name: string): string => {
+      const match = name.match(/^Grade\s+(\d+)/i);
+      if (match) return `G${match[1]}`;
+      return name;
+    };
+
+    const categoryDefs: Array<{
+      key: 'PPE' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'JUNIOR';
+      label: string;
+      gradesLabel: string;
+      isJunior: boolean;
+    }> = [
+      { key: 'PPE', label: 'Pre-Primary', gradesLabel: 'PP1 – PP2', isJunior: false },
+      { key: 'LOWER_PRIMARY', label: 'Lower Primary', gradesLabel: 'Grades 1 – 3', isJunior: false },
+      { key: 'UPPER_PRIMARY', label: 'Upper Primary', gradesLabel: 'Grades 4 – 6', isJunior: false },
+      { key: 'JUNIOR', label: 'Junior Secondary', gradesLabel: 'Grades 7 – 9', isJunior: true },
+    ];
+
+    const categories = categoryDefs
+      .map((cat) => {
+        const catClasses = includedClasses.filter((cls) => normalizeLevelCategory(cls.levelCategory) === cat.key);
+        const catSubjects = allSubjects.filter((subj) => normalizeLevelCategory(subj.levelCategory) === cat.key);
+        if (catSubjects.length === 0 && catClasses.length === 0) return null;
+
+        let catMarksSum = 0;
+        let catPointsSum = 0;
+        let catSatTotal = 0;
+        let catProficientTotal = 0;
+        let subjectsWithMarks = 0;
+
+        const subjectItems = catSubjects.map((subj) => {
+          let subjMarksSum = 0;
+          let subjPointsSum = 0;
+          let subjSat = 0;
+          let subjEnrolled = 0;
+          let subjAbsent = 0;
+          let subjProficient = 0;
+          let subjRemedial = 0;
+          let classesWithMarks = 0;
+          const subjRubrics = { EE: 0, ME: 0, AE: 0, BE: 0 };
+
+          const classItems = catClasses.map((cls) => {
+            const key = `${cls.id}:${subj.id}`;
+            const pairScores = scoresByPair.get(key) || [];
+            const satScores = pairScores.filter((s) => !s.isAbsent && s.marksObtained !== null);
+            const explicitAbsent = pairScores.filter((s) => s.isAbsent).length;
+
+            const totalEnrolled = studentsByClass.get(cls.id) || 0;
+            const totalSat = satScores.length;
+            const absentCount =
+              pairScores.length > 0 ? Math.max(explicitAbsent, totalEnrolled - totalSat) : 0;
+
+            let marksSum = 0;
+            let pointsSum = 0;
+            let proficientCount = 0;
+            let remedialCount = 0;
+            const rubrics = { EE: 0, ME: 0, AE: 0, BE: 0 };
+
+            for (const sc of satScores) {
+              const pct = normalizeScorePct(sc.marksObtained!, sc.maxMarks ?? 100);
+              marksSum += pct;
+              const rub = calculateCbcRubric(pct, 100);
+              rubrics[rub.code]++;
+              const pts = calculateJuniorPoints(pct, 100);
+              pointsSum += pts;
+
+              if (cat.isJunior) {
+                if (isJuniorProficient(pts)) proficientCount++;
+                if (isJuniorNeedsAttention(pts)) remedialCount++;
+              } else {
+                if (rub.code === 'EE' || rub.code === 'ME') proficientCount++;
+                if (pct < 50 || rub.code === 'BE') remedialCount++;
+              }
+            }
+
+            const meanPercentage = totalSat > 0 ? Math.round((marksSum / totalSat) * 10) / 10 : null;
+            const meanPoints = totalSat > 0 && cat.isJunior ? Math.round((pointsSum / totalSat) * 10) / 10 : null;
+            const rubricCode =
+              totalSat > 0
+                ? cat.isJunior
+                  ? meanPoints! >= 7
+                    ? 'EE'
+                    : meanPoints! >= 5
+                      ? 'ME'
+                      : meanPoints! >= 3
+                        ? 'AE'
+                        : 'BE'
+                  : calculateCbcRubric(meanPercentage!, 100).code
+                : null;
+            const proficiencyRate = totalSat > 0 ? Math.round((proficientCount / totalSat) * 100) : null;
+
+            const classTeacherName =
+              cls.classTeacherFirstName || cls.classTeacherLastName
+                ? `${cls.classTeacherFirstName || ''} ${cls.classTeacherLastName || ''}`.trim()
+                : null;
+            const teacherName =
+              cat.key === 'PPE' || cat.key === 'LOWER_PRIMARY'
+                ? classTeacherName
+                : subjectTeacherMap.get(key) || markingTeacherMap.get(key) || null;
+
+            const subStatus = submissionStatusMap.get(key);
+            const submissionStatus = subStatus || (totalSat > 0 ? 'DRAFT' : 'NOT_STARTED');
+
+            if (totalSat > 0) classesWithMarks++;
+            subjEnrolled += totalEnrolled;
+            subjSat += totalSat;
+            subjAbsent += absentCount;
+            subjMarksSum += marksSum;
+            subjPointsSum += pointsSum;
+            subjProficient += proficientCount;
+            subjRemedial += remedialCount;
+            subjRubrics.EE += rubrics.EE;
+            subjRubrics.ME += rubrics.ME;
+            subjRubrics.AE += rubrics.AE;
+            subjRubrics.BE += rubrics.BE;
+
+            return {
+              classId: cls.id,
+              className: cls.name,
+              shortClassName: toShortClassName(cls.name),
+              teacherName,
+              totalEnrolled,
+              totalSat,
+              absentCount,
+              meanPercentage,
+              meanPoints,
+              rubricCode,
+              proficiencyRate,
+              remedialCount,
+              rubricDistribution: rubrics,
+              submissionStatus,
+            };
+          });
+
+          if (subjSat > 0) {
+            subjectsWithMarks++;
+            catMarksSum += subjMarksSum;
+            catPointsSum += subjPointsSum;
+            catSatTotal += subjSat;
+            catProficientTotal += subjProficient;
+          }
+
+          const meanPercentage = subjSat > 0 ? Math.round((subjMarksSum / subjSat) * 10) / 10 : null;
+          const meanPoints = subjSat > 0 && cat.isJunior ? Math.round((subjPointsSum / subjSat) * 10) / 10 : null;
+          const rubricCode =
+            subjSat > 0
+              ? cat.isJunior
+                ? meanPoints! >= 7
+                  ? 'EE'
+                  : meanPoints! >= 5
+                    ? 'ME'
+                    : meanPoints! >= 3
+                      ? 'AE'
+                      : 'BE'
+                : calculateCbcRubric(meanPercentage!, 100).code
+              : null;
+          const proficiencyRate = subjSat > 0 ? Math.round((subjProficient / subjSat) * 100) : null;
+
+          return {
+            subjectId: subj.id,
+            subjectName: subj.name,
+            subjectCode: subj.code || subj.name,
+            cleanCode: cleanSubjectCode(subj.code, subj.name),
+            isJunior: cat.isJunior,
+            totalEnrolled: subjEnrolled,
+            totalSat: subjSat,
+            absentCount: subjAbsent,
+            classesWithMarks,
+            totalClasses: catClasses.length,
+            meanPercentage,
+            meanPoints,
+            rubricCode,
+            proficiencyRate,
+            remedialCount: subjRemedial,
+            rubricDistribution: subjRubrics,
+            classes: classItems,
+          };
+        });
+
+        const categoryMeanPct = catSatTotal > 0 ? Math.round((catMarksSum / catSatTotal) * 10) / 10 : null;
+        const categoryMeanPts = catSatTotal > 0 && cat.isJunior ? Math.round((catPointsSum / catSatTotal) * 10) / 10 : null;
+        const categoryProficiency = catSatTotal > 0 ? Math.round((catProficientTotal / catSatTotal) * 100) : null;
+
+        return {
+          key: cat.key,
+          label: cat.label,
+          gradesLabel: cat.gradesLabel,
+          isJunior: cat.isJunior,
+          subjectCount: subjectItems.length,
+          subjectsWithMarks,
+          meanPercentage: categoryMeanPct,
+          meanPoints: categoryMeanPts,
+          proficiencyRate: categoryProficiency,
+          subjects: subjectItems,
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+    return {
+      examsList: allExams.map((e) => {
+        const hasScores = (scoreCountMap.get(e.exam.id) || 0) > 0;
+        return {
+          id: e.exam.id,
+          title: e.exam.title,
+          status: e.exam.status,
+          hasScores,
+          termName: `Term ${e.term.termNumber} (${e.term.year})`,
+        };
+      }),
+      selectedExam: {
+        id: selectedExam.id,
+        title: selectedExam.title,
+        status: selectedExam.status,
+        termName: `Term ${selectedTerm.termNumber} (${selectedTerm.year})`,
+      },
+      categories,
+    };
+  }
 }
 
