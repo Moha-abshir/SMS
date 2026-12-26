@@ -26,8 +26,8 @@ export class SubjectsController {
       }
 
       const { name, code, levelCategory } = req.body;
-      if (!name || !code || !levelCategory) {
-        return res.status(400).json({ success: false, message: 'Subject name, code, and level category are required' });
+      if (!name?.trim() || !levelCategory) {
+        return res.status(400).json({ success: false, message: 'Subject name and level category are required' });
       }
 
       const newSubject = await SubjectsService.createSubject({ name, code, levelCategory });
@@ -49,6 +49,10 @@ export class SubjectsController {
       const updated = await SubjectsService.updateSubject(id, { name, code, levelCategory });
       res.json({ success: true, message: 'Subject updated successfully', data: updated });
     } catch (error: any) {
+      const message = publicErrorMessage(error, '');
+      if (message.includes('already exists') || error.code === '23505') {
+        return res.status(409).json({ success: false, message: message || 'A subject with this code already exists' });
+      }
       res.status(400).json({ success: false, message: 'Failed to update subject' });
     }
   }

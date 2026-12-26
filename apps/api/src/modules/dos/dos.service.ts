@@ -1136,10 +1136,10 @@ export class DosService {
     const classMap = new Map(allClasses.map((c) => [c.id, c]));
     const subjectMap = new Map(allSubjects.map((s) => [s.id, s]));
 
-    // Helper: strip level prefixes UP-, LP-, JSS-, PPE-
+    // Helper: strip level prefixes UP-, LP-, JSS-, PPE-, PP-
     const cleanSubjectCode = (code?: string | null, name?: string | null): string => {
       const raw = code || name || 'SUBJ';
-      return raw.replace(/^(UP-|LP-|JSS-|PPE-)/i, '').trim() || raw;
+      return raw.replace(/^(UP|LP|JSS|PPE|PP)-/i, '').trim() || raw;
     };
 
     // Only current teaching ownership belongs on this personal performance page.

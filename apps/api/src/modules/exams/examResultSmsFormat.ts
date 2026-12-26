@@ -26,7 +26,7 @@ const gsmFriendly = (value: string) => value.normalize('NFKD')
   .replace(/[–—]/g, '-');
 
 export function formatExamResultSms(result: LearnerResult) {
-  const trimmedCodes = result.subjects.map((subject) => subject.code.replace(/^(PPE|LP|UP|JSS)-/i, ''));
+  const trimmedCodes = result.subjects.map((subject) => subject.code.replace(/^(PPE|PP|LP|UP|JSS)-/i, ''));
   const compactCodes = new Set(trimmedCodes.map((code) => code.toUpperCase())).size === trimmedCodes.length
     ? trimmedCodes : result.subjects.map((subject) => subject.code);
   const compactGrade = (grade: string) => grade.replace(/\/[A-Z]{2}\d$/, '');
