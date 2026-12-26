@@ -1,4 +1,4 @@
-import { publicErrorMessage } from '../../utils/publicError.js';
+import { logServerError, publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { MarkSubmissionsService } from './markSubmissions.service.js';
@@ -120,6 +120,9 @@ export class MarkSubmissionsController {
       );
       return res.status(200).json({ success: true, data });
     } catch (error: any) {
+      if (!error.status && !error.statusCode) {
+        logServerError('Failed to load marksheet entry:', error);
+      }
       return res.status(error.status || error.statusCode || 400).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to load marksheet entry'),

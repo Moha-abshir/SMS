@@ -51,14 +51,15 @@ export async function installExamNotifications(tx: FinanceTransaction) {
   `);
   await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_exam_assignment() RETURNS trigger LANGUAGE plpgsql AS $fn$
-    DECLARE exam uuid; label text; published boolean; cohort text; duty text; removed boolean := NEW.deleted_at IS NOT NULL;
+    DECLARE exam uuid; subj_id uuid; subject_name text; label text; published boolean; cohort text; duty text; removed boolean := NEW.deleted_at IS NOT NULL;
     BEGIN
       IF TG_OP='UPDATE' AND (NEW.deleted_at IS NULL) = (OLD.deleted_at IS NULL) THEN RETURN NEW; END IF;
       IF TG_TABLE_NAME='marking_allocations' THEN
         exam := NEW.exam_id;
+        subj_id := NEW.subject_id;
         duty := 'Marking';
       ELSE
-        SELECT s.exam_id INTO exam FROM exam_sessions s WHERE s.id=NEW.exam_session_id;
+        SELECT s.exam_id, s.subject_id INTO exam, subj_id FROM exam_sessions s WHERE s.id=NEW.exam_session_id;
         duty := 'Invigilation';
       END IF;
       SELECT x.title, x.status='APPROVED' INTO label, published FROM examinations x WHERE x.id=exam AND x.deleted_at IS NULL;
@@ -67,10 +68,19 @@ export async function installExamNotifications(tx: FinanceTransaction) {
         PERFORM pg_notify('staff_notification_events', json_build_object('kind','exam-invigilation','recipientId',NEW.teacher_id)::text);
       END IF;
       SELECT c.name INTO cohort FROM classes c WHERE c.id=NEW.class_id;
+      IF subj_id IS NOT NULL THEN
+        SELECT sub.name INTO subject_name FROM subjects sub WHERE sub.id=subj_id;
+      END IF;
       PERFORM notify_staff(ARRAY[NEW.teacher_id], TG_TABLE_NAME || ':' || NEW.id || ':' || txid_current(), 'exams',
         duty || CASE WHEN removed THEN ' assignment ended' ELSE ' assigned' END,
-        format('%s for %s (%s) %s.', duty, label, cohort, CASE WHEN removed THEN 'was removed' ELSE 'was assigned to you' END),
-        CASE WHEN duty = 'Marking' AND NOT removed THEN '/marks-entry?examId=' || exam || '&classId=' || NEW.class_id ELSE '/exam-timetables?examId=' || exam END,
+        CASE WHEN subject_name IS NOT NULL
+          THEN format('%s for %s (%s — %s) %s.', duty, label, cohort, subject_name, CASE WHEN removed THEN 'was removed' ELSE 'was assigned to you' END)
+          ELSE format('%s for %s (%s) %s.', duty, label, cohort, CASE WHEN removed THEN 'was removed' ELSE 'was assigned to you' END)
+        END,
+        CASE WHEN duty = 'Marking' AND NOT removed
+          THEN '/marks-entry?examId=' || exam || '&classId=' || NEW.class_id || COALESCE('&subjectId=' || subj_id::text, '')
+          ELSE '/exam-timetables?examId=' || exam
+        END,
         CASE WHEN duty = 'Marking' AND NOT removed THEN 'Enter marks' ELSE 'View timetable' END);
       RETURN NEW;
     END

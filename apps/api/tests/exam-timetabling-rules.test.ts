@@ -259,6 +259,21 @@ test(
       });
       assert.ok(markingAlloc);
 
+      // 7b. Verify marking & invigilation notifications include the subject name (and marking CTA includes subjectId)
+      const t1Notifs = await client`
+        SELECT title, message, href
+        FROM staff_notifications
+        WHERE recipient_id = ${t1.id}::uuid
+        ORDER BY created_at DESC
+      `;
+      const markingNotif = t1Notifs.find((n: any) => n.title === 'Marking assigned');
+      assert.ok(markingNotif, 'Expected Marking assigned notification');
+      assert.match(markingNotif.message, new RegExp(`\\(${cls4.name} — ${subUpper.name}\\)`));
+      assert.ok(String(markingNotif.href).includes(`subjectId=${subUpper.id}`), 'Expected subjectId in marking notification href');
+      const invigNotif = t1Notifs.find((n: any) => n.title === 'Invigilation assigned');
+      assert.ok(invigNotif, 'Expected Invigilation assigned notification');
+      assert.match(invigNotif.message, new RegExp(`\\(${cls4.name} — ${subUpper.name}\\)`));
+
       // 8. HTTP 403 for regular TEACHER on GET /api/academic-allocations/invigilators/available
       const teacherToken = jwt.sign({ id: t1.id, email: t1.email, roleId: teacherRoleId, roleName: 'TEACHER', tokenVersion: 1, permissions: [] }, env.JWT_SECRET, { expiresIn: '5m' });
       const dosToken = jwt.sign({ id: dos.id, email: dos.email, roleId: dosRoleId, roleName: 'DOS', tokenVersion: 1, permissions: [] }, env.JWT_SECRET, { expiresIn: '5m' });

@@ -199,6 +199,23 @@ const migrations = [
     version: '016-leave-invigilation-conflict-notifications',
     run: initializeNotificationSchema,
   },
+  {
+    version: '017-exam-scores-is-absent',
+    run: async () => {
+      await db.execute(sql`
+        ALTER TABLE exam_scores
+          ADD COLUMN IF NOT EXISTS is_absent boolean NOT NULL DEFAULT false
+      `);
+      await db.execute(sql`
+        ALTER TABLE exam_scores
+          ALTER COLUMN marks_obtained DROP NOT NULL
+      `);
+    },
+  },
+  {
+    version: '018-exam-assignment-subject-notifications',
+    run: initializeNotificationSchema,
+  },
 ];
 
 async function migrate() {
