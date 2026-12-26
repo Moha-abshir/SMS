@@ -1102,3 +1102,428 @@ html.dark .class-progress-table tbody th {
   }
 }
 
+/* ==========================================================================
+   Responsive Mark Review Table (Modern Web Guidance)
+   ========================================================================== */
+.mark-review-table-wrap {
+  container-type: inline-size;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.mark-review-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-teacher: "Class teacher";
+  --label-papers: "Papers";
+  --label-status: "Status";
+  --label-action: "Action";
+}
+
+.mark-review-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.mark-review-table thead th {
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.625rem 1rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+html.dark .mark-review-table thead th {
+  background-color: #0c1830 !important;
+  border-bottom-color: #162b4d !important;
+  color: #94a3b8 !important;
+}
+
+.mark-review-table tbody th {
+  background-color: transparent;
+  color: #0f172a;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: middle;
+}
+
+html.dark .mark-review-table tbody th {
+  background-color: transparent !important;
+  color: #f1f5f9 !important;
+}
+
+.mark-review-table tbody td,
+.mark-review-table tbody th {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+html.dark .mark-review-table tbody td,
+html.dark .mark-review-table tbody th {
+  border-bottom-color: #162b4d !important;
+}
+
+.mark-review-table tbody tr:last-child > th,
+.mark-review-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .mark-review-table tbody tr:hover > td,
+  .mark-review-table tbody tr:hover > th {
+    background-color: #f8fafc;
+  }
+  html.dark .mark-review-table tbody tr:hover > td,
+  html.dark .mark-review-table tbody tr:hover > th {
+    background-color: #0f2042 !important;
+  }
+}
+
+.mark-review-table :where(button, a):focus-visible {
+  outline: 2px solid rgb(14 165 233);
+  outline-offset: 2px;
+}
+
+@container (width < 640px) {
+  .mark-review-table,
+  .mark-review-table tbody,
+  .mark-review-table tr,
+  .mark-review-table th,
+  .mark-review-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .mark-review-table thead {
+    display: none;
+  }
+
+  .mark-review-table tbody {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
+  .mark-review-table tbody tr {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background-color: #ffffff;
+  }
+
+  html.dark .mark-review-table tbody tr {
+    border-color: #162b4d;
+    background-color: #091326;
+  }
+
+  .mark-review-table tbody th {
+    padding: 0.65rem 0.875rem;
+    background-color: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  html.dark .mark-review-table tbody th {
+    background-color: #0c1830 !important;
+    border-bottom-color: #162b4d !important;
+  }
+
+  .mark-review-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.875rem;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+  }
+
+  .mark-review-table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .mark-review-table tbody tr td:nth-child(2)::before {
+    content: var(--label-teacher);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .mark-review-table tbody tr td:nth-child(3)::before {
+    content: var(--label-papers);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .mark-review-table tbody tr td:nth-child(4)::before {
+    content: var(--label-status);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .mark-review-table tbody tr td:nth-child(5)::before {
+    content: var(--label-action);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+}
+
+/* ==========================================================================
+   Native Top-Layer Modal Drawer (Modern Web Guidance)
+   ========================================================================== */
+dialog.workspace-drawer-dialog {
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid #e2e8f0;
+  inline-size: min(100vw, 56rem);
+  max-inline-size: 100vw;
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: -16px 0 40px -12px rgba(15, 23, 42, 0.2);
+}
+
+html.dark dialog.workspace-drawer-dialog {
+  border-left-color: #162b4d;
+  background-color: #081020;
+  color: #f1f5f9;
+  box-shadow: -20px 0 48px -12px rgba(0, 0, 0, 0.7);
+}
+
+dialog.workspace-drawer-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.workspace-drawer-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.workspace-drawer-dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.workspace-drawer-dialog {
+    opacity: 0;
+    translate: 1.5rem 0;
+    transition: opacity 0.18s ease, translate 0.2s ease, display 0.2s allow-discrete, overlay 0.2s allow-discrete;
+  }
+  dialog.workspace-drawer-dialog[open] {
+    opacity: 1;
+    translate: 0 0;
+  }
+  @starting-style {
+    dialog.workspace-drawer-dialog[open] {
+      opacity: 0;
+      translate: 1.5rem 0;
+    }
+  }
+}
+
+.drawer-scores-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.drawer-scores-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.drawer-scores-table thead th {
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.625rem 0.875rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+html.dark .drawer-scores-table thead th {
+  background-color: #0c1830 !important;
+  border-bottom-color: #162b4d !important;
+  color: #94a3b8 !important;
+}
+
+.drawer-scores-table tbody th {
+  background-color: transparent;
+  color: #0f172a;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: middle;
+}
+
+html.dark .drawer-scores-table tbody th {
+  background-color: transparent !important;
+  color: #f1f5f9 !important;
+}
+
+.drawer-scores-table tbody td,
+.drawer-scores-table tbody th {
+  padding: 0.6rem 0.875rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+html.dark .drawer-scores-table tbody td,
+html.dark .drawer-scores-table tbody th {
+  border-bottom-color: #162b4d !important;
+}
+
+.drawer-scores-table tbody tr:last-child > th,
+.drawer-scores-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .drawer-scores-table tbody tr:hover > td,
+  .drawer-scores-table tbody tr:hover > th {
+    background-color: #f8fafc;
+  }
+  html.dark .drawer-scores-table tbody tr:hover > td,
+  html.dark .drawer-scores-table tbody tr:hover > th {
+    background-color: #0f2042 !important;
+  }
+}
+
+/* ==========================================================================
+   Scrollable Subject Tablist with Edge Fades (Modern Web Guidance)
+   ========================================================================== */
+@property --tab-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --tab-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.workspace-subject-tablist {
+  display: flex;
+  align-items: stretch;
+  gap: 0.25rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 2.25rem;
+}
+
+.workspace-subject-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .workspace-subject-tablist {
+    --tab-fade-size: 2.25rem;
+    --tab-fade-dir: right;
+    --tab-fade-start-pos: 0;
+    --tab-fade-end-pos: 100%;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to var(--tab-fade-dir), black, transparent) var(--tab-fade-start-pos) 0 / var(--tab-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to var(--tab-fade-dir), transparent, black) var(--tab-fade-end-pos) 0 / var(--tab-fade-end) 100% no-repeat no-clip;
+    animation: reveal-tab-fade-start linear both, hide-tab-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--tab-fade-size), calc(100% - var(--tab-fade-size)) 100%;
+  }
+
+  .workspace-subject-tablist:dir(rtl) {
+    --tab-fade-dir: left;
+    --tab-fade-start-pos: 100%;
+    --tab-fade-end-pos: 0;
+  }
+}
+
+@keyframes reveal-tab-fade-start {
+  to {
+    --tab-fade-start: var(--tab-fade-size);
+  }
+}
+
+@keyframes hide-tab-fade-end {
+  from {
+    --tab-fade-end: var(--tab-fade-size);
+  }
+}
+
+.workspace-subject-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  padding: 0.65rem 0.875rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: #64748b;
+  transition: color 0.12s ease;
+  cursor: pointer;
+}
+
+html.dark .workspace-subject-tab {
+  color: #94a3b8;
+}
+
+.workspace-subject-tab:hover {
+  color: #0f172a;
+}
+
+html.dark .workspace-subject-tab:hover {
+  color: #f1f5f9;
+}
+
+.workspace-subject-tab:focus-visible {
+  outline: 2px solid rgb(14 165 233);
+  outline-offset: -2px;
+}
+
+.workspace-subject-tab[aria-selected="true"] {
+  color: #0284c7;
+}
+
+html.dark .workspace-subject-tab[aria-selected="true"] {
+  color: #38bdf8;
+}
+
+.workspace-subject-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.5rem 0;
+  border-block-end: 2px solid currentColor;
+}
+
