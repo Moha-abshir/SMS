@@ -414,12 +414,16 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
       try {
         setInitialLoading(true);
         setInitialError(null);
-        const [settingsRes, classesRes, teachersRes, configRes, statusRes] = await Promise.all([
+        const [settingsRes, classesRes, configRes, teachersRes, statusRes] = await Promise.all([
           apiClient.get('/api/settings/public', { signal: controller.signal }),
           apiClient.get('/api/timetable/classes', { signal: controller.signal }),
-          apiClient.get('/api/timetable/teachers', { signal: controller.signal }),
           apiClient.get('/api/timetable/config', { signal: controller.signal }),
-          apiClient.get('/api/timetable/status', { signal: controller.signal }),
+          isDeputy
+            ? apiClient.get('/api/timetable/teachers', { signal: controller.signal })
+            : Promise.resolve(null),
+          isDeputy
+            ? apiClient.get('/api/timetable/status', { signal: controller.signal })
+            : Promise.resolve(null),
         ]);
 
         if (controller.signal.aborted) return;
@@ -428,8 +432,10 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
           if (settingsRes.data.data.logoUrl) setLogoUrl(settingsRes.data.data.logoUrl);
         }
 
-        if (statusRes.data?.data) {
+        if (statusRes?.data?.data) {
           setAllocationsStatus(statusRes.data.data);
+        } else if (!isDeputy) {
+          setAllocationsStatus(null);
         }
 
         const cleanClasses = classesRes.data?.data || [];
@@ -447,14 +453,18 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
         setTerm(currentConfig.term);
         setConfig(currentConfig);
 
-        const cleanTeachers = teachersRes.data?.data || [];
-        setTeachersList(cleanTeachers);
+        if (isDeputy) {
+          const cleanTeachers = teachersRes?.data?.data || [];
+          setTeachersList(cleanTeachers);
 
-        let initialTeacherId = '';
-        if (cleanTeachers.length > 0) {
-          const currentTeacher = cleanTeachers.find((t: any) => t.id === user?.id);
-          initialTeacherId = currentTeacher ? currentTeacher.id : cleanTeachers[0].id;
-          setSelectedTeacherId(initialTeacherId);
+          if (cleanTeachers.length > 0) {
+            const currentTeacher = cleanTeachers.find((t: any) => t.id === user?.id);
+            const initialTeacherId = currentTeacher ? currentTeacher.id : cleanTeachers[0].id;
+            setSelectedTeacherId(initialTeacherId);
+          }
+        } else {
+          setTeachersList([]);
+          setSelectedTeacherId(user?.id || '');
         }
 
       } catch (err: any) {
@@ -467,7 +477,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
 
     init();
     return () => controller.abort();
-  }, [user?.id, initialAttempt]);
+  }, [user?.id, isDeputy, initialAttempt]);
 
   // Tab change handler
   const handleTabChange = (tab: 'class' | 'teacher') => {
@@ -709,6 +719,32 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
       setSwappingSlotB(null);
     }
   };
+
+  // Detect when persisted slots no longer match the current configured bell grid (saved settings without regenerating)
+  const staleScheduleInfo = useMemo(() => {
+    if (slotsList.length === 0 || Object.keys(periodsGrid).length === 0) {
+      return { hasStale: false, hiddenCount: 0, timeMismatchCount: 0 };
+    }
+    let hiddenCount = 0;
+    let timeMismatchCount = 0;
+    for (const s of slotsList) {
+      const daySlots = periodsGrid[s.dayOfWeek] || [];
+      const matchingDef = daySlots.find((p: any) => !p.isBreak && p.periodIndex === s.periodIndex);
+      if (!matchingDef) {
+        hiddenCount++;
+      } else if (
+        (s.startTime && s.startTime !== matchingDef.startTime) ||
+        (s.endTime && s.endTime !== matchingDef.endTime)
+      ) {
+        timeMismatchCount++;
+      }
+    }
+    return {
+      hasStale: hiddenCount > 0 || timeMismatchCount > 0,
+      hiddenCount,
+      timeMismatchCount,
+    };
+  }, [slotsList, periodsGrid]);
 
   // Quick lookup map: "DAY_PERIODINDEX" -> Slot
   const singleViewSlotsMap = useMemo(() => {
@@ -1144,6 +1180,18 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             </span>
           </div>
 
+          {staleScheduleInfo.hasStale && !(activeTab === 'teacher' && isMixedLevelSchedule) && (
+            <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                Timetable settings changed since this schedule was generated — regenerate to apply the updated bell times.
+                {staleScheduleInfo.hiddenCount > 0
+                  ? ` (${staleScheduleInfo.hiddenCount} scheduled lesson${staleScheduleInfo.hiddenCount === 1 ? ' is' : 's are'} beyond the updated daily period count and hidden from the grid.)`
+                  : ''}
+              </span>
+            </div>
+          )}
+
           {activeTab === 'teacher' && isMixedLevelSchedule ? (
             /* Chronological Daily Timeline for teachers spanning different per-level lesson durations */
             <div className="space-y-3">
@@ -1349,9 +1397,17 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                           const isCompatible = swapInfo?.status === 'COMPATIBLE';
                           const isWarning = swapInfo?.status === 'WARNING';
                           const isConflict = swapInfo?.status === 'CONFLICT';
+                          const isLessonTimeMismatch = Boolean(
+                            lesson &&
+                              ((lesson.startTime && lesson.startTime !== slotDef.startTime) ||
+                                (lesson.endTime && lesson.endTime !== slotDef.endTime))
+                          );
                           const isShiftedTime =
                             slotDef.startTime !== colDef.startTime ||
-                            slotDef.endTime !== colDef.endTime;
+                            slotDef.endTime !== colDef.endTime ||
+                            isLessonTimeMismatch;
+                          const displayStartTime = lesson?.startTime || slotDef.startTime;
+                          const displayEndTime = lesson?.endTime || slotDef.endTime;
 
                           return (
                             <td
@@ -1474,22 +1530,24 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
                                     ) : (
                                       <span />
                                     )}
-                                    <span
-                                      className={`font-mono ${
-                                        isShiftedTime
-                                          ? 'px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold'
-                                          : 'opacity-70'
-                                      }`}
-                                      title={
-                                        isShiftedTime
-                                          ? `Actual ${dayObj.label} time differs from regular header (${colDef.startTime}–${colDef.endTime})`
-                                          : undefined
-                                      }
-                                    >
-                                      {isShiftedTime
-                                        ? `${slotDef.startTime}–${slotDef.endTime}`
-                                        : slotDef.startTime}
-                                    </span>
+                                      <span
+                                        className={`font-mono ${
+                                          isShiftedTime
+                                            ? 'px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold'
+                                            : 'opacity-70'
+                                        }`}
+                                        title={
+                                          isLessonTimeMismatch
+                                            ? `Saved lesson time (${displayStartTime}–${displayEndTime}) differs from current bell setting (${slotDef.startTime}–${slotDef.endTime})`
+                                            : isShiftedTime
+                                            ? `Actual ${dayObj.label} time differs from regular header (${colDef.startTime}–${colDef.endTime})`
+                                            : undefined
+                                        }
+                                      >
+                                        {isShiftedTime
+                                          ? `${displayStartTime}–${displayEndTime}`
+                                          : displayStartTime}
+                                      </span>
                                   </div>
                                 </div>
                               ) : (() => {
