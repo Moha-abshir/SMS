@@ -83,6 +83,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
   const canReadVisitors = isHeadTeacher || isSecretary || hasDelegated('visitors:read');
   const canReviewMarks = isDos || isDeputy || hasDelegated('marks:review');
   const canViewSchoolResults = isHeadTeacher || isDeputy || isDos || hasDelegated('results:schoolwide');
+  const isSchoolwideExamRole = isDos || isHeadTeacher || isDeputy;
 
   const topics: GuideTopic[] = [];
 
@@ -270,7 +271,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/exams',
       title: 'Exam Timetabling',
       summary: 'Create examination periods, configure Term 3 national-exam class exclusions, build clash-free exam timetables, and publish schedules.',
-      category: 'Exams',
+      category: 'Schoolwide Exams',
       steps: [
         'Open Exam Timetabling from the sidebar and create or select an exam period.',
         'If the selected term is Term 3, choose whether Grade 3, Grade 6, and Grade 9 should sit the school exam or be excluded for national exam revision.',
@@ -289,7 +290,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/marking-allocations',
       title: 'Marking Allocations',
       summary: 'Assign teachers to mark and submit examination scripts for each subject and class.',
-      category: 'Exams',
+      category: 'Schoolwide Exams',
       steps: [
         'Open Marking Allocations and select the active examination.',
         'Assign teachers to their respective classes and subjects for marking and mark entry.',
@@ -305,7 +306,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/exam-timetables',
       title: 'Published Exam Timetables',
       summary: 'View the latest published examination schedule, paper dates, durations, and assigned invigilators.',
-      category: 'Exams',
+      category: isSchoolwideExamRole ? 'Schoolwide Exams' : 'Class & Subject Exams',
       badge: 'Read-only',
       steps: [
         'Open Published Exam Timetables from the sidebar (appears once an exam timetable is published by the DoS).',
@@ -325,7 +326,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/marks-entry',
       title: 'Marksheet Entry',
       summary: 'Enter and submit examination scores for your allocated classes and subjects.',
-      category: 'Exams',
+      category: 'Class & Subject Exams',
       steps: [
         'Open Marksheet Entry and pick the active exam, class, and subject.',
         'Enter numeric scores for each learner (the system calculates CBC rubric levels / Junior Secondary points automatically).',
@@ -345,7 +346,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/class-exam-progress',
       title: 'Class Exam Progress',
       summary: 'Track which subject marksheets in your class are pending, submitted, or approved for the active exam.',
-      category: 'Exams',
+      category: 'Class & Subject Exams',
       badge: 'Class Teacher',
       steps: [
         'Open Class Exam Progress and choose the active exam.',
@@ -362,7 +363,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/mark-review',
       title: 'Exam Mark Review',
       summary: 'Verify submitted marksheets for accuracy, request corrections if needed, and approve/lock class submissions.',
-      category: 'Exams',
+      category: 'Schoolwide Exams',
       badge: !isDos && !isDeputy ? 'Delegated' : undefined,
       steps: [
         'Open Exam Mark Review and filter by examination and class.',
@@ -380,7 +381,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/class-performance',
       title: 'Class Results',
       summary: 'View ranked learner results, subject averages, and CBC/Junior Secondary rubric distributions for your class.',
-      category: 'Exams',
+      category: 'Class & Subject Exams',
       badge: 'Class Teacher',
       steps: [
         'Open Class Results and pick the examination.',
@@ -395,10 +396,10 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/student-reports',
       title: 'Student Reports',
       summary: 'View and print each learner’s term summative report laid out to match the school’s physical report card booklet.',
-      category: 'Exams',
+      category: 'Class & Subject Exams',
       badge: 'Class Teacher',
       steps: [
-        'Open Student Reports under Exams in your sidebar.',
+        'Open Student Reports under Class & Subject Exams in your sidebar.',
         'Select the academic year/term and pick up to 3 assessments (1st, 2nd, and 3rd assessment — auto-mapped chronologically by default).',
         'Browse each learner’s formatted report showing rubric levels (4–1 / EE–BE for Primary, 8-point scale for JSS) matching the hard-copy booklet.',
         'Use Print to produce clean hard copies or copy scores accurately onto prefilled physical report cards.',
@@ -416,7 +417,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/subject-performance',
       title: 'Subject Results',
       summary: 'Compare average scores and learner performance across classes for specific subjects.',
-      category: 'Exams',
+      category: isSchoolwideExamRole ? 'Schoolwide Exams' : 'Class & Subject Exams',
       steps: [
         'Open Subject Results and select the examination and subject.',
         'Review mean score, rubric distribution, and individual learner marks.',
@@ -432,7 +433,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/school-results',
       title: 'Schoolwide Results',
       summary: 'Inspect schoolwide exam summaries across every class and, for Head Teacher, dispatch exam result SMS messages to parents.',
-      category: 'Exams',
+      category: 'Schoolwide Exams',
       badge: !isHeadTeacher && !isDeputy && !isDos ? 'Delegated' : undefined,
       steps: [
         'Open Schoolwide Results and choose the examination to view overall grade rankings and pass distributions.',
