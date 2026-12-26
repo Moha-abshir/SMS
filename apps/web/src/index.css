@@ -453,3 +453,392 @@ html.dark #official-letter-paper .letterhead-subtext {
   text-align: justify;
 }
 
+/* ==========================================================================
+   Native Popover Overflow Menu (Modern Web Guidance)
+   ========================================================================== */
+.workspace-popover-menu {
+  min-inline-size: 13.5rem;
+  max-inline-size: calc(100vw - 1.5rem);
+  padding: 0.375rem;
+  border-radius: 0.75rem;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.16), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+}
+
+html.dark .workspace-popover-menu {
+  border-color: #1e3a5f;
+  background-color: #0c1830;
+  color: #f1f5f9;
+  box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(56, 189, 248, 0.08);
+}
+
+.workspace-popover-menu:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+@supports not selector(:popover-open) {
+  .workspace-popover-menu:not(.\:popover-open):not([data-fallback-open="true"]) {
+    display: none;
+  }
+}
+
+@supports (position-area: block-end) {
+  .workspace-popover-menu {
+    inset: auto;
+    margin: 0.375rem 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .workspace-popover-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    z-index: 60;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-popover-menu {
+    opacity: 0;
+    transition: opacity, translate, display, overlay;
+    transition-duration: 0.14s;
+    transition-behavior: allow-discrete;
+  }
+  @supports selector(:popover-open) {
+    .workspace-popover-menu {
+      translate: 0 -0.25rem;
+    }
+    .workspace-popover-menu:popover-open {
+      opacity: 1;
+      translate: 0 0;
+      transition-duration: 0.1s;
+    }
+    @starting-style {
+      .workspace-popover-menu:popover-open {
+        opacity: 0;
+        translate: 0 -0.25rem;
+      }
+    }
+  }
+}
+
+.workspace-popover-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 2.25rem;
+  padding: 0.45rem 0.625rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+html.dark .workspace-popover-item {
+  color: #e2e8f0;
+}
+
+@media (hover: hover) {
+  .workspace-popover-item:not(:disabled):not([aria-disabled="true"]):hover {
+    background-color: #f1f5f9;
+    color: #0f172a;
+  }
+  html.dark .workspace-popover-item:not(:disabled):not([aria-disabled="true"]):hover {
+    background-color: #13274c;
+    color: #f8fafc;
+  }
+}
+
+.workspace-popover-item:focus-visible {
+  outline: 2px solid rgb(14 165 233);
+  outline-offset: -2px;
+  background-color: #f0f9ff;
+}
+
+html.dark .workspace-popover-item:focus-visible {
+  background-color: #0f2948;
+}
+
+.workspace-popover-item:disabled,
+.workspace-popover-item[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Responsive Exam Schedule Table (Modern Web Guidance)
+   ========================================================================== */
+.exam-schedule-table-wrap {
+  container-type: inline-size;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.exam-schedule-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-time: "Time";
+  --label-subject: "Subject";
+  --label-invigilator: "Invigilator";
+  --label-actions: "Actions";
+}
+
+.exam-schedule-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.exam-schedule-table thead th {
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.625rem 1rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+html.dark .exam-schedule-table thead th {
+  background-color: #0c1830 !important;
+  border-bottom-color: #162b4d !important;
+  color: #94a3b8 !important;
+}
+
+.exam-schedule-table tbody th {
+  background-color: transparent;
+  color: #0f172a;
+  font-weight: 600;
+  text-align: left;
+  vertical-align: top;
+}
+
+html.dark .exam-schedule-table tbody th {
+  background-color: transparent !important;
+  color: #f1f5f9 !important;
+}
+
+.exam-schedule-table tbody td,
+.exam-schedule-table tbody th {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+html.dark .exam-schedule-table tbody td,
+html.dark .exam-schedule-table tbody th {
+  border-bottom-color: #162b4d !important;
+}
+
+.exam-schedule-table tbody tr[data-day-start="true"]:not(:first-child) > th,
+.exam-schedule-table tbody tr[data-day-start="true"]:not(:first-child) > td {
+  border-top: 1px solid #e2e8f0;
+}
+
+html.dark .exam-schedule-table tbody tr[data-day-start="true"]:not(:first-child) > th,
+html.dark .exam-schedule-table tbody tr[data-day-start="true"]:not(:first-child) > td {
+  border-top-color: #1e3a5f !important;
+}
+
+@media (hover: hover) {
+  .exam-schedule-table tbody tr:not([data-empty-day="true"]):hover > td,
+  .exam-schedule-table tbody tr:not([data-empty-day="true"]):hover > th {
+    background-color: #f8fafc;
+  }
+  html.dark .exam-schedule-table tbody tr:not([data-empty-day="true"]):hover > td,
+  html.dark .exam-schedule-table tbody tr:not([data-empty-day="true"]):hover > th {
+    background-color: #0f2042 !important;
+  }
+}
+
+.exam-schedule-table :where(button, a):focus-visible {
+  outline: 2px solid rgb(14 165 233);
+  outline-offset: 2px;
+}
+
+.exam-row-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 2rem;
+  min-block-size: 2rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+  color: #64748b;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  cursor: pointer;
+}
+
+html.dark .exam-row-icon-btn {
+  color: #94a3b8;
+}
+
+@media (hover: hover) {
+  .exam-row-icon-btn:not(:disabled):hover {
+    background-color: #f0f9ff;
+    border-color: #bae6fd;
+    color: #0369a1;
+  }
+  html.dark .exam-row-icon-btn:not(:disabled):hover {
+    background-color: #13274c;
+    border-color: #0284c7;
+    color: #7dd3fc;
+  }
+}
+
+.exam-row-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.exam-schedule-table tbody tr[data-day-continuation="true"] > th {
+  color: transparent !important;
+  user-select: none;
+}
+
+.exam-schedule-table tbody tr[data-day-continuation="true"] > th [data-day-pill] {
+  display: none;
+}
+
+@container (width < 640px) {
+  .exam-schedule-table tbody tr[data-day-continuation="true"] > th {
+    color: inherit !important;
+    user-select: auto;
+  }
+
+  .exam-schedule-table tbody tr[data-day-continuation="true"] > th [data-day-pill] {
+    display: inline-block;
+  }
+
+  .exam-schedule-table,
+  .exam-schedule-table tbody,
+  .exam-schedule-table tr,
+  .exam-schedule-table th,
+  .exam-schedule-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .exam-schedule-table thead {
+    display: none;
+  }
+
+  .exam-schedule-table tbody {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
+  .exam-schedule-table tbody tr {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background-color: #ffffff;
+  }
+
+  html.dark .exam-schedule-table tbody tr {
+    border-color: #162b4d;
+    background-color: #091326;
+  }
+
+  .exam-schedule-table tbody tr[data-day-start="true"]:not(:first-child) > th,
+  .exam-schedule-table tbody tr[data-day-start="true"]:not(:first-child) > td {
+    border-top: 0;
+  }
+
+  .exam-schedule-table tbody th {
+    padding: 0.625rem 0.875rem;
+    background-color: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  html.dark .exam-schedule-table tbody th {
+    background-color: #0c1830 !important;
+    border-bottom-color: #162b4d !important;
+  }
+
+  .exam-schedule-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.875rem;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+  }
+
+  .exam-schedule-table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .exam-schedule-table tbody tr[data-empty-day="true"] td {
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  .exam-schedule-table tbody tr:not([data-empty-day="true"]) td:nth-child(2)::before {
+    content: var(--label-time);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .exam-schedule-table tbody tr:not([data-empty-day="true"]) td:nth-child(3)::before {
+    content: var(--label-subject);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .exam-schedule-table tbody tr:not([data-empty-day="true"]) td:nth-child(4)::before {
+    content: var(--label-invigilator);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .exam-schedule-table tbody tr:not([data-empty-day="true"]) td:nth-child(5)::before {
+    content: var(--label-actions);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+}
+
+.exam-lifecycle-details > summary {
+  list-style: none;
+}
+
+.exam-lifecycle-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.exam-lifecycle-details[open] .exam-lifecycle-chevron {
+  transform: rotate(180deg);
+}
+
