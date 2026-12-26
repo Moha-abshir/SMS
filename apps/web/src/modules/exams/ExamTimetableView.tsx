@@ -9,7 +9,6 @@ import {
   Clock,
   ArrowLeftRight,
   Archive,
-  Power,
   CheckCircle2,
   X,
   BookOpen,
@@ -103,7 +102,6 @@ export const ExamTimetableView: React.FC = () => {
   const [printOpen, setPrintOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
-  const [terminateOpen, setTerminateOpen] = useState(false);
   const [movingPaper, setMovingPaper] = useState<Paper | null>(null);
   const [swapPaper, setSwapPaper] = useState<Paper | null>(null);
   const [busy, setBusy] = useState(false);
@@ -305,10 +303,6 @@ export const ExamTimetableView: React.FC = () => {
   const concluded = selectedExam?.exam.status === 'LOCKED';
   const published = selectedExam?.exam.status === 'APPROVED';
   const isDraft = selectedExam?.exam.status === 'DRAFT';
-  const readiness = useApiResource<{ canConclude: boolean; reason: string }>(
-    examId && !concluded ? `/api/exams/${examId}/termination-readiness` : null,
-    (value: any) => typeof value?.canConclude === 'boolean' && typeof value?.reason === 'string',
-  );
   const availableInvigilators = useApiResource<AvailableInvigilator[]>(
     invigPaper
       ? `/api/academic-allocations/invigilators/available?examSessionId=${invigPaper.session.id}`
@@ -380,7 +374,6 @@ export const ExamTimetableView: React.FC = () => {
     examsResource.refresh();
     classesResource.refresh();
     timetable.refresh();
-    readiness.refresh();
     announce('Exam timetable refreshed.');
   };
 
@@ -397,7 +390,6 @@ export const ExamTimetableView: React.FC = () => {
       announce(message);
       done?.();
       timetable.refresh();
-      readiness.refresh();
     } catch (err: any) {
       const msg =
         err.response?.data?.message ||
@@ -455,7 +447,7 @@ export const ExamTimetableView: React.FC = () => {
   const statusLabel = published
     ? 'Published'
     : concluded
-      ? 'Concluded'
+      ? 'Deployed'
       : selectedExam?.exam.status
         ? selectedExam.exam.status.toLowerCase().replaceAll('_', ' ')
         : 'Draft';
@@ -615,32 +607,6 @@ export const ExamTimetableView: React.FC = () => {
                 <RefreshCw className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                 <span>Refresh</span>
               </button>
-              {selectedExam && !concluded && (
-                <>
-                  <hr aria-hidden="true" className="my-1 border-slate-100 dark:border-slate-800" />
-                  <button
-                    type="button"
-                    aria-disabled={busy || readiness.loading || !readiness.data?.canConclude}
-                    disabled={busy || readiness.loading || !readiness.data?.canConclude}
-                    className="workspace-popover-item flex-col items-start gap-0.5 py-2"
-                    onClick={() => {
-                      if (busy || readiness.loading || !readiness.data?.canConclude) return;
-                      closeMoreMenu(true);
-                      setTerminateOpen(true);
-                    }}
-                  >
-                    <span className="flex items-center gap-2 font-medium text-rose-700 dark:text-rose-300">
-                      <Power className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      Conclude examination
-                    </span>
-                    {!readiness.data?.canConclude && (
-                      <span className="pl-6 text-[10px] font-normal text-slate-500 dark:text-slate-400">
-                        {readiness.loading ? 'Checking readiness…' : 'Not yet ready to conclude'}
-                      </span>
-                    )}
-                  </button>
-                </>
-              )}
             </div>
           </div>
         </div>
@@ -1028,57 +994,14 @@ export const ExamTimetableView: React.FC = () => {
                   )}
                 </section>
 
-                {/* Collapsible Lifecycle Footer */}
-                {concluded ? (
+                {/* Quiet notice once Deputy Head has deployed results */}
+                {concluded && (
                   <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-400">
                     <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>
-                      Examination concluded · Timetable is locked for reference and printing.
+                      Results deployed · Timetable is locked for reference and printing.
                     </span>
                   </div>
-                ) : (
-                  <details className="exam-lifecycle-details workspace-panel px-4 py-2.5 sm:px-4 sm:py-2.5">
-                    <summary className="flex cursor-pointer items-center justify-between gap-3 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                      <span className="flex items-center gap-2">
-                        Examination period lifecycle
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                            readiness.data?.canConclude
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300'
-                              : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
-                          }`}
-                        >
-                          {readiness.loading
-                            ? 'Checking…'
-                            : readiness.data?.canConclude
-                              ? 'Ready to conclude'
-                              : 'In progress'}
-                        </span>
-                        <ChevronDown
-                          className="exam-lifecycle-chevron h-4 w-4 text-slate-400 transition-transform"
-                          aria-hidden="true"
-                        />
-                      </span>
-                    </summary>
-                    <div className="mt-3 flex flex-col items-start justify-between gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center dark:border-slate-800">
-                      <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                        {readiness.error
-                          ? 'Could not check class forwarding. Refresh to try again.'
-                          : readiness.data?.reason || 'Checking publication and class forwarding…'}
-                      </p>
-                      <button
-                        type="button"
-                        className="workspace-button-secondary w-full shrink-0 sm:w-auto"
-                        disabled={busy || readiness.loading || !readiness.data?.canConclude}
-                        onClick={() => setTerminateOpen(true)}
-                      >
-                        <Power className="h-4 w-4" aria-hidden="true" />
-                        Conclude examination
-                      </button>
-                    </div>
-                  </details>
                 )}
               </>
             )}
@@ -1241,46 +1164,6 @@ export const ExamTimetableView: React.FC = () => {
         </div>
       </Modal>
 
-      <Modal
-        isOpen={terminateOpen}
-        onClose={() => {
-          if (!busy) setTerminateOpen(false);
-        }}
-        title="Conclude examination period?"
-      >
-        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          This locks active examination papers and switches workstations to
-          continuous assessment (CAT) mode.
-        </p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            className="workspace-button-secondary"
-            onClick={() => setTerminateOpen(false)}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={busy || !readiness.data?.canConclude}
-            className="workspace-button-primary"
-            onClick={() =>
-              action(
-                () => apiClient.post('/api/exams/terminate-period', { examId }),
-                'Examination period concluded.',
-                () => {
-                  setTerminateOpen(false);
-                  examsResource.refresh();
-                },
-              )
-            }
-          >
-            {busy ? 'Concluding…' : 'Conclude & switch to CATs'}
-          </button>
-        </div>
-      </Modal>
-
       {invigPaper && (
         <Modal
           isOpen
@@ -1397,7 +1280,6 @@ export const ExamTimetableView: React.FC = () => {
             if (id) setExamSelection(id);
             examsResource.refresh();
             timetable.refresh();
-            readiness.refresh();
           }}
         />
       )}

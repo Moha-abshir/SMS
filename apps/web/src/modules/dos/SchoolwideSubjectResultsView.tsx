@@ -350,12 +350,10 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
               <Lock className="h-5 w-5" aria-hidden="true" />
             </div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              No finalized subject results yet
+              No examination results deployed yet
             </h2>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              {(payload?.pendingExamCount ?? 0) > 0
-                ? 'Subject results will appear here once Class Teachers forward their class marksheets to the Deputy Head.'
-                : 'No published examinations with finalized results are available yet.'}
+              Results appear here once the Deputy Head deploys the examination results.
             </p>
           </div>
         ) : (

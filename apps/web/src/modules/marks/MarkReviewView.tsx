@@ -10,6 +10,9 @@ import {
   Eye,
   Phone,
   RefreshCw,
+  Send,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { isJuniorSecondaryClass, isSelfContainedClass } from '@school/shared/types';
@@ -18,6 +21,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { RequestError } from '../../components/RequestError';
+import { Modal } from '../../components/Modal';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 
 interface ClassOverviewItem {
@@ -109,6 +113,25 @@ export const MarkReviewView: React.FC = () => {
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [classesOverview, setClassesOverview] = useState<ClassOverviewItem[]>([]);
   const [statusMessage, setStatusMessage] = useState('');
+  const [confirmDeployOpen, setConfirmDeployOpen] = useState(false);
+  const [deploying, setDeploying] = useState(false);
+  const [currentUserRole, setCurrentUserRole] = useState('');
+
+  useEffect(() => {
+    try {
+      const storedUser = localStorage.getItem('auth_user');
+      if (storedUser) {
+        const parsed = JSON.parse(storedUser);
+        setCurrentUserRole(parsed?.roleName || parsed?.role || '');
+      }
+    } catch {
+      // ignore invalid stored user
+    }
+  }, []);
+
+  const isDeputyHead = ['DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'].includes(
+    String(currentUserRole).toUpperCase(),
+  );
 
   // Filter & Search States (Strictly 2 states: RECEIVED vs AWAITING)
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'RECEIVED' | 'AWAITING'>('ALL');
@@ -208,6 +231,48 @@ export const MarkReviewView: React.FC = () => {
   );
   const selectedExamStatus: string =
     selectedExamRecord?.exam?.status || selectedExamRecord?.status || '';
+  const selectedExamTitle: string =
+    selectedExamRecord?.exam?.title || selectedExamRecord?.title || 'Examination';
+
+  const deployReadiness = useApiResource<{
+    canDeploy?: boolean;
+    canConclude?: boolean;
+    reason: string;
+    pendingClassIds: string[];
+  }>(
+    isDeputyHead && selectedExamId && selectedExamStatus === 'APPROVED'
+      ? `/api/exams/${selectedExamId}/deploy-readiness`
+      : null,
+    (value: any) => typeof value?.reason === 'string',
+  );
+  const canDeploy = Boolean(
+    deployReadiness.data?.canDeploy ?? deployReadiness.data?.canConclude,
+  );
+
+  const handleDeployResults = async () => {
+    if (!selectedExamId || deploying || !canDeploy) return;
+    setDeploying(true);
+    try {
+      const res = await apiClient.post(`/api/exams/${selectedExamId}/deploy-results`);
+      const message =
+        res.data?.message ||
+        'Examination results deployed. Results are now visible across all roles.';
+      toast.success(message);
+      announce(message);
+      setConfirmDeployOpen(false);
+      // Reload exam list so status switches immediately to LOCKED (deployed)
+      const examsRes = await apiClient.get('/api/exams?publishedOnly=true');
+      setExams(examsRes.data.data || []);
+      await fetchOverview(selectedExamId, false);
+    } catch (err: any) {
+      const msg =
+        err.response?.data?.message || 'Failed to deploy examination results.';
+      toast.error(msg);
+      announce(msg);
+    } finally {
+      setDeploying(false);
+    }
+  };
 
   // 1. Fetch Class Overview Data
   const fetchOverview = async (examId?: string, notify = false) => {
@@ -443,8 +508,8 @@ export const MarkReviewView: React.FC = () => {
         }
       : selectedExamStatus === 'LOCKED'
         ? {
-            label: 'Concluded',
-            cls: 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300',
+            label: 'Results deployed',
+            cls: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300',
             locked: true,
           }
         : {
@@ -478,12 +543,31 @@ export const MarkReviewView: React.FC = () => {
             type="button"
             className="workspace-button-secondary"
             disabled={loading || !exams.length}
-            onClick={() => fetchOverview(selectedExamId, true)}
+            onClick={() => {
+              fetchOverview(selectedExamId, true);
+              deployReadiness.refresh();
+            }}
             aria-label="Refresh exam mark review"
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             <span>Refresh</span>
           </button>
+
+          {isDeputyHead && selectedExamStatus === 'APPROVED' && (
+            <button
+              type="button"
+              className="workspace-button-primary"
+              disabled={loading || deploying || deployReadiness.loading || !canDeploy}
+              title={
+                deployReadiness.data?.reason ||
+                'All classes must forward marks before deploying results'
+              }
+              onClick={() => setConfirmDeployOpen(true)}
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              <span>Deploy Results</span>
+            </button>
+          )}
         </WorkspaceHeader>
 
         {loadError && (
@@ -539,13 +623,19 @@ export const MarkReviewView: React.FC = () => {
                 {selectedExamRecord && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300 lg:border-t-0 lg:pb-2 lg:pt-0">
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${examStatusBadge.cls}`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${examStatusBadge.cls}`}
                     >
                       {examStatusBadge.locked && (
                         <Lock className="h-3 w-3" aria-hidden="true" />
                       )}
                       {examStatusBadge.label}
                     </span>
+                    {isDeputyHead && selectedExamStatus === 'APPROVED' && canDeploy && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        Ready to deploy
+                      </span>
+                    )}
 
                     {!loading && metrics.totalClasses > 0 && (
                       <span className="tabular-nums text-slate-500 dark:text-slate-400">
@@ -582,14 +672,13 @@ export const MarkReviewView: React.FC = () => {
               )}
 
               {!loading && exams.length > 0 && !hasActiveExams && (
-                <p className="mt-2.5 flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
-                  <AlertCircle
-                    className="h-3.5 w-3.5 shrink-0"
+                <p className="mt-2.5 flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400">
+                  <Lock
+                    className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
                     aria-hidden="true"
                   />
                   <span>
-                    All examinations for this term are concluded. Marksheets
-                    below are archived for read-only inspection.
+                    All examination results have been deployed and are archived for read-only inspection.
                   </span>
                 </p>
               )}
@@ -1195,6 +1284,58 @@ export const MarkReviewView: React.FC = () => {
           </>
         )}
       </dialog>
+
+      <Modal
+        isOpen={confirmDeployOpen}
+        onClose={() => {
+          if (!deploying) setConfirmDeployOpen(false);
+        }}
+        title="Deploy examination results?"
+      >
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            Deploy results for{' '}
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              {selectedExamTitle}
+            </span>
+            ?
+          </p>
+          <ul className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+            <li>
+              • All <span className="font-semibold tabular-nums">{metrics.totalClasses}</span> class marksheets have been forwarded and locked.
+            </li>
+            <li>
+              • Results will immediately go live across Schoolwide Results, Subject Results, My Subject Results, Class Results, and Student Reports.
+            </li>
+            <li>
+              • Staff will be notified and this examination will be permanently finalized.
+            </li>
+          </ul>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              className="workspace-button-secondary"
+              disabled={deploying}
+              onClick={() => setConfirmDeployOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="workspace-button-primary"
+              disabled={deploying || !canDeploy}
+              onClick={handleDeployResults}
+            >
+              {deploying ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Send className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>{deploying ? 'Deploying…' : 'Confirm & deploy'}</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
     </PageLoadingWrapper>
   );
 };

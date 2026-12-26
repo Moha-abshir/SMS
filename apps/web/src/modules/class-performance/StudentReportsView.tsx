@@ -506,8 +506,20 @@ export const StudentReportsView: React.FC = () => {
         <RequestError message={error} onRetry={() => void fetchReports({ termId: termId || undefined })} />
       )}
 
+      {/* Empty State when no deployed exams exist in term */}
+      {!loading && !error && data && data.termExams.length === 0 && (
+        <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            No examination results deployed for this term yet
+          </h2>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            Summative report sheets populate automatically once the Deputy Head deploys examination results.
+          </p>
+        </div>
+      )}
+
       {/* Printable Physical Booklet Sheet */}
-      {!loading && !error && data && activeLearner && (
+      {!loading && !error && data && data.termExams.length > 0 && activeLearner && (
         <div
           id="summative-report-sheet"
           ref={sheetRef}

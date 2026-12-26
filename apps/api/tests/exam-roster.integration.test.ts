@@ -83,15 +83,6 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.deepEqual((await getExamRoster(past.id, grade.id)).map(({ id }) => id), [enrolled.id]);
     assert.deepEqual(new Set((await getExamRoster(next.id, grade.id)).map(({ id }) => id)), new Set([enrolled.id, late.id, afterFirstPaper.id]));
 
-    const workspace = await ClassWorkspaceService.getClassWorkspace(grade.id, past.id, 'none', head);
-    assert.deepEqual(workspace.learners.map(({ studentId }) => studentId), [enrolled.id]);
-    const school = await SchoolwideOverviewService.getSchoolwideOverview(past.id, 'none');
-    const summary = school.allGradeRows.find(({ classId }) => classId === grade.id);
-    assert.equal(summary?.enrolledCount, 1);
-    assert.equal(summary?.satCount, 1);
-    const subjectResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
-    assert.equal(subjectResults.subjectMetrics.totalEnrolled, 1);
-    assert.equal(subjectResults.subjectMetrics.totalSat, 1);
     const workstation = await TeacherService.getTeacherWorkstation(secretary.id);
     const pastTask = workstation.markEntryTasks.find((task) => task.examId === past.id);
     assert.equal(pastTask?.totalStudents, 1);
@@ -108,6 +99,22 @@ test('admissions and later class changes preserve past exam participation and ma
       ], secretary.id, 'HEAD_TEACHER'),
       /outside the examination roster/,
     );
+
+    // Results pages only expose deployed (LOCKED) exams; undeployed exams stay hidden.
+    const undeployedResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
+    assert.equal(undeployedResults.selectedExam, null);
+
+    // Deploy the past exam and verify all results pages expose the frozen roster.
+    await local.update(schema.examinations).set({ status: 'LOCKED' }).where(schema.eq(schema.examinations.id, past.id));
+    const workspace = await ClassWorkspaceService.getClassWorkspace(grade.id, past.id, 'none', head);
+    assert.deepEqual(workspace.learners.map(({ studentId }) => studentId), [enrolled.id]);
+    const school = await SchoolwideOverviewService.getSchoolwideOverview(past.id, 'none');
+    const summary = school.allGradeRows.find(({ classId }) => classId === grade.id);
+    assert.equal(summary?.enrolledCount, 1);
+    assert.equal(summary?.satCount, 1);
+    const subjectResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
+    assert.equal(subjectResults.subjectMetrics?.totalEnrolled, 1);
+    assert.equal(subjectResults.subjectMetrics?.totalSat, 1);
 
     const [captured] = await db.select().from(schema.examCandidateRosters)
       .where(schema.eq(schema.examCandidateRosters.examId, past.id));

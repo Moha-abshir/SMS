@@ -108,9 +108,49 @@ export class ClassWorkspaceService {
     );
 
     if (!selectedExam) {
-      const err: any = new Error('No examinations found in the system.');
-      err.statusCode = 404;
-      throw err;
+      const [classRow] = await db
+        .select({
+          id: classes.id,
+          name: classes.name,
+          levelCategory: classes.levelCategory,
+          numericOrder: classes.numericOrder,
+        })
+        .from(classes)
+        .where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
+      if (!classRow) {
+        const err: any = new Error('Class not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+      const availableClasses = userScope.isLeadership
+        ? await db
+            .select({ id: classes.id, name: classes.name })
+            .from(classes)
+            .where(isNull(classes.deletedAt))
+            .orderBy(classes.numericOrder, classes.name)
+        : [{ id: classRow.id, name: classRow.name }];
+      return {
+        empty: true,
+        classInfo: {
+          id: classRow.id,
+          name: classRow.name,
+          levelCategory: classRow.levelCategory,
+          isJuniorSecondary: isJuniorGrade(classRow),
+          classTeacherName: null,
+        },
+        selectedExam: null,
+        compareExam: null,
+        availableExams: [],
+        availableClasses,
+        academicSummary: null,
+        subjects: [],
+        learners: [],
+        trajectoryCounts: { improvedCount: 0, stableCount: 0, droppedCount: 0 },
+        targetMean: null,
+        nextExam: null,
+        nextExamTarget: null,
+        submissionStatus: null,
+      };
     }
     if ((!examId || examId === 'latest') && (selectedExam.excludedClassIds ?? []).includes(classId)) {
       const fallback = allExams.find((exam) => !(exam.excludedClassIds ?? []).includes(classId));
@@ -1110,7 +1150,7 @@ export class ClassWorkspaceService {
       undefined,
     );
     if (!selectedExam) {
-      const err: any = new Error('No examinations found in the system.');
+      const err: any = new Error('No deployed examinations found in the system.');
       err.statusCode = 404;
       throw err;
     }
@@ -1749,7 +1789,7 @@ export class ClassWorkspaceService {
         and(
           eq(examinations.termId, selectedTerm.id),
           isNull(examinations.deletedAt),
-          inArray(examinations.status, ['APPROVED', 'LOCKED']),
+          eq(examinations.status, 'LOCKED'),
         ),
       )
       .orderBy(sql`${examinations.startDate} ASC NULLS LAST`, sql`${examinations.createdAt} ASC`);

@@ -216,6 +216,10 @@ const migrations = [
     version: '018-exam-assignment-subject-notifications',
     run: initializeNotificationSchema,
   },
+  {
+    version: '019-exam-deploy-notifications',
+    run: initializeNotificationSchema,
+  },
 ];
 
 async function migrate() {

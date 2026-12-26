@@ -339,7 +339,7 @@ export class DosService {
       const [latestExam] = await db
         .select()
         .from(examinations)
-        .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+        .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'LOCKED')))
         .orderBy(desc(examinations.createdAt))
         .limit(1);
       if (latestExam) {
@@ -354,7 +354,7 @@ export class DosService {
       })
       .from(examinations)
       .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
-      .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+      .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'LOCKED')))
       .orderBy(desc(examinations.createdAt));
 
     const targetExamRecord = allExams.find((e) => e.exam.id === targetExamId);
@@ -1234,27 +1234,20 @@ export class DosService {
     const finalizedByExam = new Map<string, Set<string>>();
     for (const e of allExams) {
       const set = new Set<string>();
-      for (const a of userAllocations) {
-        const cls = classMap.get(a.classId);
-        if (!cls || !isClassIncludedInExam(cls, e.exam.excludedClassIds)) continue;
-        const sub = subByExamAndPair.get(`${e.exam.id}:${a.classId}:${a.subjectId}`);
-        if (e.exam.status === 'LOCKED') {
-          if ((sub && ['LOCKED', 'APPROVED'].includes(sub.status)) || (scoreCountMap.get(e.exam.id) || 0) > 0) {
-            set.add(`${a.classId}:${a.subjectId}`);
-          }
-        } else if (
-          sub &&
-          sub.forwardedToDeputyAt !== null &&
-          sub.forwardedToDeputyAt !== undefined &&
-          ['LOCKED', 'APPROVED'].includes(sub.status)
-        ) {
+      if (e.exam.status === 'LOCKED') {
+        for (const a of userAllocations) {
+          const cls = classMap.get(a.classId);
+          if (!cls || !isClassIncludedInExam(cls, e.exam.excludedClassIds)) continue;
           set.add(`${a.classId}:${a.subjectId}`);
         }
       }
       finalizedByExam.set(e.exam.id, set);
     }
 
-    const eligibleExams = allExams.filter((e) => (finalizedByExam.get(e.exam.id)?.size || 0) > 0);
+    const eligibleExams = allExams.filter(
+      (e) => e.exam.status === 'LOCKED' && (finalizedByExam.get(e.exam.id)?.size || 0) > 0,
+    );
+    const pendingExamCount = allExams.filter((e) => e.exam.status !== 'LOCKED').length;
     const now = new Date();
 
     // Identify next upcoming examination (not yet started) for empty state or target modal
@@ -1275,7 +1268,7 @@ export class DosService {
         examsList: [],
         selectedExam: null,
         compareExam: null,
-        pendingExamCount: allExams.length,
+        pendingExamCount,
         pendingAllocationsCount: userAllocations.length,
         targetMean: null,
         nextExam: nextExamRecord
@@ -1860,7 +1853,7 @@ export class DosService {
           label: `${e.exam.title} (Term ${e.term.termNumber} ${e.term.year})`,
         };
       }),
-      pendingExamCount: allExams.length - eligibleExams.length,
+      pendingExamCount,
       pendingAllocationsCount,
       selectedExam: selectedExam
         ? {
@@ -2113,18 +2106,15 @@ export class DosService {
       set.add(`${sub.classId}:${sub.subjectId}`);
     }
 
-    const eligibleExams = allExams.filter(
-      (e) =>
-        (e.exam.status === 'LOCKED' && (scoreCountMap.get(e.exam.id) || 0) > 0) ||
-        (finalizedPairsByExam.get(e.exam.id)?.size || 0) > 0,
-    );
+    const eligibleExams = allExams.filter((e) => e.exam.status === 'LOCKED');
+    const pendingExamCount = allExams.length - eligibleExams.length;
 
     if (eligibleExams.length === 0) {
       return {
         examsList: [],
         selectedExam: null,
         categories: [],
-        pendingExamCount: allExams.length,
+        pendingExamCount,
       };
     }
 
@@ -2493,7 +2483,7 @@ export class DosService {
           termName: `Term ${e.term.termNumber} (${e.term.year})`,
         };
       }),
-      pendingExamCount: allExams.length - eligibleExams.length,
+      pendingExamCount,
       selectedExam: {
         id: selectedExam.id,
         title: selectedExam.title,

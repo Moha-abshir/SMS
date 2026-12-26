@@ -34,3 +34,14 @@ export const requireSchoolwideResultsAccess: RequestHandler = (req, res, next) =
   }
   next();
 };
+
+export const requireDeputyHead: RequestHandler = (req, res, next) => {
+  if (!['DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'].includes(req.user?.roleName || '')) {
+    res.status(403).json({
+      success: false,
+      message: 'Only the Deputy Head can deploy examination results.',
+    });
+    return;
+  }
+  next();
+};

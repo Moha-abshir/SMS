@@ -431,21 +431,46 @@ export const ClassPerformanceView: React.FC = () => {
     return <ClassWorkspaceSkeleton />;
   }
 
-  if (!workspace) {
+  const isLeadership = ['HEAD_TEACHER', 'DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'ADMIN'].includes(currentUserRole);
+
+  if (!workspace || !workspace.selectedExam) {
     return (
-      <div className="w-full px-5 py-8 text-center space-y-3">
-        <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-        <h2 className="text-lg font-bold text-slate-800 dark:text-slate-200">
-          No Class Workspace Available
-        </h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          You may not be currently assigned as a Class Teacher, or no examination records exist for this grade.
-        </p>
+      <div className="workspace-page w-full py-3">
+        {!isLeadership && managedClasses.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs dark:border-sky-800/60 dark:bg-sky-950/30">
+            <span className="font-bold text-sky-900 dark:text-sky-200">Viewing Class:</span>
+            {managedClasses.map((mc) => (
+              <button
+                key={mc.classId}
+                type="button"
+                onClick={() => handleSelectClass(mc.classId)}
+                className={`rounded-lg px-2.5 py-1 font-bold transition-colors ${
+                  selectedClassId === mc.classId
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'bg-white text-slate-700 hover:bg-sky-100 dark:bg-[#0c1830] dark:text-slate-200'
+                }`}
+              >
+                {mc.className}{mc.isStandIn ? ' (Covering)' : ''}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2.5">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {workspace ? 'No examination results deployed yet' : 'No Class Workspace Available'}
+          </h2>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            {workspace
+              ? `Results for ${workspace.classInfo?.name || 'this class'} will appear here once the Deputy Head deploys the examination results.`
+              : 'You may not be currently assigned as a Class Teacher, or no examination records exist for this grade.'}
+          </p>
+        </div>
       </div>
     );
   }
-
-  const isLeadership = ['HEAD_TEACHER', 'DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'ADMIN'].includes(currentUserRole);
 
   return (
     <div className="workspace-page w-full py-3 animate-in fade-in duration-150">

@@ -362,16 +362,17 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       id: 'mark-review',
       path: '/mark-review',
       title: 'Exam Mark Review',
-      summary: 'Verify submitted marksheets for accuracy, request corrections if needed, and approve/lock class submissions.',
+      summary: 'Inspect forwarded class marksheets and, for the Deputy Head, deploy finalized results across the whole school.',
       category: 'Schoolwide Exams',
       badge: !isDos && !isDeputy ? 'Delegated' : undefined,
       steps: [
-        'Open Exam Mark Review and filter by examination and class.',
-        'Inspect submitted marksheets for missing learners or unusual score entries.',
-        'Approve accurate submissions or return a marksheet to the teacher if corrections are required.',
-        'Once all class marksheets are approved, lock the class submission so results are finalized.',
+        'Open Exam Mark Review and select the examination.',
+        'Click View marksheets on any forwarded class to inspect subject scores.',
+        ...(isDeputy
+          ? ['Once every class has forwarded its marksheets, click Deploy Results to release the results across all pages and notify staff.']
+          : ['Results remain hidden from result pages until the Deputy Head deploys the entire examination.']),
       ],
-      keywords: ['review', 'approve', 'lock', 'marksheet', 'exam', 'dos', 'deputy'],
+      keywords: ['review', 'deploy', 'results', 'lock', 'marksheet', 'exam', 'deputy'],
     });
   }
 
@@ -456,7 +457,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
         'Open Schoolwide Results and choose the examination to view overall grade rankings and pass distributions.',
         'Click any class to drill into subject averages and individual learner scores.',
         ...(isHeadTeacher
-          ? ['When an exam is concluded, use the Result SMS action to queue and monitor parent result SMS delivery per grade.']
+          ? ['Once results have been deployed by the Deputy Head, use the Result SMS action to queue and monitor parent result SMS delivery per grade.']
           : []),
       ],
       keywords: ['schoolwide', 'results', 'ranking', 'overview', 'result sms', 'exam'],

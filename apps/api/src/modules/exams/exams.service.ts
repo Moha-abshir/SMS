@@ -322,15 +322,15 @@ export class ExamsService {
   }
 
   static async updateExamStatus(id: string, status: unknown) {
-    if (status !== 'DRAFT' && status !== 'APPROVED' && status !== 'LOCKED')
-      throw new Error(
-        'Use Draft, Published or Concluded for an examination timetable.',
-      );
     if (status === 'LOCKED') {
-      await this.terminateExamPeriod(id);
-      const [closed] = await db.select().from(examinations).where(eq(examinations.id, id));
-      return closed;
+      throw new Error(
+        'Only the Deputy Head can deploy and finalize examination results from Exam Mark Review.',
+      );
     }
+    if (status !== 'DRAFT' && status !== 'APPROVED')
+      throw new Error(
+        'Use Draft or Published for an examination timetable.',
+      );
     return db.transaction(async (tx) => {
       const exam = await lockExamSchedule(tx, id);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${id}`}, 0))`);
@@ -386,25 +386,29 @@ export class ExamsService {
       if (!submission?.forwardedToDeputyAt || !['LOCKED', 'APPROVED'].includes(submission.status)) pending.add(paper.classId);
     }
     const canConclude = exam.status === 'APPROVED' && papers.some(paper => paper.classId) && pending.size === 0;
-    const reason = exam.status === 'LOCKED' ? 'This examination has already concluded.'
-      : exam.status !== 'APPROVED' ? 'Publish the examination before concluding it.'
-      : !papers.length ? 'Schedule and publish examination papers first.'
+    const reason = exam.status === 'LOCKED' ? 'Results for this examination have already been deployed.'
+      : exam.status !== 'APPROVED' ? 'Publish the examination before deploying results.'
+      : !papers.length ? 'No examination papers are scheduled.'
       : pending.size ? `Waiting for ${pending.size} class marksheet(s) to be forwarded to the Deputy Head.`
-      : 'All class marksheets have been forwarded to the Deputy Head.';
-    return { canConclude, reason, pendingClassIds: [...pending] };
+      : 'All class marksheets have been forwarded and are ready for deployment.';
+    return { canDeploy: canConclude, canConclude, reason, pendingClassIds: [...pending] };
   }
 
-  static async terminateExamPeriod(examId?: string) {
-    if (!examId) throw new Error('Select the examination to conclude.');
+  static async deployExamResults(examId?: string) {
+    if (!examId) throw new Error('Select the examination to deploy.');
     await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('exam-timetable-edit',0))`);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${examId}`}, 0))`);
       const readiness = await this.terminationReadiness(examId, tx);
-      if (!readiness.canConclude) throw new Error(readiness.reason);
+      if (!readiness.canDeploy) throw new Error(readiness.reason);
       await captureExamRoster(tx, examId);
       await tx.update(examinations).set({ status: 'LOCKED', updatedAt: new Date() }).where(eq(examinations.id, examId));
     });
-    return { success: true, message: 'Examination concluded. It cannot be reopened.' };
+    return { success: true, message: 'Examination results deployed. Results are now visible across all roles.' };
+  }
+
+  static async terminateExamPeriod(examId?: string) {
+    return this.deployExamResults(examId);
   }
 
   static async getExamSessions(examId: string, classId?: string) {

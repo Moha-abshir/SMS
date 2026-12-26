@@ -40,10 +40,12 @@ export async function installExamNotifications(tx: FinanceTransaction) {
           format('%s was withdrawn for scheduling changes. Check Published Exam Timetables after it is republished.', NEW.title),
           '/exam-timetables?examId=' || NEW.id, 'View timetable');
       ELSIF NEW.status='LOCKED' THEN
-        PERFORM notify_staff(notification_role_users('HEAD_TEACHER','DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'),
-          event, 'exams', 'Examination concluded', format('%s has concluded. The submitted results are ready to view.', NEW.title), '/school-results?examId=' || NEW.id, 'View results');
+        PERFORM notify_staff(notification_role_users('HEAD_TEACHER','DOS','DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'),
+          event, 'exams', 'Examination results deployed', format('Results for %s have been deployed and are now ready to view.', NEW.title), '/school-results?examId=' || NEW.id, 'View results');
         PERFORM notify_staff(notification_exam_teachers(NEW.id, true),
-          event, 'exams', 'Examination concluded', format('%s has concluded. The submitted results are ready to view.', NEW.title), '/class-performance?examId=' || NEW.id, 'View results');
+          event, 'exams', 'Examination results deployed', format('Results for %s have been deployed and are now ready to view.', NEW.title), '/class-performance?examId=' || NEW.id, 'View class results');
+        PERFORM notify_staff(notification_exam_teachers(NEW.id, false),
+          event, 'exams', 'Examination results deployed', format('Results for %s have been deployed and are now ready to view.', NEW.title), '/subject-performance?examId=' || NEW.id, 'View subject results');
       END IF;
       RETURN NEW;
     END
@@ -104,12 +106,13 @@ export async function installExamNotifications(tx: FinanceTransaction) {
       IF forwarded THEN
         PERFORM notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), class_event || ':forwarded',
           'exams', 'Class marks ready for deputy review', format('%s forwarded its marks for %s.', class_name, exam_title), '/mark-review' || target, 'Review marks');
-        IF NOT EXISTS (SELECT 1 FROM exam_sessions p LEFT JOIN mark_submissions m
+        IF NOT EXISTS (SELECT 1 FROM exam_sessions p JOIN examinations x ON x.id=p.exam_id LEFT JOIN mark_submissions m
           ON m.exam_id=p.exam_id AND m.class_id=p.class_id AND m.subject_id=p.subject_id AND m.deleted_at IS NULL
           WHERE p.exam_id=NEW.exam_id AND p.deleted_at IS NULL AND p.class_id IS NOT NULL
+          AND NOT (COALESCE(x.excluded_class_ids, '[]'::jsonb) @> to_jsonb(p.class_id::text))
           AND (m.forwarded_to_deputy_at IS NULL OR m.status NOT IN ('LOCKED','APPROVED'))) THEN
-          PERFORM notify_staff(notification_role_users('DOS'), 'exam-ready:' || NEW.exam_id || ':' || txid_current(),
-            'exams', 'Examination ready to conclude', format('Every class has forwarded its marks for %s.', exam_title), '/exams?examId=' || NEW.exam_id, 'Conclude exam');
+          PERFORM notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), 'exam-ready:' || NEW.exam_id || ':' || txid_current(),
+            'exams', 'All marksheets received — ready to deploy', format('Every class has forwarded its marks for %s. You can now deploy the results.', exam_title), '/mark-review?examId=' || NEW.exam_id, 'Deploy results');
         END IF;
       ELSIF NEW.status='SUBMITTED' THEN
         IF NOT EXISTS (SELECT 1 FROM exam_sessions p LEFT JOIN mark_submissions m

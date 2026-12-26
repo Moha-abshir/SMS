@@ -93,7 +93,7 @@ export class SchoolwideOverviewService {
       })
       .from(examinations)
       .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
-      .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+      .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'LOCKED')))
       .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt));
 
     if (allExams.length === 0) {
@@ -157,7 +157,7 @@ export class SchoolwideOverviewService {
         status: e.status,
         excludedClassIds: e.excludedClassIds ?? [],
         hasScores,
-        label: `${e.title} (Term ${e.termNumber} ${e.year})${!hasScores ? ' [Pending Marks]' : ''}`,
+        label: `${e.title} (Term ${e.termNumber} ${e.year})`,
       };
     });
 
