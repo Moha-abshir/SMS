@@ -5,7 +5,7 @@ import { measureSms, type ExamSmsProgress } from '@school/shared/types';
 import { db } from '../../config/db.js';
 import { env } from '../../config/env.js';
 import { formatKenyanSmsNumber, HostPinnacleService } from '../../services/hostpinnacle.service.js';
-import { prepareExamSmsRecipients } from './examResultSmsRecipients.js';
+import { prepareExamSmsRecipients, refreshSkippedExamSmsItems } from './examResultSmsRecipients.js';
 
 export class ExamResultSmsError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -13,16 +13,41 @@ export class ExamResultSmsError extends Error {
 
 const configured = () => Boolean(env.HOSTPINNACLE_API_KEY && env.HOSTPINNACLE_SENDER_ID);
 
-export async function queueExamResultSms(examId: string, actorId: string) {
+export async function queueExamResultSms(examId: string, actorId: string): Promise<{ retriedCount: number; alreadyRunning?: boolean; requeued?: boolean }> {
   const [exam] = await db.select({ status: examinations.status }).from(examinations)
     .where(and(eq(examinations.id, examId), isNull(examinations.deletedAt)));
   if (!exam) throw new ExamResultSmsError('Examination not found.', 404);
   if (exam.status !== 'LOCKED') throw new ExamResultSmsError('Conclude the examination before sending results.', 409);
-  const [existing] = await db.select({ state: jobs.state }).from(jobs).where(eq(jobs.examId, examId));
-  if (existing) return;
+
   if (!configured()) throw new ExamResultSmsError('Configure the HostPinnacle API key and approved Sender ID before sending results.', 409);
-  await db.insert(jobs).values({ examId, requestedBy: actorId }).onConflictDoNothing();
-  wakeExamResultSmsWorker();
+
+  const outcome = await db.transaction(async (tx) => {
+    const [existing] = await tx.select({ state: jobs.state }).from(jobs).where(eq(jobs.examId, examId)).for('update');
+    if (!existing) {
+      await tx.insert(jobs).values({ examId, requestedBy: actorId }).onConflictDoNothing();
+      return { retriedCount: 0, requeued: true };
+    }
+    if (existing.state === 'QUEUED' || existing.state === 'RUNNING') {
+      return { retriedCount: 0, alreadyRunning: true };
+    }
+    const [itemCountRow] = await tx.execute<{ total: number }>(
+      sql`SELECT count(*)::int AS total FROM exam_result_sms_items WHERE exam_id = ${examId}::uuid`,
+    );
+    if (existing.state === 'FAILED' && (Number(itemCountRow?.total) || 0) === 0) {
+      await tx.update(jobs).set({ state: 'QUEUED', leaseToken: null, leaseUntil: null }).where(eq(jobs.examId, examId));
+      return { retriedCount: 0, requeued: true };
+    }
+    const retriedCount = await refreshSkippedExamSmsItems(tx, examId);
+    if (retriedCount > 0) {
+      await tx.update(jobs).set({ state: 'RUNNING', leaseToken: null, leaseUntil: null }).where(eq(jobs.examId, examId));
+    }
+    return { retriedCount };
+  });
+
+  if (outcome.requeued || outcome.alreadyRunning || outcome.retriedCount > 0) {
+    wakeExamResultSmsWorker();
+  }
+  return outcome;
 }
 
 export async function getExamResultSmsProgress(examId: string): Promise<ExamSmsProgress | null> {
@@ -52,7 +77,9 @@ export async function processExamResultSms() {
   const [job] = await db.execute<{ examId: string; state: typeof jobs.$inferSelect.state }>(sql`
     UPDATE exam_result_sms_jobs SET lease_token = ${token}::uuid, lease_until = now() + interval '60 seconds'
     WHERE exam_id = (
-      SELECT exam_id FROM exam_result_sms_jobs WHERE state IN ('QUEUED', 'RUNNING')
+      SELECT exam_id FROM exam_result_sms_jobs
+      WHERE state IN ('QUEUED', 'RUNNING')
+        AND (lease_until IS NULL OR lease_until < now())
       ORDER BY created_at, exam_id LIMIT 1
     )
     AND state IN ('QUEUED', 'RUNNING') AND (lease_until IS NULL OR lease_until < now())
@@ -111,9 +138,18 @@ export async function processExamResultSms() {
       await db.update(items).set({ state: 'SKIPPED', issue: 'HostPinnacle priced these results above two SMS credits.' }).where(itemKey);
       return true;
     }
+    const [learner] = await db
+      .select({ deletedAt: students.deletedAt, guardianId: students.primaryGuardianId })
+      .from(students)
+      .where(eq(students.id, item.studentId));
+    if (!learner || learner.deletedAt) {
+      await db.update(items).set({ state: 'SKIPPED', issue: 'Learner record removed.' }).where(itemKey);
+      return true;
+    }
+
     const [contact] = await db.select({ id: guardians.id, phone: guardians.phoneNumber })
-      .from(students).innerJoin(guardians, eq(students.primaryGuardianId, guardians.id))
-      .where(and(eq(students.id, item.studentId), isNull(students.deletedAt), isNull(guardians.deletedAt)));
+      .from(guardians)
+      .where(and(eq(guardians.id, learner.guardianId), isNull(guardians.deletedAt)));
 
     if (!item.phone || contact?.id !== item.guardianId || formatKenyanSmsNumber(contact.phone) !== item.phone) {
       await db.update(items).set({ state: 'SKIPPED', issue: 'Primary guardian contact changed after queuing.' }).where(itemKey);

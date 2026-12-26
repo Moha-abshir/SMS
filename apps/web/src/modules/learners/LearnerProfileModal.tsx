@@ -145,7 +145,6 @@ export const LearnerProfileModal: React.FC<LearnerProfileModalProps> = ({
                             <th className="py-1.5 px-2 text-center w-24">
                               {isJunior ? 'Points (1–8)' : 'CBC Rubric'}
                             </th>
-                            <th className="py-1.5 px-2">Teacher Remarks</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50 font-medium">
@@ -204,9 +203,6 @@ export const LearnerProfileModal: React.FC<LearnerProfileModalProps> = ({
                                     <span className="text-slate-300 text-xs">—</span>
                                   )
                                 )}
-                              </td>
-                              <td className="py-2 px-2 text-slate-500 text-[11px]">
-                                {sc.teacherRemarks || '—'}
                               </td>
                             </tr>
                           ))}

@@ -4,20 +4,23 @@ import { formatKenyanSmsNumber } from '../../services/hostpinnacle.service.js';
 import { formatExamResultSms } from './examResultSmsFormat.js';
 import { getExamRoster } from './examRoster.js';
 import { isClassIncludedInExam } from './examScope.js';
+import { assignCompetitionRanks } from './examScoring.js';
 import { getJuniorPointScale, getPrimaryRubric, isJuniorGrade } from './schoolwide-overview.service.js';
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export async function prepareExamSmsRecipients(tx: Transaction, examId: string) {
-  const [examRow] = await tx.select({ excludedClassIds: examinations.excludedClassIds })
-    .from(examinations).where(eq(examinations.id, examId));
+async function buildExamSmsRecipients(tx: Transaction, examId: string) {
+  const [examRow] = await tx
+    .select({ title: examinations.title, excludedClassIds: examinations.excludedClassIds })
+    .from(examinations)
+    .where(eq(examinations.id, examId));
   const roster = await getExamRoster(examId, undefined, tx);
-  if (!roster.length) return;
+  if (!roster.length) return [] as (typeof examResultSmsItems.$inferInsert)[];
   const classIds = [...new Set(roster.map((learner) => learner.classId))];
   const guardianIds = [...new Set(roster.map((learner) => learner.primaryGuardianId))];
   const gradeRows = (await tx.select().from(classes).where(inArray(classes.id, classIds)).orderBy(classes.numericOrder, classes.name, classes.id))
     .filter((grade) => isClassIncludedInExam(grade, examRow?.excludedClassIds));
-  if (!gradeRows.length) return;
+  if (!gradeRows.length) return [] as (typeof examResultSmsItems.$inferInsert)[];
   const guardianRows = await tx.select({ id: guardians.id, phone: guardians.phoneNumber }).from(guardians)
     .where(and(inArray(guardians.id, guardianIds), isNull(guardians.deletedAt)));
   const phoneByGuardian = new Map(guardianRows.map((guardian) => [guardian.id, formatKenyanSmsNumber(guardian.phone)]));
@@ -25,11 +28,11 @@ export async function prepareExamSmsRecipients(tx: Transaction, examId: string) 
     studentId: examScores.studentId, subjectId: examScores.subjectId,
     name: subjects.name, code: subjects.code, marks: examScores.marksObtained, max: examScores.maxMarks,
   }).from(examScores).innerJoin(subjects, eq(examScores.subjectId, subjects.id))
-    .where(and(eq(examScores.examId, examId), isNull(examScores.deletedAt)));
+    .where(and(eq(examScores.examId, examId), isNull(examScores.deletedAt), isNull(subjects.deletedAt)));
   const paperRows = await tx.select({
     classId: markSubmissions.classId, subjectId: markSubmissions.subjectId, name: subjects.name, code: subjects.code,
   }).from(markSubmissions).innerJoin(subjects, eq(markSubmissions.subjectId, subjects.id))
-    .where(and(eq(markSubmissions.examId, examId), isNull(markSubmissions.deletedAt)));
+    .where(and(eq(markSubmissions.examId, examId), isNull(markSubmissions.deletedAt), isNull(subjects.deletedAt)));
   const scoresByLearner = new Map<string, Map<string, typeof scores[number]>>();
   for (const score of scores) {
     if (!scoresByLearner.has(score.studentId)) scoresByLearner.set(score.studentId, new Map());
@@ -58,19 +61,25 @@ export async function prepareExamSmsRecipients(tx: Transaction, examId: string) 
       const max = subjectsForGrade.reduce((sum, [id, paper]) => sum + (ownScores?.get(id)?.max ?? paper.max), 0);
       return { learner, ownScores, total, max, mean };
     });
-    const ranked = results.filter((result) => result.mean !== null).sort((a, b) => b.mean! - a.mean!);
-    const ranks = new Map(ranked.map((result, index) => [result.learner.id, index + 1]));
+    const rankLookup = assignCompetitionRanks(results, (result) => result.mean);
+    const rankedCount = results.filter((result) => result.mean !== null).length;
     for (const result of results) {
       const { learner } = result;
       const studentName = [learner.firstName, learner.middleName, learner.lastName].filter(Boolean).join(' ');
       const phone = phoneByGuardian.get(learner.primaryGuardianId);
-      const rank = ranks.get(learner.id);
+      const rank = rankLookup.get(result) ?? null;
       const message = rank ? formatExamResultSms({
-        name: studentName, className: grade.name, total: result.total, max: result.max, rank, rankedCount: ranked.length,
+        examTitle: examRow?.title,
+        name: studentName, className: grade.name, total: result.total, max: result.max, rank, rankedCount,
         subjects: subjectsForGrade.map(([id, paper]) => {
           const score = result.ownScores?.get(id);
           const percentage = score ? Number(score.marks) / score.max * 100 : 0;
-          return { ...paper, marks: score ? Number(score.marks) : null, grade: junior ? `${getJuniorPointScale(percentage).points}p` : getPrimaryRubric(percentage) };
+          const jScale = junior ? getJuniorPointScale(percentage) : null;
+          return {
+            ...paper,
+            marks: score ? Number(score.marks) : null,
+            grade: jScale ? `${jScale.points}p/${jScale.label}` : getPrimaryRubric(percentage),
+          };
         }),
       }) : null;
       const issue = learner.deletedAt ? 'Learner record removed' : !rank ? 'No exam marks recorded'
@@ -82,7 +91,52 @@ export async function prepareExamSmsRecipients(tx: Transaction, examId: string) 
       });
     }
   }
+  return recipients;
+}
+
+export async function prepareExamSmsRecipients(tx: Transaction, examId: string) {
+  const recipients = await buildExamSmsRecipients(tx, examId);
   for (let offset = 0; offset < recipients.length; offset += 250) {
     await tx.insert(examResultSmsItems).values(recipients.slice(offset, offset + 250));
   }
+}
+
+/**
+ * Safely re-queues ONLY `SKIPPED` items after guardian phone/record updates.
+ * Never touches `SUBMITTED`, `UNCONFIRMED`, `SENDING`, or `PENDING` rows.
+ */
+export async function refreshSkippedExamSmsItems(tx: Transaction, examId: string): Promise<number> {
+  const skippedRows = await tx
+    .select({ studentId: examResultSmsItems.studentId })
+    .from(examResultSmsItems)
+    .where(and(eq(examResultSmsItems.examId, examId), eq(examResultSmsItems.state, 'SKIPPED')));
+  if (!skippedRows.length) return 0;
+
+  const skippedIds = new Set(skippedRows.map((row) => row.studentId));
+  const freshRecipients = await buildExamSmsRecipients(tx, examId);
+  const freshByStudent = new Map(freshRecipients.map((r) => [r.studentId, r]));
+
+  let retriedCount = 0;
+  for (const studentId of skippedIds) {
+    const fresh = freshByStudent.get(studentId);
+    if (!fresh) continue;
+    await tx
+      .update(examResultSmsItems)
+      .set({
+        guardianId: fresh.guardianId,
+        phone: fresh.phone ?? null,
+        message: fresh.message ?? null,
+        state: fresh.issue ? 'SKIPPED' : 'PENDING',
+        issue: fresh.issue ?? null,
+      })
+      .where(
+        and(
+          eq(examResultSmsItems.examId, examId),
+          eq(examResultSmsItems.studentId, studentId),
+          eq(examResultSmsItems.state, 'SKIPPED'),
+        ),
+      );
+    if (!fresh.issue) retriedCount += 1;
+  }
+  return retriedCount;
 }

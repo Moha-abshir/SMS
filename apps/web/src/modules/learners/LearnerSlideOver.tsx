@@ -244,7 +244,6 @@ export const LearnerSlideOver: React.FC<LearnerSlideOverProps> = ({
                                       <td className="py-2 px-2.5 font-semibold text-slate-800 dark:text-slate-200">
                                         {sc.subjectName}{' '}
                                         <span className="text-[10px] text-slate-400">({sc.subjectCode})</span>
-                                        {sc.teacherRemarks && <span className="block mt-1 text-xs font-normal text-slate-600 dark:text-slate-400">{sc.teacherRemarks}</span>}
                                       </td>
                                       <td className="py-2 px-2.5 text-center font-bold text-slate-900 dark:text-slate-100">
                                         {sc.marksObtained}{' '}
