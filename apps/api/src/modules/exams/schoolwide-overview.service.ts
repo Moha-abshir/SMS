@@ -1,6 +1,12 @@
 import { getExamRoster } from './examRoster.js';
 import { isClassIncludedInExam } from './examScope.js';
 import { publishedExam } from './examAccess.js';
+import {
+  assignCompetitionRanks,
+  isJuniorProficient,
+  isJuniorRemedial,
+  normalizeScorePct,
+} from './examScoring.js';
 import { db } from '../../config/db.js';
 import {
   classes,
@@ -171,25 +177,52 @@ export class SchoolwideOverviewService {
       studentId: string;
       subjectId: string;
       marksObtained: string | number;
+      maxMarks?: number | null;
     }>
   ) {
-    const studentScoreMap = new Map<string, { total: number; count: number; subjects: Map<string, number> }>();
+    const studentScoreMap = new Map<
+      string,
+      {
+        totalPct: number;
+        totalRaw: number;
+        totalMax: number;
+        count: number;
+        subjects: Map<string, number>;
+      }
+    >();
 
     for (const s of scores) {
-      const marks = typeof s.marksObtained === 'number' ? s.marksObtained : parseFloat(s.marksObtained) || 0;
+      const rawMarks =
+        typeof s.marksObtained === 'number'
+          ? s.marksObtained
+          : parseFloat(s.marksObtained) || 0;
+      const max =
+        typeof s.maxMarks === 'number' && Number.isFinite(s.maxMarks) && s.maxMarks > 0
+          ? s.maxMarks
+          : 100;
+      const pct = normalizeScorePct(rawMarks, max);
       if (!studentScoreMap.has(s.studentId)) {
-        studentScoreMap.set(s.studentId, { total: 0, count: 0, subjects: new Map() });
+        studentScoreMap.set(s.studentId, {
+          totalPct: 0,
+          totalRaw: 0,
+          totalMax: 0,
+          count: 0,
+          subjects: new Map(),
+        });
       }
       const entry = studentScoreMap.get(s.studentId)!;
-      entry.total += marks;
+      entry.totalPct += pct;
+      entry.totalRaw += rawMarks;
+      entry.totalMax += max;
       entry.count += 1;
-      entry.subjects.set(s.subjectId, marks);
+      entry.subjects.set(s.subjectId, pct);
     }
 
     const learnerAggregates = new Map<
       string,
       {
         totalMarks: number;
+        totalMaxMarks: number;
         subjectCount: number;
         meanPercentage: number;
         primaryRubric: 'EE' | 'ME' | 'AE' | 'BE';
@@ -199,9 +232,11 @@ export class SchoolwideOverviewService {
     >();
 
     for (const [studentId, data] of studentScoreMap.entries()) {
-      const meanPercentage = data.count > 0 ? +(data.total / data.count).toFixed(1) : 0;
+      const meanPercentage =
+        data.count > 0 ? +(data.totalPct / data.count).toFixed(1) : 0;
       learnerAggregates.set(studentId, {
-        totalMarks: data.total,
+        totalMarks: +data.totalRaw.toFixed(1),
+        totalMaxMarks: data.totalMax,
         subjectCount: data.count,
         meanPercentage,
         primaryRubric: getPrimaryRubric(meanPercentage),
@@ -249,10 +284,10 @@ export class SchoolwideOverviewService {
       isClassIncludedInExam(cls, selectedExam.excludedClassIds),
     );
 
-    const allStudents = await getExamRoster(selectedExam.id);
+    const allStudents = (await getExamRoster(selectedExam.id)).filter((s) => !s.deletedAt);
     const previousStudentsByClass = new Map<string, typeof allStudents>();
     if (compareExam) {
-      for (const learner of await getExamRoster(compareExam.id)) {
+      for (const learner of (await getExamRoster(compareExam.id)).filter((s) => !s.deletedAt)) {
         const classRoster = previousStudentsByClass.get(learner.classId) ?? [];
         classRoster.push(learner);
         previousStudentsByClass.set(learner.classId, classRoster);
@@ -290,6 +325,7 @@ export class SchoolwideOverviewService {
         studentId: examScores.studentId,
         subjectId: examScores.subjectId,
         marksObtained: examScores.marksObtained,
+        maxMarks: examScores.maxMarks,
       })
       .from(examScores)
       .where(and(inArray(examScores.examId, examIdsToFetch), isNull(examScores.deletedAt)));
@@ -390,7 +426,7 @@ export class SchoolwideOverviewService {
           juniorSatCount += satCount;
           juniorSumPercentage += totalPct;
           juniorSumPoints += totalPoints;
-          juniorMe1PlusCount += pointCounts[8] + pointCounts[7] + pointCounts[6];
+          juniorMe1PlusCount += pointCounts[8] + pointCounts[7] + pointCounts[6] + pointCounts[5];
           juniorBeCount += pointCounts[2] + pointCounts[1];
 
           if (prevSatLearners.length > 0) {
@@ -643,20 +679,28 @@ export class SchoolwideOverviewService {
       throw err;
     }
 
+    if (!isClassIncludedInExam(targetClass, selectedExam.excludedClassIds)) {
+      const err = new Error(`${targetClass.name} is excluded from this examination.`);
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
     const isJunior = isJuniorGrade(targetClass);
     const classTeacherName = targetClass.teacherFirstName
       ? `${targetClass.teacherFirstName} ${targetClass.teacherLastName || ''}`.trim()
       : 'Not Assigned';
 
-    const classStudents = await getExamRoster(selectedExam.id, classId);
-    const previousStudents = compareExam ? await getExamRoster(compareExam.id, classId) : [];
+    const classStudents = (await getExamRoster(selectedExam.id, classId)).filter((student) => !student.deletedAt);
+    const previousStudents = compareExam
+      ? (await getExamRoster(compareExam.id, classId)).filter((student) => !student.deletedAt)
+      : [];
 
     const enrolledCount = classStudents.length;
     const studentIds = new Set(classStudents.map((student) => student.id));
     const previousStudentIds = new Set(previousStudents.map((student) => student.id));
     const candidateIds = [...new Set([...studentIds, ...previousStudentIds])];
 
-    // 3. Fetch Teacher Subject Allocations for this class
+    // 3. Fetch Teacher Subject Allocations for this class scoped to the exam's academic year
     const allocations = await db
       .select({
         subjectId: teacherSubjectAllocations.subjectId,
@@ -666,7 +710,13 @@ export class SchoolwideOverviewService {
       })
       .from(teacherSubjectAllocations)
       .innerJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
-      .where(and(eq(teacherSubjectAllocations.classId, classId), isNull(teacherSubjectAllocations.deletedAt)));
+      .where(
+        and(
+          eq(teacherSubjectAllocations.classId, classId),
+          eq(teacherSubjectAllocations.academicYear, selectedExam.year),
+          isNull(teacherSubjectAllocations.deletedAt),
+        ),
+      );
 
     const teacherBySubject = new Map<string, string>();
     for (const a of allocations) {
@@ -682,6 +732,7 @@ export class SchoolwideOverviewService {
       studentId: string;
       subjectId: string;
       marksObtained: string | number;
+      maxMarks: number | null;
     }> = [];
 
     if (candidateIds.length > 0) {
@@ -691,6 +742,7 @@ export class SchoolwideOverviewService {
           studentId: examScores.studentId,
           subjectId: examScores.subjectId,
           marksObtained: examScores.marksObtained,
+          maxMarks: examScores.maxMarks,
         })
         .from(examScores)
         .where(
@@ -747,27 +799,21 @@ export class SchoolwideOverviewService {
       const pointDistribution: JuniorPointCounts = { 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
       if (satCount > 0) {
-        const totalMarks = curSubScores.reduce((sum, s) => {
-          const m = typeof s.marksObtained === 'number' ? s.marksObtained : parseFloat(s.marksObtained) || 0;
-          return sum + m;
-        }, 0);
-        meanPct = +(totalMarks / satCount).toFixed(1);
+        const totalPct = curSubScores.reduce((sum, s) => sum + normalizeScorePct(s.marksObtained, s.maxMarks), 0);
+        meanPct = +(totalPct / satCount).toFixed(1);
 
         if (prevSubScores.length > 0) {
-          const prevTotal = prevSubScores.reduce((sum, s) => {
-            const m = typeof s.marksObtained === 'number' ? s.marksObtained : parseFloat(s.marksObtained) || 0;
-            return sum + m;
-          }, 0);
+          const prevTotal = prevSubScores.reduce((sum, s) => sum + normalizeScorePct(s.marksObtained, s.maxMarks), 0);
           const prevMean = +(prevTotal / prevSubScores.length).toFixed(1);
           deltaPct = +(meanPct - prevMean).toFixed(1);
         }
 
         for (const s of curSubScores) {
-          const m = typeof s.marksObtained === 'number' ? s.marksObtained : parseFloat(s.marksObtained) || 0;
+          const m = normalizeScorePct(s.marksObtained, s.maxMarks);
           if (isJunior) {
             const pt = getJuniorPointScale(m).points as keyof JuniorPointCounts;
             if (pointDistribution[pt] !== undefined) pointDistribution[pt]++;
-            if (m < 21) beCount++;
+            if (isJuniorRemedial(pt)) beCount++;
           } else {
             const rub = getPrimaryRubric(m);
             rubricDistribution[rub]++;
@@ -820,7 +866,7 @@ export class SchoolwideOverviewService {
 
       const totalMarks = cur?.totalMarks || 0;
       const subjectCount = cur?.subjectCount || 0;
-      const maxPossibleMarks = subjectCount * 100;
+      const maxPossibleMarks = cur?.totalMaxMarks || 0;
       const meanPct = cur?.meanPercentage || 0;
 
       let deltaPct: number | null = null;
@@ -828,14 +874,16 @@ export class SchoolwideOverviewService {
         deltaPct = +(meanPct - prev.meanPercentage).toFixed(1);
       }
 
-      const overallRubricOrPoints = isJunior
-        ? `${getJuniorPointScale(meanPct).points} pts (${getJuniorPointScale(meanPct).label})`
-        : getPrimaryRubric(meanPct);
+      const overallRubricOrPoints = subjectCount > 0
+        ? (isJunior
+          ? `${getJuniorPointScale(meanPct).points} pts (${getJuniorPointScale(meanPct).label})`
+          : getPrimaryRubric(meanPct))
+        : '—';
 
       const fullName = [st.firstName, st.middleName, st.lastName].filter(Boolean).join(' ');
 
       broadsheet.push({
-        rank: 0,
+        rank: null as number | null,
         studentId: st.id,
         admissionNo: st.admissionNumber || st.assessmentNumber,
         assessmentNumber: st.assessmentNumber,
@@ -846,17 +894,23 @@ export class SchoolwideOverviewService {
         maxPossibleMarks,
         meanPct,
         deltaPct,
-        overallRubric: getPrimaryRubric(meanPct),
-        overallPoints: getJuniorPointScale(meanPct).points,
+        overallRubric: subjectCount > 0 ? getPrimaryRubric(meanPct) : '—',
+        overallPoints: subjectCount > 0 ? getJuniorPointScale(meanPct).points : 0,
         overallRubricOrPoints,
         subjects: studentSubjectsMap,
       });
     }
 
-    // Sort broadsheet by meanPct descending to calculate rank
-    broadsheet.sort((a, b) => b.meanPct - a.meanPct);
-    broadsheet.forEach((learner, index) => {
-      learner.rank = index + 1;
+    // Competition tie-ranking (1, 1, 3) on meanPct; 0-paper learners remain unranked (null)
+    const broadsheetRanks = assignCompetitionRanks(broadsheet, (l) => (l.hasMarks ? l.meanPct : null));
+    for (const learner of broadsheet) {
+      learner.rank = broadsheetRanks.get(learner) ?? null;
+    }
+    broadsheet.sort((a, b) => {
+      if (a.hasMarks && !b.hasMarks) return -1;
+      if (!a.hasMarks && b.hasMarks) return 1;
+      if (b.meanPct !== a.meanPct) return b.meanPct - a.meanPct;
+      return a.fullName.localeCompare(b.fullName);
     });
 
     // 7. Calculate Grade Summary Header Data

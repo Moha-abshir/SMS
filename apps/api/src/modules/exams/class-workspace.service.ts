@@ -34,6 +34,11 @@ import {
   getJuniorPointScale,
   isJuniorGrade,
 } from './schoolwide-overview.service.js';
+import {
+  assignCompetitionRanks,
+  isJuniorRemedial,
+  normalizeScorePct,
+} from './examScoring.js';
 import { AuthenticatedUser } from '../../middleware/auth.js';
 
 export interface ClassWorkspaceUserScope {
@@ -208,7 +213,16 @@ export class ClassWorkspaceService {
     }
 
     const targetClass = targetClassRows[0];
+    if (!isClassIncludedInExam(targetClass, selectedExam.excludedClassIds)) {
+      const err: any = new Error(`${targetClass.name} is excluded from this examination.`);
+      err.statusCode = 400;
+      throw err;
+    }
     const isJunior = isJuniorGrade(targetClass);
+
+    if (nextExamTarget && isJunior && nextExamTarget.targetMeanPoints === null && Number.isFinite(nextExamTarget.targetMeanPercentage)) {
+      nextExamTarget.targetMeanPoints = getJuniorPointScale(nextExamTarget.targetMeanPercentage).points;
+    }
 
     // 4. Resolve participating classes (for navigation dropdown)
     const allDbClasses = (await db
@@ -224,9 +238,11 @@ export class ClassWorkspaceService {
       isClassIncludedInExam(cls, selectedExam!.excludedClassIds),
     );
 
-    const examRoster = await getExamRoster(selectedExam.id);
+    const examRoster = (await getExamRoster(selectedExam.id)).filter((candidate) => !candidate.deletedAt);
     const enrolledStudents = examRoster.filter((candidate) => candidate.classId === classId);
-    const comparisonStudents = compareExam ? await getExamRoster(compareExam.id, classId) : [];
+    const comparisonStudents = compareExam
+      ? (await getExamRoster(compareExam.id, classId)).filter((candidate) => !candidate.deletedAt)
+      : [];
     const studentIds = enrolledStudents.map((student) => student.id);
     const comparisonStudentIds = comparisonStudents.map((student) => student.id);
 
@@ -295,6 +311,7 @@ export class ClassWorkspaceService {
             studentId: examScores.studentId,
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
+            maxMarks: examScores.maxMarks,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
           })
@@ -315,6 +332,7 @@ export class ClassWorkspaceService {
             studentId: examScores.studentId,
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
+            maxMarks: examScores.maxMarks,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
           })
@@ -437,23 +455,27 @@ export class ClassWorkspaceService {
       }
     }
 
-    // B. Group current scores by student
-    const studentCurrentMap = new Map<string, Map<string, number>>();
+    // B. Group current scores by student (normalized to percentage)
+    const subjectMaxMarksMap = new Map<string, number>();
+    const studentCurrentMap = new Map<string, Map<string, { pct: number; raw: number; max: number }>>();
     for (const cs of currentScores) {
-      const mark = typeof cs.marksObtained === 'number' ? cs.marksObtained : parseFloat(cs.marksObtained as any) || 0;
+      const raw = typeof cs.marksObtained === 'number' ? cs.marksObtained : parseFloat(cs.marksObtained as any) || 0;
+      const max = typeof cs.maxMarks === 'number' && Number.isFinite(cs.maxMarks) && cs.maxMarks > 0 ? cs.maxMarks : 100;
+      const pct = normalizeScorePct(raw, max);
+      subjectMaxMarksMap.set(cs.subjectId, Math.max(subjectMaxMarksMap.get(cs.subjectId) || 0, max));
       if (!studentCurrentMap.has(cs.studentId)) studentCurrentMap.set(cs.studentId, new Map());
-      studentCurrentMap.get(cs.studentId)!.set(cs.subjectId, mark);
+      studentCurrentMap.get(cs.studentId)!.set(cs.subjectId, { pct, raw, max });
     }
 
-    // C. Group baseline scores by student
+    // C. Group baseline scores by student (normalized to percentage)
     const studentBaselineMap = new Map<string, Map<string, number>>();
     for (const bs of baselineScores) {
-      const mark = typeof bs.marksObtained === 'number' ? bs.marksObtained : parseFloat(bs.marksObtained as any) || 0;
+      const pct = normalizeScorePct(bs.marksObtained, bs.maxMarks);
       if (!studentBaselineMap.has(bs.studentId)) studentBaselineMap.set(bs.studentId, new Map());
-      studentBaselineMap.get(bs.studentId)!.set(bs.subjectId, mark);
+      studentBaselineMap.get(bs.studentId)!.set(bs.subjectId, pct);
     }
 
-    // Calculate baseline student means & ranks
+    // Calculate baseline student means & competition ranks (1, 1, 3)
     const baselineLearnerStats: Array<{ studentId: string; meanPct: number; points: number }> = [];
     for (const student of comparisonStudents) {
       const bScores = studentBaselineMap.get(student.id);
@@ -465,11 +487,14 @@ export class ClassWorkspaceService {
         baselineLearnerStats.push({ studentId: student.id, meanPct, points: pts });
       }
     }
-    baselineLearnerStats.sort((a, b) => b.meanPct - a.meanPct);
+    const baselineRankLookup = assignCompetitionRanks(baselineLearnerStats, (stat) => stat.meanPct);
     const baselineRankMap = new Map<string, { rank: number; meanPct: number; points: number }>();
-    baselineLearnerStats.forEach((stat, idx) => {
-      baselineRankMap.set(stat.studentId, { rank: idx + 1, meanPct: stat.meanPct, points: stat.points });
-    });
+    for (const stat of baselineLearnerStats) {
+      const rank = baselineRankLookup.get(stat);
+      if (rank !== null && rank !== undefined) {
+        baselineRankMap.set(stat.studentId, { rank, meanPct: stat.meanPct, points: stat.points });
+      }
+    }
 
     // D. Process Learner Broadsheet Rows
     interface LearnerRow {
@@ -511,23 +536,28 @@ export class ClassWorkspaceService {
     let classTotalSat = 0;
 
     for (const student of enrolledStudents) {
-      const sScores = studentCurrentMap.get(student.id) || new Map<string, number>();
+      const sScores = studentCurrentMap.get(student.id) || new Map<string, { pct: number; raw: number; max: number }>();
       const satCount = sScores.size;
       if (satCount > 0) classTotalSat++;
 
-      let totalMarks = 0;
+      let totalRawMarks = 0;
+      let totalPct = 0;
+      let maxMarksSum = 0;
       const scoresBySubject: LearnerRow['scoresBySubject'] = {};
       let bottleneck: LearnerRow['personalBottleneckSubject'] = null;
       let minDiff = Infinity;
 
       for (const sub of classSubjects) {
         if (sScores.has(sub.id)) {
-          const m = sScores.get(sub.id)!;
-          totalMarks += m;
+          const entry = sScores.get(sub.id)!;
+          const m = entry.pct;
+          totalRawMarks += entry.raw;
+          totalPct += m;
+          maxMarksSum += entry.max;
           const rubricOrPts = isJunior
             ? `${getJuniorPointScale(m).points} pts (${getJuniorPointScale(m).label})`
             : getPrimaryRubric(m);
-          const isBe = isJunior ? getJuniorPointScale(m).points <= 2 : m < 40;
+          const isBe = isJunior ? isJuniorRemedial(getJuniorPointScale(m).points) : m < 40;
 
           scoresBySubject[sub.id] = {
             marks: m,
@@ -536,6 +566,7 @@ export class ClassWorkspaceService {
             isBelowExpectations: isBe,
           };
         } else {
+          maxMarksSum += subjectMaxMarksMap.get(sub.id) || 100;
           scoresBySubject[sub.id] = {
             marks: null,
             rubricOrPoints: '—',
@@ -547,8 +578,8 @@ export class ClassWorkspaceService {
 
       // Mean calculations: only if learner sat at least one subject
       const hasSatAny = satCount > 0;
-      const meanPct = hasSatAny ? +(totalMarks / satCount).toFixed(1) : null;
-      const maxMarks = classSubjects.length * 100;
+      const meanPct = hasSatAny ? +(totalPct / satCount).toFixed(1) : null;
+      const maxMarks = maxMarksSum;
       const rubric = hasSatAny ? getPrimaryRubric(meanPct!) : '—';
       const jScale = hasSatAny ? getJuniorPointScale(meanPct!) : null;
       const overallRubricOrPoints = hasSatAny
@@ -560,7 +591,7 @@ export class ClassWorkspaceService {
       if (hasSatAny) {
         for (const sub of classSubjects) {
           if (sScores.has(sub.id)) {
-            const m = sScores.get(sub.id)!;
+            const m = sScores.get(sub.id)!.pct;
             const diff = m - meanPct!;
             if (diff < minDiff) {
               minDiff = diff;
@@ -588,7 +619,7 @@ export class ClassWorkspaceService {
         fullName: `${student.firstName} ${student.lastName}`.trim(),
         gender: student.gender,
         previousRank: bStat ? bStat.rank : null,
-        totalMarks: +totalMarks.toFixed(1),
+        totalMarks: +totalRawMarks.toFixed(1),
         maxMarks,
         meanPct,
         deltaPct,
@@ -612,10 +643,11 @@ export class ClassWorkspaceService {
       return a.fullName.localeCompare(b.fullName);
     });
 
-    const learners: LearnerRow[] = unrankedLearners.map((lr, idx) => {
-      const hasMarks = lr.meanPct !== null;
-      const rank = hasMarks ? idx + 1 : null;
-      const rankDelta = (hasMarks && lr.previousRank !== null) ? lr.previousRank - rank! : null;
+    // Competition tie-ranking (1, 1, 3) on meanPct; 0-paper learners stay null
+    const currentRankLookup = assignCompetitionRanks(unrankedLearners, (lr) => lr.meanPct);
+    const learners: LearnerRow[] = unrankedLearners.map((lr) => {
+      const rank = currentRankLookup.get(lr) ?? null;
+      const rankDelta = (rank !== null && lr.previousRank !== null) ? lr.previousRank - rank : null;
       return {
         ...lr,
         rank,
@@ -647,12 +679,12 @@ export class ClassWorkspaceService {
       beCount: number;
     }> = [];
 
-    // Pre-calculate baseline subject means
+    // Pre-calculate baseline subject means (normalized to percentage)
     const baselineSubjectMeans = new Map<string, number>();
     if (compareExam && baselineScores.length > 0) {
       const bSubTotals = new Map<string, { sum: number; count: number }>();
       for (const bs of baselineScores) {
-        const mark = typeof bs.marksObtained === 'number' ? bs.marksObtained : parseFloat(bs.marksObtained as any) || 0;
+        const mark = normalizeScorePct(bs.marksObtained, bs.maxMarks);
         if (!bSubTotals.has(bs.subjectId)) bSubTotals.set(bs.subjectId, { sum: 0, count: 0 });
         const cur = bSubTotals.get(bs.subjectId)!;
         cur.sum += mark;
@@ -766,7 +798,7 @@ export class ClassWorkspaceService {
     }
 
     // F. Overall Class Academic Summary
-    const satLearners = learners.filter((l) => l.meanPct !== null && l.totalMarks > 0);
+    const satLearners = learners.filter((l) => l.meanPct !== null);
     const classMeanPct = satLearners.length > 0
       ? +(satLearners.reduce((acc, l) => acc + l.meanPct!, 0) / satLearners.length).toFixed(1)
       : null;
@@ -878,7 +910,11 @@ export class ClassWorkspaceService {
     }
 
     const targetMeanPct = wasSetBeforeExamStarted ? rawTargetPct : null;
-    const targetPoints = wasSetBeforeExamStarted ? rawTargetPoints : null;
+    const targetPoints = wasSetBeforeExamStarted
+      ? (rawTargetPoints !== null
+          ? rawTargetPoints
+          : (isJunior && targetMeanPct !== null ? getJuniorPointScale(targetMeanPct).points : null))
+      : null;
     const diffFromTargetPct = (targetMeanPct !== null && classMeanPct !== null) ? +(classMeanPct - targetMeanPct).toFixed(1) : null;
     const isTargetMet = (targetMeanPct !== null && classMeanPct !== null) ? classMeanPct >= targetMeanPct : null;
     const setByTeacherName = targetRow && targetRow.teacherFirstName ? `${targetRow.teacherFirstName} ${targetRow.teacherLastName}` : null;
@@ -900,6 +936,7 @@ export class ClassWorkspaceService {
           .filter((learner) => tierClassSet.has(learner.classId)).map((learner) => learner.id);
         const tierScores = await db.select({
           marksObtained: examScores.marksObtained,
+          maxMarks: examScores.maxMarks,
           juniorPoints: examScores.juniorPoints,
         }).from(examScores).where(and(
           eq(examScores.examId, selectedExam.id),
@@ -908,12 +945,15 @@ export class ClassWorkspaceService {
         ));
 
         if (tierScores.length > 0) {
-          const sumMarks = tierScores.reduce((acc, s) => acc + parseFloat(s.marksObtained as any || '0'), 0);
+          const sumMarks = tierScores.reduce((acc, s) => acc + normalizeScorePct(s.marksObtained, s.maxMarks), 0);
           schoolMeanPct = +(sumMarks / tierScores.length).toFixed(1);
           if (!isJunior) {
             schoolModeRubric = getPrimaryRubric(schoolMeanPct);
           } else {
-            const sumPts = tierScores.reduce((acc, s) => acc + (s.juniorPoints ? Number(s.juniorPoints) : 0), 0);
+            const sumPts = tierScores.reduce(
+              (acc, s) => acc + getJuniorPointScale(normalizeScorePct(s.marksObtained, s.maxMarks)).points,
+              0,
+            );
             schoolMeanPoints = +(sumPts / tierScores.length).toFixed(1);
           }
         }
@@ -1051,26 +1091,49 @@ export class ClassWorkspaceService {
       rank: number | null;
     }> = [];
 
-    const historyScores = pastExams.length ? await db.select({ examId: examScores.examId, marksObtained: examScores.marksObtained }).from(examScores)
-      .where(and(inArray(examScores.examId, pastExams.map(exam => exam.id)), eq(examScores.studentId, studentId), isNull(examScores.deletedAt))) : [];
-    const historyByExam = new Map<string, typeof historyScores>();
+    const historyScores = pastExams.length
+      ? await db
+          .select({
+            examId: examScores.examId,
+            studentId: examScores.studentId,
+            marksObtained: examScores.marksObtained,
+            maxMarks: examScores.maxMarks,
+          })
+          .from(examScores)
+          .where(and(inArray(examScores.examId, pastExams.map((exam) => exam.id)), isNull(examScores.deletedAt)))
+      : [];
+    const historyByExam = new Map<string, Map<string, { sumPct: number; count: number }>>();
     for (const score of historyScores) {
-      const group = historyByExam.get(score.examId) || [];
-      group.push(score);
-      historyByExam.set(score.examId, group);
+      if (!historyByExam.has(score.examId)) historyByExam.set(score.examId, new Map());
+      const byStu = historyByExam.get(score.examId)!;
+      if (!byStu.has(score.studentId)) byStu.set(score.studentId, { sumPct: 0, count: 0 });
+      const entry = byStu.get(score.studentId)!;
+      entry.sumPct += normalizeScorePct(score.marksObtained, score.maxMarks);
+      entry.count += 1;
     }
     for (const ex of pastExams.reverse()) {
-      const studentPastScores = historyByExam.get(ex.id) || [];
+      const byStu = historyByExam.get(ex.id);
+      const stuEntry = byStu?.get(studentId);
 
-      if (studentPastScores.length > 0) {
-        let total = 0;
-        for (const s of studentPastScores) {
-          total += typeof s.marksObtained === 'number' ? s.marksObtained : parseFloat(s.marksObtained as any) || 0;
-        }
-        const meanPct = +(total / studentPastScores.length).toFixed(1);
+      if (stuEntry && stuEntry.count > 0) {
+        const meanPct = +(stuEntry.sumPct / stuEntry.count).toFixed(1);
         const rubricOrPts = workspace.classInfo.isJuniorSecondary
           ? `${getJuniorPointScale(meanPct).points} pts (${getJuniorPointScale(meanPct).label})`
           : getPrimaryRubric(meanPct);
+
+        let computedRank: number | null = learner.rank;
+        if (ex.id !== workspace.selectedExam.id) {
+          const rosterIds = new Set(
+            (await getExamRoster(ex.id, classId)).filter((r) => !r.deletedAt).map((r) => r.id),
+          );
+          const classMeans = [...rosterIds].map((id) => {
+            const e = byStu?.get(id);
+            return { id, mean: e && e.count > 0 ? +(e.sumPct / e.count).toFixed(1) : null };
+          });
+          const rankMap = assignCompetitionRanks(classMeans, (item) => item.mean);
+          const target = classMeans.find((item) => item.id === studentId);
+          computedRank = target ? (rankMap.get(target) ?? null) : null;
+        }
 
         examHistory.push({
           examId: ex.id,
@@ -1078,7 +1141,7 @@ export class ClassWorkspaceService {
           termName: `T${ex.termNumber} ${ex.year}`,
           meanPct,
           rubricOrPoints: rubricOrPts,
-          rank: ex.id === workspace.selectedExam.id ? learner.rank : 1,
+          rank: computedRank,
         });
       }
     }
@@ -1481,44 +1544,47 @@ export class ClassWorkspaceService {
       .where(and(eq(subjects.levelCategory, classRow.levelCategory), isNull(subjects.deletedAt)))
       .orderBy(sql`${subjects.name} ASC`);
 
-    // Combine active class learners with any learners captured in the selected exam rosters
+    // Build learner list strictly from selected exam rosters when exams are chosen (avoid injecting current active students into historical rosters)
     const learnerMap = new Map<
       string,
       { id: string; fullName: string; assessmentNumber: string | null; admissionNumber: string | null }
     >();
 
-    const activeLearners = await db
-      .select({
-        id: students.id,
-        firstName: students.firstName,
-        middleName: students.middleName,
-        lastName: students.lastName,
-        assessmentNumber: students.assessmentNumber,
-        admissionNumber: students.admissionNumber,
-      })
-      .from(students)
-      .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
-
-    for (const st of activeLearners) {
-      learnerMap.set(st.id, {
-        id: st.id,
-        fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
-        assessmentNumber: st.assessmentNumber,
-        admissionNumber: st.admissionNumber,
-      });
-    }
-
-    for (const exam of selectedExams) {
-      const roster = await getExamRoster(exam.id, classId);
-      for (const st of roster) {
-        if (!learnerMap.has(st.id)) {
-          learnerMap.set(st.id, {
-            id: st.id,
-            fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
-            assessmentNumber: st.assessmentNumber,
-            admissionNumber: st.admissionNumber,
-          });
+    if (selectedExams.length > 0) {
+      for (const exam of selectedExams) {
+        const roster = await getExamRoster(exam.id, classId);
+        for (const st of roster) {
+          if (st.deletedAt) continue;
+          if (!learnerMap.has(st.id)) {
+            learnerMap.set(st.id, {
+              id: st.id,
+              fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
+              assessmentNumber: st.assessmentNumber,
+              admissionNumber: st.admissionNumber,
+            });
+          }
         }
+      }
+    } else {
+      const activeLearners = await db
+        .select({
+          id: students.id,
+          firstName: students.firstName,
+          middleName: students.middleName,
+          lastName: students.lastName,
+          assessmentNumber: students.assessmentNumber,
+          admissionNumber: students.admissionNumber,
+        })
+        .from(students)
+        .where(and(eq(students.classId, classId), eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
+
+      for (const st of activeLearners) {
+        learnerMap.set(st.id, {
+          id: st.id,
+          fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
+          assessmentNumber: st.assessmentNumber,
+          admissionNumber: st.admissionNumber,
+        });
       }
     }
 

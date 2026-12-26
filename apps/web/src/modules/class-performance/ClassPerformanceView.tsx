@@ -14,13 +14,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
+import { downloadCsv } from '../../lib/csvExport';
 import { RequestError } from '../../components/RequestError';
 import { ClassWorkspaceRibbon } from './components/ClassWorkspaceRibbon';
 import { ClassStudentBroadsheet } from './components/ClassStudentBroadsheet';
 import { ClassSubjectAnalysis } from './components/ClassSubjectAnalysis';
 import { Learner360Drawer } from './components/Learner360Drawer';
 import { ClassWorkspaceSkeleton } from './components/ClassWorkspaceSkeleton';
-import { isNationalExamClass } from '@school/shared/types';
+import { calculateJuniorPoints, isNationalExamClass } from '@school/shared/types';
 
 export const ClassPerformanceView: React.FC = () => {
   const navigate = useNavigate();
@@ -31,12 +32,14 @@ export const ClassPerformanceView: React.FC = () => {
   const [deltaLoading, setDeltaLoading] = useState<boolean>(false);
   const [workspace, setWorkspace] = useState<any>(null);
 
-  const [selectedClassId, setSelectedClassId] = useState<string>(routeClassId || '');
+  const [selectedClassId, setSelectedClassId] = useState<string>(routeClassId || searchParams.get('classId') || '');
+  const [managedClasses, setManagedClasses] = useState<Array<{ classId: string; className: string; isStandIn?: boolean }>>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>(searchParams.get('examId') || '');
   const [compareExamId, setCompareExamId] = useState<string>(searchParams.get('compareExamId') || 'auto');
 
   const [activeTab, setActiveTab] = useState<'broadsheet' | 'subjects'>('broadsheet');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'remedial' | 'drops' | 'incomplete'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'remedial' | 'drops' | 'incomplete' | 'subject-be'>('all');
+  const [strugglingSubjectId, setStrugglingSubjectId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [selectedDrawerStudentId, setSelectedDrawerStudentId] = useState<string | null>(null);
@@ -73,12 +76,23 @@ export const ClassPerformanceView: React.FC = () => {
           return;
         }
 
-        // Try getting assigned class from teacher workstation
+        // Try getting assigned/stand-in classes from teacher workstation
         const res = await apiClient.get('/api/teacher/workstation', { signal: controller.signal });
         if (controller.signal.aborted) return;
         const ws = res.data?.data || res.data;
-        if (ws?.classTeacher?.classId) {
+        const managed: Array<{ classId: string; className: string; isStandIn?: boolean }> = Array.isArray(ws?.managedClasses)
+          ? ws.managedClasses
+          : ws?.classTeacher?.classId
+            ? [{ classId: ws.classTeacher.classId, className: ws.classTeacher.className || 'My Class' }]
+            : [];
+        setManagedClasses(managed);
+        const queryClassId = searchParams.get('classId');
+        if (queryClassId && managed.some((c) => c.classId === queryClassId)) {
+          setSelectedClassId(queryClassId);
+        } else if (ws?.classTeacher?.classId) {
           setSelectedClassId(ws.classTeacher.classId);
+        } else if (managed.length > 0) {
+          setSelectedClassId(managed[0].classId);
         } else {
           // If no assigned class, non-class teachers (e.g. DoS, Head Teacher) belong in Schoolwide Results
           if (['DOS', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'].includes(parsedRole)) {
@@ -176,6 +190,12 @@ export const ClassPerformanceView: React.FC = () => {
 
   const handleSelectClass = (newClassId: string) => {
     setSelectedClassId(newClassId);
+    setSearchParams((prev) => {
+      const n = new URLSearchParams(prev);
+      if (newClassId) n.set('classId', newClassId);
+      else n.delete('classId');
+      return n;
+    }, { replace: true });
   };
 
   // Open Target Mean Modal
@@ -231,12 +251,15 @@ export const ClassPerformanceView: React.FC = () => {
         // Optimistically update workspace state
         setWorkspace((prev: any) => {
           if (!prev) return prev;
+          const computedPts = prev.classInfo?.isJuniorSecondary
+            ? calculateJuniorPoints(targetVal, 100)
+            : null;
           if (isNext) {
             return {
               ...prev,
               nextExamTarget: {
                 targetMeanPercentage: targetVal,
-                targetMeanPoints: null,
+                targetMeanPoints: computedPts,
                 notes: targetNotesInput || null,
               },
             };
@@ -248,7 +271,7 @@ export const ClassPerformanceView: React.FC = () => {
                 ...prev.targetMean,
                 targetMeanPercentage: targetVal,
                 rawTargetPercentage: targetVal,
-                targetMeanPoints: null,
+                targetMeanPoints: computedPts,
                 isMet: classMean >= targetVal,
                 diffFromTarget: +(classMean - targetVal).toFixed(1),
                 notes: targetNotesInput || null,
@@ -321,6 +344,8 @@ export const ClassPerformanceView: React.FC = () => {
       });
     } else if (quickFilter === 'incomplete') {
       list = list.filter((l: any) => l.missingSubjectsCount > 0);
+    } else if (quickFilter === 'subject-be' && strugglingSubjectId) {
+      list = list.filter((l: any) => Boolean(l.scoresBySubject?.[strugglingSubjectId]?.isBelowExpectations));
     }
 
     // Apply search query
@@ -334,7 +359,12 @@ export const ClassPerformanceView: React.FC = () => {
     }
 
     return list;
-  }, [workspace?.learners, workspace?.classInfo?.isJuniorSecondary, quickFilter, searchQuery]);
+  }, [workspace?.learners, workspace?.classInfo?.isJuniorSecondary, quickFilter, strugglingSubjectId, searchQuery]);
+
+  const totalRankedCount = useMemo(
+    () => (workspace?.learners || []).filter((l: any) => l.rank !== null && l.rank !== undefined).length,
+    [workspace?.learners],
+  );
 
   // Export Broadsheet CSV
   const handleExportCsv = () => {
@@ -358,25 +388,22 @@ export const ClassPerformanceView: React.FC = () => {
     const rows = learners.map((l: any) => [
       l.rank !== null ? l.rank : '—',
       l.admissionNo,
-      `"${l.fullName}"`,
+      l.fullName,
       l.gender || '—',
       ...subjects.map((s: any) => l.scoresBySubject[s.subjectId]?.marks ?? '—'),
       l.totalMarks,
       l.maxMarks,
       l.meanPct !== null ? l.meanPct : '—',
-      `"${l.overallRubricOrPoints}"`,
+      l.overallRubricOrPoints,
       l.deltaPct !== null ? `${l.deltaPct}%` : '—',
-      `"${l.personalBottleneckSubject ? l.personalBottleneckSubject.name : '—'}"`,
+      l.personalBottleneckSubject ? l.personalBottleneckSubject.name : '—',
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map((r: any) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${classInfo.name}_Broadsheet_${selectedExam.title.replace(/\s+/g, '_')}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      `${classInfo.name}_Broadsheet_${selectedExam.title.replace(/\s+/g, '_')}.csv`,
+      headers,
+      rows,
+    );
     toast.success('Broadsheet CSV exported successfully!');
   };
 
@@ -417,6 +444,27 @@ export const ClassPerformanceView: React.FC = () => {
   return (
     <div className="workspace-page w-full py-3 animate-in fade-in duration-150">
       
+      {/* Stand-in Multi-Class Switcher */}
+      {!isLeadership && managedClasses.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs dark:border-sky-800/60 dark:bg-sky-950/30">
+          <span className="font-bold text-sky-900 dark:text-sky-200">Viewing Class:</span>
+          {managedClasses.map((mc) => (
+            <button
+              key={mc.classId}
+              type="button"
+              onClick={() => handleSelectClass(mc.classId)}
+              className={`rounded-lg px-2.5 py-1 font-bold transition-colors ${
+                selectedClassId === mc.classId
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'bg-white text-slate-700 hover:bg-sky-100 dark:bg-[#0c1830] dark:text-slate-200'
+              }`}
+            >
+              {mc.className}{mc.isStandIn ? ' (Covering)' : ''}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 1. Flat Header Bar & Minimalist 5-Slot Ticker Ribbon */}
       <ClassWorkspaceRibbon
         classInfo={workspace.classInfo}
@@ -536,6 +584,23 @@ export const ClassPerformanceView: React.FC = () => {
                   Incomplete ({incompleteCount})
                 </button>
               )}
+
+              {quickFilter === 'subject-be' && strugglingSubjectId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStrugglingSubjectId(null);
+                    setQuickFilter('all');
+                  }}
+                  className="px-2 py-0.5 rounded-md transition-all cursor-pointer whitespace-nowrap bg-rose-600 text-white font-bold inline-flex items-center gap-1"
+                  title="Clear subject BE filter"
+                >
+                  <span>
+                    {(workspace.subjects || []).find((s: any) => s.subjectId === strugglingSubjectId)?.subjectCode || 'Subject'} BE ({filteredLearners.length})
+                  </span>
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
 
             {/* Compact Search Input */}
@@ -574,8 +639,9 @@ export const ClassPerformanceView: React.FC = () => {
           levelCategory={workspace.classInfo.levelCategory}
           numericOrder={workspace.classInfo.numericOrder}
           onFilterStrugglingSubject={(subjectId) => {
+            setStrugglingSubjectId(subjectId);
             setActiveTab('broadsheet');
-            setQuickFilter('all');
+            setQuickFilter('subject-be');
           }}
           deltaLoading={deltaLoading}
         />
@@ -589,6 +655,7 @@ export const ClassPerformanceView: React.FC = () => {
         studentId={selectedDrawerStudentId}
         examId={selectedExamId}
         allLearners={filteredLearners}
+        totalRankedCount={totalRankedCount}
         classInfo={workspace.classInfo}
         onSelectStudent={(newStudentId) => setSelectedDrawerStudentId(newStudentId)}
       />

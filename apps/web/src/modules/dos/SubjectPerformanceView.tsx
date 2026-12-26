@@ -15,7 +15,9 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { calculateJuniorPoints } from '@school/shared/types';
 import { apiClient } from '../../lib/apiClient';
+import { downloadCsv } from '../../lib/csvExport';
 import { printElement } from '../../lib/printElement';
 import { SubjectPerformanceSkeleton } from './SubjectPerformanceSkeleton';
 
@@ -199,12 +201,13 @@ export const SubjectPerformanceView: React.FC = () => {
         // Optimistically update subject performance state
         setData((prev: any) => {
           if (!prev) return prev;
+          const computedPts = isJunior ? calculateJuniorPoints(targetVal, 100) : null;
           if (isNext) {
             return {
               ...prev,
               nextExamTarget: {
                 targetMeanPercentage: targetVal,
-                targetMeanPoints: null,
+                targetMeanPoints: computedPts,
                 notes: targetNotesInput || null,
               },
             };
@@ -216,7 +219,7 @@ export const SubjectPerformanceView: React.FC = () => {
                 ...prev.targetMean,
                 targetMeanPercentage: targetVal,
                 rawTargetPercentage: targetVal,
-                targetMeanPoints: null,
+                targetMeanPoints: computedPts,
                 isMet: avg >= targetVal,
                 diffFromTarget: +(avg - targetVal).toFixed(1),
                 notes: targetNotesInput || null,
@@ -248,13 +251,13 @@ export const SubjectPerformanceView: React.FC = () => {
     if (quickFilter === 'NEEDS_ATTENTION') {
       list = list.filter((s: any) => {
         if (s.isAbsent || s.isPending) return false;
-        if (isJunior) return (s.points ?? 0) <= 4 || (s.marksObtained ?? 0) < 50;
+        if (isJunior) return (s.points ?? 0) <= 4;
         return (s.marksObtained ?? 0) < 50 || s.rubric === 'BE';
       });
     } else if (quickFilter === 'TOP_PERFORMERS') {
       list = list.filter((s: any) => {
         if (s.isAbsent || s.isPending) return false;
-        if (isJunior) return (s.points ?? 0) >= 7 || (s.marksObtained ?? 0) >= 75;
+        if (isJunior) return (s.points ?? 0) >= 7;
         return (s.marksObtained ?? 0) >= 75 || s.rubric === 'EE';
       });
     } else if (quickFilter === 'DROPPED') {
@@ -276,12 +279,12 @@ export const SubjectPerformanceView: React.FC = () => {
     const list = data.studentsMarksheet;
     const remedial = list.filter((s: any) => {
       if (s.isAbsent || s.isPending) return false;
-      if (isJunior) return (s.points ?? 0) <= 4 || (s.marksObtained ?? 0) < 50;
+      if (isJunior) return (s.points ?? 0) <= 4;
       return (s.marksObtained ?? 0) < 50 || s.rubric === 'BE';
     }).length;
     const top = list.filter((s: any) => {
       if (s.isAbsent || s.isPending) return false;
-      if (isJunior) return (s.points ?? 0) >= 7 || (s.marksObtained ?? 0) >= 75;
+      if (isJunior) return (s.points ?? 0) >= 7;
       return (s.marksObtained ?? 0) >= 75 || s.rubric === 'EE';
     }).length;
     const dropped = list.filter((s: any) => !s.isAbsent && !s.isPending && s.deltaMarks !== null && s.deltaMarks <= -3).length;
@@ -305,26 +308,18 @@ export const SubjectPerformanceView: React.FC = () => {
     ];
     const rows = data.studentsMarksheet.map((s: any) => [
       s.rank ?? '—',
-      `"${s.assessmentNumber || '—'}"`,
-      `"${s.studentName}"`,
+      s.assessmentNumber || '—',
+      s.studentName,
       s.marksObtained !== null ? `${s.marksObtained}%` : 'Absent',
       s.deltaMarks !== null ? `${s.deltaMarks > 0 ? '+' : ''}${s.deltaMarks}%` : '—',
       isJunior ? (s.pointsLabel || '—') : (s.rubric ? `${s.rubric} (${s.rubricLabel})` : '—'),
     ]);
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((e: any[]) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute(
-      'download',
-      `${selectedSubject?.name || 'Subject'}_${selectedClass?.name || 'Class'}_Marksheet.csv`
+    downloadCsv(
+      `${selectedSubject?.name || 'Subject'}_${selectedClass?.name || 'Class'}_Marksheet.csv`,
+      headers,
+      rows,
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
     toast.success('Subject marksheet downloaded');
   };
 

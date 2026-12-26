@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -104,9 +104,11 @@ const JUNIOR_RUBRICS = [
 export const StudentReportsView: React.FC = () => {
   const navigate = useNavigate();
   const { classId: routeClassId } = useParams<{ classId?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const sheetRef = useRef<HTMLDivElement>(null);
 
-  const [classId, setClassId] = useState<string>(routeClassId || '');
+  const [classId, setClassId] = useState<string>(routeClassId || searchParams.get('classId') || '');
+  const [managedClasses, setManagedClasses] = useState<Array<{ classId: string; className: string; isStandIn?: boolean }>>([]);
   const [termId, setTermId] = useState<string>('');
   const [slotExamIds, setSlotExamIds] = useState<[string, string, string]>(['', '', '']);
   const [showExamPicker, setShowExamPicker] = useState(false);
@@ -136,8 +138,19 @@ export const StudentReportsView: React.FC = () => {
         const res = await apiClient.get('/api/teacher/workstation', { signal: controller.signal });
         if (controller.signal.aborted) return;
         const ws = res.data?.data || res.data;
-        if (ws?.classTeacher?.classId) {
+        const managed: Array<{ classId: string; className: string; isStandIn?: boolean }> = Array.isArray(ws?.managedClasses)
+          ? ws.managedClasses
+          : ws?.classTeacher?.classId
+            ? [{ classId: ws.classTeacher.classId, className: ws.classTeacher.className || 'My Class' }]
+            : [];
+        setManagedClasses(managed);
+        const queryClassId = searchParams.get('classId');
+        if (queryClassId && (managed.some((c) => c.classId === queryClassId) || ['HEAD_TEACHER', 'DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'].includes(role))) {
+          setClassId(queryClassId);
+        } else if (ws?.classTeacher?.classId) {
           setClassId(ws.classTeacher.classId);
+        } else if (managed.length > 0) {
+          setClassId(managed[0].classId);
         } else if (['HEAD_TEACHER', 'DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'].includes(role)) {
           toast.info('Select a class from Schoolwide Results to open its summative reports.');
           navigate('/school-results', { replace: true });
@@ -308,6 +321,30 @@ export const StudentReportsView: React.FC = () => {
       {/* Controls Bar */}
       {data && (
         <section className="workspace-panel space-y-3 p-3 print:hidden">
+          {!routeClassId && managedClasses.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2 text-xs dark:border-slate-800">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">Class:</span>
+              {managedClasses.map((mc) => (
+                <button
+                  key={mc.classId}
+                  type="button"
+                  onClick={() => {
+                    setClassId(mc.classId);
+                    const next = new URLSearchParams(searchParams);
+                    next.set('classId', mc.classId);
+                    setSearchParams(next, { replace: true });
+                  }}
+                  className={`rounded-lg px-2.5 py-1 font-bold transition-colors ${
+                    classId === mc.classId
+                      ? 'bg-sky-600 text-white'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-sky-50 dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-200'
+                  }`}
+                >
+                  {mc.className}{mc.isStandIn ? ' (Covering)' : ''}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="grid gap-3 md:grid-cols-[200px_1fr_auto] md:items-end">
             <label className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
               <span>Academic Term</span>

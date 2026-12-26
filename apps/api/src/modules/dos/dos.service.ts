@@ -1,4 +1,12 @@
 import { getExamRoster } from '../exams/examRoster.js';
+import { isClassIncludedInExam } from '../exams/examScope.js';
+import {
+  assignCompetitionRanks,
+  isJuniorExceeding,
+  isJuniorNeedsAttention,
+  isJuniorProficient,
+  normalizeScorePct,
+} from '../exams/examScoring.js';
 import { teachingScope } from '../academic-access/teachingScope.js';
 import { publishedExam } from '../exams/examAccess.js';
 import { db } from '../../config/db.js';
@@ -155,12 +163,16 @@ export class DosService {
       .select({
         score: {
           marksObtained: examScores.marksObtained,
+          maxMarks: examScores.maxMarks,
         },
         subject: {
           id: subjects.id,
         },
         class: {
           id: classes.id,
+          name: classes.name,
+          numericOrder: classes.numericOrder,
+          levelCategory: classes.levelCategory,
         },
       })
       .from(examScores)
@@ -169,13 +181,14 @@ export class DosService {
       .innerJoin(classes, eq(students.classId, classes.id))
       .where(and(...whereConditions));
 
-    const authorizedScores = isLeadership
+    const authorizedScores = (isLeadership
       ? scores
       : scores.filter((row) => {
           if (managedClassIds.has(row.class.id)) return true;
           if (allocatedClassSubjectPairs.has(`${row.class.id}:${row.subject.id}`)) return true;
           return false;
-        });
+        })
+    ).filter((row) => isClassIncludedInExam(row.class, []));
 
     const distribution = visibleSubjectsList.map((s) => {
       const subjectScores = authorizedScores.filter((sc) => sc.subject.id === s.id);
@@ -188,7 +201,7 @@ export class DosService {
       let totalMarksSum = 0;
 
       subjectScores.forEach((sc) => {
-        const marks = parseFloat(sc.score.marksObtained);
+        const marks = normalizeScorePct(sc.score.marksObtained, sc.score.maxMarks);
         totalMarksSum += marks;
         const rub = calculateCbcRubric(marks, 100).code;
         if (rub === 'EE') eeCount++;
@@ -343,8 +356,8 @@ export class DosService {
 
     const targetExamRecord = allExams.find((e) => e.exam.id === targetExamId);
 
-    // 2. Fetch all classes, teachers, active students, and subjects
-    const allClasses = await db
+    // 2. Fetch all classes, teachers, active students, and subjects (filtered by exam scope)
+    const rawClasses = await db
       .select({
         id: classes.id,
         name: classes.name,
@@ -358,9 +371,12 @@ export class DosService {
       .leftJoin(users, eq(classes.classTeacherId, users.id))
       .where(isNull(classes.deletedAt))
       .orderBy(classes.numericOrder, classes.name);
+    const allClasses = rawClasses.filter((cls) =>
+      isClassIncludedInExam(cls, targetExamRecord?.exam.excludedClassIds ?? []),
+    );
 
     const activeStudents = targetExamRecord
-      ? await getExamRoster(targetExamRecord.exam.id)
+      ? (await getExamRoster(targetExamRecord.exam.id)).filter((s) => !s.deletedAt)
       : await db.select({ id: students.id, classId: students.classId }).from(students)
           .where(and(eq(students.status, 'ACTIVE'), isNull(students.deletedAt)));
     const classByCandidate = new Map(activeStudents.map((learner) => [learner.id, learner.classId]));
@@ -549,13 +565,13 @@ export class DosService {
     }>();
 
     viewScores.forEach((row) => {
-      const marks = parseFloat(row.score.marksObtained);
+      const marks = normalizeScorePct(row.score.marksObtained, row.score.maxMarks);
       totalMarksSum += marks;
       const sId = row.student.id;
       uniqueStudents.add(sId);
 
       const isJunior = isJuniorSecondaryClass(row.class);
-      const rubCode = row.score.cbcRubricLevel || calculateCbcRubric(marks, row.score.maxMarks || 100).code;
+      const rubCode = calculateCbcRubric(marks, 100).code;
       if (rubCode === 'EE') eeTotal++;
       else if (rubCode === 'ME') meTotal++;
       else if (rubCode === 'AE') aeTotal++;
@@ -563,7 +579,7 @@ export class DosService {
 
       let ptsValue: number | null = null;
       if (isJunior) {
-        ptsValue = row.score.juniorPoints ?? calculateJuniorPoints(marks, row.score.maxMarks || 100);
+        ptsValue = calculateJuniorPoints(marks, 100);
         if (ptsValue in pointsTotal) {
           pointsTotal[ptsValue]++;
         }
@@ -596,10 +612,16 @@ export class DosService {
         sEntry.topScore = marks;
         sEntry.topSubject = row.subject.name;
       }
-      if (marks >= 75 || rubCode === 'EE' || (ptsValue && ptsValue >= 7)) {
+      const isDistinction = isJunior
+        ? isJuniorExceeding(ptsValue ?? 0)
+        : marks >= 75 || rubCode === 'EE';
+      const needsAttention = isJunior
+        ? isJuniorNeedsAttention(ptsValue ?? 0)
+        : marks < 50 || rubCode === 'BE';
+      if (isDistinction) {
         sEntry.distinctionCount++;
       }
-      if (marks < 50 || rubCode === 'BE') {
+      if (needsAttention) {
         sEntry.failingCount++;
       }
       sEntry.subjectScores.push({
@@ -609,8 +631,8 @@ export class DosService {
         points: ptsValue,
       });
 
-      // Populate Remedial Watchlist if score < 50 or BE
-      if (marks < 50 || rubCode === 'BE') {
+      // Populate Remedial Watchlist aligned strictly with Primary vs Junior 8-point CBC bands
+      if (needsAttention) {
         if (!globalRemedialMap.has(sId)) {
           const clsMatch = allClasses.find((c) => c.id === row.class.id);
           const teacherName = clsMatch?.teacherFirstName ? `${clsMatch.teacherFirstName} ${clsMatch.teacherLastName}` : 'Unassigned';
@@ -734,15 +756,15 @@ export class DosService {
           studentMap.set(r.student.id, { student: r.student, scores: [], totalMarks: 0 });
         }
         const sEntry = studentMap.get(r.student.id)!;
+        const m = normalizeScorePct(r.score.marksObtained, r.score.maxMarks);
         sEntry.scores.push(r);
-        sEntry.totalMarks += parseFloat(r.score.marksObtained);
+        sEntry.totalMarks += m;
 
-        const m = parseFloat(r.score.marksObtained);
         clsMarksSum += m;
         if (m > highestMark) highestMark = m;
         if (m < lowestMark) lowestMark = m;
 
-        const rub = r.score.cbcRubricLevel || calculateCbcRubric(m, r.score.maxMarks || 100).code;
+        const rub = calculateCbcRubric(m, 100).code;
         if (rub === 'EE') ee++;
         else if (rub === 'ME') me++;
         else if (rub === 'AE') ae++;
@@ -752,6 +774,7 @@ export class DosService {
       const enrolledCount = activeStudents.filter((s) => s.classId === cls.id).length;
       const testedCount = studentMap.size;
       const classAverage = clsScores.length > 0 ? Math.round((clsMarksSum / clsScores.length) * 10) / 10 : 0;
+      const clsIsJunior = isJuniorSecondaryClass(cls as any);
 
       let topStudent: any = null;
       let maxStudentAvg = -1;
@@ -769,7 +792,10 @@ export class DosService {
             average: Math.round(sAvg * 10) / 10,
           };
         }
-        if (sAvg < 50) {
+        const isStruggling = clsIsJunior
+          ? isJuniorNeedsAttention(calculateJuniorPoints(sAvg, 100))
+          : sAvg < 50;
+        if (isStruggling) {
           strugglingCount++;
         }
       });
@@ -795,22 +821,31 @@ export class DosService {
       };
     });
 
-    // Rank classes by classAverage descending
+    // Rank classes with competition tie-ranking (1, 1, 3) by classAverage descending
     classSummaries.sort((a, b) => b.classAverage - a.classAverage);
-    const rankedClassSummaries = classSummaries.map((cls, idx) => ({
+    const classRankMap = assignCompetitionRanks(classSummaries, (c) => (c.testedCount > 0 ? c.classAverage : null));
+    const rankedClassSummaries = classSummaries.map((cls) => ({
       ...cls,
-      rank: idx + 1,
+      rank: classRankMap.get(cls) ?? null,
     }));
 
     // 7. Top Achievers Honor Roll (Schoolwide Merit List)
+    const juniorLevelLabel = (pts: number) => {
+      if (pts === 8) return 'EE1';
+      if (pts === 7) return 'EE2';
+      if (pts === 6) return 'ME1';
+      if (pts === 5) return 'ME2';
+      if (pts === 4) return 'AE1';
+      if (pts === 3) return 'AE2';
+      if (pts === 2) return 'BE1';
+      return 'BE2';
+    };
     const allRankedStudents = Array.from(globalStudentMap.values())
       .map((s) => {
         const avg = s.subjectsCount > 0 ? Math.round((s.totalMarks / s.subjectsCount) * 10) / 10 : 0;
-        let proficiencyLevel = 'ME';
-        if (avg >= 75) proficiencyLevel = 'EE';
-        else if (avg >= 50) proficiencyLevel = 'ME';
-        else if (avg >= 40) proficiencyLevel = 'AE';
-        else proficiencyLevel = 'BE';
+        const proficiencyLevel = s.isJunior
+          ? juniorLevelLabel(calculateJuniorPoints(avg, 100))
+          : calculateCbcRubric(avg, 100).code;
 
         return {
           ...s,
@@ -820,9 +855,10 @@ export class DosService {
       })
       .sort((a, b) => b.averageScore - a.averageScore);
 
-    const honorRoll = allRankedStudents.slice(0, 25).map((s, idx) => ({
+    const honorRankMap = assignCompetitionRanks(allRankedStudents, (s) => (s.subjectsCount > 0 ? s.averageScore : null));
+    const honorRoll = allRankedStudents.slice(0, 25).map((s) => ({
       ...s,
-      rank: idx + 1,
+      rank: honorRankMap.get(s) ?? null,
     }));
 
     // 8. Academic Intervention & Remedial Watchlist
@@ -895,15 +931,15 @@ export class DosService {
           });
         }
         const sObj = studentScoreMap.get(r.student.id);
-        const marks = parseFloat(r.score.marksObtained);
+        const marks = normalizeScorePct(r.score.marksObtained, r.score.maxMarks);
         sObj.subjects.push({
           subjectId: r.subject.id,
           subjectName: r.subject.name,
           subjectCode: r.subject.code,
           score: marks,
           maxMarks: r.score.maxMarks || 100,
-          rubric: r.score.cbcRubricLevel || calculateCbcRubric(marks, r.score.maxMarks || 100).code,
-          points: isJunior ? (r.score.juniorPoints ?? calculateJuniorPoints(marks, r.score.maxMarks || 100)) : null,
+          rubric: calculateCbcRubric(marks, 100).code,
+          points: isJunior ? calculateJuniorPoints(marks, 100) : null,
         });
         sObj.totalMarks += marks;
       });
@@ -914,6 +950,7 @@ export class DosService {
       }));
 
       studentRankings.sort((a, b) => b.average - a.average);
+      const detailRanks = assignCompetitionRanks(studentRankings, (s) => (s.subjects.length > 0 ? s.average : null));
 
       selectedClassDetail = {
         classId: drilldownClassId,
@@ -921,7 +958,7 @@ export class DosService {
         isJunior,
         gradingType: isJunior ? 'POINTS' : 'RUBRIC',
         isClassTeacherScope: isLeadership || managedClassIds.has(drilldownClassId),
-        students: studentRankings.map((s, idx) => ({ ...s, rank: idx + 1 })),
+        students: studentRankings.map((s) => ({ ...s, rank: detailRanks.get(s) ?? null })),
       };
     }
 
@@ -1224,6 +1261,7 @@ export class DosService {
             studentId: examScores.studentId,
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
+            maxMarks: examScores.maxMarks,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
           })
@@ -1245,6 +1283,7 @@ export class DosService {
             studentId: examScores.studentId,
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
+            maxMarks: examScores.maxMarks,
             juniorPoints: examScores.juniorPoints,
           })
           .from(examScores)
@@ -1278,15 +1317,15 @@ export class DosService {
       let juniorPassCount = 0;
 
       for (const sc of clsScores) {
-        const m = parseFloat(sc.marksObtained as any) || 0;
+        const m = normalizeScorePct(sc.marksObtained, sc.maxMarks);
         marksSum += m;
         const rub = calculateCbcRubric(m, 100);
         if (rub.code === 'EE') eeCount++;
         else if (rub.code === 'ME') meCount++;
 
-        const pts = sc.juniorPoints ?? calculateJuniorPoints(m, 100);
+        const pts = calculateJuniorPoints(m, 100);
         pointsSum += pts;
-        if (pts >= 5) juniorPassCount++;
+        if (isJuniorProficient(pts)) juniorPassCount++;
       }
 
       const averageScore = totalSat > 0 ? Math.round((marksSum / totalSat) * 10) / 10 : 0;
@@ -1295,7 +1334,7 @@ export class DosService {
       // Base comparison
       let baseAvg: number | null = null;
       if (clsBaseScores.length > 0) {
-        const baseSum = clsBaseScores.reduce((acc, r) => acc + (parseFloat(r.marksObtained as any) || 0), 0);
+        const baseSum = clsBaseScores.reduce((acc, r) => acc + normalizeScorePct(r.marksObtained, r.maxMarks), 0);
         baseAvg = Math.round((baseSum / clsBaseScores.length) * 10) / 10;
       }
       const deltaScore = (totalSat > 0 && baseAvg !== null) ? +(averageScore - baseAvg).toFixed(1) : null;
@@ -1344,16 +1383,20 @@ export class DosService {
     const selectedBaselineIds = new Set(comparisonStudents.filter((learner) => learner.classId === selectedAlloc.classId).map(({ id }) => id));
     const baselineClassScores = baselineScoreRows.filter((r) => r.subjectId === selectedAlloc.subjectId && selectedBaselineIds.has(r.studentId));
 
-    // Baseline ranking map
+    // Baseline ranking map (normalized % + competition tie-ranking 1, 1, 3)
     const baseRankMap = new Map<string, { rank: number; marks: number }>();
     if (baselineClassScores.length > 0) {
-      const sortedBase = [...baselineClassScores].sort((a, b) => (parseFloat(b.marksObtained as any) || 0) - (parseFloat(a.marksObtained as any) || 0));
-      sortedBase.forEach((r, idx) => {
-        baseRankMap.set(r.studentId, {
-          rank: idx + 1,
-          marks: parseFloat(r.marksObtained as any) || 0,
-        });
-      });
+      const normalizedBase = baselineClassScores.map((r) => ({
+        studentId: r.studentId,
+        marks: normalizeScorePct(r.marksObtained, r.maxMarks),
+      }));
+      const baseRanks = assignCompetitionRanks(normalizedBase, (item) => item.marks);
+      for (const item of normalizedBase) {
+        const rank = baseRanks.get(item);
+        if (rank !== null && rank !== undefined) {
+          baseRankMap.set(item.studentId, { rank, marks: item.marks });
+        }
+      }
     }
 
     // CAT assessments and scores for this class & subject in the selected term
@@ -1463,7 +1506,7 @@ export class DosService {
     const pointsSpread: Record<number, number> = { 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
     for (const sc of currentClassScores) {
-      const marks = parseFloat(sc.marksObtained as any) || 0;
+      const marks = normalizeScorePct(sc.marksObtained, sc.maxMarks);
       totalMarksSum += marks;
       if (marks > highestScore) highestScore = marks;
       if (marks < lowestScore) lowestScore = marks;
@@ -1474,7 +1517,7 @@ export class DosService {
       else if (rub.code === 'AE') aeCount++;
       else beCount++;
 
-      const pts = sc.juniorPoints ?? calculateJuniorPoints(marks, 100);
+      const pts = calculateJuniorPoints(marks, 100);
       totalPointsSum += pts;
       if (pts in pointsSpread) pointsSpread[pts]++;
     }
@@ -1493,7 +1536,7 @@ export class DosService {
     // Delta vs baseline exam for selected class
     let baseClassAvg: number | null = null;
     if (baselineClassScores.length > 0) {
-      const baseSum = baselineClassScores.reduce((acc, r) => acc + (parseFloat(r.marksObtained as any) || 0), 0);
+      const baseSum = baselineClassScores.reduce((acc, r) => acc + normalizeScorePct(r.marksObtained, r.maxMarks), 0);
       baseClassAvg = Math.round((baseSum / baselineClassScores.length) * 10) / 10;
     }
     const deltaScore = (totalSat > 0 && averageScore !== null && baseClassAvg !== null) ? +(averageScore - baseClassAvg).toFixed(1) : null;
@@ -1529,13 +1572,13 @@ export class DosService {
         };
       }
 
-      const marks = parseFloat(sc.marksObtained as any) || 0;
+      const marks = normalizeScorePct(sc.marksObtained, sc.maxMarks);
       const prevMarks = baseInfo ? baseInfo.marks : null;
       const deltaMarks = prevMarks !== null ? +(marks - prevMarks).toFixed(1) : null;
       const diffFromClassMean = averageScore !== null ? +(marks - averageScore).toFixed(1) : null;
 
       const rub = calculateCbcRubric(marks, 100);
-      const pts = sc.juniorPoints ?? calculateJuniorPoints(marks, 100);
+      const pts = calculateJuniorPoints(marks, 100);
       const ptsLabel = isJunior
         ? `${pts} pts · ${pts >= 7 ? 'EE' : pts >= 5 ? 'ME' : pts >= 3 ? 'AE' : 'BE'}${pts % 2 === 0 ? '1' : '2'}`
         : null;
@@ -1546,7 +1589,7 @@ export class DosService {
         admissionNumber: stu.admissionNumber,
         assessmentNumber: stu.assessmentNumber || '—',
         marksObtained: marks,
-        maxMarks: 100,
+        maxMarks: sc.maxMarks || 100,
         catAverage: catAvg,
         prevMarks,
         deltaMarks,
@@ -1562,29 +1605,30 @@ export class DosService {
       };
     });
 
-    // Rank tested students descending by marksObtained
+    // Rank tested students descending by marksObtained with competition tie-ranking (1, 1, 3)
     const testedRows = marksheetRows.filter((r) => !r.isAbsent && !r.isPending && r.marksObtained !== null);
     testedRows.sort((a, b) => (b.marksObtained ?? 0) - (a.marksObtained ?? 0));
-    testedRows.forEach((r, idx) => {
-      r.rank = idx + 1;
+    const testedRankMap = assignCompetitionRanks(testedRows, (r) => r.marksObtained);
+    for (const r of testedRows) {
+      r.rank = testedRankMap.get(r) ?? null;
       const baseInfo = baseRankMap.get(r.studentId);
-      if (baseInfo?.rank) {
+      if (baseInfo?.rank && r.rank !== null) {
         // Delta rank: positive means moved up in ranking (e.g. was #4 now #2 -> +2)
         r.deltaRank = baseInfo.rank - r.rank;
       }
-    });
+    }
 
     const absentRows = marksheetRows.filter((r) => r.isAbsent || r.isPending || r.marksObtained === null);
     const finalMarksheet = [...testedRows, ...absentRows];
 
-    // Filter categories
+    // Filter categories aligned strictly to Junior 8-point CBC bands (locked decision #4)
     const remedialLearners = totalSat > 0 ? testedRows.filter((r) => {
-      if (isJunior) return (r.points ?? 0) <= 4 || (r.marksObtained ?? 0) < 50;
+      if (isJunior) return isJuniorNeedsAttention(r.points ?? 0);
       return (r.marksObtained ?? 0) < 50 || r.rubric === 'BE';
     }) : [];
 
     const topPerformers = totalSat > 0 ? testedRows.filter((r) => {
-      if (isJunior) return (r.points ?? 0) >= 7 || (r.marksObtained ?? 0) >= 75;
+      if (isJunior) return isJuniorExceeding(r.points ?? 0);
       return (r.marksObtained ?? 0) >= 75 || r.rubric === 'EE';
     }) : [];
 
@@ -1636,7 +1680,11 @@ export class DosService {
     }
 
     const targetMeanPct = wasSetBeforeExamStarted ? rawTargetPct : null;
-    const targetPoints = wasSetBeforeExamStarted ? rawTargetPoints : null;
+    const targetPoints = wasSetBeforeExamStarted
+      ? (rawTargetPoints !== null
+          ? rawTargetPoints
+          : (isJunior && targetMeanPct !== null ? calculateJuniorPoints(targetMeanPct, 100) : null))
+      : null;
     const diffFromTargetPct = (targetMeanPct !== null && averageScore !== null) ? +(averageScore - targetMeanPct).toFixed(1) : null;
     const isTargetMet = (targetMeanPct !== null && averageScore !== null) ? averageScore >= targetMeanPct : null;
     const setByTeacherName = targetRow && targetRow.teacherFirstName ? `${targetRow.teacherFirstName} ${targetRow.teacherLastName}` : null;
@@ -1678,10 +1726,13 @@ export class DosService {
         .limit(1);
 
       if (nt) {
+        const nextPct = parseFloat(nt.targetMeanPercentage as any);
         nextExamTarget = {
           id: nt.id,
-          targetMeanPercentage: parseFloat(nt.targetMeanPercentage as any),
-          targetMeanPoints: nt.targetMeanPoints ? parseFloat(nt.targetMeanPoints as any) : null,
+          targetMeanPercentage: nextPct,
+          targetMeanPoints: nt.targetMeanPoints
+            ? parseFloat(nt.targetMeanPoints as any)
+            : (isJunior && Number.isFinite(nextPct) ? calculateJuniorPoints(nextPct, 100) : null),
           notes: nt.notes || null,
         };
       }

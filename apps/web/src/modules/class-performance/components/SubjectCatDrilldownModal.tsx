@@ -207,7 +207,11 @@ export const SubjectCatDrilldownModal: React.FC<SubjectCatDrilldownModalProps> =
 
                 <tbody className="divide-y divide-slate-100 dark:divide-[#162b4d]/60 font-medium">
                   {filteredLearners.map((learner, idx) => {
-                    const isBelow = learner.rubric === 'BE' || (learner.meanPct !== null && learner.meanPct < 50);
+                    const isBelow = learner.meanPct !== null && (
+                      isJuniorSecondary
+                        ? (learner.points ?? 0) <= 4
+                        : learner.rubric === 'BE' || learner.meanPct < 50
+                    );
 
                     return (
                       <tr

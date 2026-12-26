@@ -24,11 +24,12 @@ export interface Learner360DrawerProps {
     studentId: string;
     fullName: string;
     admissionNo: string;
-    rank: number;
-    meanPct: number;
+    rank: number | null;
+    meanPct: number | null;
     overallRubricOrPoints: string;
     deltaPct: number | null;
   }>;
+  totalRankedCount?: number;
   classInfo?: any;
   onSelectStudent: (newStudentId: string) => void;
 }
@@ -40,6 +41,7 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
   studentId,
   examId,
   allLearners,
+  totalRankedCount,
   classInfo,
   onSelectStudent,
 }) => {
@@ -114,7 +116,9 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2 mb-0.5">
               <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-sky-100 text-sky-800 dark:bg-sky-950/80 dark:text-sky-300">
-                Rank #{profile?.rank || '—'} of {allLearners.length}
+                {profile?.rank !== null && profile?.rank !== undefined
+                  ? `Rank #${profile.rank} of ${totalRankedCount ?? allLearners.filter((l) => l.rank !== null && l.rank !== undefined).length}`
+                  : 'Unranked'}
               </span>
               <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                 Adm: {profile?.admissionNo}
