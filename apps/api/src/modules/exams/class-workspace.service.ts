@@ -1049,7 +1049,8 @@ export class ClassWorkspaceService {
   }
 
   /**
-   * Retrieves Learner 360 Diagnostic data for Slide-Over Drawer
+   * Retrieves Learner 360 Diagnostic data for Slide-Over Drawer using lean, targeted queries
+   * (avoids re-running the full 12-query getClassWorkspace payload on every learner click).
    */
   static async getLearnerDiagnostic(
     classId: string,
@@ -1057,51 +1058,248 @@ export class ClassWorkspaceService {
     examId?: string,
     user?: AuthenticatedUser
   ) {
-    // The workspace checks current or historical teacher access and roster membership.
-    const workspace = await this.getClassWorkspace(classId, examId, undefined, user);
-    classId = workspace.classInfo.id;
-    const learner = workspace.learners.find((l) => l.studentId === studentId);
-    if (!learner) {
+    const userScope = await this.resolveUserScope(user, classId);
+    const { selectedExam, compareExam, allExams } = await SchoolwideOverviewService.resolveExams(
+      examId,
+      undefined,
+    );
+    if (!selectedExam) {
+      const err: any = new Error('No examinations found in the system.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const [archive] = await db
+      .select({ teachers: yearEndPromotions.classTeachers })
+      .from(yearEndPromotions)
+      .where(eq(yearEndPromotions.fromYear, selectedExam.year));
+    if (!userScope.isLeadership) {
+      const formerClass = archive && user ? archive.teachers.find((item) => item.teacherId === user.id) : undefined;
+      if (formerClass && (userScope.isAssignedClassTeacher || formerClass.classId === classId)) {
+        classId = formerClass.classId;
+      } else if (archive || !userScope.isAssignedClassTeacher) {
+        throw Object.assign(new Error('Access denied: You are not assigned as the Class Teacher for this grade.'), { statusCode: 403 });
+      }
+    }
+
+    const [targetClassRows, rawRoster, subjectAllocations] = await Promise.all([
+      db
+        .select({
+          id: classes.id,
+          name: classes.name,
+          levelCategory: classes.levelCategory,
+          numericOrder: classes.numericOrder,
+          classTeacherId: classes.classTeacherId,
+          teacherFirstName: users.firstName,
+          teacherLastName: users.lastName,
+        })
+        .from(classes)
+        .leftJoin(users, eq(classes.classTeacherId, users.id))
+        .where(and(eq(classes.id, classId), isNull(classes.deletedAt))),
+      getExamRoster(selectedExam.id, classId),
+      db
+        .select({
+          subjectId: subjects.id,
+          subjectName: subjects.name,
+          subjectCode: subjects.code,
+          teacherId: users.id,
+          teacherFirstName: users.firstName,
+          teacherLastName: users.lastName,
+        })
+        .from(teacherSubjectAllocations)
+        .innerJoin(subjects, eq(teacherSubjectAllocations.subjectId, subjects.id))
+        .leftJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
+        .where(
+          and(
+            eq(teacherSubjectAllocations.classId, classId),
+            eq(teacherSubjectAllocations.academicYear, selectedExam.year),
+            isNull(teacherSubjectAllocations.deletedAt),
+            isNull(subjects.deletedAt),
+          ),
+        ),
+    ]);
+
+    const targetClass = targetClassRows[0];
+    if (!targetClass) {
+      const err: any = new Error('Specified class was not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+    if (!isClassIncludedInExam(targetClass, selectedExam.excludedClassIds)) {
+      const err: any = new Error(`${targetClass.name} is excluded from this examination.`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const enrolledStudents = rawRoster.filter((candidate) => !candidate.deletedAt);
+    const targetStudent = enrolledStudents.find((st) => st.id === studentId);
+    if (!targetStudent) {
       const err: any = new Error('Student not found in this class.');
       err.statusCode = 404;
       throw err;
     }
 
-    // 3. Historical Trajectory (Last 4 chronological exams)
-    const pastExams = await db
-      .select({
-        id: examinations.id,
-        title: examinations.title,
-        termNumber: academicTerms.termNumber,
-        year: academicTerms.year,
-        createdAt: examinations.createdAt,
-      })
-      .from(examinations)
-      .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
-      .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
-      .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt))
-      .limit(4);
+    const isJunior = isJuniorGrade(targetClass);
+    const isNationalCohort = isNationalExamClass(targetClass);
+    const studentIds = enrolledStudents.map((st) => st.id);
 
-    const examHistory: Array<{
-      examId: string;
-      examName: string;
-      termName: string;
-      meanPct: number;
-      rubricOrPoints: string;
-      rank: number | null;
-    }> = [];
-
-    const historyScores = pastExams.length
+    // Fetch current exam scores once for rank & class subject means
+    const currentScores = studentIds.length > 0
       ? await db
           .select({
-            examId: examScores.examId,
             studentId: examScores.studentId,
+            subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
             maxMarks: examScores.maxMarks,
           })
           .from(examScores)
-          .where(and(inArray(examScores.examId, pastExams.map((exam) => exam.id)), isNull(examScores.deletedAt)))
+          .where(
+            and(
+              eq(examScores.examId, selectedExam.id),
+              inArray(examScores.studentId, studentIds),
+              isNull(examScores.deletedAt),
+            ),
+          )
       : [];
+
+    let classSubjects = subjectAllocations.map((sa) => ({
+      id: sa.subjectId,
+      name: sa.subjectName,
+      code: sa.subjectCode,
+      teacherName: sa.teacherFirstName ? `${sa.teacherFirstName} ${sa.teacherLastName}` : 'Unallocated',
+    }));
+
+    if (classSubjects.length === 0 && studentIds.length > 0) {
+      const distinctExamSubjects = await db
+        .selectDistinct({
+          id: subjects.id,
+          name: subjects.name,
+          code: subjects.code,
+        })
+        .from(examScores)
+        .innerJoin(subjects, eq(examScores.subjectId, subjects.id))
+        .where(
+          and(
+            eq(examScores.examId, selectedExam.id),
+            inArray(examScores.studentId, studentIds),
+            isNull(examScores.deletedAt),
+          ),
+        );
+      classSubjects = distinctExamSubjects.map((s) => ({
+        id: s.id,
+        name: s.name,
+        code: s.code,
+        teacherName: 'Assigned Staff',
+      }));
+    }
+
+    // Group normalized scores by student and subject
+    const subjectTotals = new Map<string, { sum: number; count: number }>();
+    const studentPctMap = new Map<string, Map<string, number>>();
+    for (const cs of currentScores) {
+      const pct = normalizeScorePct(cs.marksObtained, cs.maxMarks);
+      if (!studentPctMap.has(cs.studentId)) studentPctMap.set(cs.studentId, new Map());
+      studentPctMap.get(cs.studentId)!.set(cs.subjectId, pct);
+      if (!subjectTotals.has(cs.subjectId)) subjectTotals.set(cs.subjectId, { sum: 0, count: 0 });
+      const st = subjectTotals.get(cs.subjectId)!;
+      st.sum += pct;
+      st.count += 1;
+    }
+
+    const rankCandidates = enrolledStudents.map((st) => {
+      const map = studentPctMap.get(st.id);
+      let sum = 0;
+      let count = 0;
+      for (const sub of classSubjects) {
+        if (map?.has(sub.id)) {
+          sum += map.get(sub.id)!;
+          count += 1;
+        }
+      }
+      return {
+        studentId: st.id,
+        meanPct: count > 0 ? +(sum / count).toFixed(1) : null,
+      };
+    });
+    const currentRankLookup = assignCompetitionRanks(rankCandidates, (item) => item.meanPct);
+    const currentCandidate = rankCandidates.find((c) => c.studentId === studentId)!;
+    const learnerRank = currentRankLookup.get(currentCandidate) ?? null;
+    const learnerMeanPct = currentCandidate.meanPct;
+    const learnerOverallRubricOrPoints = learnerMeanPct !== null
+      ? (isJunior
+        ? `${getJuniorPointScale(learnerMeanPct).points} pts (${getJuniorPointScale(learnerMeanPct).label})`
+        : getPrimaryRubric(learnerMeanPct))
+      : '—';
+
+    // Run independent follow-up queries in parallel (past 4 exams, baseline learner scores, CATs, term dates)
+    const pastExams = [...allExams].slice(0, 4);
+    const pastExamIds = pastExams.map((e) => e.id);
+
+    const [prevExamScores, historyScores, pastRosters, termCats, termRows] = await Promise.all([
+      compareExam
+        ? db
+            .select({
+              subjectId: examScores.subjectId,
+              marksObtained: examScores.marksObtained,
+              maxMarks: examScores.maxMarks,
+            })
+            .from(examScores)
+            .where(
+              and(
+                eq(examScores.examId, compareExam.id),
+                eq(examScores.studentId, studentId),
+                isNull(examScores.deletedAt),
+              ),
+            )
+        : Promise.resolve([]),
+      pastExamIds.length > 0
+        ? db
+            .select({
+              examId: examScores.examId,
+              studentId: examScores.studentId,
+              marksObtained: examScores.marksObtained,
+              maxMarks: examScores.maxMarks,
+            })
+            .from(examScores)
+            .where(and(inArray(examScores.examId, pastExamIds), isNull(examScores.deletedAt)))
+        : Promise.resolve([]),
+      Promise.all(pastExams.map((ex) => (ex.id === selectedExam.id ? Promise.resolve(rawRoster) : getExamRoster(ex.id, classId)))),
+      isNationalCohort
+        ? db
+            .select({
+              id: catAssessments.id,
+              subjectId: catAssessments.subjectId,
+              maxMarks: catAssessments.maxMarks,
+            })
+            .from(catAssessments)
+            .where(
+              and(
+                eq(catAssessments.termId, selectedExam.termId),
+                eq(catAssessments.classId, classId),
+                isNull(catAssessments.deletedAt),
+              ),
+            )
+        : Promise.resolve([]),
+      db
+        .select({ startDate: academicTerms.startDate, endDate: academicTerms.endDate })
+        .from(academicTerms)
+        .where(eq(academicTerms.id, selectedExam.termId))
+        .limit(1),
+    ]);
+
+    const prevMarksMap = new Map<string, number>();
+    let prevSumPct = 0;
+    for (const ps of prevExamScores) {
+      const pct = normalizeScorePct(ps.marksObtained, ps.maxMarks);
+      prevMarksMap.set(ps.subjectId, pct);
+      prevSumPct += pct;
+    }
+    const prevMeanPct = prevExamScores.length > 0 ? +(prevSumPct / prevExamScores.length).toFixed(1) : null;
+    const learnerDeltaPct = learnerMeanPct !== null && prevMeanPct !== null
+      ? +(learnerMeanPct - prevMeanPct).toFixed(1)
+      : null;
+
+    // Historical trajectory (oldest -> newest)
     const historyByExam = new Map<string, Map<string, { sumPct: number; count: number }>>();
     for (const score of historyScores) {
       if (!historyByExam.has(score.examId)) historyByExam.set(score.examId, new Map());
@@ -1111,151 +1309,107 @@ export class ClassWorkspaceService {
       entry.sumPct += normalizeScorePct(score.marksObtained, score.maxMarks);
       entry.count += 1;
     }
-    for (const ex of pastExams.reverse()) {
-      const byStu = historyByExam.get(ex.id);
-      const stuEntry = byStu?.get(studentId);
 
-      if (stuEntry && stuEntry.count > 0) {
-        const meanPct = +(stuEntry.sumPct / stuEntry.count).toFixed(1);
-        const rubricOrPts = workspace.classInfo.isJuniorSecondary
-          ? `${getJuniorPointScale(meanPct).points} pts (${getJuniorPointScale(meanPct).label})`
-          : getPrimaryRubric(meanPct);
-
-        let computedRank: number | null = learner.rank;
-        if (ex.id !== workspace.selectedExam.id) {
-          const rosterIds = new Set(
-            (await getExamRoster(ex.id, classId)).filter((r) => !r.deletedAt).map((r) => r.id),
-          );
-          const classMeans = [...rosterIds].map((id) => {
-            const e = byStu?.get(id);
-            return { id, mean: e && e.count > 0 ? +(e.sumPct / e.count).toFixed(1) : null };
-          });
-          const rankMap = assignCompetitionRanks(classMeans, (item) => item.mean);
-          const target = classMeans.find((item) => item.id === studentId);
-          computedRank = target ? (rankMap.get(target) ?? null) : null;
-        }
-
-        examHistory.push({
-          examId: ex.id,
-          examName: ex.title,
-          termName: `T${ex.termNumber} ${ex.year}`,
-          meanPct,
-          rubricOrPoints: rubricOrPts,
-          rank: computedRank,
-        });
-      }
-    }
-
-    // 4. Subject Comparison Table
-    const subjectComparison: Array<{
-      subjectId: string;
-      subjectName: string;
-      subjectCode: string;
-      teacherName: string;
-      learnerExamMarks: number | null;
-      learnerRubricOrPoints: string | null;
-      classSubjectMeanPct: number | null;
-      varianceFromClassMean: number | null;
-      learnerCatAvgPct: number | null;
-      catToExamGap: number | null;
-      previousExamMarks: number | null;
-      subjectDelta: number | null;
+    const rosterByExamId = new Map(pastExams.map((ex, idx) => [ex.id, pastRosters[idx]]));
+    const examHistory: Array<{
+      examId: string;
+      examName: string;
+      termName: string;
+      meanPct: number;
+      rubricOrPoints: string;
+      rank: number | null;
     }> = [];
 
-    // Fetch student CAT marks for active term (only for national transition cohorts: Grades 3, 6, 9)
-    const isNationalCohort = isNationalExamClass(workspace.classInfo);
-    const termCats = isNationalCohort
-      ? await db
-          .select({
-            id: catAssessments.id,
-            subjectId: catAssessments.subjectId,
-            maxMarks: catAssessments.maxMarks,
-          })
-          .from(catAssessments)
-          .where(
-            and(
-              eq(catAssessments.termId, workspace.selectedExam.id ? (await db.select({ termId: examinations.termId }).from(examinations).where(eq(examinations.id, workspace.selectedExam.id)))[0]?.termId : sql`NULL`),
-              eq(catAssessments.classId, classId),
-              isNull(catAssessments.deletedAt)
-            )
-          )
-      : [];
+    for (const ex of [...pastExams].reverse()) {
+      const byStu = historyByExam.get(ex.id);
+      const stuEntry = byStu?.get(studentId);
+      if (!stuEntry || stuEntry.count === 0) continue;
 
+      const meanPct = +(stuEntry.sumPct / stuEntry.count).toFixed(1);
+      const rubricOrPts = isJunior
+        ? `${getJuniorPointScale(meanPct).points} pts (${getJuniorPointScale(meanPct).label})`
+        : getPrimaryRubric(meanPct);
+
+      let computedRank: number | null = learnerRank;
+      if (ex.id !== selectedExam.id) {
+        const rosterIds = new Set(
+          (rosterByExamId.get(ex.id) || []).filter((r) => !r.deletedAt).map((r) => r.id),
+        );
+        const classMeans = [...rosterIds].map((id) => {
+          const e = byStu?.get(id);
+          return { id, mean: e && e.count > 0 ? +(e.sumPct / e.count).toFixed(1) : null };
+        });
+        const rankMap = assignCompetitionRanks(classMeans, (item) => item.mean);
+        const target = classMeans.find((item) => item.id === studentId);
+        computedRank = target ? (rankMap.get(target) ?? null) : null;
+      }
+
+      examHistory.push({
+        examId: ex.id,
+        examName: ex.title,
+        termName: `T${ex.termNumber} ${ex.year}`,
+        meanPct,
+        rubricOrPoints: rubricOrPts,
+        rank: computedRank,
+      });
+    }
+
+    // CAT scores for national transition cohorts + attendance in parallel
     const catIds = termCats.map((c) => c.id);
-    const learnerCatScores = catIds.length > 0
-      ? await db
-          .select({
-            catId: catScores.catId,
-            marksObtained: catScores.marksObtained,
-          })
-          .from(catScores)
-          .where(
-            and(
-              inArray(catScores.catId, catIds),
-              eq(catScores.studentId, studentId),
-              isNull(catScores.deletedAt)
+    const term = termRows[0];
+    const [learnerCatScores, attendance] = await Promise.all([
+      catIds.length > 0
+        ? db
+            .select({
+              catId: catScores.catId,
+              marksObtained: catScores.marksObtained,
+            })
+            .from(catScores)
+            .where(
+              and(
+                inArray(catScores.catId, catIds),
+                eq(catScores.studentId, studentId),
+                isNull(catScores.deletedAt),
+              ),
             )
-          )
-      : [];
+        : Promise.resolve([]),
+      term ? recordedAttendance(classId, { studentId, ...term }) : Promise.resolve(undefined),
+    ]);
 
     const catMap = new Map(termCats.map((c) => [c.id, c]));
-    const studentSubjectCatAvg = new Map<string, number>();
     const subCatTotals = new Map<string, { sum: number; count: number }>();
-
     for (const cs of learnerCatScores) {
       const cat = catMap.get(cs.catId);
       if (!cat) continue;
       const marks = typeof cs.marksObtained === 'number' ? cs.marksObtained : parseFloat(cs.marksObtained as any) || 0;
       const normalizedPct = cat.maxMarks > 0 ? (marks / cat.maxMarks) * 100 : marks;
-
       if (!subCatTotals.has(cat.subjectId)) subCatTotals.set(cat.subjectId, { sum: 0, count: 0 });
       const cur = subCatTotals.get(cat.subjectId)!;
       cur.sum += normalizedPct;
-      cur.count++;
+      cur.count += 1;
     }
 
-    for (const [subId, data] of subCatTotals.entries()) {
-      studentSubjectCatAvg.set(subId, data.count > 0 ? +(data.sum / data.count).toFixed(1) : 0);
-    }
-
-    // Fetch learner baseline marks if comparison exam exists
-    const prevExamScores = workspace.compareExam
-      ? await db
-          .select({
-            subjectId: examScores.subjectId,
-            marksObtained: examScores.marksObtained,
-          })
-          .from(examScores)
-          .where(
-            and(
-              eq(examScores.examId, workspace.compareExam.id),
-              eq(examScores.studentId, studentId),
-              isNull(examScores.deletedAt)
-            )
-          )
-      : [];
-
-    const prevMarksMap = new Map<string, number>();
-    for (const ps of prevExamScores) {
-      const mark = typeof ps.marksObtained === 'number' ? ps.marksObtained : parseFloat(ps.marksObtained as any) || 0;
-      prevMarksMap.set(ps.subjectId, mark);
-    }
-
-    for (const sub of workspace.subjects) {
-      const scoreEntry = learner.scoresBySubject[sub.subjectId];
-      const examMark = scoreEntry && scoreEntry.marks !== null ? scoreEntry.marks : null;
-      const rubricOrPts = scoreEntry && scoreEntry.marks !== null ? scoreEntry.rubricOrPoints : null;
-      const classMean = sub.examMeanPct;
-      const varianceFromClass = (examMark !== null && classMean !== null) ? +(examMark - classMean).toFixed(1) : null;
-      const catAvg = studentSubjectCatAvg.has(sub.subjectId) ? studentSubjectCatAvg.get(sub.subjectId)! : null;
+    const learnerScores = studentPctMap.get(studentId);
+    const subjectComparison = classSubjects.map((sub) => {
+      const examMark = learnerScores?.has(sub.id) ? learnerScores.get(sub.id)! : null;
+      const rubricOrPts = examMark !== null
+        ? (isJunior
+          ? `${getJuniorPointScale(examMark).points} pts (${getJuniorPointScale(examMark).label})`
+          : getPrimaryRubric(examMark))
+        : null;
+      const subTot = subjectTotals.get(sub.id);
+      const classMean = subTot && subTot.count > 0 ? +(subTot.sum / subTot.count).toFixed(1) : null;
+      const varianceFromClass = examMark !== null && classMean !== null ? +(examMark - classMean).toFixed(1) : null;
+      const catTot = subCatTotals.get(sub.id);
+      const catAvg = catTot && catTot.count > 0 ? +(catTot.sum / catTot.count).toFixed(1) : null;
       const catGap = examMark !== null && catAvg !== null ? +(examMark - catAvg).toFixed(1) : null;
-      const prevMark = prevMarksMap.has(sub.subjectId) ? prevMarksMap.get(sub.subjectId)! : null;
+      const prevMark = prevMarksMap.has(sub.id) ? prevMarksMap.get(sub.id)! : null;
       const subDelta = examMark !== null && prevMark !== null ? +(examMark - prevMark).toFixed(1) : null;
 
-      subjectComparison.push({
-        subjectId: sub.subjectId,
-        subjectName: sub.subjectName,
-        subjectCode: sub.subjectCode,
+      return {
+        subjectId: sub.id,
+        subjectName: sub.name,
+        subjectCode: sub.code,
         teacherName: sub.teacherName,
         learnerExamMarks: examMark,
         learnerRubricOrPoints: rubricOrPts,
@@ -1265,43 +1419,44 @@ export class ClassWorkspaceService {
         catToExamGap: catGap,
         previousExamMarks: prevMark,
         subjectDelta: subDelta,
-      });
-    }
+      };
+    });
 
-    // 5. Attendance Summary for active term
-    const activeExam = await db
-      .select({ termId: examinations.termId })
-      .from(examinations)
-      .where(eq(examinations.id, workspace.selectedExam.id))
-      .limit(1);
-
-    const termId = activeExam[0]?.termId;
-    const [term] = termId ? await db
-      .select({ startDate: academicTerms.startDate, endDate: academicTerms.endDate })
-      .from(academicTerms)
-      .where(eq(academicTerms.id, termId)) : [];
-    const attendance = term ? await recordedAttendance(classId, { studentId, ...term }) : undefined;
     const attendanceStats = summarizeAttendance(attendance?.get(studentId));
-    const attendanceSummary = attendanceStats.attendanceRate === null ? null : {
-      totalSchoolDays: attendanceStats.totalDays,
-      daysPresent: attendanceStats.presentDays,
-      daysAbsent: attendanceStats.absentDays,
-      attendancePct: attendanceStats.attendanceRate,
-    };
+    const attendanceSummary = attendanceStats.attendanceRate === null
+      ? null
+      : {
+          totalSchoolDays: attendanceStats.totalDays,
+          daysPresent: attendanceStats.presentDays,
+          daysAbsent: attendanceStats.absentDays,
+          attendancePct: attendanceStats.attendanceRate,
+        };
 
     return {
       studentProfile: {
-        id: learner.studentId,
-        fullName: learner.fullName,
-        admissionNo: learner.admissionNo,
-        gender: learner.gender,
-        rank: learner.rank,
-        totalLearners: workspace.learners.length,
-        meanPct: learner.meanPct,
-        overallRubricOrPoints: learner.overallRubricOrPoints,
-        deltaPct: learner.deltaPct,
+        id: targetStudent.id,
+        fullName: `${targetStudent.firstName} ${targetStudent.lastName}`.trim(),
+        admissionNo: targetStudent.admissionNumber || targetStudent.assessmentNumber || 'N/A',
+        gender: targetStudent.gender,
+        rank: learnerRank,
+        totalLearners: enrolledStudents.length,
+        meanPct: learnerMeanPct,
+        overallRubricOrPoints: learnerOverallRubricOrPoints,
+        deltaPct: learnerDeltaPct,
       },
-      classInfo: workspace.classInfo,
+      classInfo: {
+        id: targetClass.id,
+        name: targetClass.name,
+        levelCategory: targetClass.levelCategory,
+        numericOrder: targetClass.numericOrder,
+        isJuniorSecondary: isJunior,
+        isNationalTransition: isNationalCohort,
+        classTeacherName: targetClass.teacherFirstName
+          ? `${targetClass.teacherFirstName} ${targetClass.teacherLastName}`.trim()
+          : 'Unassigned',
+        classTeacherId: targetClass.classTeacherId,
+        enrolledCount: enrolledStudents.length,
+      },
       examHistory,
       subjectComparison,
       attendanceSummary,

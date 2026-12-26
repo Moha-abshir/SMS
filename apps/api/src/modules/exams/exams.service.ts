@@ -677,6 +677,8 @@ export class ExamsService {
       const plannedSessions: Array<typeof examSessions.$inferInsert> = [];
       const plannedInvigilators: Array<typeof invigilatorAllocations.$inferInsert> = [];
       const bookings = new Map<string, Array<{ start: number; end: number }>>();
+      const classDayCounts = new Map<string, number>();
+      const dateOrder = new Map(examDates.map((d, idx) => [d, idx]));
       const book = (key: string, range: { start: number; end: number }) => {
         if (!bookings.has(key)) bookings.set(key, []);
         bookings.get(key)!.push(range);
@@ -692,22 +694,35 @@ export class ExamsService {
             throw new Error('Invalid examination duration');
           }
           const invigilatorId = data.classInvigilators?.[cls.id];
+          // Spread papers evenly across all exam weekdays (least-loaded day first, then chronological order)
+          const orderedDates = [...examDates].sort((a, b) => {
+            const countDiff = (classDayCounts.get(`${cls.id}:${a}`) || 0) - (classDayCounts.get(`${cls.id}:${b}`) || 0);
+            if (countDiff !== 0) return countDiff;
+            return (dateOrder.get(a) || 0) - (dateOrder.get(b) || 0);
+          });
+          // Prefer a 15-minute turnaround buffer between same-class papers, gracefully relaxing to 0 if tight
           let placement: { date: string; start: number; end: number } | null = null;
-          for (const date of examDates) {
-            for (const window of testingIntervals) {
-              let start = window.start;
-              const busy = [
-                ...(bookings.get(`class:${cls.id}:${date}`) || []),
-                ...(invigilatorId ? bookings.get(`teacher:${invigilatorId}:${date}`) || [] : []),
-              ].sort((a, b) => a.start - b.start);
-              for (const occupied of busy) {
-                if (start + duration <= occupied.start) break;
-                if (start < occupied.end && start + duration > occupied.start) start = occupied.end;
+          for (const gap of [15, 10, 5, 0]) {
+            for (const date of orderedDates) {
+              const classBusy = (bookings.get(`class:${cls.id}:${date}`) || []).map((b) => ({ ...b, pad: gap }));
+              const teacherBusy = invigilatorId
+                ? (bookings.get(`teacher:${invigilatorId}:${date}`) || []).map((b) => ({ ...b, pad: 0 }))
+                : [];
+              const busy = [...classBusy, ...teacherBusy].sort((a, b) => a.start - b.start);
+              for (const window of testingIntervals) {
+                let start = window.start;
+                for (const occupied of busy) {
+                  if (start + duration + occupied.pad <= occupied.start) continue;
+                  if (start < occupied.end + occupied.pad && start + duration > occupied.start - occupied.pad) {
+                    start = Math.max(start, occupied.end + occupied.pad);
+                  }
+                }
+                if (start + duration <= window.end) {
+                  placement = { date, start, end: start + duration };
+                  break;
+                }
               }
-              if (start + duration <= window.end) {
-                placement = { date, start, end: start + duration };
-                break;
-              }
+              if (placement) break;
             }
             if (placement) break;
           }
@@ -727,6 +742,7 @@ export class ExamsService {
             durationMinutes: duration,
           });
           book(`class:${cls.id}:${placement.date}`, placement);
+          classDayCounts.set(`${cls.id}:${placement.date}`, (classDayCounts.get(`${cls.id}:${placement.date}`) || 0) + 1);
           if (invigilatorId) {
             book(`teacher:${invigilatorId}:${placement.date}`, placement);
             plannedInvigilators.push({
