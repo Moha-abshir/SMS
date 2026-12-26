@@ -2,20 +2,33 @@ import { calculateCbcRubric } from '@school/shared';
 import { getJuniorPointScale } from './schoolwide-overview.service.js';
 
 export interface SummativeAssessmentCell {
-  marksObtained: number;
+  marksObtained: number | null;
   maxMarks: number;
-  percentage: number;
-  scoreValue: number; // 4..1 for PP/Primary, 8..1 for Junior Secondary
-  commentCode: string; // EE/ME/AE/BE for PP/Primary, EE1..BE2 for Junior Secondary
+  percentage: number | null;
+  scoreValue: number | null; // 4..1 for PP/Primary, 8..1 for Junior Secondary
+  commentCode: string; // EE/ME/AE/BE for PP/Primary, EE1..BE2 for Junior Secondary, or ABS
+  isAbsent?: boolean;
 }
 
 export function formatSummativeCell(
-  marksObtained: number | string,
+  marksObtained: number | string | null,
   maxMarks: number | null | undefined,
   isJuniorSecondary: boolean,
+  isAbsent: boolean = false,
 ): SummativeAssessmentCell | null {
-  const raw = typeof marksObtained === 'string' ? parseFloat(marksObtained) : marksObtained;
   const max = maxMarks && maxMarks > 0 ? maxMarks : 100;
+  if (isAbsent) {
+    return {
+      marksObtained: null,
+      maxMarks: max,
+      percentage: null,
+      scoreValue: null,
+      commentCode: 'ABS',
+      isAbsent: true,
+    };
+  }
+  if (marksObtained === null || marksObtained === undefined || marksObtained === '') return null;
+  const raw = typeof marksObtained === 'string' ? parseFloat(marksObtained) : marksObtained;
   if (!Number.isFinite(raw)) return null;
   const percentage = Math.round((raw / max) * 1000) / 10;
 
@@ -27,6 +40,7 @@ export function formatSummativeCell(
       percentage,
       scoreValue: scale.points,
       commentCode: scale.label,
+      isAbsent: false,
     };
   }
 
@@ -37,6 +51,7 @@ export function formatSummativeCell(
     percentage,
     scoreValue: rubric.level,
     commentCode: rubric.code,
+    isAbsent: false,
   };
 }
 

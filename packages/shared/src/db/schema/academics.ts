@@ -131,8 +131,9 @@ export const examScores = pgTable('exam_scores', {
   examId: uuid('exam_id').notNull().references(() => examinations.id, { onDelete: 'cascade' }),
   studentId: uuid('student_id').notNull().references(() => students.id),
   subjectId: uuid('subject_id').notNull().references(() => subjects.id),
-  marksObtained: decimal('marks_obtained', { precision: 5, scale: 2 }).notNull(),
+  marksObtained: decimal('marks_obtained', { precision: 5, scale: 2 }),
   maxMarks: integer('max_marks').default(100).notNull(),
+  isAbsent: boolean('is_absent').default(false).notNull(),
   cbcRubricLevel: varchar('cbc_rubric_level', { length: 10 }), // EE (4), ME (3), AE (2), BE (1)
   juniorPoints: integer('junior_points'), // 8 to 1 points
   teacherRemarks: text('teacher_remarks'),

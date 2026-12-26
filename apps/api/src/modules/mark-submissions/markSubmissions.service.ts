@@ -127,32 +127,32 @@ function computeGradeMetrics(marksObtained: number, maxMarks: number = 100, isJu
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 async function persistExamScores(tx: Transaction, examId: string, classId: string, subjectId: string,
-  scores: Array<{ studentId: string; marksObtained: number | string | null; maxMarks?: number }>,
+  scores: Array<{ studentId: string; marksObtained: number | string | null; maxMarks?: number; isAbsent?: boolean }>,
   userId: string, isJunior: boolean) {
   const ids = scores.map(s => s.studentId);
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate learners in marksheet');
   const candidateIds = new Set((await getExamRoster(examId, classId, tx)).map((learner) => learner.id));
   if (ids.some((id) => !candidateIds.has(id))) throw new Error('Marksheet contains learners outside the examination roster');
   const clearedIds: string[] = [];
-  const values = scores.flatMap(item => {
+  const values = scores.flatMap((item): Array<typeof examScores.$inferInsert> => {
+    const maxMarks = item.maxMarks ?? 100;
+    if (!Number.isInteger(maxMarks) || maxMarks < 1 || maxMarks > 999) {
+      throw new Error('Invalid maximum marks (maxMarks must be an integer between 1 and 999).');
+    }
+    if (item.isAbsent === true) {
+      return [{ examId, studentId: item.studentId, subjectId, marksObtained: null, maxMarks, isAbsent: true,
+        cbcRubricLevel: null, juniorPoints: null, teacherRemarks: null, enteredById: userId }];
+    }
     if (item.marksObtained === null || item.marksObtained === '' || item.marksObtained === undefined) {
       clearedIds.push(item.studentId);
       return [];
     }
     const mark = Number(item.marksObtained);
-    const maxMarks = item.maxMarks ?? 100;
-    if (
-      !Number.isFinite(mark) ||
-      !Number.isInteger(maxMarks) ||
-      maxMarks < 1 ||
-      maxMarks > 999 ||
-      mark < 0 ||
-      mark > maxMarks
-    ) {
+    if (!Number.isFinite(mark) || mark < 0 || mark > maxMarks) {
       throw new Error('Invalid mark or maximum marks (maxMarks must be an integer between 1 and 999).');
     }
     const { cbcRubricLevel, juniorPoints } = computeGradeMetrics(mark, maxMarks, isJunior);
-    return [{ examId, studentId: item.studentId, subjectId, marksObtained: mark.toFixed(2), maxMarks,
+    return [{ examId, studentId: item.studentId, subjectId, marksObtained: mark.toFixed(2), maxMarks, isAbsent: false,
       cbcRubricLevel, juniorPoints, teacherRemarks: null, enteredById: userId }];
   });
   if (clearedIds.length) {
@@ -167,6 +167,7 @@ async function persistExamScores(tx: Transaction, examId: string, classId: strin
   if (values.length) await tx.insert(examScores).values(values).onConflictDoUpdate({
     target: [examScores.examId, examScores.studentId, examScores.subjectId],
     set: { marksObtained: sql`excluded.marks_obtained`, maxMarks: sql`excluded.max_marks`,
+      isAbsent: sql`excluded.is_absent`,
       cbcRubricLevel: sql`excluded.cbc_rubric_level`, juniorPoints: sql`excluded.junior_points`,
       teacherRemarks: null, enteredById: userId, updatedAt: new Date() },
   });
@@ -625,6 +626,7 @@ export class MarkSubmissionsService {
 
     let totalPercentage = 0;
     let scoredCount = 0;
+    let absentCount = 0;
     let highestMark = 0;
     let lowestMark = Infinity;
     const rubricCount: Record<'EE' | 'ME' | 'AE' | 'BE', number> = { EE: 0, ME: 0, AE: 0, BE: 0 };
@@ -632,13 +634,18 @@ export class MarkSubmissionsService {
 
     const studentScores = classStudents.map((st) => {
       const sc = scoresMap.get(st.id);
-      const markNum = sc ? parseFloat(sc.marksObtained) : null;
+      const isAbsent = Boolean(sc?.isAbsent);
+      const markNum = !isAbsent && sc && sc.marksObtained !== null && sc.marksObtained !== undefined
+        ? parseFloat(sc.marksObtained)
+        : null;
       const maxMarks = sc?.maxMarks || 100;
       const pct = markNum !== null ? (markNum / maxMarks) * 100 : 0;
       let rubric: 'EE' | 'ME' | 'AE' | 'BE' | null = null;
       let points: number | null = null;
 
-      if (markNum !== null) {
+      if (isAbsent) {
+        absentCount++;
+      } else if (markNum !== null) {
         totalPercentage += pct;
         scoredCount++;
         if (markNum > highestMark) highestMark = markNum;
@@ -664,11 +671,12 @@ export class MarkSubmissionsService {
         fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
         studentName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
         gender: st.gender,
+        isAbsent,
         marksObtained: markNum,
         score: markNum,
         maxMarks,
         maxScore: maxMarks,
-        percentage: markNum !== null ? Math.round(pct * 10) / 10 : 0,
+        percentage: markNum !== null ? Math.round(pct * 10) / 10 : null,
         cbcRubricLevel: isJunior ? null : rubric,
         rubric: isJunior ? null : rubric,
         juniorPoints: isJunior ? points : null,
@@ -691,6 +699,7 @@ export class MarkSubmissionsService {
         isJunior,
         totalStudents: classStudents.length,
         scoredStudents: scoredCount,
+        absentStudents: absentCount,
         averageMark,
         averageScore: averageMark,
         highestMark: scoredCount > 0 ? highestMark : 0,
@@ -955,6 +964,7 @@ export class MarkSubmissionsService {
 
     let totalPercentage = 0;
     let scoredCount = 0;
+    let absentCount = 0;
     let highestMark = 0;
     let lowestMark = Infinity;
     const rubricCount: Record<'EE' | 'ME' | 'AE' | 'BE', number> = { EE: 0, ME: 0, AE: 0, BE: 0 };
@@ -962,12 +972,17 @@ export class MarkSubmissionsService {
 
     const studentRows = classStudents.map((st) => {
       const sc = scoreMap.get(st.id);
-      const markNum = sc ? parseFloat(sc.marksObtained) : null;
+      const isAbsent = Boolean(sc?.isAbsent);
+      const markNum = !isAbsent && sc && sc.marksObtained !== null && sc.marksObtained !== undefined
+        ? parseFloat(sc.marksObtained)
+        : null;
       const maxMarks = sc?.maxMarks || 100;
       let rubric: 'EE' | 'ME' | 'AE' | 'BE' | null = null;
       let points: number | null = null;
 
-      if (markNum !== null) {
+      if (isAbsent) {
+        absentCount++;
+      } else if (markNum !== null) {
         totalPercentage += (markNum / maxMarks) * 100;
         scoredCount++;
         if (markNum > highestMark) highestMark = markNum;
@@ -992,6 +1007,7 @@ export class MarkSubmissionsService {
         assessmentNumber: st.assessmentNumber,
         fullName: `${st.firstName} ${st.middleName || ''} ${st.lastName}`.replace(/\s+/g, ' ').trim(),
         gender: st.gender,
+        isAbsent,
         marksObtained: markNum,
         maxMarks,
         cbcRubricLevel: isJunior ? null : rubric,
@@ -1019,6 +1035,7 @@ export class MarkSubmissionsService {
         isJunior,
         totalStudents: classStudents.length,
         scoredStudents: scoredCount,
+        absentStudents: absentCount,
         averageMark,
         highestMark: scoredCount > 0 ? highestMark : 0,
         lowestMark: scoredCount > 0 ? lowestMark : 0,
@@ -1039,6 +1056,7 @@ export class MarkSubmissionsService {
       studentId: string;
       marksObtained: number | string | null;
       maxMarks?: number;
+      isAbsent?: boolean;
     }>,
     userId: string,
     userRole?: string
@@ -1121,6 +1139,7 @@ export class MarkSubmissionsService {
       studentId: string;
       marksObtained: number | string | null;
       maxMarks?: number;
+      isAbsent?: boolean;
     }>,
     userId: string,
     userRole?: string
@@ -1157,15 +1176,16 @@ export class MarkSubmissionsService {
         const scoreObj = scoresMap.get(st.id);
         return (
           !scoreObj ||
-          scoreObj.marksObtained === null ||
-          scoreObj.marksObtained === undefined ||
-          scoreObj.marksObtained === ''
+          (!scoreObj.isAbsent &&
+            (scoreObj.marksObtained === null ||
+              scoreObj.marksObtained === undefined ||
+              scoreObj.marksObtained === ''))
         );
       });
 
       if (missingLearners.length > 0) {
         throw new Error(
-          `Cannot submit marksheet: All ${classStudents.length} exam candidates must have a recorded mark. Missing scores for ${missingLearners.length} learner(s).`
+          `Cannot submit marksheet: All ${classStudents.length} exam candidates must have a recorded mark or be marked ABS. Missing entries for ${missingLearners.length} learner(s).`
         );
       }
 

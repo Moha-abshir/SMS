@@ -27,6 +27,7 @@ async function buildExamSmsRecipients(tx: Transaction, examId: string) {
   const scores = await tx.select({
     studentId: examScores.studentId, subjectId: examScores.subjectId,
     name: subjects.name, code: subjects.code, marks: examScores.marksObtained, max: examScores.maxMarks,
+    isAbsent: examScores.isAbsent,
   }).from(examScores).innerJoin(subjects, eq(examScores.subjectId, subjects.id))
     .where(and(eq(examScores.examId, examId), isNull(examScores.deletedAt), isNull(subjects.deletedAt)));
   const paperRows = await tx.select({
@@ -55,34 +56,42 @@ async function buildExamSmsRecipients(tx: Transaction, examId: string) {
     const junior = isJuniorGrade(grade);
     const results = candidates.map((learner) => {
       const ownScores = scoresByLearner.get(learner.id);
-      const recorded = [...(ownScores?.values() ?? [])];
+      const allEntries = [...(ownScores?.values() ?? [])];
+      const recorded = allEntries.filter((score) => !score.isAbsent && score.marks !== null);
+      const hasAbsent = allEntries.some((score) => score.isAbsent);
       const total = +recorded.reduce((sum, score) => sum + Number(score.marks), 0).toFixed(2);
       const mean = recorded.length ? +(recorded.reduce((sum, score) => sum + Number(score.marks) / score.max * 100, 0) / recorded.length).toFixed(1) : null;
-      const max = subjectsForGrade.reduce((sum, [id, paper]) => sum + (ownScores?.get(id)?.max ?? paper.max), 0);
-      return { learner, ownScores, total, max, mean };
+      const max = hasAbsent
+        ? recorded.reduce((sum, score) => sum + score.max, 0)
+        : subjectsForGrade.reduce((sum, [id, paper]) => sum + (ownScores?.get(id)?.max ?? paper.max), 0);
+      return { learner, ownScores, total, max, mean, hasAbsent };
     });
-    const rankLookup = assignCompetitionRanks(results, (result) => result.mean);
-    const rankedCount = results.filter((result) => result.mean !== null).length;
+    const rankLookup = assignCompetitionRanks(results, (result) => (result.mean !== null && !result.hasAbsent ? result.mean : null));
+    const rankedCount = results.filter((result) => result.mean !== null && !result.hasAbsent).length;
     for (const result of results) {
       const { learner } = result;
       const studentName = [learner.firstName, learner.middleName, learner.lastName].filter(Boolean).join(' ');
       const phone = phoneByGuardian.get(learner.primaryGuardianId);
       const rank = rankLookup.get(result) ?? null;
-      const message = rank ? formatExamResultSms({
+      const message = result.mean !== null ? formatExamResultSms({
         examTitle: examRow?.title,
         name: studentName, className: grade.name, total: result.total, max: result.max, rank, rankedCount,
         subjects: subjectsForGrade.map(([id, paper]) => {
           const score = result.ownScores?.get(id);
-          const percentage = score ? Number(score.marks) / score.max * 100 : 0;
+          const isAbsent = Boolean(score?.isAbsent);
+          const numericMarks = score && !isAbsent && score.marks !== null ? Number(score.marks) : null;
+          const percentage = numericMarks !== null && score ? numericMarks / score.max * 100 : 0;
           const jScale = junior ? getJuniorPointScale(percentage) : null;
           return {
             ...paper,
-            marks: score ? Number(score.marks) : null,
+            isAbsent,
+            marks: numericMarks,
             grade: jScale ? `${jScale.points}p/${jScale.label}` : getPrimaryRubric(percentage),
           };
         }),
       }) : null;
-      const issue = learner.deletedAt ? 'Learner record removed' : !rank ? 'No exam marks recorded'
+      const issue = learner.deletedAt ? 'Learner record removed'
+        : result.mean === null ? (result.hasAbsent ? 'Absent for all exam papers' : 'No exam marks recorded')
         : !phone ? 'No valid primary guardian mobile' : !message ? 'Results exceed two SMS segments' : null;
       recipients.push({
         examId, studentId: learner.id, studentName, classId: grade.id, className: grade.name, gradeOrder: grade.numericOrder,

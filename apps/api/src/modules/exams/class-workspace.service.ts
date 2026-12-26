@@ -23,6 +23,7 @@ import {
   eq,
   and,
   isNull,
+  isNotNull,
   desc,
   inArray,
   sql,
@@ -312,6 +313,7 @@ export class ClassWorkspaceService {
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
             maxMarks: examScores.maxMarks,
+            isAbsent: examScores.isAbsent,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
           })
@@ -333,6 +335,7 @@ export class ClassWorkspaceService {
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
             maxMarks: examScores.maxMarks,
+            isAbsent: examScores.isAbsent,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
           })
@@ -455,10 +458,18 @@ export class ClassWorkspaceService {
       }
     }
 
-    // B. Group current scores by student (normalized to percentage)
+    // B. Group current scores by student (normalized to percentage) and track ABS papers separately
     const subjectMaxMarksMap = new Map<string, number>();
     const studentCurrentMap = new Map<string, Map<string, { pct: number; raw: number; max: number }>>();
+    const studentAbsentMap = new Map<string, Set<string>>();
     for (const cs of currentScores) {
+      if (cs.isAbsent || cs.marksObtained === null || cs.marksObtained === undefined) {
+        if (cs.isAbsent) {
+          if (!studentAbsentMap.has(cs.studentId)) studentAbsentMap.set(cs.studentId, new Set());
+          studentAbsentMap.get(cs.studentId)!.add(cs.subjectId);
+        }
+        continue;
+      }
       const raw = typeof cs.marksObtained === 'number' ? cs.marksObtained : parseFloat(cs.marksObtained as any) || 0;
       const max = typeof cs.maxMarks === 'number' && Number.isFinite(cs.maxMarks) && cs.maxMarks > 0 ? cs.maxMarks : 100;
       const pct = normalizeScorePct(raw, max);
@@ -469,14 +480,19 @@ export class ClassWorkspaceService {
 
     // C. Group baseline scores by student (normalized to percentage)
     const studentBaselineMap = new Map<string, Map<string, number>>();
+    const baselineAbsentSet = new Set<string>();
     for (const bs of baselineScores) {
+      if (bs.isAbsent || bs.marksObtained === null || bs.marksObtained === undefined) {
+        if (bs.isAbsent) baselineAbsentSet.add(bs.studentId);
+        continue;
+      }
       const pct = normalizeScorePct(bs.marksObtained, bs.maxMarks);
       if (!studentBaselineMap.has(bs.studentId)) studentBaselineMap.set(bs.studentId, new Map());
       studentBaselineMap.get(bs.studentId)!.set(bs.subjectId, pct);
     }
 
-    // Calculate baseline student means & competition ranks (1, 1, 3)
-    const baselineLearnerStats: Array<{ studentId: string; meanPct: number; points: number }> = [];
+    // Calculate baseline student means & competition ranks (1, 1, 3; exclude partial-ABS learners from ranking)
+    const baselineLearnerStats: Array<{ studentId: string; meanPct: number; points: number; hasAbsent: boolean }> = [];
     for (const student of comparisonStudents) {
       const bScores = studentBaselineMap.get(student.id);
       if (bScores && bScores.size > 0) {
@@ -484,16 +500,13 @@ export class ClassWorkspaceService {
         for (const m of bScores.values()) total += m;
         const meanPct = +(total / bScores.size).toFixed(1);
         const pts = getJuniorPointScale(meanPct).points;
-        baselineLearnerStats.push({ studentId: student.id, meanPct, points: pts });
+        baselineLearnerStats.push({ studentId: student.id, meanPct, points: pts, hasAbsent: baselineAbsentSet.has(student.id) });
       }
     }
-    const baselineRankLookup = assignCompetitionRanks(baselineLearnerStats, (stat) => stat.meanPct);
-    const baselineRankMap = new Map<string, { rank: number; meanPct: number; points: number }>();
+    const baselineRankLookup = assignCompetitionRanks(baselineLearnerStats, (stat) => (stat.hasAbsent ? null : stat.meanPct));
+    const baselineRankMap = new Map<string, { rank: number | null; meanPct: number; points: number }>();
     for (const stat of baselineLearnerStats) {
-      const rank = baselineRankLookup.get(stat);
-      if (rank !== null && rank !== undefined) {
-        baselineRankMap.set(stat.studentId, { rank, meanPct: stat.meanPct, points: stat.points });
-      }
+      baselineRankMap.set(stat.studentId, { rank: baselineRankLookup.get(stat) ?? null, meanPct: stat.meanPct, points: stat.points });
     }
 
     // D. Process Learner Broadsheet Rows
@@ -513,6 +526,7 @@ export class ClassWorkspaceService {
       points: number;
       deltaPoints: number | null;
       missingSubjectsCount: number;
+      absentSubjectsCount: number;
       personalBottleneckSubject: {
         subjectId: string;
         name: string;
@@ -527,6 +541,7 @@ export class ClassWorkspaceService {
           marks: number | null;
           rubricOrPoints: string;
           isMissing: boolean;
+          isAbsent: boolean;
           isBelowExpectations: boolean;
         }
       >;
@@ -537,12 +552,15 @@ export class ClassWorkspaceService {
 
     for (const student of enrolledStudents) {
       const sScores = studentCurrentMap.get(student.id) || new Map<string, { pct: number; raw: number; max: number }>();
+      const sAbsent = studentAbsentMap.get(student.id) || new Set<string>();
       const satCount = sScores.size;
       if (satCount > 0) classTotalSat++;
 
       let totalRawMarks = 0;
       let totalPct = 0;
       let maxMarksSum = 0;
+      let missingCount = 0;
+      let absentCount = 0;
       const scoresBySubject: LearnerRow['scoresBySubject'] = {};
       let bottleneck: LearnerRow['personalBottleneckSubject'] = null;
       let minDiff = Infinity;
@@ -563,14 +581,26 @@ export class ClassWorkspaceService {
             marks: m,
             rubricOrPoints: rubricOrPts,
             isMissing: false,
+            isAbsent: false,
             isBelowExpectations: isBe,
           };
+        } else if (sAbsent.has(sub.id)) {
+          absentCount++;
+          scoresBySubject[sub.id] = {
+            marks: null,
+            rubricOrPoints: 'ABS',
+            isMissing: false,
+            isAbsent: true,
+            isBelowExpectations: false,
+          };
         } else {
+          missingCount++;
           maxMarksSum += subjectMaxMarksMap.get(sub.id) || 100;
           scoresBySubject[sub.id] = {
             marks: null,
             rubricOrPoints: '—',
             isMissing: true,
+            isAbsent: false,
             isBelowExpectations: false,
           };
         }
@@ -580,11 +610,11 @@ export class ClassWorkspaceService {
       const hasSatAny = satCount > 0;
       const meanPct = hasSatAny ? +(totalPct / satCount).toFixed(1) : null;
       const maxMarks = maxMarksSum;
-      const rubric = hasSatAny ? getPrimaryRubric(meanPct!) : '—';
+      const rubric = hasSatAny ? getPrimaryRubric(meanPct!) : (absentCount > 0 ? 'ABS' : '—');
       const jScale = hasSatAny ? getJuniorPointScale(meanPct!) : null;
       const overallRubricOrPoints = hasSatAny
         ? (isJunior ? `${jScale!.points} pts (${jScale!.label})` : rubric)
-        : '—';
+        : (absentCount > 0 ? 'ABS' : '—');
       const points = jScale ? jScale.points : 0;
 
       // Personal bottleneck determination
@@ -626,14 +656,19 @@ export class ClassWorkspaceService {
         overallRubricOrPoints,
         points,
         deltaPoints,
-        missingSubjectsCount: classSubjects.length - satCount,
+        missingSubjectsCount: missingCount,
+        absentSubjectsCount: absentCount,
         personalBottleneckSubject: bottleneck,
         scoresBySubject,
       });
     }
 
-    // Sort learners: those with scores first (meanPct descending, totalMarks descending), then unentered by name
+    // Sort learners: ranked (zero ABS) first, then partial-ABS with marks, then unentered/all-ABS by name
     unrankedLearners.sort((a, b) => {
+      const aRanked = a.meanPct !== null && a.absentSubjectsCount === 0;
+      const bRanked = b.meanPct !== null && b.absentSubjectsCount === 0;
+      if (aRanked && !bRanked) return -1;
+      if (!aRanked && bRanked) return 1;
       if (a.meanPct !== null && b.meanPct !== null) {
         if (b.meanPct !== a.meanPct) return b.meanPct - a.meanPct;
         return b.totalMarks - a.totalMarks;
@@ -643,8 +678,11 @@ export class ClassWorkspaceService {
       return a.fullName.localeCompare(b.fullName);
     });
 
-    // Competition tie-ranking (1, 1, 3) on meanPct; 0-paper learners stay null
-    const currentRankLookup = assignCompetitionRanks(unrankedLearners, (lr) => lr.meanPct);
+    // Competition tie-ranking (1, 1, 3) on meanPct; learners with ANY ABS paper or 0 papers stay null
+    const currentRankLookup = assignCompetitionRanks(
+      unrankedLearners,
+      (lr) => (lr.meanPct !== null && lr.absentSubjectsCount === 0 ? lr.meanPct : null),
+    );
     const learners: LearnerRow[] = unrankedLearners.map((lr) => {
       const rank = currentRankLookup.get(lr) ?? null;
       const rankDelta = (rank !== null && lr.previousRank !== null) ? lr.previousRank - rank : null;
@@ -677,13 +715,15 @@ export class ClassWorkspaceService {
       catToExamVariancePct: number | null;
       distributionCounts: Record<string, number>;
       beCount: number;
+      absentCount: number;
     }> = [];
 
-    // Pre-calculate baseline subject means (normalized to percentage)
+    // Pre-calculate baseline subject means (normalized to percentage, excluding ABS)
     const baselineSubjectMeans = new Map<string, number>();
     if (compareExam && baselineScores.length > 0) {
       const bSubTotals = new Map<string, { sum: number; count: number }>();
       for (const bs of baselineScores) {
+        if (bs.isAbsent || bs.marksObtained === null || bs.marksObtained === undefined) continue;
         const mark = normalizeScorePct(bs.marksObtained, bs.maxMarks);
         if (!bSubTotals.has(bs.subjectId)) bSubTotals.set(bs.subjectId, { sum: 0, count: 0 });
         const cur = bSubTotals.get(bs.subjectId)!;
@@ -714,10 +754,13 @@ export class ClassWorkspaceService {
         ? { 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
         : { EE: 0, ME: 0, AE: 0, BE: 0 };
       let beCount = 0;
+      let absentCount = 0;
 
       for (const learner of learners) {
         const scoreEntry = learner.scoresBySubject[sub.id];
-        if (scoreEntry && scoreEntry.marks !== null) {
+        if (scoreEntry?.isAbsent) {
+          absentCount++;
+        } else if (scoreEntry && scoreEntry.marks !== null) {
           const m = scoreEntry.marks;
           subScores.push(m);
           if (isJunior) {
@@ -794,6 +837,7 @@ export class ClassWorkspaceService {
         catToExamVariancePct,
         distributionCounts,
         beCount,
+        absentCount,
       });
     }
 
@@ -941,17 +985,19 @@ export class ClassWorkspaceService {
         }).from(examScores).where(and(
           eq(examScores.examId, selectedExam.id),
           inArray(examScores.studentId, tierStudentIds),
+          eq(examScores.isAbsent, false),
+          isNotNull(examScores.marksObtained),
           isNull(examScores.deletedAt),
         ));
 
         if (tierScores.length > 0) {
-          const sumMarks = tierScores.reduce((acc, s) => acc + normalizeScorePct(s.marksObtained, s.maxMarks), 0);
+          const sumMarks = tierScores.reduce((acc, s) => acc + normalizeScorePct(s.marksObtained!, s.maxMarks), 0);
           schoolMeanPct = +(sumMarks / tierScores.length).toFixed(1);
           if (!isJunior) {
             schoolModeRubric = getPrimaryRubric(schoolMeanPct);
           } else {
             const sumPts = tierScores.reduce(
-              (acc, s) => acc + getJuniorPointScale(normalizeScorePct(s.marksObtained, s.maxMarks)).points,
+              (acc, s) => acc + getJuniorPointScale(normalizeScorePct(s.marksObtained!, s.maxMarks)).points,
               0,
             );
             schoolMeanPoints = +(sumPts / tierScores.length).toFixed(1);
@@ -1151,6 +1197,7 @@ export class ClassWorkspaceService {
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
             maxMarks: examScores.maxMarks,
+            isAbsent: examScores.isAbsent,
           })
           .from(examScores)
           .where(
@@ -1193,10 +1240,18 @@ export class ClassWorkspaceService {
       }));
     }
 
-    // Group normalized scores by student and subject
+    // Group normalized scores by student and subject (excluding ABS)
     const subjectTotals = new Map<string, { sum: number; count: number }>();
     const studentPctMap = new Map<string, Map<string, number>>();
+    const diagAbsentMap = new Map<string, Set<string>>();
     for (const cs of currentScores) {
+      if (cs.isAbsent || cs.marksObtained === null || cs.marksObtained === undefined) {
+        if (cs.isAbsent) {
+          if (!diagAbsentMap.has(cs.studentId)) diagAbsentMap.set(cs.studentId, new Set());
+          diagAbsentMap.get(cs.studentId)!.add(cs.subjectId);
+        }
+        continue;
+      }
       const pct = normalizeScorePct(cs.marksObtained, cs.maxMarks);
       if (!studentPctMap.has(cs.studentId)) studentPctMap.set(cs.studentId, new Map());
       studentPctMap.get(cs.studentId)!.set(cs.subjectId, pct);
@@ -1208,6 +1263,7 @@ export class ClassWorkspaceService {
 
     const rankCandidates = enrolledStudents.map((st) => {
       const map = studentPctMap.get(st.id);
+      const absSet = diagAbsentMap.get(st.id);
       let sum = 0;
       let count = 0;
       for (const sub of classSubjects) {
@@ -1219,9 +1275,13 @@ export class ClassWorkspaceService {
       return {
         studentId: st.id,
         meanPct: count > 0 ? +(sum / count).toFixed(1) : null,
+        hasAbsent: Boolean(absSet && absSet.size > 0),
       };
     });
-    const currentRankLookup = assignCompetitionRanks(rankCandidates, (item) => item.meanPct);
+    const currentRankLookup = assignCompetitionRanks(
+      rankCandidates,
+      (item) => (item.meanPct !== null && !item.hasAbsent ? item.meanPct : null),
+    );
     const currentCandidate = rankCandidates.find((c) => c.studentId === studentId)!;
     const learnerRank = currentRankLookup.get(currentCandidate) ?? null;
     const learnerMeanPct = currentCandidate.meanPct;
@@ -1248,6 +1308,8 @@ export class ClassWorkspaceService {
               and(
                 eq(examScores.examId, compareExam.id),
                 eq(examScores.studentId, studentId),
+                eq(examScores.isAbsent, false),
+                isNotNull(examScores.marksObtained),
                 isNull(examScores.deletedAt),
               ),
             )
@@ -1259,6 +1321,7 @@ export class ClassWorkspaceService {
               studentId: examScores.studentId,
               marksObtained: examScores.marksObtained,
               maxMarks: examScores.maxMarks,
+              isAbsent: examScores.isAbsent,
             })
             .from(examScores)
             .where(and(inArray(examScores.examId, pastExamIds), isNull(examScores.deletedAt)))
@@ -1290,7 +1353,7 @@ export class ClassWorkspaceService {
     const prevMarksMap = new Map<string, number>();
     let prevSumPct = 0;
     for (const ps of prevExamScores) {
-      const pct = normalizeScorePct(ps.marksObtained, ps.maxMarks);
+      const pct = normalizeScorePct(ps.marksObtained!, ps.maxMarks);
       prevMarksMap.set(ps.subjectId, pct);
       prevSumPct += pct;
     }
@@ -1300,12 +1363,16 @@ export class ClassWorkspaceService {
       : null;
 
     // Historical trajectory (oldest -> newest)
-    const historyByExam = new Map<string, Map<string, { sumPct: number; count: number }>>();
+    const historyByExam = new Map<string, Map<string, { sumPct: number; count: number; hasAbsent: boolean }>>();
     for (const score of historyScores) {
       if (!historyByExam.has(score.examId)) historyByExam.set(score.examId, new Map());
       const byStu = historyByExam.get(score.examId)!;
-      if (!byStu.has(score.studentId)) byStu.set(score.studentId, { sumPct: 0, count: 0 });
+      if (!byStu.has(score.studentId)) byStu.set(score.studentId, { sumPct: 0, count: 0, hasAbsent: false });
       const entry = byStu.get(score.studentId)!;
+      if (score.isAbsent || score.marksObtained === null || score.marksObtained === undefined) {
+        if (score.isAbsent) entry.hasAbsent = true;
+        continue;
+      }
       entry.sumPct += normalizeScorePct(score.marksObtained, score.maxMarks);
       entry.count += 1;
     }
@@ -1337,7 +1404,7 @@ export class ClassWorkspaceService {
         );
         const classMeans = [...rosterIds].map((id) => {
           const e = byStu?.get(id);
-          return { id, mean: e && e.count > 0 ? +(e.sumPct / e.count).toFixed(1) : null };
+          return { id, mean: e && e.count > 0 && !e.hasAbsent ? +(e.sumPct / e.count).toFixed(1) : null };
         });
         const rankMap = assignCompetitionRanks(classMeans, (item) => item.mean);
         const target = classMeans.find((item) => item.id === studentId);
@@ -1390,9 +1457,13 @@ export class ClassWorkspaceService {
     }
 
     const learnerScores = studentPctMap.get(studentId);
+    const learnerAbsentSubjects = diagAbsentMap.get(studentId);
     const subjectComparison = classSubjects.map((sub) => {
-      const examMark = learnerScores?.has(sub.id) ? learnerScores.get(sub.id)! : null;
-      const rubricOrPts = examMark !== null
+      const isAbsent = Boolean(learnerAbsentSubjects?.has(sub.id));
+      const examMark = !isAbsent && learnerScores?.has(sub.id) ? learnerScores.get(sub.id)! : null;
+      const rubricOrPts = isAbsent
+        ? 'ABS'
+        : examMark !== null
         ? (isJunior
           ? `${getJuniorPointScale(examMark).points} pts (${getJuniorPointScale(examMark).label})`
           : getPrimaryRubric(examMark))
@@ -1411,6 +1482,7 @@ export class ClassWorkspaceService {
         subjectName: sub.name,
         subjectCode: sub.code,
         teacherName: sub.teacherName,
+        isAbsent,
         learnerExamMarks: examMark,
         learnerRubricOrPoints: rubricOrPts,
         classSubjectMeanPct: classMean,
@@ -1757,6 +1829,7 @@ export class ClassWorkspaceService {
           subjectId: examScores.subjectId,
           marksObtained: examScores.marksObtained,
           maxMarks: examScores.maxMarks,
+          isAbsent: examScores.isAbsent,
         })
         .from(examScores)
         .where(
@@ -1768,7 +1841,7 @@ export class ClassWorkspaceService {
         );
 
       for (const row of rawScores) {
-        const formatted = formatSummativeCell(row.marksObtained, row.maxMarks, isJuniorSecondary);
+        const formatted = formatSummativeCell(row.marksObtained, row.maxMarks, isJuniorSecondary, Boolean(row.isAbsent));
         if (formatted) {
           scoreLookup.set(`${row.studentId}:${row.subjectId}:${row.examId}`, formatted);
         }

@@ -33,6 +33,7 @@ import {
   count,
   inArray,
   isNull,
+  isNotNull,
   sql,
 } from '@school/shared';
 
@@ -436,12 +437,19 @@ export class DashboardService {
     if (totalClassesCount === 0) totalClassesCount = nonPlaygroupClasses.length;
     const reportReleaseReadiness = totalClassesCount > 0 ? Math.round((activeLocksCount / totalClassesCount) * 100) : 0;
 
-    // 6. Academic Score Average scoped strictly to target exams
+    // 6. Academic Score Average scoped strictly to target exams (excluding ABS learners)
     const scores = targetExamIds.length
       ? await db
           .select({ marksObtained: examScores.marksObtained })
           .from(examScores)
-          .where(and(inArray(examScores.examId, targetExamIds), isNull(examScores.deletedAt)))
+          .where(
+            and(
+              inArray(examScores.examId, targetExamIds),
+              eq(examScores.isAbsent, false),
+              isNotNull(examScores.marksObtained),
+              isNull(examScores.deletedAt),
+            ),
+          )
       : [];
 
     let totalMarks = 0;

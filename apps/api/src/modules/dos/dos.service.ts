@@ -31,6 +31,7 @@ import {
   isJuniorSecondaryClass,
   eq,
   isNull,
+  isNotNull,
   and,
   desc,
   sql,
@@ -151,6 +152,8 @@ export class DosService {
 
     const whereConditions: any[] = [
       isNull(examScores.deletedAt),
+      eq(examScores.isAbsent, false),
+      isNotNull(examScores.marksObtained),
       isNull(students.deletedAt),
       isNull(subjects.deletedAt),
       isNull(classes.deletedAt),
@@ -201,7 +204,7 @@ export class DosService {
       let totalMarksSum = 0;
 
       subjectScores.forEach((sc) => {
-        const marks = normalizeScorePct(sc.score.marksObtained, sc.score.maxMarks);
+        const marks = normalizeScorePct(sc.score.marksObtained!, sc.score.maxMarks);
         totalMarksSum += marks;
         const rub = calculateCbcRubric(marks, 100).code;
         if (rub === 'EE') eeCount++;
@@ -447,7 +450,13 @@ export class DosService {
           ? Array.from(managedClassIds)
           : Array.from(allocatedClassIds));
 
-    const whereConditions = [isNull(examScores.deletedAt), isNull(subjects.deletedAt), isNull(classes.deletedAt)];
+    const whereConditions = [
+      isNull(examScores.deletedAt),
+      eq(examScores.isAbsent, false),
+      isNotNull(examScores.marksObtained),
+      isNull(subjects.deletedAt),
+      isNull(classes.deletedAt),
+    ];
     if (targetExamId) {
       whereConditions.push(eq(examScores.examId, targetExamId));
     }
@@ -565,7 +574,7 @@ export class DosService {
     }>();
 
     viewScores.forEach((row) => {
-      const marks = normalizeScorePct(row.score.marksObtained, row.score.maxMarks);
+      const marks = normalizeScorePct(row.score.marksObtained!, row.score.maxMarks);
       totalMarksSum += marks;
       const sId = row.student.id;
       uniqueStudents.add(sId);
@@ -690,7 +699,7 @@ export class DosService {
       const isSubJunior = s.levelCategory === 'JUNIOR';
 
       subScores.forEach((sc) => {
-        const m = parseFloat(sc.score.marksObtained);
+        const m = parseFloat(sc.score.marksObtained!);
         subMarksSum += m;
         if (m > highest) highest = m;
         if (m < lowest) lowest = m;
@@ -756,7 +765,7 @@ export class DosService {
           studentMap.set(r.student.id, { student: r.student, scores: [], totalMarks: 0 });
         }
         const sEntry = studentMap.get(r.student.id)!;
-        const m = normalizeScorePct(r.score.marksObtained, r.score.maxMarks);
+        const m = normalizeScorePct(r.score.marksObtained!, r.score.maxMarks);
         sEntry.scores.push(r);
         sEntry.totalMarks += m;
 
@@ -891,10 +900,10 @@ export class DosService {
 
     // Backward compatible intervention learners flat list
     const interventionLearners = viewScores
-      .filter((r) => parseFloat(r.score.marksObtained) < 50)
+      .filter((r) => parseFloat(r.score.marksObtained!) < 50)
       .map((r) => {
         const isJunior = isJuniorSecondaryClass(r.class);
-        const marks = parseFloat(r.score.marksObtained);
+        const marks = parseFloat(r.score.marksObtained!);
         return {
           scoreId: r.score.id,
           studentId: r.student.id,
@@ -931,7 +940,7 @@ export class DosService {
           });
         }
         const sObj = studentScoreMap.get(r.student.id);
-        const marks = normalizeScorePct(r.score.marksObtained, r.score.maxMarks);
+        const marks = normalizeScorePct(r.score.marksObtained!, r.score.maxMarks);
         sObj.subjects.push({
           subjectId: r.subject.id,
           subjectName: r.subject.name,
@@ -1262,6 +1271,7 @@ export class DosService {
             subjectId: examScores.subjectId,
             marksObtained: examScores.marksObtained,
             maxMarks: examScores.maxMarks,
+            isAbsent: examScores.isAbsent,
             cbcRubricLevel: examScores.cbcRubricLevel,
             juniorPoints: examScores.juniorPoints,
           })
@@ -1292,6 +1302,8 @@ export class DosService {
               eq(examScores.examId, compareExam.id),
               inArray(examScores.subjectId, allocatedSubjectIds),
               inArray(examScores.studentId, comparisonStudents.map((learner) => learner.id)),
+              eq(examScores.isAbsent, false),
+              isNotNull(examScores.marksObtained),
               isNull(examScores.deletedAt)
             )
           )
@@ -1304,7 +1316,9 @@ export class DosService {
       const allocIsJunior = isJuniorSecondaryClass(cls as any);
       const clsStudents = activeStudents.filter((s) => s.classId === alloc.classId);
       const clsStudentIds = new Set(clsStudents.map((s) => s.id));
-      const clsScores = examScoreRows.filter((r) => r.subjectId === alloc.subjectId && clsStudentIds.has(r.studentId));
+      const clsScores = examScoreRows.filter(
+        (r) => r.subjectId === alloc.subjectId && clsStudentIds.has(r.studentId) && !r.isAbsent && r.marksObtained !== null,
+      );
       const baselineIds = new Set(comparisonStudents.filter((learner) => learner.classId === alloc.classId).map(({ id }) => id));
       const clsBaseScores = baselineScoreRows.filter((r) => r.subjectId === alloc.subjectId && baselineIds.has(r.studentId));
 
@@ -1317,7 +1331,7 @@ export class DosService {
       let juniorPassCount = 0;
 
       for (const sc of clsScores) {
-        const m = normalizeScorePct(sc.marksObtained, sc.maxMarks);
+        const m = normalizeScorePct(sc.marksObtained!, sc.maxMarks);
         marksSum += m;
         const rub = calculateCbcRubric(m, 100);
         if (rub.code === 'EE') eeCount++;
@@ -1334,7 +1348,7 @@ export class DosService {
       // Base comparison
       let baseAvg: number | null = null;
       if (clsBaseScores.length > 0) {
-        const baseSum = clsBaseScores.reduce((acc, r) => acc + normalizeScorePct(r.marksObtained, r.maxMarks), 0);
+        const baseSum = clsBaseScores.reduce((acc, r) => acc + normalizeScorePct(r.marksObtained!, r.maxMarks), 0);
         baseAvg = Math.round((baseSum / clsBaseScores.length) * 10) / 10;
       }
       const deltaScore = (totalSat > 0 && baseAvg !== null) ? +(averageScore - baseAvg).toFixed(1) : null;
@@ -1388,7 +1402,7 @@ export class DosService {
     if (baselineClassScores.length > 0) {
       const normalizedBase = baselineClassScores.map((r) => ({
         studentId: r.studentId,
-        marks: normalizeScorePct(r.marksObtained, r.maxMarks),
+        marks: normalizeScorePct(r.marksObtained!, r.maxMarks),
       }));
       const baseRanks = assignCompetitionRanks(normalizedBase, (item) => item.marks);
       for (const item of normalizedBase) {
@@ -1495,18 +1509,19 @@ export class DosService {
 
     // Calculate class subject mean
     const scoreByStudentId = new Map(currentClassScores.map((s) => [s.studentId, s]));
+    const satClassScores = currentClassScores.filter((s) => !s.isAbsent && s.marksObtained !== null);
     let totalMarksSum = 0;
     let totalPointsSum = 0;
     let highestScore = 0;
-    let lowestScore = currentClassScores.length > 0 ? 100 : 0;
+    let lowestScore = satClassScores.length > 0 ? 100 : 0;
     let eeCount = 0;
     let meCount = 0;
     let aeCount = 0;
     let beCount = 0;
     const pointsSpread: Record<number, number> = { 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
 
-    for (const sc of currentClassScores) {
-      const marks = normalizeScorePct(sc.marksObtained, sc.maxMarks);
+    for (const sc of satClassScores) {
+      const marks = normalizeScorePct(sc.marksObtained!, sc.maxMarks);
       totalMarksSum += marks;
       if (marks > highestScore) highestScore = marks;
       if (marks < lowestScore) lowestScore = marks;
@@ -1522,7 +1537,7 @@ export class DosService {
       if (pts in pointsSpread) pointsSpread[pts]++;
     }
 
-    const totalSat = currentClassScores.length;
+    const totalSat = satClassScores.length;
     const totalEnrolled = selectedClassStudents.length;
     const absentCount = Math.max(0, totalEnrolled - totalSat);
     const averageScore = totalSat > 0 ? Math.round((totalMarksSum / totalSat) * 10) / 10 : null;
@@ -1536,27 +1551,28 @@ export class DosService {
     // Delta vs baseline exam for selected class
     let baseClassAvg: number | null = null;
     if (baselineClassScores.length > 0) {
-      const baseSum = baselineClassScores.reduce((acc, r) => acc + normalizeScorePct(r.marksObtained, r.maxMarks), 0);
+      const baseSum = baselineClassScores.reduce((acc, r) => acc + normalizeScorePct(r.marksObtained!, r.maxMarks), 0);
       baseClassAvg = Math.round((baseSum / baselineClassScores.length) * 10) / 10;
     }
     const deltaScore = (totalSat > 0 && averageScore !== null && baseClassAvg !== null) ? +(averageScore - baseClassAvg).toFixed(1) : null;
     const catGap = (overallCatAverage !== null && totalSat > 0 && averageScore !== null) ? +(averageScore - overallCatAverage).toFixed(1) : null;
 
     // Build Marksheet Rows
-    const isExamPending = totalSat === 0;
+    const isExamPending = currentClassScores.length === 0;
     const marksheetRows = selectedClassStudents.map((stu) => {
       const sc = scoreByStudentId.get(stu.id);
       const baseInfo = baseRankMap.get(stu.id) || null;
       const catAvg = studentCatMap.has(stu.id) ? studentCatMap.get(stu.id)! : null;
 
-      if (!sc) {
+      if (!sc || sc.isAbsent || sc.marksObtained === null) {
+        const explicitlyAbsent = Boolean(sc?.isAbsent);
         return {
           studentId: stu.id,
           studentName: `${stu.firstName} ${stu.lastName}`,
           admissionNumber: stu.admissionNumber,
           assessmentNumber: stu.assessmentNumber || '—',
           marksObtained: null,
-          maxMarks: 100,
+          maxMarks: sc?.maxMarks || 100,
           catAverage: catAvg,
           prevMarks: baseInfo ? baseInfo.marks : null,
           deltaMarks: null,
@@ -1566,13 +1582,13 @@ export class DosService {
           points: null,
           pointsLabel: null,
           diffFromClassMean: null,
-          isAbsent: !isExamPending,
-          isPending: isExamPending,
+          isAbsent: explicitlyAbsent || !isExamPending,
+          isPending: !explicitlyAbsent && isExamPending,
           rank: null as number | null,
         };
       }
 
-      const marks = normalizeScorePct(sc.marksObtained, sc.maxMarks);
+      const marks = normalizeScorePct(sc.marksObtained!, sc.maxMarks);
       const prevMarks = baseInfo ? baseInfo.marks : null;
       const deltaMarks = prevMarks !== null ? +(marks - prevMarks).toFixed(1) : null;
       const diffFromClassMean = averageScore !== null ? +(marks - averageScore).toFixed(1) : null;

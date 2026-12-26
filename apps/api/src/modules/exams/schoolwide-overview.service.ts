@@ -176,8 +176,9 @@ export class SchoolwideOverviewService {
     scores: Array<{
       studentId: string;
       subjectId: string;
-      marksObtained: string | number;
+      marksObtained: string | number | null;
       maxMarks?: number | null;
+      isAbsent?: boolean | null;
     }>
   ) {
     const studentScoreMap = new Map<
@@ -188,10 +189,26 @@ export class SchoolwideOverviewService {
         totalMax: number;
         count: number;
         subjects: Map<string, number>;
+        absentSubjectIds: Set<string>;
       }
     >();
 
     for (const s of scores) {
+      if (!studentScoreMap.has(s.studentId)) {
+        studentScoreMap.set(s.studentId, {
+          totalPct: 0,
+          totalRaw: 0,
+          totalMax: 0,
+          count: 0,
+          subjects: new Map(),
+          absentSubjectIds: new Set(),
+        });
+      }
+      const entry = studentScoreMap.get(s.studentId)!;
+      if (s.isAbsent || s.marksObtained === null || s.marksObtained === undefined) {
+        if (s.isAbsent) entry.absentSubjectIds.add(s.subjectId);
+        continue;
+      }
       const rawMarks =
         typeof s.marksObtained === 'number'
           ? s.marksObtained
@@ -201,16 +218,6 @@ export class SchoolwideOverviewService {
           ? s.maxMarks
           : 100;
       const pct = normalizeScorePct(rawMarks, max);
-      if (!studentScoreMap.has(s.studentId)) {
-        studentScoreMap.set(s.studentId, {
-          totalPct: 0,
-          totalRaw: 0,
-          totalMax: 0,
-          count: 0,
-          subjects: new Map(),
-        });
-      }
-      const entry = studentScoreMap.get(s.studentId)!;
       entry.totalPct += pct;
       entry.totalRaw += rawMarks;
       entry.totalMax += max;
@@ -228,6 +235,8 @@ export class SchoolwideOverviewService {
         primaryRubric: 'EE' | 'ME' | 'AE' | 'BE';
         juniorScale: { points: number; label: string };
         subjects: Map<string, number>;
+        absentSubjectIds: Set<string>;
+        hasAbsent: boolean;
       }
     >();
 
@@ -242,6 +251,8 @@ export class SchoolwideOverviewService {
         primaryRubric: getPrimaryRubric(meanPercentage),
         juniorScale: getJuniorPointScale(meanPercentage),
         subjects: data.subjects,
+        absentSubjectIds: data.absentSubjectIds,
+        hasAbsent: data.absentSubjectIds.size > 0,
       });
     }
 
@@ -326,6 +337,7 @@ export class SchoolwideOverviewService {
         subjectId: examScores.subjectId,
         marksObtained: examScores.marksObtained,
         maxMarks: examScores.maxMarks,
+        isAbsent: examScores.isAbsent,
       })
       .from(examScores)
       .where(and(inArray(examScores.examId, examIdsToFetch), isNull(examScores.deletedAt)));
@@ -508,11 +520,12 @@ export class SchoolwideOverviewService {
         }
       }
 
-      // Top Learner
+      // Top Learner (only rankable learners with zero ABS papers)
       let topLearner: { id: string; name: string; meanPct: number; pointsOrRubric: string } | null = null;
-      if (satLearners.length > 0) {
-        satLearners.sort((a, b) => b.meanPercentage - a.meanPercentage);
-        const top = satLearners[0];
+      const rankableLearners = satLearners.filter((l) => !l.hasAbsent);
+      if (rankableLearners.length > 0) {
+        rankableLearners.sort((a, b) => b.meanPercentage - a.meanPercentage);
+        const top = rankableLearners[0];
         topLearner = {
           id: top.student.id,
           name: `${top.student.firstName} ${top.student.lastName}`,
@@ -731,8 +744,9 @@ export class SchoolwideOverviewService {
       examId: string;
       studentId: string;
       subjectId: string;
-      marksObtained: string | number;
+      marksObtained: string | number | null;
       maxMarks: number | null;
+      isAbsent: boolean;
     }> = [];
 
     if (candidateIds.length > 0) {
@@ -743,6 +757,7 @@ export class SchoolwideOverviewService {
           subjectId: examScores.subjectId,
           marksObtained: examScores.marksObtained,
           maxMarks: examScores.maxMarks,
+          isAbsent: examScores.isAbsent,
         })
         .from(examScores)
         .where(
@@ -785,8 +800,15 @@ export class SchoolwideOverviewService {
     // 5. Build Learning Area (Subject) Breakdown
     const subjectBreakdown = [];
     for (const sub of classSubjects) {
-      const curSubScores = currentScores.filter((s) => s.subjectId === sub.id);
-      const prevSubScores = compareScores.filter((s) => s.subjectId === sub.id);
+      const curAllSubScores = currentScores.filter((s) => s.subjectId === sub.id);
+      const curSubScores = curAllSubScores.filter(
+        (s): s is typeof s & { marksObtained: string | number } => !s.isAbsent && s.marksObtained !== null,
+      );
+      const absentCount = curAllSubScores.filter((s) => s.isAbsent).length;
+      const prevSubScores = compareScores.filter(
+        (s): s is typeof s & { marksObtained: string | number } =>
+          s.subjectId === sub.id && !s.isAbsent && s.marksObtained !== null,
+      );
 
       const teacherName = teacherBySubject.get(sub.id) || 'Not Assigned';
       const satCount = curSubScores.length;
@@ -832,6 +854,7 @@ export class SchoolwideOverviewService {
         subjectCode: sub.code,
         teacherName,
         satCount,
+        absentCount,
         meanPct,
         deltaPct,
         meanPointsOrRubric,
@@ -849,7 +872,7 @@ export class SchoolwideOverviewService {
       const cur = currentLearnerAggregates.get(st.id);
       const prev = compareLearnerAggregates.get(st.id);
 
-      const studentSubjectsMap: Record<string, { marks: number; rubricOrPoints: string; rubric: string; points: number }> = {};
+      const studentSubjectsMap: Record<string, { marks: number | null; isAbsent?: boolean; rubricOrPoints: string; rubric: string; points: number | null }> = {};
 
       if (cur) {
         for (const [subId, marks] of cur.subjects.entries()) {
@@ -857,20 +880,32 @@ export class SchoolwideOverviewService {
           const jScale = getJuniorPointScale(marks);
           studentSubjectsMap[subId] = {
             marks,
+            isAbsent: false,
             rubricOrPoints: isJunior ? `${jScale.points} pts` : rubric,
             rubric,
             points: jScale.points,
+          };
+        }
+        for (const absSubId of cur.absentSubjectIds) {
+          studentSubjectsMap[absSubId] = {
+            marks: null,
+            isAbsent: true,
+            rubricOrPoints: 'ABS',
+            rubric: 'ABS',
+            points: null,
           };
         }
       }
 
       const totalMarks = cur?.totalMarks || 0;
       const subjectCount = cur?.subjectCount || 0;
+      const absentCount = cur?.absentSubjectIds.size || 0;
+      const hasAbsent = Boolean(cur?.hasAbsent);
       const maxPossibleMarks = cur?.totalMaxMarks || 0;
       const meanPct = cur?.meanPercentage || 0;
 
       let deltaPct: number | null = null;
-      if (cur && prev && prev.subjectCount > 0) {
+      if (cur && subjectCount > 0 && prev && prev.subjectCount > 0) {
         deltaPct = +(meanPct - prev.meanPercentage).toFixed(1);
       }
 
@@ -878,7 +913,7 @@ export class SchoolwideOverviewService {
         ? (isJunior
           ? `${getJuniorPointScale(meanPct).points} pts (${getJuniorPointScale(meanPct).label})`
           : getPrimaryRubric(meanPct))
-        : '—';
+        : (hasAbsent ? 'ABS' : '—');
 
       const fullName = [st.firstName, st.middleName, st.lastName].filter(Boolean).join(' ');
 
@@ -890,23 +925,29 @@ export class SchoolwideOverviewService {
         fullName,
         gender: st.gender,
         hasMarks: subjectCount > 0,
+        hasAbsent,
+        absentCount,
         totalMarks,
         maxPossibleMarks,
         meanPct,
         deltaPct,
-        overallRubric: subjectCount > 0 ? getPrimaryRubric(meanPct) : '—',
+        overallRubric: subjectCount > 0 ? getPrimaryRubric(meanPct) : (hasAbsent ? 'ABS' : '—'),
         overallPoints: subjectCount > 0 ? getJuniorPointScale(meanPct).points : 0,
         overallRubricOrPoints,
         subjects: studentSubjectsMap,
       });
     }
 
-    // Competition tie-ranking (1, 1, 3) on meanPct; 0-paper learners remain unranked (null)
-    const broadsheetRanks = assignCompetitionRanks(broadsheet, (l) => (l.hasMarks ? l.meanPct : null));
+    // Competition tie-ranking (1, 1, 3) on meanPct; learners with ANY ABS paper or 0 papers remain unranked (null)
+    const broadsheetRanks = assignCompetitionRanks(broadsheet, (l) => (l.hasMarks && !l.hasAbsent ? l.meanPct : null));
     for (const learner of broadsheet) {
       learner.rank = broadsheetRanks.get(learner) ?? null;
     }
     broadsheet.sort((a, b) => {
+      const aRanked = a.hasMarks && !a.hasAbsent;
+      const bRanked = b.hasMarks && !b.hasAbsent;
+      if (aRanked && !bRanked) return -1;
+      if (!aRanked && bRanked) return 1;
       if (a.hasMarks && !b.hasMarks) return -1;
       if (!a.hasMarks && b.hasMarks) return 1;
       if (b.meanPct !== a.meanPct) return b.meanPct - a.meanPct;

@@ -534,7 +534,7 @@ export class TeacherService {
       const attendance = summarizeAttendance(attendanceByStudent.get(cs.student.id));
       if (attendance.isChronicAbsent) chronicAbsenteeCount++;
 
-      const scores = allScores.filter((s) => s.studentId === cs.student.id);
+      const scores = allScores.filter((s) => s.studentId === cs.student.id && !s.isAbsent && s.marksObtained !== null && !s.deletedAt);
       let studentAvg: number | null = null;
       if (scores.length > 0) {
         const sum = scores.reduce((acc, curr) => acc + parseFloat(curr.marksObtained), 0);
@@ -625,24 +625,40 @@ export class TeacherService {
         });
       }
       const entry = examMap.get(item.exam.id)!;
-      const markNum = parseFloat(item.score.marksObtained);
+      const isAbsent = Boolean(item.score.isAbsent);
       const maxMarks = item.score.maxMarks || 100;
       const usesPoints = item.score.juniorPoints !== null ||
         (!item.score.cbcRubricLevel && item.subject.levelCategory === 'JUNIOR');
-      entry.scores.push({
-        subjectId: item.subject.id,
-        subjectName: item.subject.name,
-        subjectCode: item.subject.code,
-        marksObtained: markNum,
-        maxMarks,
-        cbcRubricLevel: usesPoints ? null : (item.score.cbcRubricLevel || calculateCbcRubric(markNum, maxMarks).code),
-        juniorPoints: usesPoints ? (item.score.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks)) : null,
-      });
-      entry.total += markNum / maxMarks * 100;
+      if (isAbsent || item.score.marksObtained === null) {
+        entry.scores.push({
+          subjectId: item.subject.id,
+          subjectName: item.subject.name,
+          subjectCode: item.subject.code,
+          isAbsent: true,
+          marksObtained: null,
+          maxMarks,
+          cbcRubricLevel: null,
+          juniorPoints: null,
+        });
+      } else {
+        const markNum = parseFloat(item.score.marksObtained);
+        entry.scores.push({
+          subjectId: item.subject.id,
+          subjectName: item.subject.name,
+          subjectCode: item.subject.code,
+          isAbsent: false,
+          marksObtained: markNum,
+          maxMarks,
+          cbcRubricLevel: usesPoints ? null : (item.score.cbcRubricLevel || calculateCbcRubric(markNum, maxMarks).code),
+          juniorPoints: usesPoints ? (item.score.juniorPoints ?? calculateJuniorPoints(markNum, maxMarks)) : null,
+        });
+        entry.total += markNum / maxMarks * 100;
+      }
     }
 
     const examHistory = Array.from(examMap.values()).map((e) => {
-      const avg = e.scores.length > 0 ? Math.round((e.total / e.scores.length) * 10) / 10 : 0;
+      const satScores = e.scores.filter((sc) => !sc.isAbsent && sc.marksObtained !== null);
+      const avg = satScores.length > 0 ? Math.round((e.total / satScores.length) * 10) / 10 : 0;
       return {
         examId: e.exam.id,
         examTitle: e.exam.title,

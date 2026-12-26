@@ -5,6 +5,7 @@ interface SubjectResult {
   code: string;
   marks: number | null;
   grade: string;
+  isAbsent?: boolean;
 }
 
 interface LearnerResult {
@@ -13,7 +14,7 @@ interface LearnerResult {
   className: string;
   total: number;
   max: number;
-  rank: number;
+  rank: number | null;
   rankedCount: number;
   subjects: SubjectResult[];
 }
@@ -32,8 +33,9 @@ export function formatExamResultSms(result: LearnerResult) {
   const build = (labels: string[], includeTitle: boolean, shortGrades: boolean) => [
     ...(includeTitle && result.examTitle ? [result.examTitle] : []),
     `${result.name} ${result.total}/${result.max}`,
-    `${result.className} Pos ${result.rank}/${result.rankedCount}`,
+    result.rank !== null ? `${result.className} Pos ${result.rank}/${result.rankedCount}` : `${result.className} Partial (Unranked)`,
     ...result.subjects.map((subject, index) => {
+      if (subject.isAbsent) return `${labels[index]} ABS`;
       if (subject.marks === null) return `${labels[index]} NR`;
       const g = shortGrades ? compactGrade(subject.grade) : subject.grade;
       return `${labels[index]} ${subject.marks} ${g}`;
