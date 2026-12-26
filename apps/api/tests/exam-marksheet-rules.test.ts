@@ -212,6 +212,64 @@ test(
         assert.equal(forwardedRes.status, 200);
         const body = (await forwardedRes.json()) as any;
         assert.equal(body.data.summary.averageMark, 90);
+
+        // 10. Per-paper ABS learner support: counts toward completion, excluded from average/rubrics
+        const [absentLearner] = await db
+          .insert(s.students)
+          .values([{
+            admissionNumber: `MSABS-${suffix}`,
+            assessmentNumber: `MSAABS-${suffix}`,
+            firstName: 'Absent',
+            lastName: 'Learner',
+            gender: 'FEMALE',
+            classId: cls.id,
+            primaryGuardianId: guardian.id,
+            status: 'ACTIVE',
+            admissionDate: '2025-01-01',
+          }])
+          .returning();
+        studentIds.push(absentLearner.id);
+
+        const [absExam] = await db
+          .insert(s.examinations)
+          .values([{ title: `MS ABS Exam ${suffix}`, termId: term.id, status: 'APPROVED' }])
+          .returning();
+        examIds.push(absExam.id);
+
+        await db.insert(s.examSessions).values({
+          examId: absExam.id,
+          classId: cls.id,
+          subjectId: subj.id,
+          sessionDate: '2095-03-05',
+          sessionTime: '08:00 - 09:20',
+        });
+
+        await MarkSubmissionsService.saveMarksheetDraft(
+          absExam.id, cls.id, subj.id,
+          [
+            { studentId: learner.id, marksObtained: 40, maxMarks: 50, isAbsent: false },
+            { studentId: absentLearner.id, marksObtained: null, maxMarks: 50, isAbsent: true },
+          ],
+          tCurr.id, 'TEACHER',
+        );
+        await MarkSubmissionsService.submitMarksheet(
+          absExam.id, cls.id, subj.id,
+          [
+            { studentId: learner.id, marksObtained: 40, maxMarks: 50, isAbsent: false },
+            { studentId: absentLearner.id, marksObtained: null, maxMarks: 50, isAbsent: true },
+          ],
+          tCurr.id, 'TEACHER',
+        );
+
+        const absEntry = await MarkSubmissionsService.getMarksheetEntry(absExam.id, cls.id, subj.id, tCurr.id, 'TEACHER');
+        assert.equal(absEntry.summary.scoredStudents, 1);
+        assert.equal(absEntry.summary.absentStudents, 1);
+        assert.equal(absEntry.summary.averageMark, 80, 'ABS learner must be excluded from subject mean');
+        assert.equal(absEntry.summary.rubricBreakdown?.EE, 1);
+        assert.equal(absEntry.summary.rubricBreakdown?.BE, 0, 'ABS learner must not count as BE');
+        const absRow = absEntry.scores.find((r) => r.studentId === absentLearner.id);
+        assert.equal(absRow?.isAbsent, true);
+        assert.equal(absRow?.marksObtained, null);
       } finally {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }

@@ -60,6 +60,23 @@ test('pure helpers: maxMarks normalization, competition tie-ranking, Junior 8-po
   assert.ok(msg!.includes('End of Term 1 2026'), 'SMS should include exam title');
   assert.ok(msg!.includes('7p/EE2'), 'Junior SMS should use compact points/label format');
   assert.ok(measureSms(msg!).segments <= 2, 'SMS must not exceed 2 segments');
+
+  const partialAbsMsg = formatExamResultSms({
+    examTitle: 'End of Term 1 2026',
+    name: 'Brian Otieno',
+    className: 'Grade 8',
+    total: 40,
+    max: 50,
+    rank: null,
+    rankedCount: 25,
+    subjects: [
+      { name: 'Mathematics', code: 'JSS-MAT', marks: 40, grade: '7p/EE2' },
+      { name: 'English', code: 'JSS-ENG', marks: null, isAbsent: true, grade: '' },
+    ],
+  });
+  assert.ok(partialAbsMsg, 'Partial ABS SMS must fit within 2 segments');
+  assert.ok(partialAbsMsg!.includes('ABS'), 'Partial ABS SMS should include ABS label');
+  assert.ok(partialAbsMsg!.includes('Partial (Unranked)'), 'Partial ABS SMS should show Unranked status instead of Pos null');
 });
 
 test(
@@ -120,11 +137,14 @@ test(
         .returning();
       classIds.push(clsJss.id, clsExcl.id);
 
-      const [subMath] = await db
+      const [subMath, subEng] = await db
         .insert(s.subjects)
-        .values({ name: 'Mathematics', code: `ANM-${suffix}`.slice(0, 18), levelCategory: 'JUNIOR' })
+        .values([
+          { name: 'Mathematics', code: `ANM-${suffix}`.slice(0, 18), levelCategory: 'JUNIOR' },
+          { name: 'English', code: `ANE-${suffix}`.slice(0, 18), levelCategory: 'JUNIOR' },
+        ])
         .returning();
-      subjectIds.push(subMath.id);
+      subjectIds.push(subMath.id, subEng.id);
 
       const [gValid, gInvalid] = await db
         .insert(s.guardians)
@@ -135,7 +155,7 @@ test(
         .returning();
       guardianIds.push(gValid.id, gInvalid.id);
 
-      const [stTie1, stTie2, stZero, stNoMarks, stLateJoin] = await db
+      const [stTie1, stTie2, stZero, stNoMarks, stLateJoin, stPartialAbs, stAllAbs] = await db
         .insert(s.students)
         .values([
           { admissionNumber: `AN1-${suffix}`, assessmentNumber: `ANA1-${suffix}`, firstName: 'Tie', lastName: 'One', gender: 'FEMALE', classId: clsJss.id, primaryGuardianId: gValid.id, status: 'ACTIVE', admissionDate: '2025-01-01' },
@@ -143,9 +163,11 @@ test(
           { admissionNumber: `AN3-${suffix}`, assessmentNumber: `ANA3-${suffix}`, firstName: 'MeTwo', lastName: 'Learner', gender: 'FEMALE', classId: clsJss.id, primaryGuardianId: gValid.id, status: 'ACTIVE', admissionDate: '2025-01-01' },
           { admissionNumber: `AN4-${suffix}`, assessmentNumber: `ANA4-${suffix}`, firstName: 'Zero', lastName: 'Papers', gender: 'MALE', classId: clsJss.id, primaryGuardianId: gValid.id, status: 'ACTIVE', admissionDate: '2025-01-01' },
           { admissionNumber: `AN5-${suffix}`, assessmentNumber: `ANA5-${suffix}`, firstName: 'Late', lastName: 'Joiner', gender: 'FEMALE', classId: clsJss.id, primaryGuardianId: gValid.id, status: 'ACTIVE', admissionDate: '2098-06-01' },
+          { admissionNumber: `AN6-${suffix}`, assessmentNumber: `ANA6-${suffix}`, firstName: 'Partial', lastName: 'Absent', gender: 'MALE', classId: clsJss.id, primaryGuardianId: gValid.id, status: 'ACTIVE', admissionDate: '2025-01-01' },
+          { admissionNumber: `AN7-${suffix}`, assessmentNumber: `ANA7-${suffix}`, firstName: 'All', lastName: 'Absent', gender: 'FEMALE', classId: clsJss.id, primaryGuardianId: gValid.id, status: 'ACTIVE', admissionDate: '2025-01-01' },
         ])
         .returning();
-      studentIds.push(stTie1.id, stTie2.id, stZero.id, stNoMarks.id, stLateJoin.id);
+      studentIds.push(stTie1.id, stTie2.id, stZero.id, stNoMarks.id, stLateJoin.id, stPartialAbs.id, stAllAbs.id);
 
       const [term3] = await db
         .insert(s.academicTerms)
@@ -166,11 +188,11 @@ test(
       await db.insert(s.examCandidateRosters).values([
         {
           examId: exam1.id,
-          candidates: [stTie1, stTie2, stZero, stNoMarks].map((st) => ({ studentId: st.id, classId: clsJss.id })),
+          candidates: [stTie1, stTie2, stZero, stNoMarks, stPartialAbs, stAllAbs].map((st) => ({ studentId: st.id, classId: clsJss.id })),
         },
         {
           examId: exam2.id,
-          candidates: [stTie1, stTie2].map((st) => ({ studentId: st.id, classId: clsJss.id })),
+          candidates: [stTie1, stTie2, stPartialAbs, stAllAbs].map((st) => ({ studentId: st.id, classId: clsJss.id })),
         },
       ]);
 
@@ -180,6 +202,16 @@ test(
         { examId: exam1.id, studentId: stTie2.id, subjectId: subMath.id, marksObtained: '40', maxMarks: 50, enteredById: head.id },
         // 22/50 = 44% (ME2, 5 pts) -> Proficient, NOT remedial/needs-attention!
         { examId: exam1.id, studentId: stZero.id, subjectId: subMath.id, marksObtained: '22', maxMarks: 50, enteredById: head.id },
+        // Partial ABS learner: 45/50 (90%) in Math, ABS in English -> meanPct=90, rank=null!
+        { examId: exam1.id, studentId: stPartialAbs.id, subjectId: subMath.id, marksObtained: '45', maxMarks: 50, isAbsent: false, enteredById: head.id },
+        { examId: exam1.id, studentId: stPartialAbs.id, subjectId: subEng.id, marksObtained: null, maxMarks: 50, isAbsent: true, enteredById: head.id },
+        // All ABS learner: ABS in both papers -> unranked, excluded from means, skipped in SMS
+        { examId: exam1.id, studentId: stAllAbs.id, subjectId: subMath.id, marksObtained: null, maxMarks: 50, isAbsent: true, enteredById: head.id },
+        { examId: exam1.id, studentId: stAllAbs.id, subjectId: subEng.id, marksObtained: null, maxMarks: 50, isAbsent: true, enteredById: head.id },
+        // exam2 scores for SMS recipient generation check
+        { examId: exam2.id, studentId: stPartialAbs.id, subjectId: subMath.id, marksObtained: '45', maxMarks: 50, isAbsent: false, enteredById: head.id },
+        { examId: exam2.id, studentId: stPartialAbs.id, subjectId: subEng.id, marksObtained: null, maxMarks: 50, isAbsent: true, enteredById: head.id },
+        { examId: exam2.id, studentId: stAllAbs.id, subjectId: subMath.id, marksObtained: null, maxMarks: 50, isAbsent: true, enteredById: head.id },
       ]);
 
       // 1. SchoolwideOverviewService: maxMarks normalization, competition tie-ranking, Junior 5-8 proficiency, excluded class rejection
@@ -195,6 +227,14 @@ test(
       assert.equal(b3.rank, 3);
       assert.equal(b4.rank, null);
       assert.equal(b1.maxPossibleMarks, 50);
+      const bPartial = gradeOv.broadsheet.find((x: any) => x.studentId === stPartialAbs.id)!;
+      const bAllAbs = gradeOv.broadsheet.find((x: any) => x.studentId === stAllAbs.id)!;
+      assert.equal(bPartial.meanPct, 90);
+      assert.equal(bPartial.rank, null, 'Partial ABS learner must be unranked (Option A)');
+      assert.equal(bPartial.subjects[subEng.id]?.isAbsent, true);
+      assert.equal(bAllAbs.rank, null);
+      assert.equal(bAllAbs.hasMarks, false);
+      assert.equal(bAllAbs.hasAbsent, true);
 
       await assert.rejects(
         () => SchoolwideOverviewService.getGradeOverview(clsExcl.id, exam1.id),
@@ -210,6 +250,9 @@ test(
       assert.equal(ws.learners.find((l) => l.studentId === stTie2.id)?.rank, 1);
       assert.equal(ws.learners.find((l) => l.studentId === stZero.id)?.rank, 3);
       assert.equal(ws.learners.find((l) => l.studentId === stNoMarks.id)?.rank, null);
+      assert.equal(ws.learners.find((l) => l.studentId === stPartialAbs.id)?.rank, null, 'Partial ABS learner must be unranked in class workspace');
+      assert.equal(ws.learners.find((l) => l.studentId === stPartialAbs.id)?.scoresBySubject[subEng.id]?.isAbsent, true);
+      assert.equal(ws.learners.find((l) => l.studentId === stAllAbs.id)?.rank, null);
 
       const diag = await ClassWorkspaceService.getLearnerDiagnostic(clsJss.id, stTie1.id, exam1.id, {
         id: head.id,
@@ -217,8 +260,15 @@ test(
       } as any);
       assert.equal(diag.studentProfile.rank, 1);
       assert.equal(diag.studentProfile.meanPct, 80);
-      assert.equal(diag.subjectComparison[0]?.learnerExamMarks, 80);
+      assert.equal(diag.subjectComparison.find((c) => c.subjectId === subMath.id)?.learnerExamMarks, 80);
       assert.ok(diag.examHistory.length >= 1, 'Expected at least 1 exam in learner diagnostic history');
+
+      const absDiag = await ClassWorkspaceService.getLearnerDiagnostic(clsJss.id, stPartialAbs.id, exam1.id, {
+        id: head.id,
+        roleName: 'HEAD_TEACHER',
+      } as any);
+      assert.equal(absDiag.studentProfile.rank, null);
+      assert.equal(absDiag.subjectComparison.find((c) => c.subjectId === subEng.id)?.isAbsent, true);
 
       const summative = await ClassWorkspaceService.getSummativeReports(
         clsJss.id,
@@ -226,13 +276,17 @@ test(
         { termId: term3.id, examIds: [exam1.id] },
       );
       assert.equal(summative.learners.some((l) => l.id === stLateJoin.id), false, 'Late active joiner must not leak into historical exam roster');
+      const partialSumRow = summative.learners.find((l) => l.id === stPartialAbs.id)?.rows.find((r) => r.subjectId === subEng.id);
+      assert.equal(partialSumRow?.assessments[0]?.commentCode, 'ABS');
+      assert.equal(partialSumRow?.assessments[0]?.isAbsent, true);
 
-      // 3. DosService: Junior ME2 (44%, 5 pts) MUST NOT appear in remedial watchlist; excluded class absent
+      // 3. DosService: Junior ME2 (44%, 5 pts) and ABS learners MUST NOT appear in remedial watchlist; excluded class absent
       const dosOv = await DosService.getExamAnalysis(exam1.id, undefined, {
         id: head.id,
         roleName: 'HEAD_TEACHER',
       } as any);
       assert.equal(dosOv.remedialWatchlist.some((r: any) => r.studentId === stZero.id), false, 'Junior ME2 (5 pts / 44%) must not be flagged remedial');
+      assert.equal(dosOv.remedialWatchlist.some((r: any) => r.studentId === stAllAbs.id), false, 'All-ABS learner must not be flagged remedial');
       assert.equal(dosOv.classes.some((c: any) => c.classId === clsExcl.id), false, 'Term 3 excluded class must not appear in DoS overview');
 
       // 4. Safe SMS retry: never touch SUBMITTED or UNCONFIRMED; re-queue fixed SKIPPED items
@@ -260,6 +314,14 @@ test(
       assert.equal(worked, true, 'Worker must advance unleased second job when earlier job holds active lease');
       const [job2] = await db.select().from(s.examResultSmsJobs).where(s.eq(s.examResultSmsJobs.examId, exam2.id));
       assert.equal(job2.state, 'RUNNING', 'Unleased queued job should transition to RUNNING');
+      const exam2SmsItems = await db.select().from(s.examResultSmsItems).where(s.eq(s.examResultSmsItems.examId, exam2.id));
+      const allAbsSms = exam2SmsItems.find((i) => i.studentId === stAllAbs.id);
+      const partialAbsSms = exam2SmsItems.find((i) => i.studentId === stPartialAbs.id);
+      assert.equal(allAbsSms?.state, 'SKIPPED');
+      assert.equal(allAbsSms?.issue, 'Absent for all exam papers');
+      assert.equal(partialAbsSms?.state, 'PENDING');
+      assert.ok(partialAbsSms?.message?.includes('ABS'));
+      assert.ok(partialAbsSms?.message?.includes('Partial (Unranked)'));
     } finally {
       (env as any).HOSTPINNACLE_API_KEY = savedApiKey;
       (env as any).HOSTPINNACLE_SENDER_ID = savedSenderId;

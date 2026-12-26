@@ -356,6 +356,84 @@ test(
       const ranges = pairedDay.map((p) => parseRange(p.sessionTime)).sort((a, b) => a.start - b.start);
       const turnaround = ranges[1].start - ranges[0].end;
       assert.ok(turnaround >= 15, `Expected at least 15-min turnaround gap, got ${turnaround} min`);
+
+      // 12. Auto-assign subject teachers for marking allocations (Option B overwrite + Option A leave protection)
+      await db.insert(s.userSubjects).values([{ userId: tLeave.id, subjectId: subUpper.id }]);
+      await db.insert(s.teacherSubjectAllocations).values([
+        { academicYear: 2096, classId: cls4.id, subjectId: subUpper.id, teacherId: t2.id },
+        { academicYear: 2096, classId: cls6.id, subjectId: subUpper.id, teacherId: tLeave.id },
+      ]);
+
+      const [autoExam] = await db
+        .insert(s.examinations)
+        .values([{
+          title: `TT AutoMark ${suffix}`,
+          termId: term3.id,
+          status: 'APPROVED',
+          excludedClassIds: [cls9.id],
+          startDate: '2096-10-05',
+          endDate: '2096-10-09',
+        }])
+        .returning();
+      examIds.push(autoExam.id);
+
+      // Manual override on cls4 (t1 instead of allocated t2), NO marks yet
+      await AcademicAllocationsService.assignMarking({
+        examId: autoExam.id,
+        classId: cls4.id,
+        subjectId: subUpper.id,
+        teacherId: t1.id,
+      });
+
+      // overwrite: false keeps manual override and skips tLeave (on approved unreturned leave 2096-10-05..07)
+      const fillRes = await AcademicAllocationsService.autoAssignMarking({
+        examId: autoExam.id,
+        overwrite: false,
+      });
+      assert.ok(fillRes.alreadyAssigned >= 1, 'overwrite:false must keep existing manual allocation');
+      assert.equal(fillRes.skippedOnLeave, 1, 'Teacher on approved unreturned leave must be skipped');
+
+      // overwrite: true reassigns cls4 from manual t1 to allocated t2
+      const overwriteRes = await AcademicAllocationsService.autoAssignMarking({
+        examId: autoExam.id,
+        overwrite: true,
+      });
+      assert.equal(overwriteRes.reassigned, 1, 'overwrite:true must reassign override without marks');
+      assert.equal(overwriteRes.skippedOnLeave, 1);
+
+      const [cls4MarkingAfter] = await db
+        .select()
+        .from(s.markingAllocations)
+        .where(
+          s.and(
+            s.eq(s.markingAllocations.examId, autoExam.id),
+            s.eq(s.markingAllocations.classId, cls4.id),
+            s.eq(s.markingAllocations.subjectId, subUpper.id),
+            s.isNull(s.markingAllocations.deletedAt),
+          ),
+        );
+      assert.equal(cls4MarkingAfter.teacherId, t2.id);
+
+      // Once a live markSubmission exists on cls4, overwrite: true MUST preserve it (skippedHasMarks)
+      await db.insert(s.markSubmissions).values({
+        examId: autoExam.id,
+        classId: cls4.id,
+        subjectId: subUpper.id,
+        teacherId: t2.id,
+        status: 'DRAFT',
+      });
+      const protectedRes = await AcademicAllocationsService.autoAssignMarking({
+        examId: autoExam.id,
+        overwrite: true,
+      });
+      assert.equal(protectedRes.skippedHasMarks, 1, 'Slots with live markSubmissions must never be overwritten');
+
+      // LOCKED exam rejects autoAssignMarking
+      await db.update(s.examinations).set({ status: 'LOCKED' }).where(s.eq(s.examinations.id, autoExam.id));
+      await assert.rejects(
+        () => AcademicAllocationsService.autoAssignMarking({ examId: autoExam.id, overwrite: false }),
+        /concluded|locked/i,
+      );
     } finally {
       if (examIds.length) {
         await db.delete(s.examScores).where(s.inArray(s.examScores.examId, examIds));
@@ -371,7 +449,10 @@ test(
       if (termIds.length) await db.delete(s.academicTerms).where(s.inArray(s.academicTerms.id, termIds));
       if (studentIds.length) await db.delete(s.students).where(s.inArray(s.students.id, studentIds));
       if (guardianIds.length) await db.delete(s.guardians).where(s.inArray(s.guardians.id, guardianIds));
-      if (classIds.length) await db.delete(s.classes).where(s.inArray(s.classes.id, classIds));
+      if (classIds.length) {
+        await db.delete(s.teacherSubjectAllocations).where(s.inArray(s.teacherSubjectAllocations.classId, classIds));
+        await db.delete(s.classes).where(s.inArray(s.classes.id, classIds));
+      }
       if (subjectIds.length) {
         await db.delete(s.userSubjects).where(s.inArray(s.userSubjects.subjectId, subjectIds));
         await db.delete(s.subjects).where(s.inArray(s.subjects.id, subjectIds));
