@@ -102,6 +102,7 @@ export const ExamTimetableView: React.FC = () => {
   const [invigSearch, setInvigSearch] = useState('');
   const [printOpen, setPrintOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
   const [terminateOpen, setTerminateOpen] = useState(false);
   const [movingPaper, setMovingPaper] = useState<Paper | null>(null);
   const [swapPaper, setSwapPaper] = useState<Paper | null>(null);
@@ -303,6 +304,7 @@ export const ExamTimetableView: React.FC = () => {
   const error = examsResource.error || classesResource.error || timetable.error;
   const concluded = selectedExam?.exam.status === 'LOCKED';
   const published = selectedExam?.exam.status === 'APPROVED';
+  const isDraft = selectedExam?.exam.status === 'DRAFT';
   const readiness = useApiResource<{ canConclude: boolean; reason: string }>(
     examId && !concluded ? `/api/exams/${examId}/termination-readiness` : null,
     (value: any) => typeof value?.canConclude === 'boolean' && typeof value?.reason === 'string',
@@ -371,6 +373,7 @@ export const ExamTimetableView: React.FC = () => {
     setHoursOpen(false);
     setMoveDate(undefined);
     setPrintOpen(false);
+    setPublishConfirmOpen(false);
   }, [examId, classId]);
 
   const refresh = () => {
@@ -408,6 +411,7 @@ export const ExamTimetableView: React.FC = () => {
   };
 
   const move = (paper: Paper, date?: string) => {
+    if (!isDraft) return;
     if (!selectedExam?.exam.scheduleConfig) {
       setHoursOpen(true);
       return;
@@ -417,7 +421,7 @@ export const ExamTimetableView: React.FC = () => {
   };
 
   const swap = (paper: Paper) => {
-    if (concluded) return;
+    if (!isDraft) return;
     if (!selectedExam?.exam.scheduleConfig) {
       setHoursOpen(true);
       return;
@@ -491,7 +495,7 @@ export const ExamTimetableView: React.FC = () => {
 
         <button
           type="button"
-          className={selectedExam && !concluded && sessions.length > 0 ? 'workspace-button-secondary' : 'workspace-button-primary'}
+          className={selectedExam && isDraft && sessions.length > 0 ? 'workspace-button-secondary' : 'workspace-button-primary'}
           onClick={() => setWizardMode('new')}
           disabled={busy}
         >
@@ -499,24 +503,15 @@ export const ExamTimetableView: React.FC = () => {
           <span>New exam</span>
         </button>
 
-        {selectedExam && !concluded && sessions.length > 0 && (
+        {selectedExam && isDraft && sessions.length > 0 && (
           <button
             type="button"
             className="workspace-button-primary"
             disabled={busy || timetable.loading}
-            onClick={() =>
-              action(
-                () =>
-                  apiClient.put(`/api/exams/${examId}/status`, {
-                    status: published ? 'DRAFT' : 'APPROVED',
-                  }),
-                published ? 'Timetable returned to draft.' : 'Timetable published.',
-                examsResource.refresh,
-              )
-            }
+            onClick={() => setPublishConfirmOpen(true)}
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            <span>{published ? 'Return to draft' : 'Publish'}</span>
+            <span>Publish</span>
           </button>
         )}
 
@@ -568,7 +563,7 @@ export const ExamTimetableView: React.FC = () => {
               aria-labelledby={moreBtnId}
               {...({ focusgroup: 'menu nomemory' } as any)}
             >
-              {selectedExam && !concluded && (
+              {selectedExam && isDraft && (
                 <>
                   <button
                     type="button"
@@ -782,10 +777,10 @@ export const ExamTimetableView: React.FC = () => {
                       <button
                         type="button"
                         className="workspace-button-primary mx-auto mt-4"
-                        onClick={() => setWizardMode(concluded ? 'new' : 'regenerate')}
+                        onClick={() => setWizardMode(isDraft ? 'regenerate' : 'new')}
                       >
                         <Sparkles className="h-4 w-4" aria-hidden="true" />
-                        {concluded ? 'New examination' : 'Generate timetable'}
+                        {isDraft ? 'Generate timetable' : 'New examination'}
                       </button>
                     </div>
                   ) : (
@@ -833,7 +828,7 @@ export const ExamTimetableView: React.FC = () => {
                                     No papers scheduled — open day
                                   </td>
                                   <td className="text-right">
-                                    {swapPaper && !concluded && (
+                                    {swapPaper && isDraft && (
                                       <button
                                         type="button"
                                         disabled={busy}
@@ -983,26 +978,30 @@ export const ExamTimetableView: React.FC = () => {
                                         aria-label={`Actions for ${paper.subject?.name || 'paper'}`}
                                         className="inline-flex items-center justify-end gap-0.5"
                                       >
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={() => move(paper)}
-                                          aria-label={`Change date or time for ${paper.subject?.name || 'paper'}`}
-                                          title="Change date / time"
-                                          className="exam-row-icon-btn"
-                                        >
-                                          <Clock className="h-4 w-4" aria-hidden="true" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          disabled={busy}
-                                          onClick={() => swap(paper)}
-                                          aria-label={`Swap ${paper.subject?.name || 'paper'}`}
-                                          title="Swap paper"
-                                          className="exam-row-icon-btn"
-                                        >
-                                          <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
-                                        </button>
+                                        {isDraft && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() => move(paper)}
+                                              aria-label={`Change date or time for ${paper.subject?.name || 'paper'}`}
+                                              title="Change date / time"
+                                              className="exam-row-icon-btn"
+                                            >
+                                              <Clock className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={busy}
+                                              onClick={() => swap(paper)}
+                                              aria-label={`Swap ${paper.subject?.name || 'paper'}`}
+                                              title="Swap paper"
+                                              className="exam-row-icon-btn"
+                                            >
+                                              <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                          </>
+                                        )}
                                         <button
                                           type="button"
                                           disabled={busy}
@@ -1166,6 +1165,81 @@ export const ExamTimetableView: React.FC = () => {
           onSaved={examsResource.refresh}
         />
       )}
+
+      <Modal
+        isOpen={publishConfirmOpen && Boolean(selectedExam) && isDraft}
+        onClose={() => {
+          if (!busy) setPublishConfirmOpen(false);
+        }}
+        title="Publish examination timetable?"
+        maxWidth="max-w-lg"
+        preventClose={busy}
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border border-sky-100 bg-sky-50/70 px-3.5 py-2.5 text-xs dark:border-sky-900/60 dark:bg-sky-950/30">
+            <p className="font-semibold text-slate-900 dark:text-slate-100">
+              {selectedExam?.exam.title}
+            </p>
+            <p className="mt-0.5 tabular-nums text-slate-600 dark:text-slate-300">
+              {dateRangeLabel} · {dates.length} {dates.length === 1 ? 'day' : 'days'}
+            </p>
+          </div>
+
+          <ul className="space-y-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            <li className="flex items-start gap-2.5">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>
+                <strong className="text-slate-900 dark:text-slate-100">Staff will be notified immediately</strong>{' '}
+                and the timetable will appear under <strong>Published Exam Timetables</strong> along with teachers&apos; invigilation duties.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <span>
+                <strong className="text-slate-900 dark:text-slate-100">The schedule becomes final</strong> — it cannot be returned to draft, regenerated, or have paper dates, times, swaps, or hours/breaks modified.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+              <span>
+                <strong className="text-slate-900 dark:text-slate-100">Invigilator changes stay open</strong> — you can still reassign invigilators on any paper until the examination period is concluded.
+              </span>
+            </li>
+          </ul>
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <button
+              type="button"
+              disabled={busy}
+              className="workspace-button-secondary"
+              onClick={() => setPublishConfirmOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy || !examId}
+              className="workspace-button-primary"
+              onClick={() =>
+                action(
+                  () =>
+                    apiClient.put(`/api/exams/${examId}/status`, {
+                      status: 'APPROVED',
+                    }),
+                  'Examination timetable published.',
+                  () => {
+                    setPublishConfirmOpen(false);
+                    examsResource.refresh();
+                  },
+                )
+              }
+            >
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              {busy ? 'Publishing…' : 'Publish timetable'}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         isOpen={terminateOpen}

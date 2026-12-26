@@ -129,6 +129,18 @@ export class ExamsService {
         fields.title = data.title.trim();
       }
       const nextTermId = data.termId || existing.termId;
+      if (
+        existing.status !== 'DRAFT' &&
+        (data.termId !== undefined ||
+          data.startDate !== undefined ||
+          data.endDate !== undefined ||
+          data.scheduleConfig !== undefined ||
+          data.excludedClassIds !== undefined)
+      ) {
+        throw new Error(
+          'Examination dates, hours, and breaks can only be modified while the timetable is in Draft mode.',
+        );
+      }
       if (data.termId) {
         fields.termId = data.termId;
         if (data.excludedClassIds === undefined && data.termId !== existing.termId) {
@@ -322,11 +334,9 @@ export class ExamsService {
     return db.transaction(async (tx) => {
       const exam = await lockExamSchedule(tx, id);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${id}`}, 0))`);
-      if (status === 'DRAFT' && exam.status === 'APPROVED') {
-        await assertNoLiveExamMarks(
-          tx,
-          id,
-          'Cannot return this examination to draft because student marks or submissions already exist.',
+      if (status === 'DRAFT' && exam.status !== 'DRAFT') {
+        throw new Error(
+          'A published examination timetable cannot be returned to draft. Only invigilator reassignments are allowed after publication.',
         );
       }
       if (status === 'APPROVED') {
@@ -576,6 +586,11 @@ export class ExamsService {
 
     await db.transaction(async (tx) => {
       const freshExam = await lockExamSchedule(tx, data.examId);
+      if (freshExam.status !== 'DRAFT') {
+        throw new Error(
+          'Cannot regenerate an examination timetable after it has been published. Only invigilator reassignments are allowed.',
+        );
+      }
       await assertNoLiveExamMarks(
         tx,
         data.examId,
@@ -827,6 +842,11 @@ export class ExamsService {
           'Only papers in the same examination and class can be swapped.',
         );
       const exam = await lockExamSchedule(tx, a.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'Papers cannot be swapped after the examination timetable has been published. Only invigilator reassignments are allowed.',
+        );
+      }
       const durationA =
         a.durationMinutes ??
         examTimeRange(a.sessionTime).end - examTimeRange(a.sessionTime).start;
@@ -876,6 +896,11 @@ export class ExamsService {
   }) {
     return db.transaction(async (tx) => {
       const exam = await lockExamSchedule(tx, data.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'New papers cannot be added after the examination timetable has been published.',
+        );
+      }
       if (!data.classId)
         throw new Error('A class is required for an examination paper.');
       const [targetClass] = await tx
@@ -939,6 +964,11 @@ export class ExamsService {
         .where(and(eq(examSessions.id, id), isNull(examSessions.deletedAt)));
       if (!paper) throw new Error('Exam paper session not found');
       const exam = await lockExamSchedule(tx, paper.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'Paper dates and times cannot be changed after the examination timetable has been published. Only invigilator reassignments are allowed.',
+        );
+      }
       if (data.subjectId && data.subjectId !== paper.subjectId)
         throw new Error(
           'Change the schedule of this paper without changing its learning area.',
@@ -977,7 +1007,12 @@ export class ExamsService {
         .from(examSessions)
         .where(and(eq(examSessions.id, id), isNull(examSessions.deletedAt)));
       if (!paper) throw new Error('Exam paper session not found');
-      await lockExamSchedule(tx, paper.examId);
+      const exam = await lockExamSchedule(tx, paper.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'Papers cannot be removed after the examination timetable has been published.',
+        );
+      }
       if (paper.classId) {
         const [sub] = await tx
           .select({ id: markSubmissions.id })

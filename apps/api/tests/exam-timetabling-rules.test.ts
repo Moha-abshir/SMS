@@ -116,7 +116,7 @@ test(
         .values([{
           title: `TT Term 3 ${suffix}`,
           termId: term3.id,
-          status: 'APPROVED',
+          status: 'DRAFT',
           excludedClassIds: [cls9.id],
           startDate: '2096-10-05',
           endDate: '2096-10-09',
@@ -141,20 +141,27 @@ test(
         },
       };
 
-      // 1. APPROVED Term 3 exam with 0 marks CAN regenerate with unchanged excludedClassIds
+      // 1. DRAFT Term 3 exam can generate timetable, then publish (APPROVED)
       await ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls9.id] });
-
-      // 2. APPROVED Term 3 exam CANNOT change excludedClassIds
-      await assert.rejects(
-        () => ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls6.id, cls9.id] }),
-        /excluded|draft|cohort|changed/i,
-      );
-
-      // 3. APPROVED exam with 0 marks CAN revert to DRAFT, then re-approve
-      await ExamsService.updateExamStatus(exam.id, 'DRAFT');
-      const [reverted] = await db.select().from(s.examinations).where(s.eq(s.examinations.id, exam.id));
-      assert.equal(reverted.status, 'DRAFT');
       await ExamsService.updateExamStatus(exam.id, 'APPROVED');
+
+      // 2. Once APPROVED (even with 0 marks), reverting to DRAFT, regenerating, and updating schedule/dates must all reject
+      await assert.rejects(
+        () => ExamsService.updateExamStatus(exam.id, 'DRAFT'),
+        /published|draft/i,
+      );
+      await assert.rejects(
+        () => ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls9.id] }),
+        /published|regenerate/i,
+      );
+      await assert.rejects(
+        () => ExamsService.updateExam(exam.id, { startDate: '2096-10-06' }),
+        /draft|modified/i,
+      );
+      await assert.rejects(
+        () => ExamsService.updateExam(exam.id, { excludedClassIds: [cls6.id, cls9.id] }),
+        /draft|modified|excluded/i,
+      );
 
       // 4. Add approved unreturned leave for tLeave covering 2096-10-05
       await db.insert(s.teacherLeaveRequests).values({
@@ -175,6 +182,49 @@ test(
       const cls4Session = genSessions.find((x) => x.classId === cls4.id)!;
       const cls6Session = genSessions.find((x) => x.classId === cls6.id)!;
       assert.ok(cls4Session && cls6Session, 'Expected generated sessions for both Grade 4 and Grade 6');
+
+      // 4b. Once APPROVED, all paper schedule mutations (update, create, delete) must reject
+      await assert.rejects(
+        () => ExamsService.updateExamSession(cls4Session.id, { sessionDate: '2096-10-06' }),
+        /published|changed/i,
+      );
+      await assert.rejects(
+        () => ExamsService.createExamSession({
+          examId: exam.id,
+          classId: cls4.id,
+          subjectId: subUpper.id,
+          sessionDate: '2096-10-07',
+          sessionTime: '08:00 - 09:00',
+          durationMinutes: 60,
+        }),
+        /published|added/i,
+      );
+      await assert.rejects(
+        () => ExamsService.deleteExamSession(cls4Session.id),
+        /published|removed/i,
+      );
+
+      // 4c. Same-class swap on APPROVED exam also rejects
+      const [cls4ExtraSub] = await db
+        .insert(s.subjects)
+        .values([{ name: 'Swap Guard Sub', code: `SW${suffix}`.slice(0, 18), levelCategory: 'UPPER_PRIMARY' as const }])
+        .returning();
+      subjectIds.push(cls4ExtraSub.id);
+      const [cls4SecondSession] = await db
+        .insert(s.examSessions)
+        .values([{
+          examId: exam.id,
+          classId: cls4.id,
+          subjectId: cls4ExtraSub.id,
+          sessionDate: '2096-10-06',
+          sessionTime: '08:00 - 09:00',
+          durationMinutes: 60,
+        }])
+        .returning();
+      await assert.rejects(
+        () => ExamsService.swapExamSessions(cls4Session.id, cls4SecondSession.id),
+        /published|swapped/i,
+      );
 
       // 5. getAvailableInvigilators flags cross-class clash (t2) & approved unreturned leave (tLeave) & excludes non-teaching office staff
       const available = await AcademicAllocationsService.getAvailableInvigilators(cls4Session.id);
@@ -239,11 +289,11 @@ test(
       });
       await assert.rejects(
         () => ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls9.id] }),
-        /marks|submissions|cannot be regenerated/i,
+        /published|regenerate|marks|submissions/i,
       );
       await assert.rejects(
         () => ExamsService.updateExamStatus(exam.id, 'DRAFT'),
-        /marks|submissions|draft/i,
+        /published|draft|marks|submissions/i,
       );
 
       // 10. On a LOCKED exam, removeInvigilator, assignMarking, removeMarking must ALL reject
