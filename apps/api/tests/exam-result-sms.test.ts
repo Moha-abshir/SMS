@@ -105,7 +105,7 @@ test('exam SMS uses the concluded roster and dispatches each grade once in order
     examId: closed.id, studentId: learner.id, subjectId: math.id, marksObtained: String(48 - i), maxMarks: 50, enteredById: head.id,
   })));
 
-  ctx.mock.method(HostPinnacleService, 'estimateMessageCredits', async (message: string) => message.startsWith('Overpriced') ? 3 : 1);
+  ctx.mock.method(HostPinnacleService, 'estimateMessageCredits', async (message: string) => message.includes('Overpriced') ? 3 : 1);
   let finishFirst!: () => void;
   let notifyFirst!: () => void;
   const firstStarted = new Promise<void>((resolve) => { notifyFirst = resolve; });
