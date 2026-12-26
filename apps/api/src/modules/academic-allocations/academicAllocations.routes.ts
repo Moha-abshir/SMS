@@ -18,6 +18,7 @@ router.get('/marking', AcademicAllocationsController.getMarkingAllocations);
 router.get('/marking/self-contained-roster', authorizePermission('exams:manage'), AcademicAllocationsController.getSelfContainedRoster);
 router.get('/marking/eligible-teachers', authorizePermission('exams:manage'), AcademicAllocationsController.getEligibleMarkingTeachers);
 router.post('/marking', authorizePermission('exams:manage'), AcademicAllocationsController.assignMarking);
+router.post('/marking/auto-assign', authorizePermission('exams:manage'), AcademicAllocationsController.autoAssignMarking);
 router.delete('/marking/:id', authorizePermission('exams:manage'), AcademicAllocationsController.removeMarking);
 
 export default router;

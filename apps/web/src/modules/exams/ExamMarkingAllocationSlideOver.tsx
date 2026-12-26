@@ -80,6 +80,8 @@ interface ExamMarkingAllocationSlideOverProps {
     previousAllocationId?: string
   ) => Promise<void>;
   onRemoveExaminer: (allocationId: string) => Promise<void>;
+  onAutoAssignClass?: (classId: string) => void;
+  autoAssigning?: boolean;
 }
 
 export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlideOverProps> = ({
@@ -94,6 +96,8 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
   isExamLocked = false,
   onAssignExaminer,
   onRemoveExaminer,
+  onAutoAssignClass,
+  autoAssigning = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'ALL' | 'ALLOCATED' | 'UNALLOCATED'>('ALL');
@@ -275,14 +279,28 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                  title="Close Slide-Over (Esc)"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {!isExamLocked && onAutoAssignClass && classId && (
+                    <button
+                      type="button"
+                      disabled={autoAssigning}
+                      onClick={() => onAutoAssignClass(classId)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      title="Auto-assign allocated subject teachers for this class"
+                    >
+                      <Sparkles className={`w-3.5 h-3.5 ${autoAssigning ? 'animate-spin' : ''}`} />
+                      <span className="hidden sm:inline">{autoAssigning ? 'Assigning...' : 'Auto-Assign'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                    title="Close Slide-Over (Esc)"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Progress Bar */}

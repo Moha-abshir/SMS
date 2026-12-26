@@ -4,6 +4,7 @@ import { lockExamSchedule } from '../exams/examScheduling.js';
 import {
   invigilatorAllocations,
   markingAllocations,
+  markSubmissions,
   examSessions,
   examinations,
   academicTerms,
@@ -819,6 +820,239 @@ export class AcademicAllocationsService {
         .where(eq(markingAllocations.id, id))
         .returning();
       return deleted;
+    });
+  }
+
+  static async autoAssignMarking(data: { examId: string; classId?: string; overwrite?: boolean }) {
+    return db.transaction(async (tx) => {
+      const [exam] = await tx
+        .select({
+          id: examinations.id,
+          title: examinations.title,
+          status: examinations.status,
+          startDate: examinations.startDate,
+          endDate: examinations.endDate,
+          excludedClassIds: examinations.excludedClassIds,
+        })
+        .from(examinations)
+        .where(and(eq(examinations.id, data.examId), isNull(examinations.deletedAt)));
+
+      if (!exam) {
+        throw Object.assign(new Error('Examination not found.'), { status: 404 });
+      }
+      if (exam.status === 'LOCKED') {
+        throw Object.assign(new Error('This examination has concluded. Marking allocations can no longer be changed.'), { status: 400 });
+      }
+
+      const activeYear = await getActiveYear(tx, exam.id);
+      const allClasses = await tx
+        .select()
+        .from(classes)
+        .where(isNull(classes.deletedAt))
+        .orderBy(classes.numericOrder);
+
+      let targetClasses = allClasses.filter(
+        (c) => !isSelfContainedClass(c) && isClassIncludedInExam(c, exam.excludedClassIds),
+      );
+      if (data.classId) {
+        const chosen = allClasses.find((c) => c.id === data.classId);
+        if (!chosen) {
+          throw Object.assign(new Error('Class not found.'), { status: 404 });
+        }
+        if (isSelfContainedClass(chosen)) {
+          throw Object.assign(
+            new Error(`${chosen.name} is a Pre-Primary/Lower Primary class marked automatically by its Class Teacher.`),
+            { status: 400 },
+          );
+        }
+        if (!isClassIncludedInExam(chosen, exam.excludedClassIds)) {
+          throw Object.assign(new Error(`${chosen.name} is excluded from this examination.`), { status: 400 });
+        }
+        targetClasses = [chosen];
+      }
+
+      if (targetClasses.length === 0) {
+        return {
+          assigned: 0,
+          reassigned: 0,
+          alreadyAssigned: 0,
+          skippedOnLeave: 0,
+          skippedNoTeacher: 0,
+          skippedHasMarks: 0,
+          onLeaveDetails: [] as Array<{ className: string; subjectName: string; teacherName: string }>,
+        };
+      }
+
+      const targetClassIds = targetClasses.map((c) => c.id);
+      const levelCategories = [...new Set(targetClasses.map((c) => c.levelCategory))];
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
+      const windowStart = exam.startDate || today;
+      const windowEnd = exam.endDate || exam.startDate || today;
+
+      const [
+        allSubjects,
+        subjectAllocs,
+        certifications,
+        existingAllocs,
+        existingSubs,
+        leaveRows,
+      ] = await Promise.all([
+        tx
+          .select({ id: subjects.id, name: subjects.name, levelCategory: subjects.levelCategory })
+          .from(subjects)
+          .where(and(inArray(subjects.levelCategory, levelCategories), isNull(subjects.deletedAt)))
+          .orderBy(subjects.name),
+        tx
+          .select({
+            classId: teacherSubjectAllocations.classId,
+            subjectId: teacherSubjectAllocations.subjectId,
+            teacherId: teacherSubjectAllocations.teacherId,
+            firstName: users.firstName,
+            lastName: users.lastName,
+            isActive: users.isActive,
+            userDeletedAt: users.deletedAt,
+          })
+          .from(teacherSubjectAllocations)
+          .innerJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
+          .where(
+            and(
+              inArray(teacherSubjectAllocations.classId, targetClassIds),
+              eq(teacherSubjectAllocations.academicYear, activeYear),
+              isNull(teacherSubjectAllocations.deletedAt),
+            ),
+          ),
+        tx
+          .select({ userId: userSubjects.userId, subjectId: userSubjects.subjectId })
+          .from(userSubjects),
+        tx
+          .select({
+            id: markingAllocations.id,
+            classId: markingAllocations.classId,
+            subjectId: markingAllocations.subjectId,
+            teacherId: markingAllocations.teacherId,
+          })
+          .from(markingAllocations)
+          .where(
+            and(
+              eq(markingAllocations.examId, exam.id),
+              inArray(markingAllocations.classId, targetClassIds),
+              isNull(markingAllocations.deletedAt),
+            ),
+          ),
+        tx
+          .select({
+            classId: markSubmissions.classId,
+            subjectId: markSubmissions.subjectId,
+          })
+          .from(markSubmissions)
+          .where(
+            and(
+              eq(markSubmissions.examId, exam.id),
+              inArray(markSubmissions.classId, targetClassIds),
+              isNull(markSubmissions.deletedAt),
+            ),
+          ),
+        tx
+          .select({
+            teacherId: teacherLeaveRequests.teacherId,
+            notes: teacherLeaveRequests.notes,
+          })
+          .from(teacherLeaveRequests)
+          .where(
+            and(
+              eq(teacherLeaveRequests.status, 'APPROVED'),
+              lte(teacherLeaveRequests.startDate, windowEnd),
+              gte(teacherLeaveRequests.endDate, windowStart),
+              isNull(teacherLeaveRequests.deletedAt),
+            ),
+          ),
+      ]);
+
+      const onLeaveTeacherIds = new Set(
+        leaveRows.filter((l) => isLeaveUnreturned(l.notes)).map((l) => l.teacherId),
+      );
+      const certSet = new Set(certifications.map((c) => `${c.userId}:${c.subjectId}`));
+      const subjectAllocMap = new Map(subjectAllocs.map((a) => [`${a.classId}:${a.subjectId}`, a]));
+      const existingAllocMap = new Map(existingAllocs.map((a) => [`${a.classId}:${a.subjectId}`, a]));
+      const hasMarksSet = new Set(existingSubs.map((s) => `${s.classId}:${s.subjectId}`));
+
+      let assigned = 0;
+      let reassigned = 0;
+      let alreadyAssigned = 0;
+      let skippedOnLeave = 0;
+      let skippedNoTeacher = 0;
+      let skippedHasMarks = 0;
+      const onLeaveDetails: Array<{ className: string; subjectName: string; teacherName: string }> = [];
+
+      for (const cls of targetClasses) {
+        const classSubjects = allSubjects.filter((subj) => subj.levelCategory === cls.levelCategory);
+        for (const subj of classSubjects) {
+          const key = `${cls.id}:${subj.id}`;
+          const existing = existingAllocMap.get(key);
+
+          if (existing && !data.overwrite) {
+            alreadyAssigned++;
+            continue;
+          }
+          if (existing && data.overwrite && hasMarksSet.has(key)) {
+            skippedHasMarks++;
+            continue;
+          }
+
+          const alloc = subjectAllocMap.get(key);
+          if (!alloc || !alloc.isActive || alloc.userDeletedAt || !certSet.has(`${alloc.teacherId}:${subj.id}`)) {
+            skippedNoTeacher++;
+            continue;
+          }
+
+          const teacherName = `${alloc.firstName} ${alloc.lastName}`.trim();
+          if (onLeaveTeacherIds.has(alloc.teacherId)) {
+            skippedOnLeave++;
+            onLeaveDetails.push({
+              className: cls.name,
+              subjectName: subj.name,
+              teacherName,
+            });
+            continue;
+          }
+
+          if (existing) {
+            if (existing.teacherId === alloc.teacherId) {
+              alreadyAssigned++;
+              continue;
+            }
+            await tx
+              .update(markingAllocations)
+              .set({ deletedAt: new Date(), updatedAt: new Date() })
+              .where(eq(markingAllocations.id, existing.id));
+            await tx.insert(markingAllocations).values({
+              examId: exam.id,
+              classId: cls.id,
+              subjectId: subj.id,
+              teacherId: alloc.teacherId,
+            });
+            reassigned++;
+          } else {
+            await tx.insert(markingAllocations).values({
+              examId: exam.id,
+              classId: cls.id,
+              subjectId: subj.id,
+              teacherId: alloc.teacherId,
+            });
+            assigned++;
+          }
+        }
+      }
+
+      return {
+        assigned,
+        reassigned,
+        alreadyAssigned,
+        skippedOnLeave,
+        skippedNoTeacher,
+        skippedHasMarks,
+        onLeaveDetails,
+      };
     });
   }
 }

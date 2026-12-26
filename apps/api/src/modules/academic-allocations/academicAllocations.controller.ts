@@ -1,5 +1,6 @@
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
+import { z } from 'zod';
 import { AcademicAllocationsService } from './academicAllocations.service.js';
 
 export class AcademicAllocationsController {
@@ -101,6 +102,36 @@ export class AcademicAllocationsController {
       return res.status(200).json({ success: true, message: 'Marking allocation removed' });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to remove marking allocation') });
+    }
+  }
+
+  static async autoAssignMarking(req: Request, res: Response) {
+    try {
+      const parsed = z
+        .object({
+          examId: z.string().uuid(),
+          classId: z.string().uuid().optional(),
+          overwrite: z.boolean().optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ success: false, message: 'Valid examId is required.' });
+      }
+      const result = await AcademicAllocationsService.autoAssignMarking(parsed.data);
+      const parts: string[] = [];
+      if (result.assigned > 0) parts.push(`${result.assigned} assigned`);
+      if (result.reassigned > 0) parts.push(`${result.reassigned} reassigned`);
+      if (result.alreadyAssigned > 0) parts.push(`${result.alreadyAssigned} kept`);
+      if (result.skippedOnLeave > 0) parts.push(`${result.skippedOnLeave} skipped (teacher on leave)`);
+      if (result.skippedNoTeacher > 0) parts.push(`${result.skippedNoTeacher} skipped (no allocated specialist)`);
+      if (result.skippedHasMarks > 0) parts.push(`${result.skippedHasMarks} preserved (marks already entered)`);
+      const summary = parts.length > 0 ? parts.join(' · ') : 'No slots updated.';
+      return res.status(200).json({ success: true, data: result, message: summary });
+    } catch (error: any) {
+      return res.status(error.status || error.statusCode || 400).json({
+        success: false,
+        message: publicErrorMessage(error, 'Failed to auto-assign marking examiners'),
+      });
     }
   }
 }

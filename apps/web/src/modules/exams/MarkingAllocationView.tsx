@@ -10,9 +10,11 @@ import {
   Users,
   Layers,
   ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
+import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
 import { isSubjectTeacherClass } from '@school/shared/types';
 import { ExamMarkingAllocationSlideOver } from './ExamMarkingAllocationSlideOver';
@@ -30,6 +32,12 @@ export const MarkingAllocationView: React.FC = () => {
   // Search filter for grade cards
   const [searchGrade, setSearchGrade] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
+  const [autoAssigning, setAutoAssigning] = useState(false);
+  const [autoAssignPrompt, setAutoAssignPrompt] = useState<{
+    classId?: string;
+    label: string;
+    existingCount: number;
+  } | null>(null);
 
   // Deep-linkable Slide-Over URL search params
   const [searchParams, setSearchParams] = useSearchParams();
@@ -216,6 +224,57 @@ export const MarkingAllocationView: React.FC = () => {
       toast.error(err.response?.data?.message || 'Failed to remove allocation');
       throw err;
     }
+  };
+
+  const executeAutoAssign = async (targetClassId: string | undefined, overwrite: boolean) => {
+    if (!activeExamId || isExamLocked || autoAssigning) return;
+    setAutoAssigning(true);
+    setAutoAssignPrompt(null);
+    try {
+      const res = await apiClient.post('/api/academic-allocations/marking/auto-assign', {
+        examId: activeExamId,
+        classId: targetClassId,
+        overwrite,
+      });
+      const summary = res.data?.message || 'Auto-assignment completed.';
+      const result = res.data?.data;
+      if (result?.skippedOnLeave > 0) {
+        const leaveNames = (result.onLeaveDetails || [])
+          .slice(0, 3)
+          .map((d: any) => `${d.teacherName} (${d.className} ${d.subjectName})`)
+          .join(', ');
+        toast.warning(`${summary}${leaveNames ? ` — On leave: ${leaveNames}${result.onLeaveDetails.length > 3 ? '…' : ''}` : ''}`, { autoClose: 6000 });
+      } else {
+        toast.success(summary, { autoClose: 4500 });
+      }
+      await fetchData(false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to auto-assign subject teachers');
+    } finally {
+      setAutoAssigning(false);
+    }
+  };
+
+  const triggerAutoAssign = (targetClassId?: string) => {
+    if (!activeExamId || isExamLocked || autoAssigning) return;
+    const existingCount = markingList.filter((m) => {
+      const cId = m.class?.id || m.classId;
+      const exId = m.exam?.id || m.examId;
+      if (exId !== activeExamId) return false;
+      if (targetClassId) return cId === targetClassId;
+      return isSubjectTeacherClass(m.class) && !excludedClassIds.includes(cId);
+    }).length;
+    if (existingCount > 0) {
+      const clsRow = targetClassId ? classesList.find((c) => (c.class?.id || c.id) === targetClassId) : null;
+      const clsName = clsRow?.class?.name || clsRow?.name || 'this class';
+      setAutoAssignPrompt({
+        classId: targetClassId,
+        label: targetClassId ? clsName : activeExamName,
+        existingCount,
+      });
+      return;
+    }
+    void executeAutoAssign(targetClassId, false);
   };
 
   const excludedClassIds: string[] = Array.isArray(activeExam?.exam?.excludedClassIds)
@@ -407,16 +466,30 @@ export const MarkingAllocationView: React.FC = () => {
             </p>
           </div>
 
-          {/* Search grade input */}
-          <div className="relative min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="Search grade..."
-              value={searchGrade}
-              onChange={(e) => setSearchGrade(e.target.value)}
-              className="w-full bg-white dark:bg-[#091326] border border-sky-200 dark:border-[#162b4d] rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500 transition-colors"
-            />
+          {/* Search grade input & Auto-Assign */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {!isExamLocked && activeExamId && (
+              <button
+                type="button"
+                disabled={autoAssigning}
+                onClick={() => triggerAutoAssign()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                title="Automatically assign each active qualified subject teacher to the papers they teach"
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${autoAssigning ? 'animate-spin' : ''}`} />
+                <span>{autoAssigning ? 'Auto-Assigning...' : 'Auto-Assign Subject Teachers'}</span>
+              </button>
+            )}
+            <div className="relative min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="Search grade..."
+                value={searchGrade}
+                onChange={(e) => setSearchGrade(e.target.value)}
+                className="w-full bg-white dark:bg-[#091326] border border-sky-200 dark:border-[#162b4d] rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-sky-500 transition-colors"
+              />
+            </div>
           </div>
         </div>
 
@@ -545,7 +618,53 @@ export const MarkingAllocationView: React.FC = () => {
         isExamLocked={isExamLocked}
         onAssignExaminer={handleAssignExaminer}
         onRemoveExaminer={handleRemoveExaminer}
+        onAutoAssignClass={(cId) => triggerAutoAssign(cId)}
+        autoAssigning={autoAssigning}
       />
+
+      {/* Auto-Assign Overwrite Confirmation Modal (Option B) */}
+      <Modal
+        isOpen={Boolean(autoAssignPrompt)}
+        onClose={() => setAutoAssignPrompt(null)}
+        title="Existing Marking Allocations Found"
+      >
+        {autoAssignPrompt && (
+          <div className="space-y-4">
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              <strong>{autoAssignPrompt.label}</strong> already has{' '}
+              <strong>{autoAssignPrompt.existingCount}</strong> marking allocation(s). How would you like to auto-assign subject teachers?
+            </p>
+            <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-3">
+              Teachers on approved unreturned leave during the exam dates are skipped automatically. Papers that already have entered marks are never overwritten.
+            </p>
+            <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAutoAssignPrompt(null)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={autoAssigning}
+                onClick={() => void executeAutoAssign(autoAssignPrompt.classId, true)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white cursor-pointer disabled:opacity-50"
+              >
+                Reset &amp; Overwrite All
+              </button>
+              <button
+                type="button"
+                disabled={autoAssigning}
+                onClick={() => void executeAutoAssign(autoAssignPrompt.classId, false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-600 text-white cursor-pointer disabled:opacity-50"
+              >
+                Fill Unassigned Only
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
       </motion.div>
     </PageLoadingWrapper>
   );
