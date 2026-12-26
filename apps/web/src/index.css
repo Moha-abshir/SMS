@@ -842,3 +842,263 @@ html.dark .exam-row-icon-btn {
   transform: rotate(180deg);
 }
 
+/* ==========================================================================
+   Styled Native Progress Bar (Modern Web Guidance)
+   ========================================================================== */
+.workspace-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  container-type: inline-size;
+  --progress-bar-radius: 1e5px;
+  --progress-bar-track: #e2e8f0;
+  --progress-bar-fill: #0284c7;
+  --progress-bar-indeterminate-size: 30%;
+  --progress-bar-indeterminate-animation-duration: 1.5s;
+  border-radius: var(--progress-bar-radius);
+  background: var(--progress-bar-track);
+  box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.08);
+}
+
+html.dark .workspace-progress {
+  --progress-bar-track: #13274c;
+  --progress-bar-fill: #38bdf8;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+.workspace-progress[data-complete="true"] {
+  --progress-bar-fill: #10b981;
+}
+
+html.dark .workspace-progress[data-complete="true"] {
+  --progress-bar-fill: #34d399;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-progress {
+    --progress-bar-indeterminate-animation-duration: 10s;
+  }
+}
+
+.workspace-progress:dir(rtl) {
+  --progress-bar-indeterminate-animation: workspace-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
+}
+
+.workspace-progress:indeterminate {
+  --progress-bar-animation: var(
+    --progress-bar-indeterminate-animation,
+    workspace-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear
+  );
+}
+
+.workspace-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.workspace-progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s ease;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+.workspace-progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 0.3s ease;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+@keyframes workspace-progress-indeterminate {
+  from, to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
+/* ==========================================================================
+   Responsive Class Progress Table (Modern Web Guidance)
+   ========================================================================== */
+.class-progress-table-wrap {
+  container-type: inline-size;
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.class-progress-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  --label-status: "Status";
+  --label-teacher: "Teacher";
+  --label-action: "Action";
+}
+
+.class-progress-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.class-progress-table thead th {
+  background-color: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.625rem 1rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+html.dark .class-progress-table thead th {
+  background-color: #0c1830 !important;
+  border-bottom-color: #162b4d !important;
+  color: #94a3b8 !important;
+}
+
+.class-progress-table tbody th {
+  background-color: transparent;
+  color: #0f172a;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: middle;
+}
+
+html.dark .class-progress-table tbody th {
+  background-color: transparent !important;
+  color: #f1f5f9 !important;
+}
+
+.class-progress-table tbody td,
+.class-progress-table tbody th {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+html.dark .class-progress-table tbody td,
+html.dark .class-progress-table tbody th {
+  border-bottom-color: #162b4d !important;
+}
+
+.class-progress-table tbody tr:last-child > th,
+.class-progress-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .class-progress-table tbody tr:hover > td,
+  .class-progress-table tbody tr:hover > th {
+    background-color: #f8fafc;
+  }
+  html.dark .class-progress-table tbody tr:hover > td,
+  html.dark .class-progress-table tbody tr:hover > th {
+    background-color: #0f2042 !important;
+  }
+}
+
+.class-progress-table :where(button, a):focus-visible {
+  outline: 2px solid rgb(14 165 233);
+  outline-offset: 2px;
+}
+
+@container (width < 640px) {
+  .class-progress-table,
+  .class-progress-table tbody,
+  .class-progress-table tr,
+  .class-progress-table th,
+  .class-progress-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .class-progress-table thead {
+    display: none;
+  }
+
+  .class-progress-table tbody {
+    padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+  }
+
+  .class-progress-table tbody tr {
+    border: 1px solid #e2e8f0;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background-color: #ffffff;
+  }
+
+  html.dark .class-progress-table tbody tr {
+    border-color: #162b4d;
+    background-color: #091326;
+  }
+
+  .class-progress-table tbody th {
+    padding: 0.65rem 0.875rem;
+    background-color: #f8fafc;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  html.dark .class-progress-table tbody th {
+    background-color: #0c1830 !important;
+    border-bottom-color: #162b4d !important;
+  }
+
+  .class-progress-table tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.875rem;
+    border-bottom: 1px solid #f1f5f9;
+    text-align: right;
+  }
+
+  .class-progress-table tbody td:last-child {
+    border-bottom: 0;
+  }
+
+  .class-progress-table tbody tr td:nth-child(2)::before {
+    content: var(--label-status);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .class-progress-table tbody tr td:nth-child(3)::before {
+    content: var(--label-teacher);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+
+  .class-progress-table tbody tr td:nth-child(4)::before {
+    content: var(--label-action);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+}
+
