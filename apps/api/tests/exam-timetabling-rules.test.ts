@@ -265,6 +265,97 @@ test(
         /concluded|locked/i,
       );
       await assert.rejects(() => AcademicAllocationsService.removeMarking(currentMarking.id), /concluded|locked/i);
+      // 11. Balanced pacing: 5 subjects over 5 weekdays land on 5 distinct dates;
+      //     6 subjects over 5 weekdays include a same-day pair with >= 15 min turnaround gap.
+      const [clsLower] = await db
+        .insert(s.classes)
+        .values([{ name: `Grade 1-${suffix}`, levelCategory: 'LOWER_PRIMARY', numericOrder: 4 }])
+        .returning();
+      classIds.push(clsLower.id);
+
+      const pacingSubjects5 = await db
+        .insert(s.subjects)
+        .values(
+          ['P1', 'P2', 'P3', 'P4', 'P5'].map((code, i) => ({
+            name: `Pacing Sub ${i + 1}`,
+            code: `TP${i}${suffix}`.slice(0, 18),
+            levelCategory: 'LOWER_PRIMARY' as const,
+          })),
+        )
+        .returning();
+      subjectIds.push(...pacingSubjects5.map((ps) => ps.id));
+
+      const [pacingExam5, pacingExam6] = await db
+        .insert(s.examinations)
+        .values([
+          { title: `TT Pacing5 ${suffix}`, termId: term3.id, status: 'DRAFT', excludedClassIds: [cls4.id, cls6.id, cls9.id], startDate: '2096-10-15', endDate: '2096-10-19' },
+          { title: `TT Pacing6 ${suffix}`, termId: term3.id, status: 'DRAFT', excludedClassIds: [cls4.id, cls6.id, cls9.id], startDate: '2096-10-22', endDate: '2096-10-26' },
+        ])
+        .returning();
+      examIds.push(pacingExam5.id, pacingExam6.id);
+
+      await ExamsService.generateExamTimetable({
+        examId: pacingExam5.id,
+        startDate: '2096-10-15',
+        endDate: '2096-10-19',
+        dailyStartTime: '08:00',
+        dailyEndTime: '15:00',
+        breaks: [{ name: 'Tea Break', startTime: '10:00', endTime: '10:30' }],
+        gradeSubjectDurations: {
+          [clsLower.name]: Object.fromEntries(pacingSubjects5.map((ps) => [ps.id, 60])),
+        },
+        classInvigilators: { [clsLower.id]: t1.id },
+      });
+      const sess5 = await db
+        .select()
+        .from(s.examSessions)
+        .where(s.and(s.eq(s.examSessions.examId, pacingExam5.id), s.eq(s.examSessions.classId, clsLower.id), s.isNull(s.examSessions.deletedAt)));
+      assert.equal(sess5.length, 5);
+      assert.equal(new Set(sess5.map((x) => x.sessionDate)).size, 5, '5 papers over 5 weekdays must spread 1 per day across all 5 dates');
+
+      const [pacingSub6] = await db
+        .insert(s.subjects)
+        .values([{ name: 'Pacing Sub 6', code: `TP5${suffix}`.slice(0, 18), levelCategory: 'LOWER_PRIMARY' as const }])
+        .returning();
+      subjectIds.push(pacingSub6.id);
+
+      await ExamsService.generateExamTimetable({
+        examId: pacingExam6.id,
+        startDate: '2096-10-22',
+        endDate: '2096-10-26',
+        dailyStartTime: '08:00',
+        dailyEndTime: '15:00',
+        breaks: [{ name: 'Tea Break', startTime: '10:00', endTime: '10:30' }],
+        gradeSubjectDurations: {
+          [clsLower.name]: Object.fromEntries([...pacingSubjects5, pacingSub6].map((ps) => [ps.id, 60])),
+        },
+        classInvigilators: { [clsLower.id]: t1.id },
+      });
+      const sess6 = await db
+        .select()
+        .from(s.examSessions)
+        .where(s.and(s.eq(s.examSessions.examId, pacingExam6.id), s.eq(s.examSessions.classId, clsLower.id), s.isNull(s.examSessions.deletedAt)));
+      assert.equal(sess6.length, 6);
+      assert.equal(new Set(sess6.map((x) => x.sessionDate)).size, 5, '6 papers over 5 weekdays must use all 5 days');
+      const byDay = new Map<string, typeof sess6>();
+      for (const x of sess6) {
+        const list = byDay.get(x.sessionDate) || [];
+        list.push(x);
+        byDay.set(x.sessionDate, list);
+      }
+      const parseRange = (sessionTime: string) => {
+        const [start, end] = sessionTime.split('-').map((p) => p.trim());
+        const toMins = (t: string) => {
+          const [h, m] = t.split(':').map(Number);
+          return h * 60 + m;
+        };
+        return { start: toMins(start), end: toMins(end) };
+      };
+      const pairedDay = [...byDay.values()].find((list) => list.length === 2);
+      assert.ok(pairedDay, 'Expected exactly one day with 2 papers');
+      const ranges = pairedDay.map((p) => parseRange(p.sessionTime)).sort((a, b) => a.start - b.start);
+      const turnaround = ranges[1].start - ranges[0].end;
+      assert.ok(turnaround >= 15, `Expected at least 15-min turnaround gap, got ${turnaround} min`);
     } finally {
       if (examIds.length) {
         await db.delete(s.examScores).where(s.inArray(s.examScores.examId, examIds));

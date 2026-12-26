@@ -211,6 +211,15 @@ test(
       assert.equal(ws.learners.find((l) => l.studentId === stZero.id)?.rank, 3);
       assert.equal(ws.learners.find((l) => l.studentId === stNoMarks.id)?.rank, null);
 
+      const diag = await ClassWorkspaceService.getLearnerDiagnostic(clsJss.id, stTie1.id, exam1.id, {
+        id: head.id,
+        roleName: 'HEAD_TEACHER',
+      } as any);
+      assert.equal(diag.studentProfile.rank, 1);
+      assert.equal(diag.studentProfile.meanPct, 80);
+      assert.equal(diag.subjectComparison[0]?.learnerExamMarks, 80);
+      assert.ok(diag.examHistory.length >= 1, 'Expected at least 1 exam in learner diagnostic history');
+
       const summative = await ClassWorkspaceService.getSummativeReports(
         clsJss.id,
         { id: head.id, roleName: 'HEAD_TEACHER' } as any,
