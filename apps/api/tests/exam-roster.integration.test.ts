@@ -72,6 +72,10 @@ test('admissions and later class changes preserve past exam participation and ma
       examId: past.id, studentId: enrolled.id, subjectId: subject.id, marksObtained: '74.00',
       enteredById: secretary.id,
     });
+    await db.insert(schema.markSubmissions).values({
+      examId: past.id, classId: grade.id, subjectId: subject.id, teacherId: secretary.id,
+      status: 'LOCKED', forwardedToDeputyAt: new Date(),
+    });
 
     // This learner's admission freezes the earlier roster before the new row is
     // written, even if nobody has opened the exam since the first paper started.

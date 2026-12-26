@@ -29,6 +29,7 @@ interface GradeSubjectRow {
   remedialCount: number;
   rubricDistribution: { EE: number; ME: number; AE: number; BE: number };
   submissionStatus: string;
+  isFinalized?: boolean;
 }
 
 interface SubjectRow {
@@ -78,6 +79,7 @@ interface Payload {
     status: string;
     termName: string;
   } | null;
+  pendingExamCount?: number;
   categories: CategoryGroup[];
 }
 
@@ -342,9 +344,19 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
           />
         )}
 
-        {!error && !loading && !payload?.examsList?.length ? (
-          <div className="workspace-panel p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-            No published examinations are available yet.
+        {!error && !loading && !payload?.selectedExam ? (
+          <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2.5">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+              <Lock className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              No finalized subject results yet
+            </h2>
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              {(payload?.pendingExamCount ?? 0) > 0
+                ? 'Subject results will appear here once Class Teachers forward their class marksheets to the Deputy Head.'
+                : 'No published examinations with finalized results are available yet.'}
+            </p>
           </div>
         ) : (
           !error && (
@@ -600,13 +612,20 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                                 {subject.classes.map((cls) => (
                                   <span
                                     key={cls.classId}
+                                    title={cls.isFinalized === false ? 'Awaiting Class Teacher forwarding' : undefined}
                                     className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] tabular-nums text-slate-600 dark:border-slate-700/80 dark:bg-slate-900/50 dark:text-slate-300"
                                   >
                                     <span className="font-medium text-slate-500 dark:text-slate-400">
                                       {cls.shortClassName}:
                                     </span>
-                                    <span className="font-semibold text-slate-800 dark:text-slate-100">
-                                      {cls.totalSat > 0
+                                    <span
+                                      className={
+                                        cls.isFinalized !== false && cls.totalSat > 0
+                                          ? 'font-semibold text-slate-800 dark:text-slate-100'
+                                          : 'text-slate-400'
+                                      }
+                                    >
+                                      {cls.isFinalized !== false && cls.totalSat > 0
                                         ? subject.isJunior
                                           ? cls.meanPoints
                                           : `${Math.round(cls.meanPercentage ?? 0)}%`
@@ -789,10 +808,18 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                           )}
                         </td>
                         <td className="whitespace-nowrap text-center tabular-nums text-slate-600 dark:text-slate-300">
-                          {cls.totalSat}/{cls.totalEnrolled}
+                          {cls.isFinalized === false ? (
+                            <span className="text-slate-400">—</span>
+                          ) : (
+                            `${cls.totalSat}/${cls.totalEnrolled}`
+                          )}
                         </td>
                         <td className="whitespace-nowrap text-center tabular-nums">
-                          {cls.totalSat > 0 ? (
+                          {cls.isFinalized === false ? (
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
+                              Awaiting CT
+                            </span>
+                          ) : cls.totalSat > 0 ? (
                             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
                               <span>
                                 {activeSubject.isJunior

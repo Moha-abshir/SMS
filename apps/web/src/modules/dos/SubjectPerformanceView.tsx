@@ -368,6 +368,45 @@ export const SubjectPerformanceView: React.FC = () => {
     );
   }
 
+  if (!loading && data && !data.selectedExam) {
+    return (
+      <div className="workspace-page pb-6">
+        <p role="status" className="sr-only">
+          {statusMessage}
+        </p>
+        <WorkspaceHeader
+          icon={BookOpen}
+          title="My Subject Results"
+          description="Track your subject performance, targets, and learner progress."
+        >
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => fetchPerformance(undefined, undefined, undefined, 'auto', true)}
+            className="workspace-button-secondary"
+            aria-label="Refresh subject results"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+        </WorkspaceHeader>
+        <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2.5">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+            <Lock className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            No finalized subject results yet
+          </h2>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            {(data.pendingExamCount ?? 0) > 0
+              ? 'Your subject results will appear here once each Class Teacher forwards and locks the class marksheet to the Deputy Head.'
+              : 'Results will appear here once an examination is completed and class marksheets are forwarded.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   const targetDisplay = upcomingExam
     ? data?.nextExamTarget?.targetMeanPercentage
     : data?.targetMean?.wasSetBeforeExamStarted
@@ -505,14 +544,17 @@ export const SubjectPerformanceView: React.FC = () => {
                 </span>
                 {metrics.submissionStatus && (
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 font-semibold capitalize ${
-                      metrics.submissionStatus === 'SUBMITTED'
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold capitalize ${
+                      metrics.submissionStatus === 'LOCKED' || metrics.submissionStatus === 'SUBMITTED'
                         ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300'
                         : metrics.submissionStatus === 'DRAFT'
                           ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300'
                           : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
                     }`}
                   >
+                    {metrics.submissionStatus === 'LOCKED' && (
+                      <Lock className="h-3 w-3" aria-hidden="true" />
+                    )}
                     {String(metrics.submissionStatus).toLowerCase()}
                   </span>
                 )}
@@ -698,6 +740,12 @@ export const SubjectPerformanceView: React.FC = () => {
               </div>
             )}
           </div>
+          {(data?.pendingAllocationsCount ?? 0) > 0 && (
+            <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              {data.pendingAllocationsCount} other allocated{' '}
+              {data.pendingAllocationsCount === 1 ? 'class is' : 'classes are'} awaiting Class Teacher forwarding.
+            </p>
+          )}
         </section>
 
         {/* Learner Results Table Panel */}
