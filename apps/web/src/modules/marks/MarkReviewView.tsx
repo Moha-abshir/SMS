@@ -802,9 +802,15 @@ export const MarkReviewView: React.FC = () => {
                       {filteredClasses.map((item) => {
                         const received = isClassReceived(item);
                         const selfContained = isSelfContainedClass(item.class);
+                        const submittedCount =
+                          typeof item.submittedCount === 'number'
+                            ? item.submittedCount
+                            : item.papers.filter((p) =>
+                                ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'LOCKED'].includes(p.status),
+                              ).length;
                         const allSubmitted =
                           item.totalExpected > 0 &&
-                          item.submittedCount === item.totalExpected;
+                          submittedCount === item.totalExpected;
 
                         return (
                           <tr key={item.class.id}>
@@ -858,7 +864,7 @@ export const MarkReviewView: React.FC = () => {
                                     : 'text-slate-500 dark:text-slate-400'
                                 }`}
                               >
-                                {item.submittedCount}/{item.totalExpected}
+                                {submittedCount}/{item.totalExpected}
                               </span>
                             </td>
 
