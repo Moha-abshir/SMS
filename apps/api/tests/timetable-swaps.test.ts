@@ -225,7 +225,11 @@ test(
   'separate-level timetable audit regressions: clock-time swaps, validateMovement, mixed-level breaks, RBAC, and config validation',
   { skip: !testDbUrl, timeout: 60000 },
   async () => {
-    const client = postgres(testDbUrl!, { max: 4 });
+    const releaseLock = await acquireSecurityDbLock(testDbUrl!);
+    const client = postgres(testDbUrl!, {
+      max: 4,
+      connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+    });
     const local = s.drizzle(client);
     const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
     const saved = new Map(methods.map((key) => [key, db[key]]));
@@ -554,7 +558,8 @@ test(
       if (subjectIds.length > 0) await db.delete(s.subjects).where(s.inArray(s.subjects.id, subjectIds)).catch(() => {});
       if (userIds.length > 0) await db.delete(s.users).where(s.inArray(s.users.id, userIds)).catch(() => {});
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await client.end({ timeout: 2 });
+      await releaseLock();
     }
   }
 );
