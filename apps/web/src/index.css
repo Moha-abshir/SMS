@@ -1552,7 +1552,6 @@ html.dark .workspace-subject-tab[aria-selected="true"] {
   border-collapse: separate;
   border-spacing: 0;
   --label-mean: "Mean";
-  --label-proficiency: "Proficiency";
   --label-grades: "By grade";
   --label-action: "Details";
 }
@@ -1773,16 +1772,6 @@ html.dark .schoolwide-subjects-table tbody th {
   }
 
   .schoolwide-subjects-table tbody tr td:nth-child(3)::before {
-    content: var(--label-proficiency);
-    font-size: 0.6875rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    color: #64748b;
-    flex-shrink: 0;
-  }
-
-  .schoolwide-subjects-table tbody tr td:nth-child(4)::before {
     content: var(--label-grades);
     font-size: 0.6875rem;
     font-weight: 600;
@@ -1792,7 +1781,7 @@ html.dark .schoolwide-subjects-table tbody th {
     flex-shrink: 0;
   }
 
-  .schoolwide-subjects-table tbody tr td:nth-child(5)::before {
+  .schoolwide-subjects-table tbody tr td:nth-child(4)::before {
     content: var(--label-action);
     font-size: 0.6875rem;
     font-weight: 600;

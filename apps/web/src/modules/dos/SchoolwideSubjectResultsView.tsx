@@ -85,7 +85,7 @@ interface Payload {
   categories: CategoryGroup[];
 }
 
-type SortKey = 'NAME' | 'MEAN_DESC' | 'MEAN_ASC' | 'PROF_ASC';
+type SortKey = 'NAME' | 'MEAN_DESC' | 'MEAN_ASC';
 
 const rubricBadgeCls = (code?: string | null) => {
   if (code === 'EE') {
@@ -98,13 +98,6 @@ const rubricBadgeCls = (code?: string | null) => {
     return 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300';
   }
   return 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-300';
-};
-
-const proficiencyTextCls = (rate: number | null) => {
-  if (rate === null) return 'text-slate-400';
-  if (rate >= 75) return 'text-emerald-700 dark:text-emerald-300';
-  if (rate >= 50) return 'text-sky-700 dark:text-sky-300';
-  return 'text-amber-700 dark:text-amber-300';
 };
 
 export const SchoolwideSubjectResultsView: React.FC = () => {
@@ -259,14 +252,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
         if (bv === null) return -1;
         return av - bv;
       }
-      if (sortBy === 'PROF_ASC') {
-        if (a.proficiencyRate === null && b.proficiencyRate === null) {
-          return a.subjectName.localeCompare(b.subjectName);
-        }
-        if (a.proficiencyRate === null) return 1;
-        if (b.proficiencyRate === null) return -1;
-        return a.proficiencyRate - b.proficiencyRate;
-      }
       return 0;
     });
     return list;
@@ -420,8 +405,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                                     : `${activeCategory.meanPercentage}%`}
                                 </strong>
                               </span>
-                              <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
-                              <span>{activeCategory.proficiencyRate}% proficient</span>
                             </>
                           )}
                         </span>
@@ -512,7 +495,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                       <option value="NAME">Sort: A–Z</option>
                       <option value="MEAN_DESC">Highest mean</option>
                       <option value="MEAN_ASC">Lowest mean</option>
-                      <option value="PROF_ASC">Lowest proficiency</option>
                     </select>
                     {hasFilters && (
                       <button
@@ -559,9 +541,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                           <th scope="col" className="w-36 text-left">
                             Mean
                           </th>
-                          <th scope="col" className="w-28 text-center">
-                            Proficiency
-                          </th>
                           <th scope="col" className="text-left">
                             By grade
                           </th>
@@ -603,16 +582,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                               ) : (
                                 <span className="text-xs text-slate-400">No marks</span>
                               )}
-                            </td>
-
-                            <td className="whitespace-nowrap text-center">
-                              <span
-                                className={`text-xs font-semibold tabular-nums ${proficiencyTextCls(subject.proficiencyRate)}`}
-                              >
-                                {subject.proficiencyRate !== null
-                                  ? `${subject.proficiencyRate}%`
-                                  : '—'}
-                              </span>
                             </td>
 
                             <td>
@@ -731,19 +700,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
 
                   <div className="inline-flex items-center gap-1.5">
                     <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                      Proficiency
-                    </span>
-                    <span
-                      className={`font-semibold ${proficiencyTextCls(activeSubject.proficiencyRate)}`}
-                    >
-                      {activeSubject.proficiencyRate !== null
-                        ? `${activeSubject.proficiencyRate}%`
-                        : '—'}
-                    </span>
-                  </div>
-
-                  <div className="inline-flex items-center gap-1.5">
-                    <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
                       Candidacy
                     </span>
                     <span className="font-semibold text-slate-900 dark:text-slate-100">
@@ -796,9 +752,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                       <th scope="col" className="w-28 text-center">
                         Mean
                       </th>
-                      <th scope="col" className="w-24 text-center">
-                        Proficiency
-                      </th>
                       <th scope="col" className="w-28 text-center">
                         Needs attention
                       </th>
@@ -845,11 +798,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                           ) : (
                             <span className="text-slate-400">—</span>
                           )}
-                        </td>
-                        <td className="whitespace-nowrap text-center tabular-nums">
-                          <span className={`font-semibold ${proficiencyTextCls(cls.proficiencyRate)}`}>
-                            {cls.proficiencyRate !== null ? `${cls.proficiencyRate}%` : '—'}
-                          </span>
                         </td>
                         <td className="whitespace-nowrap text-center tabular-nums">
                           {cls.totalSat > 0 ? (
