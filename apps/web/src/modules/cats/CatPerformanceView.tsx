@@ -69,7 +69,7 @@ type SubjectResult = {
 type LearnerTotal = {
   studentId: string; fullName: string; assessmentNumber: string | null;
   earned: number; possible: number; percentage: number | null;
-  results: { catId: string; catNumber: number; maxMarks: number; marks: number | null }[];
+  results: { catId: string; catNumber: number; maxMarks: number; marks: number | null; isAbsent?: boolean }[];
 };
 type Report = {
   scope?: string;
@@ -244,7 +244,18 @@ export const CatPerformanceView: React.FC = () => {
               </summary>
               <dl className="grid gap-2 px-4 pb-3 pt-1 sm:grid-cols-2">
                 {row.results.map((result) => <div key={result.catId} className="flex items-center justify-between rounded-md bg-slate-50 px-2 py-1.5 text-xs dark:bg-slate-950/50">
-                  <dt>CAT {result.catNumber}</dt><dd>{result.marks == null ? 'Not scored' : `${result.marks} / ${result.maxMarks}`}</dd>
+                  <dt>CAT {result.catNumber}</dt>
+                  <dd>
+                    {result.isAbsent ? (
+                      <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
+                        ABS
+                      </span>
+                    ) : result.marks == null ? (
+                      'Not scored'
+                    ) : (
+                      `${result.marks} / ${result.maxMarks}`
+                    )}
+                  </dd>
                 </div>)}
               </dl>
             </details>)}
@@ -276,9 +287,11 @@ function CatResultModal({ cat, onClose }: { cat: CatResult; onClose: () => void 
     (row: any) =>
       row.fullName.toLowerCase().includes(search.toLowerCase()) &&
       (filter === 'ALL' ||
-        (filter === 'MISSING'
-          ? row.marksObtained == null
-          : row.percentage != null && row.percentage < 50)),
+        (filter === 'ABSENT'
+          ? Boolean(row.isAbsent)
+          : filter === 'MISSING'
+            ? !row.isAbsent && row.marksObtained == null
+            : !row.isAbsent && row.percentage != null && row.percentage < 50)),
   );
   useEffect(() => setPage(1), [filter, search]);
   const current = Math.min(page, Math.max(1, Math.ceil(learners.length / 20)));
@@ -310,6 +323,7 @@ function CatResultModal({ cat, onClose }: { cat: CatResult; onClose: () => void 
         >
           <option value="ALL">All learners</option>
           <option value="SUPPORT">Needs support</option>
+          <option value="ABSENT">Absent</option>
           <option value="MISSING">Missing scores</option>
         </select>
       </div>
@@ -334,16 +348,30 @@ function CatResultModal({ cat, onClose }: { cat: CatResult; onClose: () => void 
               </div>
               <div className="shrink-0 text-right">
                 <p className="text-sm font-semibold">
-                  {row.marksObtained == null
-                    ? 'Not scored'
-                    : `${row.marksObtained} / ${data.cat.maxMarks}`}
+                  {row.isAbsent ? (
+                    <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
+                      ABS
+                    </span>
+                  ) : row.marksObtained == null ? (
+                    'Not scored'
+                  ) : (
+                    `${row.marksObtained} / ${data.cat.maxMarks}`
+                  )}
                 </p>
                 <p
-                  className={`mt-1 text-xs ${row.percentage != null && row.percentage < 50 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500'}`}
+                  className={`mt-1 text-xs ${
+                    row.isAbsent
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : row.percentage != null && row.percentage < 50
+                        ? 'text-amber-700 dark:text-amber-300'
+                        : 'text-slate-500'
+                  }`}
                 >
-                  {row.percentage == null
-                    ? 'Missing score'
-                    : `${percent(row.percentage)} · ${row.percentage < 50 ? 'Needs support' : row.rubric || 'Meeting threshold'}`}
+                  {row.isAbsent
+                    ? 'Absent'
+                    : row.percentage == null
+                      ? 'Missing score'
+                      : `${percent(row.percentage)} · ${row.percentage < 50 ? 'Needs support' : row.rubric || 'Meeting threshold'}`}
                 </p>
               </div>
             </div>

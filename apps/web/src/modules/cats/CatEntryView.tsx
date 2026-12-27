@@ -20,6 +20,7 @@ interface CatItem {
   catNumber: number;
   maxMarks: number;
   scoredStudents: number;
+  absentStudents?: number;
   totalStudents: number;
   meanPct?: number | null;
   rubric?: string | null;
@@ -393,9 +394,10 @@ export function CatEntryView() {
                     </thead>
                     <tbody>
                       {paper.cats.map((cat) => {
+                        const absentCount = cat.absentStudents ?? 0;
+                        const accounted = cat.scoredStudents + absentCount;
                         const isComplete =
-                          cat.totalStudents > 0 &&
-                          cat.scoredStudents >= cat.totalStudents;
+                          cat.totalStudents > 0 && accounted >= cat.totalStudents;
                         return (
                           <tr key={cat.id}>
                             <th scope="row">
@@ -413,13 +415,18 @@ export function CatEntryView() {
                               <div className="flex items-center justify-end gap-2.5 sm:justify-start">
                                 <progress
                                   className="workspace-progress w-20 shrink-0 sm:w-24"
-                                  value={cat.scoredStudents}
+                                  value={accounted}
                                   max={Math.max(cat.totalStudents, 1)}
                                   data-complete={isComplete ? 'true' : undefined}
                                   aria-label={`CAT ${cat.catNumber} marking progress`}
                                 />
                                 <span className="tabular-nums text-xs font-medium text-slate-700 dark:text-slate-300">
                                   {cat.scoredStudents}/{cat.totalStudents}
+                                  {absentCount > 0 && (
+                                    <span className="ml-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                                      · {absentCount} ABS
+                                    </span>
+                                  )}
                                 </span>
                               </div>
                             </td>

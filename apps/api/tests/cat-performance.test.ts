@@ -90,3 +90,21 @@ test('learner CAT totals add earned and available marks only for recorded attemp
   assert.equal(subjectLearners[0].results[0].marks, 0);
   assert.equal(subjectLearners[1].results[1].marks, null);
 });
+
+test('absent CAT entries are excluded from means, rubrics, invalid counts, and missing totals', () => {
+  const result = summarizeCatPerformance([cls], learners, [cats[0]], [
+    { catId: 'a', studentId: 's0', marksObtained: 40, isAbsent: false },
+    { catId: 'a', studentId: 's1', marksObtained: null, isAbsent: true },
+    { catId: 'a', studentId: 's2', marksObtained: null, isAbsent: false },
+  ], true);
+  assert.equal(result.assessments[0].scored, 1);
+  assert.equal(result.assessments[0].absent, 1);
+  assert.equal(result.assessments[0].missing, 1);
+  assert.equal(result.assessments[0].mean, 80);
+  assert.equal(result.assessments[0].rubrics.EE, 1);
+  assert.equal(result.subjects[0].absent, 1);
+  assert.equal(result.subjects[0].missing, 1);
+  assert.equal(result.summary.invalidScoreCount, 0);
+  assert.equal(result.subjectLearners.find((l) => l.studentId === 's1')?.results[0].isAbsent, true);
+  assert.equal(result.subjectLearners.find((l) => l.studentId === 's2')?.results[0].isAbsent, false);
+});

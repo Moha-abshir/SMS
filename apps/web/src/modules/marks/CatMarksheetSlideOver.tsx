@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Pencil,
   Save,
   Search,
   Trash2,
@@ -20,6 +21,7 @@ interface LearnerScoreItem {
   fullName: string;
   gender: string;
   marksObtained: number | null;
+  isAbsent?: boolean;
   percentage: number | null;
   rubric: 'EE' | 'ME' | 'AE' | 'BE' | null;
   juniorPoints: number | null;
@@ -45,6 +47,7 @@ interface CatMarksheetData {
   summary: {
     totalStudents: number;
     scoredStudents: number;
+    absentCount?: number;
     averagePct: number | null;
     highestPct: number | null;
     lowestPct: number | null;
@@ -91,10 +94,13 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [editingMaxMarks, setEditingMaxMarks] = useState(false);
+  const [maxMarksDraft, setMaxMarksDraft] = useState('');
+  const [savingMaxMarks, setSavingMaxMarks] = useState(false);
   const [data, setData] = useState<CatMarksheetData | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [scoresState, setScoresState] = useState<
-    Record<string, { marksObtained: string }>
+    Record<string, { marksObtained: string; isAbsent: boolean }>
   >({});
   const [isDirty, setIsDirty] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -125,16 +131,19 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       }
       setData(payload);
 
-      const initialMap: Record<string, { marksObtained: string }> = {};
+      const initialMap: Record<string, { marksObtained: string; isAbsent: boolean }> = {};
       for (const l of payload.learners) {
+        const isAbsent = Boolean(l.isAbsent);
         initialMap[l.studentId] = {
           marksObtained:
-            l.marksObtained !== null && l.marksObtained !== undefined
+            !isAbsent && l.marksObtained !== null && l.marksObtained !== undefined
               ? String(l.marksObtained)
               : '',
+          isAbsent,
         };
       }
       setScoresState(initialMap);
+      setEditingMaxMarks(false);
       setIsDirty(false);
     } catch (err: any) {
       if (request.signal.aborted) return;
@@ -155,6 +164,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       setIsDirty(false);
       setShowDeleteConfirm(false);
       setShowDiscardConfirm(false);
+      setEditingMaxMarks(false);
     }
     return () => requestRef.current?.abort();
   }, [isOpen, catId]);
@@ -237,12 +247,68 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
     setScoresState((prev) => ({
       ...prev,
       [studentId]: {
-        ...prev[studentId],
         marksObtained: val,
+        isAbsent: false,
       },
     }));
     setIsDirty(true);
     setShowDiscardConfirm(false);
+  };
+
+  const handleToggleAbsent = (studentId: string) => {
+    setScoresState((prev) => {
+      const current = prev[studentId] || { marksObtained: '', isAbsent: false };
+      const nextAbsent = !current.isAbsent;
+      return {
+        ...prev,
+        [studentId]: {
+          marksObtained: nextAbsent ? '' : current.marksObtained,
+          isAbsent: nextAbsent,
+        },
+      };
+    });
+    setIsDirty(true);
+    setShowDiscardConfirm(false);
+  };
+
+  const handleSaveMaxMarks = async () => {
+    if (!catId || !data) return;
+    const nextMax = Number(maxMarksDraft);
+    if (!Number.isInteger(nextMax) || nextMax < 5 || nextMax > 1000) {
+      toast.error('Maximum marks must be a whole number between 5 and 1000.');
+      return;
+    }
+    let highestEntered = 0;
+    for (const entry of Object.values(scoresState)) {
+      if (entry.isAbsent || entry.marksObtained === '') continue;
+      const num = Number(entry.marksObtained);
+      if (Number.isFinite(num) && num > highestEntered) highestEntered = num;
+    }
+    if (highestEntered > nextMax) {
+      toast.error(
+        `Cannot lower maximum marks to ${nextMax} because a learner has a score of ${highestEntered}. Lower or clear exceeding scores first.`,
+      );
+      return;
+    }
+
+    try {
+      setSavingMaxMarks(true);
+      await apiClient.patch(`/api/cats/${catId}`, { maxMarks: nextMax });
+      toast.success(`Maximum marks updated to /${nextMax}.`);
+      setEditingMaxMarks(false);
+      if (onSaved) onSaved();
+      if (!isDirty) {
+        await fetchMarksheet(catId);
+      } else {
+        setData((prev) =>
+          prev ? { ...prev, cat: { ...prev.cat, maxMarks: nextMax } } : prev,
+        );
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to update maximum marks');
+    } finally {
+      setSavingMaxMarks(false);
+    }
   };
 
   const handleSave = async () => {
@@ -252,7 +318,12 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       setSaving(true);
       const scoresPayload = Object.entries(scoresState).map(([studentId, item]) => ({
         studentId,
-        marksObtained: item.marksObtained !== '' ? Number(item.marksObtained) : null,
+        marksObtained: item.isAbsent
+          ? null
+          : item.marksObtained !== ''
+            ? Number(item.marksObtained)
+            : null,
+        isAbsent: item.isAbsent,
       }));
 
       await apiClient.put(`/api/cats/${catId}/scores`, { scores: scoresPayload });
@@ -301,6 +372,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
     if (!data) {
       return {
         scored: 0,
+        absent: 0,
         total: 0,
         mean: null as number | null,
         rawMean: null as number | null,
@@ -308,13 +380,19 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
       };
     }
     let scored = 0;
+    let absent = 0;
     let sumRaw = 0;
     let sumPct = 0;
     const breakdown = { EE: 0, ME: 0, AE: 0, BE: 0 };
 
     for (const l of data.learners) {
       const entry = scoresState[l.studentId];
-      if (entry && entry.marksObtained !== '' && !isNaN(Number(entry.marksObtained))) {
+      if (!entry) continue;
+      if (entry.isAbsent) {
+        absent++;
+        continue;
+      }
+      if (entry.marksObtained !== '' && !isNaN(Number(entry.marksObtained))) {
         const mark = Number(entry.marksObtained);
         const pct = data.cat.maxMarks > 0 ? (mark / data.cat.maxMarks) * 100 : mark;
         scored++;
@@ -327,6 +405,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
 
     return {
       scored,
+      absent,
       total: data.learners.length,
       mean: scored > 0 ? +(sumPct / scored).toFixed(1) : null,
       rawMean: scored > 0 ? +(sumRaw / scored).toFixed(1) : null,
@@ -334,9 +413,10 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
     };
   }, [data, scoresState]);
 
-  const isComplete = liveStats.total > 0 && liveStats.scored >= liveStats.total;
+  const accounted = liveStats.scored + liveStats.absent;
+  const isComplete = liveStats.total > 0 && accounted >= liveStats.total;
   const pctComplete =
-    liveStats.total > 0 ? Math.round((liveStats.scored / liveStats.total) * 100) : 0;
+    liveStats.total > 0 ? Math.round((accounted / liveStats.total) * 100) : 0;
 
   return (
     <dialog
@@ -379,11 +459,91 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                   </>
                 )}
               </div>
-              <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                {data
-                  ? `/${data.cat.maxMarks} marks · ${data.cat.academicYear} · Term ${data.cat.termNumber}`
-                  : 'Loading assessment details…'}
-              </p>
+              {data ? (
+                editingMaxMarks ? (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                    <label className="sr-only" htmlFor="cat-edit-max-marks">
+                      Maximum marks
+                    </label>
+                    <span className="text-slate-500 dark:text-slate-400">Max:</span>
+                    <input
+                      id="cat-edit-max-marks"
+                      type="number"
+                      inputMode="numeric"
+                      min={5}
+                      max={1000}
+                      autoFocus
+                      value={maxMarksDraft}
+                      onChange={(e) => setMaxMarksDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleSaveMaxMarks();
+                        } else if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setEditingMaxMarks(false);
+                        }
+                      }}
+                      className="workspace-input h-7 w-20 px-2 text-center text-xs font-semibold tabular-nums"
+                    />
+                    <div className="flex flex-wrap items-center gap-1">
+                      {[20, 30, 40, 50, 100].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setMaxMarksDraft(String(preset))}
+                          className={`rounded border px-1.5 py-0.5 text-[11px] font-medium tabular-nums cursor-pointer ${
+                            Number(maxMarksDraft) === preset
+                              ? 'border-sky-500 bg-sky-500 text-white'
+                              : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-sky-300 dark:border-[#162b4d] dark:bg-[#0c1830] dark:text-slate-300'
+                          }`}
+                        >
+                          /{preset}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingMaxMarks}
+                      onClick={() => void handleSaveMaxMarks()}
+                      className="workspace-button-primary px-2.5 py-1 text-[11px] disabled:opacity-50"
+                    >
+                      {savingMaxMarks ? 'Saving…' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingMaxMarks}
+                      onClick={() => setEditingMaxMarks(false)}
+                      className="workspace-button-secondary px-2 py-1 text-[11px]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                    <span>/{data.cat.maxMarks} marks</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMaxMarksDraft(String(data.cat.maxMarks));
+                        setEditingMaxMarks(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-sky-600 transition-colors hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-950/40 cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      <span>Edit max</span>
+                    </button>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {data.cat.academicYear} · Term {data.cat.termNumber}
+                    </span>
+                  </p>
+                )
+              ) : (
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Loading assessment details…
+                </p>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
@@ -415,6 +575,11 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
                 <span className="text-slate-600 dark:text-slate-300">
                   {liveStats.scored}/{liveStats.total} marked ({pctComplete}%)
+                  {liveStats.absent > 0 && (
+                    <span className="ml-1.5 font-medium text-amber-700 dark:text-amber-300">
+                      · {liveStats.absent} ABS
+                    </span>
+                  )}
                   <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
                   Mean{' '}
                   <strong className="font-semibold text-slate-900 dark:text-slate-100">
@@ -443,7 +608,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
               </div>
               <progress
                 className="workspace-progress"
-                value={liveStats.scored}
+                value={accounted}
                 max={Math.max(liveStats.total, 1)}
                 data-complete={isComplete ? 'true' : undefined}
                 aria-label="CAT marking completion"
@@ -556,7 +721,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                     <th scope="col" className="text-left">
                       Learner
                     </th>
-                    <th scope="col" className="w-32 text-center">
+                    <th scope="col" className="w-40 text-center">
                       Score (/{data?.cat.maxMarks || 100})
                     </th>
                     <th scope="col" className="w-28 text-center">
@@ -578,9 +743,11 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                     filteredLearners.map((learner, idx) => {
                       const entry = scoresState[learner.studentId] || {
                         marksObtained: '',
+                        isAbsent: false,
                       };
+                      const isAbsent = Boolean(entry.isAbsent);
                       const rawVal = entry.marksObtained;
-                      const hasVal = rawVal !== '' && !isNaN(Number(rawVal));
+                      const hasVal = !isAbsent && rawVal !== '' && !isNaN(Number(rawVal));
                       const markNum = hasVal ? Number(rawVal) : null;
                       const max = data?.cat.maxMarks || 100;
                       const pct =
@@ -618,48 +785,74 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                             )}
                           </th>
                           <td className="text-center">
-                            <input
-                              ref={(el) => {
-                                inputRefs.current[learner.studentId] = el;
-                              }}
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              max={data?.cat.maxMarks || 100}
-                              step="any"
-                              aria-label={`Score for ${learner.fullName}`}
-                              value={rawVal}
-                              onChange={(e) =>
-                                handleScoreChange(learner.studentId, e.target.value)
-                              }
-                              onKeyDown={(e) => {
-                                if (
-                                  (e.key === 'Enter' && !e.nativeEvent.isComposing) ||
-                                  e.key === 'ArrowDown'
-                                ) {
-                                  const nextStudent = filteredLearners[idx + 1];
-                                  if (nextStudent) {
-                                    e.preventDefault();
-                                    inputRefs.current[nextStudent.studentId]?.focus();
-                                  }
-                                } else if (e.key === 'ArrowUp') {
-                                  const prevStudent = filteredLearners[idx - 1];
-                                  if (prevStudent) {
-                                    e.preventDefault();
-                                    inputRefs.current[prevStudent.studentId]?.focus();
-                                  }
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              <input
+                                ref={(el) => {
+                                  inputRefs.current[learner.studentId] = el;
+                                }}
+                                type="number"
+                                inputMode="decimal"
+                                min={0}
+                                max={data?.cat.maxMarks || 100}
+                                step="any"
+                                disabled={isAbsent}
+                                aria-label={`Score for ${learner.fullName}`}
+                                value={isAbsent ? '' : rawVal}
+                                onChange={(e) =>
+                                  handleScoreChange(learner.studentId, e.target.value)
                                 }
-                              }}
-                              placeholder="—"
-                              className={`h-8 w-20 rounded-lg border px-2 text-center text-xs font-semibold tabular-nums transition-colors focus:outline-hidden focus:ring-2 focus:ring-sky-500 ${
-                                hasVal
-                                  ? 'border-sky-300 bg-sky-50/50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-100'
-                                  : 'border-slate-200 bg-white text-slate-800 dark:border-[#162b4d] dark:bg-[#081024] dark:text-slate-200'
-                              }`}
-                            />
+                                onKeyDown={(e) => {
+                                  if (
+                                    (e.key === 'Enter' && !e.nativeEvent.isComposing) ||
+                                    e.key === 'ArrowDown'
+                                  ) {
+                                    const nextStudent = filteredLearners[idx + 1];
+                                    if (nextStudent) {
+                                      e.preventDefault();
+                                      inputRefs.current[nextStudent.studentId]?.focus();
+                                    }
+                                  } else if (e.key === 'ArrowUp') {
+                                    const prevStudent = filteredLearners[idx - 1];
+                                    if (prevStudent) {
+                                      e.preventDefault();
+                                      inputRefs.current[prevStudent.studentId]?.focus();
+                                    }
+                                  }
+                                }}
+                                placeholder={isAbsent ? 'ABS' : '—'}
+                                className={`h-8 w-20 rounded-lg border px-2 text-center text-xs font-semibold tabular-nums transition-colors focus:outline-hidden focus:ring-2 focus:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-60 ${
+                                  isAbsent
+                                    ? 'border-amber-300 bg-amber-50/70 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-300'
+                                    : hasVal
+                                      ? 'border-sky-300 bg-sky-50/50 text-sky-900 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-100'
+                                      : 'border-slate-200 bg-white text-slate-800 dark:border-[#162b4d] dark:bg-[#081024] dark:text-slate-200'
+                                }`}
+                              />
+                              <button
+                                type="button"
+                                aria-pressed={isAbsent}
+                                aria-label={
+                                  isAbsent
+                                    ? `Clear absent status for ${learner.fullName}`
+                                    : `Mark ${learner.fullName} absent`
+                                }
+                                onClick={() => handleToggleAbsent(learner.studentId)}
+                                className={`h-8 rounded-lg border px-2 text-[10px] font-bold tracking-wide transition-colors cursor-pointer ${
+                                  isAbsent
+                                    ? 'border-amber-500 bg-amber-500 text-white hover:bg-amber-600'
+                                    : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-amber-300 hover:text-amber-700 dark:border-[#162b4d] dark:bg-[#0c1830] dark:text-slate-400 dark:hover:border-amber-700 dark:hover:text-amber-300'
+                                }`}
+                              >
+                                ABS
+                              </button>
+                            </div>
                           </td>
                           <td className="text-center tabular-nums">
-                            {rubric ? (
+                            {isAbsent ? (
+                              <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
+                                ABS
+                              </span>
+                            ) : rubric ? (
                               <span
                                 className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-semibold ${rubricBadgeCls(rubric)}`}
                               >

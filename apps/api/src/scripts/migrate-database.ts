@@ -243,6 +243,19 @@ const migrations = [
       `);
     },
   },
+  {
+    version: '021-cat-scores-is-absent',
+    run: async () => {
+      await db.execute(sql`
+        ALTER TABLE cat_scores
+          ADD COLUMN IF NOT EXISTS is_absent boolean NOT NULL DEFAULT false
+      `);
+      await db.execute(sql`
+        ALTER TABLE cat_scores
+          ALTER COLUMN marks_obtained DROP NOT NULL
+      `);
+    },
+  },
 ];
 
 async function migrate() {

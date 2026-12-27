@@ -515,6 +515,8 @@ export class ClassWorkspaceService {
             and(
               inArray(catScores.catId, catIds),
               inArray(catScores.studentId, studentIds),
+              eq(catScores.isAbsent, false),
+              isNotNull(catScores.marksObtained),
               isNull(catScores.deletedAt)
             )
           )

@@ -99,6 +99,34 @@ export class CatsController {
   }
 
   /**
+   * PATCH /api/cats/:catId
+   */
+  static async updateCat(req: Request, res: Response) {
+    try {
+      const { catId } = req.params;
+      if (!catId) {
+        return res.status(400).json({ success: false, message: 'catId is required.' });
+      }
+      const updated = await CatsService.updateCat(
+        catId,
+        { maxMarks: Number(req.body?.maxMarks) },
+        req.user!,
+      );
+      return res.status(200).json({
+        success: true,
+        message: 'Maximum marks updated.',
+        data: updated,
+      });
+    } catch (error: any) {
+      logServerError('[CatsController] updateCat error:', error);
+      return res.status(error.status || 400).json({
+        success: false,
+        message: publicErrorMessage(error, 'Failed to update CAT maximum marks'),
+      });
+    }
+  }
+
+  /**
    * GET /api/cats/:catId/marksheet
    */
   static async getCatMarksheet(req: Request, res: Response) {
