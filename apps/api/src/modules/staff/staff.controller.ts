@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import { ROLE_DEFAULT_PERMISSIONS } from '../../middleware/auth.js';
 import { TEACHING_STAFF_ROLES } from '../../middleware/staffScope.js';
 import { LeadershipSeatError } from './leadershipSeats.js';
-import { StaffService } from './staff.service.js';
+import { StaffService, LowerClassTeacherRoleError } from './staff.service.js';
 import { InvalidSalaryPaymentDayError } from './salaryPaymentDay.js';
 
 export class StaffController {
@@ -97,6 +97,9 @@ export class StaffController {
       res.json({ success: true, message: 'Staff updated successfully', data: staff });
     } catch (error) {
       if (error instanceof LeadershipSeatError) return res.status(409).json({ success: false, code: error.code, message: error.message });
+      if (error instanceof LowerClassTeacherRoleError) {
+        return res.status(409).json({ success: false, code: error.code, message: error.message });
+      }
       if (error instanceof InvalidSalaryPaymentDayError) return res.status(400).json({ success: false, message: error.message });
       logServerError('Error updating staff:', error);
       res.status(500).json({ success: false, message: 'Failed to update staff' });

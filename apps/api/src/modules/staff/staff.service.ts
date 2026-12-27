@@ -1,6 +1,6 @@
 import argon2 from 'argon2';
 import { db } from '../../config/db.js';
-import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull } from '@school/shared';
+import { users, roles, classes, eq, and, desc, invitations, ne, sql, subjects, userSubjects, invitationSubjects, inArray, isNull, isNotNull, leadershipSeat } from '@school/shared';
 import { assertLeadershipSeatAvailable, lockStaffRoleChanges, LeadershipSeatError } from './leadershipSeats.js';
 import { invitationDeliveryStatus } from './invitations.service.js';
 import { invalidateUserSessionCache } from '../../middleware/auth.js';
@@ -8,6 +8,10 @@ import { parseSalaryPaymentDay } from './salaryPaymentDay.js';
 
 let cachedRoles: { id: string; name: string }[] | null = null;
 let rolesCachedAt = 0;
+
+export class LowerClassTeacherRoleError extends Error {
+  readonly code = 'LOWER_CLASS_TEACHER_ROLE_CONFLICT';
+}
 
 export class StaffService {
   static async getAllRoles() {
@@ -193,6 +197,26 @@ export class StaffService {
             .where(and(eq(users.roleId, current.roleId), ne(users.id, id), eq(users.isActive, true), isNull(users.deletedAt)))
             .limit(1);
           if (!replacement) throw new LeadershipSeatError('The school must retain an active Head Teacher. The sole Head Teacher can only be changed through a role handover.');
+        }
+        const targetSeat = leadershipSeat(role.name);
+        if (targetSeat) {
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`class-teacher:${id}`}, 0))`);
+          const lowerClasses = await tx
+            .select({ id: classes.id, name: classes.name })
+            .from(classes)
+            .where(
+              and(
+                eq(classes.classTeacherId, id),
+                isNull(classes.deletedAt),
+                inArray(classes.levelCategory, ['PPE', 'LOWER_PRIMARY']),
+              ),
+            );
+          if (lowerClasses.length > 0) {
+            const classNames = lowerClasses.map((c) => c.name).join(', ');
+            throw new LowerClassTeacherRoleError(
+              `Cannot assign the ${targetSeat} role while this teacher is the Class Teacher of ${classNames}. Reassign ${classNames} first — special/administrative roles can only be Class Teachers for Grades 4–9.`,
+            );
+          }
         }
         await assertLeadershipSeatAvailable(tx, role, { userId: id });
       }

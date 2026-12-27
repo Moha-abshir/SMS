@@ -4,6 +4,8 @@ import postgres from 'postgres';
 import * as s from '@school/shared';
 import { db } from '../src/config/db.js';
 import { AllocationsService } from '../src/modules/allocations/allocations.service.js';
+import { StaffService, LowerClassTeacherRoleError } from '../src/modules/staff/staff.service.js';
+import { LeadershipSeatError } from '../src/modules/staff/leadershipSeats.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
 import { acquireSecurityDbLock } from './helpers/securityDbLock.js';
 
@@ -187,6 +189,33 @@ test(
       await AllocationsService.assignClassTeacher(cG3.id, tReg2.id, year);
       const [g3After] = await db.select().from(s.classes).where(s.eq(s.classes.id, cG3.id));
       assert.equal(g3After.classTeacherId, tReg2.id);
+
+      // 4. Changing a self-contained Class Teacher's role to a special/administrative role is blocked
+      await assert.rejects(
+        () => StaffService.updateStaff(tReg1.id, { roleId: roleIds.get('BURSAR')! }),
+        (err: any) =>
+          err instanceof LowerClassTeacherRoleError &&
+          /cannot assign the Bursar role.*Class Teacher/i.test(err.message),
+        'Changing PP2 Class Teacher to BURSAR must be rejected with LowerClassTeacherRoleError'
+      );
+      const [tReg1After] = await db.select().from(s.users).where(s.eq(s.users.id, tReg1.id));
+      assert.equal(tReg1After.roleId, roleIds.get('TEACHER'), 'tReg1 roleId must remain TEACHER');
+
+      await assert.rejects(
+        () => StaffService.updateStaff(tReg2.id, { roleId: roleIds.get('SECRETARY')! }),
+        (err: any) =>
+          err instanceof LowerClassTeacherRoleError &&
+          /cannot assign the Secretary role.*Grade 3/i.test(err.message),
+        'Changing Grade 3 Class Teacher to SECRETARY must be rejected with LowerClassTeacherRoleError'
+      );
+
+      // Once unassigned from PP2, role change proceeds past LowerClassTeacherRoleError to LeadershipSeatError
+      await AllocationsService.assignClassTeacher(cPP2.id, null, year);
+      await assert.rejects(
+        () => StaffService.updateStaff(tReg1.id, { roleId: roleIds.get('BURSAR')! }),
+        (err: any) => err instanceof LeadershipSeatError,
+        'After unassigning PP2, changing role to BURSAR must reach LeadershipSeatError instead of LowerClassTeacherRoleError'
+      );
     } finally {
       if (classIds.length) {
         await db.delete(s.teacherSubjectAllocations).where(s.inArray(s.teacherSubjectAllocations.classId, classIds));
