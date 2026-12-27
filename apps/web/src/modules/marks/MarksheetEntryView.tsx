@@ -228,7 +228,7 @@ export const MarksheetEntryView: React.FC = () => {
                 Examination Score Entry Closed
               </h4>
               <p className="mt-0.5 text-amber-800 dark:text-amber-300">
-                {selectedExamStatus === 'LOCKED' ? 'This examination has concluded. Its marksheets are read-only.' : 'Select a published examination to enter marks.'}
+                {selectedExamStatus === 'LOCKED' ? 'Results for this examination have been deployed. Its marksheets are read-only.' : 'Select a published examination to enter marks.'}
               </p>
             </div>
           </div>

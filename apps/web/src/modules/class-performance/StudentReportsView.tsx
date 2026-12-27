@@ -535,7 +535,7 @@ export const StudentReportsView: React.FC = () => {
               School Term Summative Report
             </h2>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-              {isJunior ? 'Junior Secondary Education (8-Point Scale)' : 'CBC Pre-Primary & Primary Education'}
+              {isJunior ? 'Junior Secondary Education' : 'CBC Pre-Primary & Primary Education'}
             </p>
           </div>
 

@@ -263,7 +263,7 @@ export function PublishedExamTimetableView() {
               {exams.map((row) => (
                 <option key={row.exam.id} value={row.exam.id}>
                   {row.exam.title} · {row.term?.year} / Term {row.term?.termNumber}
-                  {row.exam.status === 'LOCKED' ? ' (Concluded)' : ''}
+                  {row.exam.status === 'LOCKED' ? ' (Results deployed)' : ''}
                 </option>
               ))}
             </select>

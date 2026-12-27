@@ -282,18 +282,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
   };
 
   const selectedExam = payload?.selectedExam || null;
-  const examStatusBadge =
-    selectedExam?.status === 'APPROVED'
-      ? {
-          label: 'Active',
-          cls: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300',
-          locked: false,
-        }
-      : {
-          label: selectedExam?.status === 'LOCKED' ? 'Concluded' : 'Published',
-          cls: 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300',
-          locked: selectedExam?.status === 'LOCKED',
-        };
 
   return (
     <PageLoadingWrapper
@@ -379,36 +367,25 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                     </select>
                   </label>
 
-                  {selectedExam && (
+                  {selectedExam && !loading && activeCategory && (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300 lg:border-t-0 lg:pb-2 lg:pt-0">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${examStatusBadge.cls}`}
-                      >
-                        {examStatusBadge.locked && (
-                          <Lock className="h-3 w-3" aria-hidden="true" />
+                      <span className="tabular-nums text-slate-500 dark:text-slate-400">
+                        {activeCategory.subjectCount}{' '}
+                        {activeCategory.subjectCount === 1 ? 'subject' : 'subjects'}
+                        {activeCategory.subjectsWithMarks > 0 && (
+                          <>
+                            <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
+                            <span>
+                              Mean{' '}
+                              <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                                {activeCategory.isJunior
+                                  ? `${activeCategory.meanPoints} pts`
+                                  : `${activeCategory.meanPercentage}%`}
+                              </strong>
+                            </span>
+                          </>
                         )}
-                        {examStatusBadge.label}
                       </span>
-
-                      {!loading && activeCategory && (
-                        <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                          {activeCategory.subjectCount}{' '}
-                          {activeCategory.subjectCount === 1 ? 'subject' : 'subjects'}
-                          {activeCategory.subjectsWithMarks > 0 && (
-                            <>
-                              <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
-                              <span>
-                                Mean{' '}
-                                <strong className="font-semibold text-slate-800 dark:text-slate-100">
-                                  {activeCategory.isJunior
-                                    ? `${activeCategory.meanPoints} pts`
-                                    : `${activeCategory.meanPercentage}%`}
-                                </strong>
-                              </span>
-                            </>
-                          )}
-                        </span>
-                      )}
                     </div>
                   )}
                 </div>
@@ -460,16 +437,9 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                 className="workspace-panel overflow-hidden p-0"
               >
                 <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      {activeCategory ? `${activeCategory.label} · ${activeCategory.gradesLabel}` : 'Subjects'}
-                    </h2>
-                    {activeCategory && (
-                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-400">
-                        {activeCategory.isJunior ? '8-Point Scale' : '4-Tier Rubric'}
-                      </span>
-                    )}
-                  </div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {activeCategory ? `${activeCategory.label} · ${activeCategory.gradesLabel}` : 'Subjects'}
+                  </h2>
 
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <label className="relative">

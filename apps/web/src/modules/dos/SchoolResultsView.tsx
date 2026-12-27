@@ -178,7 +178,7 @@ export const SchoolResultsView: React.FC = () => {
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              Primary (Rubric)
+              Primary
             </button>
             <button
               type="button"
@@ -189,7 +189,7 @@ export const SchoolResultsView: React.FC = () => {
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              Junior School (8-Point)
+              Junior Secondary
             </button>
           </div>
         </div>

@@ -527,34 +527,6 @@ export const SubjectPerformanceView: React.FC = () => {
                   </select>
                 </label>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5 text-[11px] lg:border-t-0 lg:pb-2 lg:pt-0 dark:border-slate-800">
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-                  {isJunior ? '8-Point Scale' : '4-Tier Rubric'}
-                </span>
-                {metrics.submissionStatus && (
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold capitalize ${
-                      metrics.submissionStatus === 'LOCKED' || metrics.submissionStatus === 'SUBMITTED'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300'
-                        : metrics.submissionStatus === 'DRAFT'
-                          ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300'
-                          : 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300'
-                    }`}
-                  >
-                    {metrics.submissionStatus === 'LOCKED' && (
-                      <Lock className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    {String(metrics.submissionStatus).toLowerCase()}
-                  </span>
-                )}
-                {data?.selectedExam?.status === 'LOCKED' && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-                    <Lock className="h-3 w-3" aria-hidden="true" />
-                    Concluded
-                  </span>
-                )}
-              </div>
             </div>
           </div>
 
@@ -633,20 +605,6 @@ export const SubjectPerformanceView: React.FC = () => {
                 </>
               ) : (
                 <span className="text-slate-400">No marks</span>
-              )}
-            </div>
-
-            <div className="inline-flex items-center gap-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
-                Proficiency
-              </span>
-              <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {metrics.totalSat > 0 ? `${metrics.proficiencyRate}%` : '—'}
-              </span>
-              {metrics.totalSat > 0 && (
-                <span className="text-[11px] text-slate-400">
-                  ({isJunior ? '5+ pts' : 'EE + ME'})
-                </span>
               )}
             </div>
 

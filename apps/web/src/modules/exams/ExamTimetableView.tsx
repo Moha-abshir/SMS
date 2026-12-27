@@ -1125,7 +1125,7 @@ export const ExamTimetableView: React.FC = () => {
             <li className="flex items-start gap-2.5">
               <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
               <span>
-                <strong className="text-slate-900 dark:text-slate-100">Invigilator changes stay open</strong> — you can still reassign invigilators on any paper until the examination period is concluded.
+                <strong className="text-slate-900 dark:text-slate-100">Invigilator changes stay open</strong> — you can still reassign invigilators on any paper until examination results are deployed.
               </span>
             </li>
           </ul>

@@ -127,8 +127,14 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
   const hasPriorExam = compareExamId !== 'none' && deltaPct !== null && (improvedCount > 0 || stableCount > 0 || droppedCount > 0);
 
   const levelLabel = isJuniorSecondary
-    ? 'Junior Secondary · 8-Point Scale'
-    : `${levelCategory.replace('_', ' ')} · 4-Tier Rubric`;
+    ? 'Junior Secondary'
+    : levelCategory === 'UPPER_PRIMARY'
+      ? 'Upper Primary'
+      : levelCategory === 'LOWER_PRIMARY'
+        ? 'Lower Primary'
+        : levelCategory === 'PPE'
+          ? 'Pre-Primary'
+          : levelCategory.replace(/_/g, ' ');
 
   // Determine if next exam exists for target button
   const upcomingExam = nextExam || null;
