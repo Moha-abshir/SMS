@@ -204,19 +204,17 @@ export const ClassPerformanceView: React.FC = () => {
     }, { replace: true });
   };
 
-  // Open Target Mean Modal
-  const handleOpenTargetModal = (examId?: string) => {
+  // Open Target Mean Modal (strictly for the next upcoming examination)
+  const handleOpenTargetModal = (_examId?: string) => {
     if (!workspace) return;
-    const targetExamId = examId || workspace.nextExam?.id || workspace.selectedExam.id;
-    setTargetModalExamId(targetExamId);
+    const nextExamId = workspace.nextExam?.id || null;
+    setTargetModalExamId(nextExamId);
 
-    const isNext = Boolean(workspace.nextExam && targetExamId === workspace.nextExam.id);
-    if (isNext) {
+    if (nextExamId) {
       if (workspace.nextExamTarget?.targetMeanPercentage !== null && workspace.nextExamTarget?.targetMeanPercentage !== undefined) {
         setTargetPercentageInput(String(workspace.nextExamTarget.targetMeanPercentage));
         setTargetNotesInput(workspace.nextExamTarget.notes || '');
       } else {
-        // Smart recommendation: current class mean rounded or 65.0, never blank!
         const defaultTarget = workspace.academicSummary?.meanPct
           ? Math.min(100, Math.round(workspace.academicSummary.meanPct + 2))
           : 65;
@@ -224,17 +222,20 @@ export const ClassPerformanceView: React.FC = () => {
         setTargetNotesInput('');
       }
     } else {
-      const existing = workspace.targetMean?.rawTargetPercentage ?? workspace.targetMean?.targetMeanPercentage;
-      setTargetPercentageInput(existing !== null && existing !== undefined ? String(existing) : '');
-      setTargetNotesInput(workspace.targetMean?.notes || '');
+      setTargetPercentageInput('');
+      setTargetNotesInput('');
     }
 
     setShowTargetModal(true);
   };
 
-  // Save Target Mean
+  // Save Target Mean (strictly for the next upcoming examination)
   const handleSaveTargetMean = async () => {
-    if (!selectedClassId || !targetModalExamId || !workspace) return;
+    if (!selectedClassId || !workspace?.nextExam?.id) {
+      toast.error('No upcoming examination is available to set a target mean.');
+      return;
+    }
+    const nextExam = workspace.nextExam;
     const targetVal = parseFloat(targetPercentageInput);
     if (isNaN(targetVal) || targetVal < 0 || targetVal > 100) {
       toast.error('Please enter a valid target mean percentage between 0 and 100');
@@ -244,46 +245,28 @@ export const ClassPerformanceView: React.FC = () => {
     setIsSavingTarget(true);
     try {
       const res = await apiClient.post(`/api/examinations/class-workspace/${selectedClassId}/target-mean`, {
-        examId: targetModalExamId,
+        examId: nextExam.id,
         targetMeanPercentage: targetVal,
         notes: targetNotesInput || undefined,
       });
 
       if (res.data?.success) {
-        const isNext = Boolean(workspace.nextExam && targetModalExamId === workspace.nextExam.id);
-        toast.success(`Class Target Mean for ${isNext ? workspace.nextExam.title : workspace.selectedExam.title} saved successfully!`);
+        toast.success(`Class Target Mean for ${nextExam.title} saved successfully!`);
         setShowTargetModal(false);
 
-        // Optimistically update workspace state
         setWorkspace((prev: any) => {
           if (!prev) return prev;
           const computedPts = prev.classInfo?.isJuniorSecondary
             ? calculateJuniorPoints(targetVal, 100)
             : null;
-          if (isNext) {
-            return {
-              ...prev,
-              nextExamTarget: {
-                targetMeanPercentage: targetVal,
-                targetMeanPoints: computedPts,
-                notes: targetNotesInput || null,
-              },
-            };
-          } else {
-            const classMean = prev.academicSummary?.meanPct ?? 0;
-            return {
-              ...prev,
-              targetMean: {
-                ...prev.targetMean,
-                targetMeanPercentage: targetVal,
-                rawTargetPercentage: targetVal,
-                targetMeanPoints: computedPts,
-                isMet: classMean >= targetVal,
-                diffFromTarget: +(classMean - targetVal).toFixed(1),
-                notes: targetNotesInput || null,
-              },
-            };
-          }
+          return {
+            ...prev,
+            nextExamTarget: {
+              targetMeanPercentage: targetVal,
+              targetMeanPoints: computedPts,
+              notes: targetNotesInput || null,
+            },
+          };
         });
       }
     } catch (err: any) {
@@ -705,11 +688,10 @@ export const ClassPerformanceView: React.FC = () => {
         onSelectStudent={(newStudentId) => setSelectedDrawerStudentId(newStudentId)}
       />
 
-      {/* 5. Target Mean Expectation Modal */}
+      {/* 5. Target Mean Expectation Modal (strictly for the next upcoming examination) */}
       {showTargetModal && (() => {
-        const isNext = Boolean(workspace.nextExam && targetModalExamId === workspace.nextExam.id);
-        const modalExam = isNext ? workspace.nextExam! : workspace.selectedExam;
-        const isExamStarted = Boolean(modalExam?.hasStarted);
+        const nextExam = workspace.nextExam || null;
+        void targetModalExamId;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
@@ -724,134 +706,111 @@ export const ClassPerformanceView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowTargetModal(false)}
-                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold"
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Exam Switcher Tab if both nextExam and selectedExam exist */}
-              {workspace.nextExam && (
-                <div className="flex rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-xs font-medium">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenTargetModal(workspace.nextExam!.id)}
-                    className={`flex-1 py-1 px-2 rounded-md transition-all text-center cursor-pointer ${
-                      isNext
-                        ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-2xs font-bold'
-                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    Next ({workspace.nextExam.title.replace(' Examination', '')})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenTargetModal(workspace.selectedExam.id)}
-                    className={`flex-1 py-1 px-2 rounded-md transition-all text-center cursor-pointer ${
-                      !isNext
-                        ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-2xs font-bold'
-                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    Current ({workspace.selectedExam.title.replace(' Examination', '')})
-                  </button>
-                </div>
-              )}
-
-              {/* Status Banner */}
-              {isExamStarted ? (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
-                  <div>
-                    <p className="font-bold">Examination Has Started (Locked)</p>
-                    <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
-                      This examination ({modalExam.title}) started on {modalExam.startDate || 'an earlier date'}. Target mean expectations can only be set or modified before an examination commences.
-                    </p>
+              {!nextExam ? (
+                <>
+                  <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500 mt-0.5" />
+                    <div>
+                      <p className="font-bold">No upcoming examination scheduled</p>
+                      <p className="text-[11px] text-amber-700/90 dark:text-amber-300/90 mt-1 leading-relaxed">
+                        Target means can only be set for the next upcoming examination once it is published by the Director of Studies. Targets cannot be set or modified for the currently displayed or previous examinations.
+                      </p>
+                    </div>
                   </div>
-                </div>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setShowTargetModal(false)}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </>
               ) : (
-                <div className="flex items-center gap-2 p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 text-xs">
-                  <Calendar className="w-4 h-4 text-sky-500 shrink-0" />
-                  <span>
-                    Setting target for upcoming: <strong>{modalExam.title}</strong>{' '}
-                    {modalExam.startDate ? `(Starts ${modalExam.startDate})` : ''}
-                  </span>
-                </div>
-              )}
-
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Target benchmark percentage for <strong className="text-slate-800 dark:text-slate-200">{workspace.classInfo.name}</strong> to gauge whether your class meets CBC academic milestones.
-              </p>
-
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
-                    Target Mean Percentage (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    disabled={isExamStarted}
-                    value={targetPercentageInput}
-                    onChange={(e) => setTargetPercentageInput(e.target.value)}
-                    placeholder="e.g. 68.0"
-                    className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1120] text-sm font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-hidden disabled:opacity-60 disabled:cursor-not-allowed"
-                  />
-                </div>
-
-                {/* Quick Preset Chips (only when editable) */}
-                {!isExamStarted && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {[60, 65, 70, 75].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setTargetPercentageInput(String(preset))}
-                        className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-950/60 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                      >
-                        {preset}% ({preset >= 75 ? 'EE' : 'ME'})
-                      </button>
-                    ))}
+                <>
+                  <div className="flex items-center gap-2 p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 text-xs">
+                    <Calendar className="w-4 h-4 text-sky-500 shrink-0" />
+                    <span>
+                      Setting target for next examination: <strong>{nextExam.title}</strong>{' '}
+                      {nextExam.startDate ? `(Starts ${nextExam.startDate})` : ''}
+                    </span>
                   </div>
-                )}
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
-                    Target Notes / Strategy (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    disabled={isExamStarted}
-                    value={targetNotesInput}
-                    onChange={(e) => setTargetNotesInput(e.target.value)}
-                    placeholder="e.g. Focus on improving remedial support in Mathematics and Arabic..."
-                    className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1120] text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-hidden resize-none disabled:opacity-60 disabled:cursor-not-allowed"
-                  />
-                </div>
-              </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Target benchmark percentage for <strong className="text-slate-800 dark:text-slate-200">{workspace.classInfo.name}</strong> to gauge whether your class meets CBC academic milestones.
+                  </p>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowTargetModal(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  {isExamStarted ? 'Close' : 'Cancel'}
-                </button>
-                {!isExamStarted && (
-                  <button
-                    type="button"
-                    onClick={handleSaveTargetMean}
-                    disabled={isSavingTarget}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSavingTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                    <span>Save Target</span>
-                  </button>
-                )}
-              </div>
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                        Target Mean Percentage (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="100"
+                        value={targetPercentageInput}
+                        onChange={(e) => setTargetPercentageInput(e.target.value)}
+                        placeholder="e.g. 68.0"
+                        className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1120] text-sm font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-hidden"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {[60, 65, 70, 75].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setTargetPercentageInput(String(preset))}
+                          className="px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-sky-50 hover:text-sky-600 dark:hover:bg-sky-950/60 dark:hover:text-sky-400 transition-colors cursor-pointer"
+                        >
+                          {preset}% ({preset >= 75 ? 'EE' : 'ME'})
+                        </button>
+                      ))}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                        Target Notes / Strategy (Optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={targetNotesInput}
+                        onChange={(e) => setTargetNotesInput(e.target.value)}
+                        placeholder="e.g. Focus on improving remedial support in Mathematics and Arabic..."
+                        className="w-full p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b1120] text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-sky-500 focus:outline-hidden resize-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setShowTargetModal(false)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveTargetMean}
+                      disabled={isSavingTarget}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSavingTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                      <span>Save Target</span>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         );

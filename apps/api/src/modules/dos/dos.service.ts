@@ -1262,15 +1262,17 @@ export class DosService {
       : null;
     const now = new Date();
 
-    // Identify next upcoming examination (not yet started) for empty state or target modal
+    // Identify next upcoming published examination (never LOCKED/DRAFT, not started, no marks entered)
     const upcomingExamsEmptyCheck = allExams.filter((e) => {
+      if (e.exam.status !== 'APPROVED') return false;
+      if ((scoreCountMap.get(e.exam.id) || 0) > 0) return false;
       const sDate = e.exam.startDate ? new Date(e.exam.startDate) : null;
-      if (sDate && sDate > now) return true;
-      if (e.exam.status === 'DRAFT') return true;
-      return false;
+      return !sDate || sDate > now;
     });
     upcomingExamsEmptyCheck.sort((a, b) => {
       if (a.exam.startDate && b.exam.startDate) return new Date(a.exam.startDate).getTime() - new Date(b.exam.startDate).getTime();
+      if (a.exam.startDate) return -1;
+      if (b.exam.startDate) return 1;
       return new Date(a.exam.createdAt).getTime() - new Date(b.exam.createdAt).getTime();
     });
 
@@ -1782,7 +1784,9 @@ export class DosService {
     const rawTargetPoints = targetRow && targetRow.targetMeanPoints ? parseFloat(targetRow.targetMeanPoints as any) : null;
 
     const selectedStartDate = selectedExam.startDate ? new Date(selectedExam.startDate) : null;
-    const selectedExamHasStarted = selectedStartDate ? selectedStartDate <= now : (selectedExam.status !== 'DRAFT');
+    const selectedExamHasStarted =
+      selectedExam.status === 'LOCKED' ||
+      (selectedStartDate ? selectedStartDate <= now : selectedExam.status !== 'DRAFT');
 
     let wasSetBeforeExamStarted = false;
     if (targetRow) {
@@ -1804,17 +1808,20 @@ export class DosService {
     const isTargetMet = (targetMeanPct !== null && averageScore !== null) ? averageScore >= targetMeanPct : null;
     const setByTeacherName = targetRow && targetRow.teacherFirstName ? `${targetRow.teacherFirstName} ${targetRow.teacherLastName}` : null;
 
-    // Identify next upcoming examination (not yet started)
+    // Identify next upcoming published examination (never LOCKED/DRAFT, includes class, not started, no marks entered)
     const upcomingExams = allExams.filter((e) => {
       if (e.exam.id === selectedExam.id) return false;
+      if (e.exam.status !== 'APPROVED') return false;
+      if (!isClassIncludedInExam(selectedClass as any, e.exam.excludedClassIds)) return false;
+      if ((scoreCountMap.get(e.exam.id) || 0) > 0) return false;
       const sDate = e.exam.startDate ? new Date(e.exam.startDate) : null;
-      if (sDate && sDate > now) return true;
-      if (e.exam.status === 'DRAFT') return true;
-      return false;
+      return !sDate || sDate > now;
     });
 
     upcomingExams.sort((a, b) => {
       if (a.exam.startDate && b.exam.startDate) return new Date(a.exam.startDate).getTime() - new Date(b.exam.startDate).getTime();
+      if (a.exam.startDate) return -1;
+      if (b.exam.startDate) return 1;
       return new Date(a.exam.createdAt).getTime() - new Date(b.exam.createdAt).getTime();
     });
 
@@ -2003,13 +2010,55 @@ export class DosService {
 
     const targetExam = await publishedExam(body.examId);
 
+    if (targetExam.status === 'LOCKED') {
+      const err: any = new Error(
+        `Results for ${targetExam.title} have already been deployed. Target mean can only be set for an upcoming examination.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const [targetClass] = await db
+      .select({
+        id: classes.id,
+        name: classes.name,
+        levelCategory: classes.levelCategory,
+        numericOrder: classes.numericOrder,
+      })
+      .from(classes)
+      .where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
+
+    if (!targetClass) {
+      const err: any = new Error('Specified class was not found.');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (!isClassIncludedInExam(targetClass, targetExam.excludedClassIds)) {
+      const err: any = new Error(`${targetClass.name} is excluded from ${targetExam.title}.`);
+      err.statusCode = 400;
+      throw err;
+    }
+
     const now = new Date();
     const examStart = targetExam.startDate ? new Date(targetExam.startDate) : null;
-    const hasStarted = examStart ? examStart <= now : targetExam.status !== 'DRAFT';
-
-    if (hasStarted) {
+    if (examStart && examStart <= now) {
       const err: any = new Error(
-        `This examination (${targetExam.title}) has already started. Target expectations can only be set or modified before an examination commences.`
+        `This examination (${targetExam.title}) has already started. Target expectations can only be set before an examination commences.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const [existingScore] = await db
+      .select({ id: examScores.id })
+      .from(examScores)
+      .where(and(eq(examScores.examId, body.examId), isNull(examScores.deletedAt)))
+      .limit(1);
+
+    if (existingScore) {
+      const err: any = new Error(
+        `Marking has already begun for ${targetExam.title}. Target mean can only be set for an upcoming examination before marking starts.`
       );
       err.statusCode = 400;
       throw err;
