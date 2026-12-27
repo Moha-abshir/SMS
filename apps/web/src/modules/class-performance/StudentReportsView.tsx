@@ -69,6 +69,7 @@ interface SummativePayload {
     classTeacherName: string;
   };
   termExams: SummativeExam[];
+  pendingExam?: { id: string; title: string } | null;
   selectedExamIds: string[];
   subjects: Array<{ id: string; name: string; code: string }>;
   learners: SummativeLearner[];
@@ -506,24 +507,40 @@ export const StudentReportsView: React.FC = () => {
         <RequestError message={error} onRetry={() => void fetchReports({ termId: termId || undefined })} />
       )}
 
+      {/* Empty State when no deployed exams exist in term */}
+      {!loading && !error && data && data.termExams.length === 0 && (
+        <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            {data.pendingExam
+              ? `${data.pendingExam.title} is being marked or under review`
+              : 'No examination results yet'}
+          </h2>
+          <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+            {data.pendingExam
+              ? 'You will be notified once the Deputy Head deploys the results.'
+              : 'Results will appear here once an examination is conducted and deployed by the Deputy Head.'}
+          </p>
+        </div>
+      )}
+
       {/* Printable Physical Booklet Sheet */}
-      {!loading && !error && data && activeLearner && (
+      {!loading && !error && data && data.termExams.length > 0 && activeLearner && (
         <div
           id="summative-report-sheet"
           ref={sheetRef}
           className="mx-auto max-w-4xl rounded-xl border-2 border-slate-800 bg-white p-5 text-slate-900 shadow-sm dark:border-slate-300 sm:p-7"
         >
-          <div className="mb-4 text-center">
+          <div className="sr-header mb-4 text-center">
             <h2 className="text-base font-extrabold uppercase tracking-wide sm:text-lg">
               School Term Summative Report
             </h2>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
-              {isJunior ? 'Junior Secondary Education (8-Point Scale)' : 'CBC Pre-Primary & Primary Education'}
+              {isJunior ? 'Junior Secondary Education' : 'CBC Pre-Primary & Primary Education'}
             </p>
           </div>
 
           {/* Learner Metadata Box */}
-          <div className="mb-4 border border-slate-800 text-xs sm:text-sm">
+          <div className="sr-meta mb-4 border border-slate-800 text-xs sm:text-sm">
             <div className="grid grid-cols-1 border-b border-slate-800 sm:grid-cols-[190px_1fr]">
               <span className="border-b border-slate-800 bg-slate-100 px-3 py-1.5 font-semibold sm:border-b-0 sm:border-r">
                 Name of the learner:
@@ -574,12 +591,12 @@ export const StudentReportsView: React.FC = () => {
 
           {/* Learning Areas Table */}
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse border border-slate-800 text-xs sm:text-sm">
+            <table className="sr-table w-full border-collapse border border-slate-800 text-xs sm:text-sm">
               <thead>
                 <tr className="bg-slate-100">
                   <th
                     rowSpan={3}
-                    className="border border-slate-800 px-3 py-2 text-left text-xs font-extrabold uppercase tracking-wide"
+                    className="sr-col-subject border border-slate-800 px-3 py-2 text-left text-xs font-extrabold uppercase tracking-wide"
                   >
                     Learning Areas
                   </th>
@@ -611,10 +628,10 @@ export const StudentReportsView: React.FC = () => {
                 <tr className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider">
                   {[0, 1, 2].map((slot) => (
                     <React.Fragment key={slot}>
-                      <th className="w-16 border border-slate-800 px-2 py-1 text-center">
+                      <th className="sr-col-level w-16 border border-slate-800 px-2 py-1 text-center">
                         {isJunior ? 'Pts' : 'Level'}
                       </th>
-                      <th className="w-24 border border-slate-800 px-2 py-1 text-center">
+                      <th className="sr-col-comment w-24 border border-slate-800 px-2 py-1 text-center">
                         Comments
                       </th>
                     </React.Fragment>
@@ -646,7 +663,7 @@ export const StudentReportsView: React.FC = () => {
                                   </span>
                                 ) : (
                                   <div className="leading-tight">
-                                    <span className="text-base font-extrabold tabular-nums text-sky-900">
+                                    <span className="sr-score-val text-base font-extrabold tabular-nums text-sky-900">
                                       {cell.scoreValue}
                                     </span>
                                     {showPercentages && cell.percentage !== null && (
@@ -662,7 +679,7 @@ export const StudentReportsView: React.FC = () => {
                             </td>
                             <td className="border border-slate-800 px-2 py-1.5 text-center">
                               {cell ? (
-                                <span className={`text-sm font-extrabold tracking-wide ${cell.isAbsent ? 'text-amber-700' : 'text-slate-900'}`}>
+                                <span className={`sr-comment-code text-sm font-extrabold tracking-wide ${cell.isAbsent ? 'text-amber-700' : 'text-slate-900'}`}>
                                   {cell.commentCode}
                                 </span>
                               ) : (
@@ -680,27 +697,31 @@ export const StudentReportsView: React.FC = () => {
           </div>
 
           {/* Footer: Term dates + Physical sign-off reference + Rubrics Key */}
-          <div className="mt-5 grid gap-5 sm:grid-cols-[1.4fr_1fr]">
-            <div className="space-y-2.5 text-xs">
-              <p className="font-semibold">
-                Class teacher&apos;s Comments:{' '}
-                <span className="inline-block w-48 border-b border-dotted border-slate-600 align-bottom" />
-              </p>
-              <p className="font-semibold">
-                Signature: <span className="inline-block w-32 border-b border-dotted border-slate-600 align-bottom" />{' '}
-                Date: <span className="inline-block w-24 border-b border-dotted border-slate-600 align-bottom" />
-              </p>
-              <p className="font-semibold">
-                Head teacher&apos;s Signature:{' '}
-                <span className="inline-block w-28 border-b border-dotted border-slate-600 align-bottom" />{' '}
-                Date: <span className="inline-block w-24 border-b border-dotted border-slate-600 align-bottom" />
-              </p>
-              <p className="font-semibold">
-                Parent/Guardian&apos;s Signature:{' '}
-                <span className="inline-block w-24 border-b border-dotted border-slate-600 align-bottom" />{' '}
-                Date: <span className="inline-block w-24 border-b border-dotted border-slate-600 align-bottom" />
-              </p>
-              <div className="flex flex-wrap gap-x-6 gap-y-1 pt-2 font-bold">
+          <div className="sr-footer mt-5 grid gap-5 sm:grid-cols-[1.45fr_1fr]">
+            <div className="sr-signoffs space-y-2.5 text-xs">
+              <div className="flex items-baseline gap-1.5 font-semibold">
+                <span className="shrink-0">Class teacher&apos;s Comments:</span>
+                <span className="flex-1 border-b border-dotted border-slate-600" />
+              </div>
+              <div className="flex items-baseline gap-1.5 font-semibold">
+                <span className="shrink-0">Signature:</span>
+                <span className="flex-1 border-b border-dotted border-slate-600" />
+                <span className="shrink-0">Date:</span>
+                <span className="w-20 shrink-0 border-b border-dotted border-slate-600" />
+              </div>
+              <div className="flex items-baseline gap-1.5 font-semibold">
+                <span className="shrink-0">Head teacher&apos;s Signature:</span>
+                <span className="flex-1 border-b border-dotted border-slate-600" />
+                <span className="shrink-0">Date:</span>
+                <span className="w-20 shrink-0 border-b border-dotted border-slate-600" />
+              </div>
+              <div className="flex items-baseline gap-1.5 font-semibold">
+                <span className="shrink-0">Parent/Guardian&apos;s Signature:</span>
+                <span className="flex-1 border-b border-dotted border-slate-600" />
+                <span className="shrink-0">Date:</span>
+                <span className="w-20 shrink-0 border-b border-dotted border-slate-600" />
+              </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1.5 font-bold">
                 <span>
                   Term end on: <span className="font-extrabold underline">{formatKenyaDate(data.term?.endDate) || '—'}</span>
                 </span>
@@ -711,16 +732,16 @@ export const StudentReportsView: React.FC = () => {
                   </span>
                 </span>
               </div>
-              <p className="pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <p className="pt-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                 School Stamp
               </p>
             </div>
 
-            <div className="rounded border border-slate-800 bg-slate-50 p-3 text-xs">
+            <div className="sr-rubrics-box rounded border border-slate-800 bg-slate-50 p-3 text-xs">
               <p className="mb-1.5 font-extrabold uppercase tracking-wide underline">
                 Rubrics Key
               </p>
-              <ul className="space-y-1 font-semibold text-slate-800">
+              <ul className={`sr-rubrics-list font-semibold text-slate-800 ${isJunior ? 'sr-rubrics-junior' : 'space-y-1'}`}>
                 {rubricsKey.map((line) => (
                   <li key={line}>{line}</li>
                 ))}

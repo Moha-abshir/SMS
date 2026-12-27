@@ -10,6 +10,7 @@ import { db } from "../src/config/db.js";
 import { env } from "../src/config/env.js";
 import app from "../src/app.js";
 import { initializeBursarSchema } from "../src/config/bursarMigration.js";
+import { closeHttpServer } from "./helpers/securityDbLock.js";
 import { BursarService as S } from "../src/modules/bursar/bursar.service.js";
 import {
   entryInput,
@@ -995,8 +996,7 @@ test(
         },
       );
     } finally {
-      if (server)
-        await new Promise<void>((resolve) => server!.close(() => resolve()));
+      if (server) await closeHttpServer(server);
       for (const k of methods) (db as any)[k] = saved.get(k);
       await client.end({ timeout: 1 });
     }

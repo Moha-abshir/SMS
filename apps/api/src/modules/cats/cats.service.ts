@@ -3,6 +3,7 @@ import { isAssignedTeachingRole } from '@school/shared';
 import { catPerformanceScope } from './catPerformanceScope.js';
 import type { AuthenticatedUser } from '../../middleware/auth.js';
 import { LeaveRequestsService } from '../leave-requests/leaveRequests.service.js';
+import { teachingScope } from '../academic-access/teachingScope.js';
 import { db } from '../../config/db.js';
 import { AcademicTermsService } from '../academic-terms/academicTerms.service.js';
 import {
@@ -23,6 +24,7 @@ import {
   and,
   inArray,
   isNull,
+  isNotNull,
   desc,
   asc,
   sql,
@@ -40,6 +42,7 @@ export interface SaveCatScoresDto {
   scores: Array<{
     studentId: string;
     marksObtained: number | string | null;
+    isAbsent?: boolean;
   }>;
 }
 
@@ -56,7 +59,7 @@ export class CatsService {
     const effective = await LeaveRequestsService.isEffectiveClassTeacher(actor.id, classId, reader);
     // Whole-class analysis belongs to its class teacher. Subject teachers use their own marksheet.
     if (!subjectId) { if (effective) return; throw denied(); }
-    if (effective && (cls.levelCategory === 'LOWER_PRIMARY' || cls.numericOrder === 6)) return;
+    if (effective && cls.levelCategory === 'LOWER_PRIMARY') return;
     const [allocation] = await reader.select({ id: teacherSubjectAllocations.id }).from(teacherSubjectAllocations)
       .where(and(eq(teacherSubjectAllocations.classId, classId), eq(teacherSubjectAllocations.subjectId, subjectId),
         eq(teacherSubjectAllocations.teacherId, actor.id), isNull(teacherSubjectAllocations.deletedAt)));
@@ -91,7 +94,8 @@ export class CatsService {
       };
     }
 
-    // 1. Fetch user's subject allocations
+    // 1. Fetch user's teaching scope (subject allocations + regular/stand-in managed classes)
+    const scope = await teachingScope(userId);
     const subjectAllocs = await db
       .select({
         classId: classes.id,
@@ -114,11 +118,8 @@ export class CatsService {
         )
       );
 
-    // 2. Fetch classes where user is assigned as Class Teacher
-    const classTeacherClasses = await db
-      .select()
-      .from(classes)
-      .where(and(eq(classes.classTeacherId, userId), isNull(classes.deletedAt)));
+    // 2. Include self-contained Grade 3 classes where user is regular or stand-in Class Teacher
+    const classTeacherClasses = scope.managedClasses;
 
     const candidateAllocations: Array<{
       classId: string;
@@ -131,7 +132,7 @@ export class CatsService {
     }> = [...subjectAllocs];
 
     const eligibleClasses = classTeacherClasses.filter(c =>
-      isNationalExamClass(c) && (c.levelCategory === 'LOWER_PRIMARY' || c.numericOrder === 6));
+      isNationalExamClass(c) && c.levelCategory === 'LOWER_PRIMARY');
     const categories = [...new Set(eligibleClasses.map(c => c.levelCategory))];
     const relevantSubjects = categories.length ? await db.select().from(subjects)
       .where(and(inArray(subjects.levelCategory, categories), isNull(subjects.deletedAt))) : [];
@@ -215,6 +216,7 @@ export class CatsService {
             catId: catScores.catId,
             studentId: catScores.studentId,
             marksObtained: catScores.marksObtained,
+            isAbsent: catScores.isAbsent,
           })
           .from(catScores)
           .innerJoin(students, eq(students.id, catScores.studentId))
@@ -238,9 +240,14 @@ export class CatsService {
       if (sc.classId) studentCountMap.set(sc.classId, sc.total);
     }
 
-    // Map CAT scores by catId
+    // Map CAT scores and absent counts by catId
     const scoresByCatId = new Map<string, number[]>();
+    const absentByCatId = new Map<string, number>();
     for (const s of scores) {
+      if (s.isAbsent) {
+        absentByCatId.set(s.catId, (absentByCatId.get(s.catId) || 0) + 1);
+        continue;
+      }
       const mark = recordedCatMark(s.marksObtained, byCat.get(s.catId)?.maxMarks ?? 0);
       if (mark === null) continue;
       if (!scoresByCatId.has(s.catId)) scoresByCatId.set(s.catId, []);
@@ -266,6 +273,7 @@ export class CatsService {
         maxMarks: cat.maxMarks,
         createdAt: cat.createdAt,
         scoredStudents: rawScores.length,
+        absentStudents: absentByCatId.get(cat.id) || 0,
         totalStudents: studentCountMap.get(cat.classId) || 0,
         meanPct,
         percentageSum: normalizedScores.reduce((sum, value) => sum + value, 0),
@@ -475,19 +483,22 @@ export class CatsService {
       .select({
         studentId: catScores.studentId,
         marksObtained: catScores.marksObtained,
+        isAbsent: catScores.isAbsent,
       })
       .from(catScores)
       .where(and(eq(catScores.catId, catId), isNull(catScores.deletedAt)));
 
-    const scoreMap = new Map<string, { marksObtained: number | null }>();
+    const scoreMap = new Map<string, { marksObtained: number | null; isAbsent: boolean }>();
     for (const sc of scores) {
       scoreMap.set(sc.studentId, {
-        marksObtained: recordedCatMark(sc.marksObtained, cat.maxMarks),
+        marksObtained: sc.isAbsent ? null : recordedCatMark(sc.marksObtained, cat.maxMarks),
+        isAbsent: Boolean(sc.isAbsent),
       });
     }
 
     // 4. Map learners with scores and calculated rubrics
     let scoredCount = 0;
+    let absentCount = 0;
     let totalMarksSum = 0;
     let highestPct = 0;
     let lowestPct = 100;
@@ -495,13 +506,16 @@ export class CatsService {
 
     const learnerRows = learners.map((l) => {
       const existingScore = scoreMap.get(l.id);
-      const rawMark = existingScore ? existingScore.marksObtained : null;
+      const isAbsent = Boolean(existingScore?.isAbsent);
+      const rawMark = isAbsent ? null : (existingScore ? existingScore.marksObtained : null);
 
       let percentage: number | null = null;
       let rubric: 'EE' | 'ME' | 'AE' | 'BE' | null = null;
       let juniorPoints: number | null = null;
 
-      if (rawMark !== null && rawMark !== undefined) {
+      if (isAbsent) {
+        absentCount++;
+      } else if (rawMark !== null && rawMark !== undefined) {
         percentage = cat.maxMarks > 0 ? +((rawMark / cat.maxMarks) * 100).toFixed(1) : +rawMark.toFixed(1);
         scoredCount++;
         totalMarksSum += percentage;
@@ -525,6 +539,7 @@ export class CatsService {
         fullName: l.fullName,
         gender: l.gender,
         marksObtained: rawMark,
+        isAbsent,
         percentage,
         rubric,
         juniorPoints,
@@ -553,6 +568,7 @@ export class CatsService {
       summary: {
         totalStudents: learners.length,
         scoredStudents: scoredCount,
+        absentCount,
         averagePct,
         highestPct: scoredCount > 0 ? highestPct : null,
         lowestPct: scoredCount > 0 ? lowestPct : null,
@@ -589,16 +605,30 @@ export class CatsService {
         .where(and(inArray(students.id, ids), eq(students.classId, cat.classId), isNull(students.deletedAt))) : [];
       if (valid.length !== ids.length) throw new Error('CAT scores include learners outside this class');
       const blanks: string[] = [];
-      const values = scores.flatMap(item => {
-        if (item.marksObtained === null || (typeof item.marksObtained === 'string' && !item.marksObtained.trim())) { blanks.push(item.studentId); return []; }
+      const values: Array<typeof catScores.$inferInsert> = [];
+      for (const item of scores) {
+        if (item.isAbsent === true) {
+          values.push({ catId, studentId: item.studentId, marksObtained: null, isAbsent: true, remarks: null });
+          continue;
+        }
+        if (item.marksObtained === null || item.marksObtained === undefined || (typeof item.marksObtained === 'string' && !item.marksObtained.trim())) {
+          blanks.push(item.studentId);
+          continue;
+        }
         const mark = Number(item.marksObtained);
-        if (!Number.isFinite(mark) || mark < 0 || mark > cat.maxMarks) throw new Error('Invalid CAT mark');
-        return [{ catId, studentId: item.studentId, marksObtained: mark.toFixed(2), remarks: null }];
-      });
+        if (!Number.isFinite(mark) || mark < 0 || mark > lockedCat.maxMarks) throw new Error('Invalid CAT mark');
+        values.push({ catId, studentId: item.studentId, marksObtained: mark.toFixed(2), isAbsent: false, remarks: null });
+      }
       if (blanks.length) await tx.delete(catScores).where(and(eq(catScores.catId, catId), inArray(catScores.studentId, blanks)));
       if (values.length) await tx.insert(catScores).values(values).onConflictDoUpdate({
         target: [catScores.catId, catScores.studentId],
-        set: { marksObtained: sql`excluded.marks_obtained`, remarks: null, updatedAt: new Date(), deletedAt: null },
+        set: {
+          marksObtained: sql`excluded.marks_obtained`,
+          isAbsent: sql`excluded.is_absent`,
+          remarks: null,
+          updatedAt: new Date(),
+          deletedAt: null,
+        },
       });
     });
 
@@ -606,6 +636,65 @@ export class CatsService {
       success: true,
       message: 'Continuous Assessment Test marks saved successfully.',
     };
+  }
+
+  /**
+   * Update a CAT assessment's maximum marks (preventing lowering below existing recorded marks)
+   */
+  static async updateCat(catId: string, data: { maxMarks: number }, actor: AuthenticatedUser) {
+    const parsedMaxMarks = data.maxMarks;
+    if (!Number.isInteger(parsedMaxMarks) || parsedMaxMarks < 5 || parsedMaxMarks > 1000) {
+      throw Object.assign(new Error('Maximum marks must be a whole number between 5 and 1000.'), { status: 400 });
+    }
+
+    return db.transaction(async (tx) => {
+      const [lockedCat] = await tx
+        .select()
+        .from(catAssessments)
+        .where(eq(catAssessments.id, catId))
+        .for('update');
+
+      if (!lockedCat || lockedCat.deletedAt) {
+        throw Object.assign(new Error('CAT assessment not found or has been deleted.'), { status: 404 });
+      }
+
+      await this.assertAccess(actor, lockedCat.classId, lockedCat.subjectId, tx);
+
+      const [highestRow] = await tx
+        .select({
+          maxScore: sql<string | null>`max(${catScores.marksObtained})`,
+        })
+        .from(catScores)
+        .where(
+          and(
+            eq(catScores.catId, catId),
+            eq(catScores.isAbsent, false),
+            isNotNull(catScores.marksObtained),
+            isNull(catScores.deletedAt),
+          ),
+        );
+
+      const highestMark = highestRow?.maxScore !== null && highestRow?.maxScore !== undefined
+        ? Number(highestRow.maxScore)
+        : null;
+
+      if (highestMark !== null && Number.isFinite(highestMark) && highestMark > parsedMaxMarks) {
+        throw Object.assign(
+          new Error(
+            `Cannot set maximum marks to ${parsedMaxMarks} because a learner already has a score of ${highestMark}. Lower or clear exceeding scores first.`,
+          ),
+          { status: 400 },
+        );
+      }
+
+      const [updated] = await tx
+        .update(catAssessments)
+        .set({ maxMarks: parsedMaxMarks, updatedAt: new Date() })
+        .where(eq(catAssessments.id, catId))
+        .returning();
+
+      return updated;
+    });
   }
 
   /**
@@ -711,6 +800,7 @@ export class CatsService {
               catId: catScores.catId,
               studentId: catScores.studentId,
               marksObtained: catScores.marksObtained,
+              isAbsent: catScores.isAbsent,
             })
             .from(catScores)
             .where(and(inArray(catScores.catId, catIds), isNull(catScores.deletedAt)))

@@ -12,6 +12,7 @@ import { TeacherService } from '../src/modules/teacher/teacher.service.js';
 import { ClassWorkspaceService } from '../src/modules/exams/class-workspace.service.js';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
+import { acquireSecurityDbLock, closeHttpServer } from './helpers/securityDbLock.js';
 
 const testDbUrl = process.env.LEAVE_TEST_DATABASE_URL || process.env.SECURITY_TEST_DATABASE_URL;
 
@@ -19,7 +20,11 @@ test(
   'stand-in delegation supports existing class teachers, multi-day endDate, and invigilation conflict reporting',
   { skip: !testDbUrl, timeout: 60000 },
   async () => {
-    const client = postgres(testDbUrl!, { max: 4 });
+    const releaseLock = await acquireSecurityDbLock(testDbUrl!);
+    const client = postgres(testDbUrl!, {
+      max: 4,
+      connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+    });
     const local = s.drizzle(client);
     const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
     const saved = new Map(methods.map((key) => [key, db[key]]));
@@ -126,7 +131,11 @@ test(
         subjectId: subj.id,
       });
 
-      const activeYear = new Date().getFullYear();
+      const [settingsRow] = await db
+        .select({ currentAcademicYear: s.systemSettings.currentAcademicYear })
+        .from(s.systemSettings)
+        .limit(1);
+      const activeYear = settingsRow?.currentAcademicYear ?? new Date().getFullYear();
       await db.insert(s.teacherSubjectAllocations).values([
         {
           teacherId: tA.id,
@@ -295,7 +304,7 @@ test(
           'Secretary must lose exam workspace access after stand-in ends'
         );
       } finally {
-        await new Promise<void>((resolve) => secServer.close(() => resolve()));
+        await closeHttpServer(secServer);
       }
 
       // Non-CT upper timetable teacher CANNOT stand in for PP1 / lower primary
@@ -472,7 +481,7 @@ test(
         const unlockedRes = await fetch(`http://127.0.0.1:${port}/api/teacher/workstation`, { headers });
         assert.equal(unlockedRes.status, 200, 'Expected workstation access restored immediately after return recorded');
       } finally {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await closeHttpServer(server);
       }
     } finally {
       if (userIds.length) {
@@ -500,7 +509,8 @@ test(
         await db.delete(s.users).where(s.inArray(s.users.id, userIds));
       }
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await client.end({ timeout: 2 });
+      await releaseLock();
     }
   }
 );

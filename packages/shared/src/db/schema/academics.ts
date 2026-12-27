@@ -73,7 +73,8 @@ export const catScores = pgTable('cat_scores', {
   id: uuid('id').defaultRandom().primaryKey(),
   catId: uuid('cat_id').notNull().references(() => catAssessments.id, { onDelete: 'cascade' }),
   studentId: uuid('student_id').notNull().references(() => students.id),
-  marksObtained: decimal('marks_obtained', { precision: 5, scale: 2 }).notNull(),
+  marksObtained: decimal('marks_obtained', { precision: 5, scale: 2 }),
+  isAbsent: boolean('is_absent').default(false).notNull(),
   remarks: text('remarks'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),
@@ -203,7 +204,7 @@ export const reportCardRemarks = pgTable('report_card_remarks', {
 
 export const classExamTargets = pgTable('class_exam_targets', {
   id: uuid('id').defaultRandom().primaryKey(),
-  examId: uuid('exam_id').notNull().references(() => examinations.id, { onDelete: 'cascade' }),
+  examId: uuid('exam_id').references(() => examinations.id, { onDelete: 'cascade' }),
   classId: uuid('class_id').notNull().references(() => classes.id, { onDelete: 'cascade' }),
   targetMeanPercentage: decimal('target_mean_percentage', { precision: 5, scale: 2 }).notNull(),
   targetMeanPoints: decimal('target_mean_points', { precision: 4, scale: 2 }),
@@ -219,7 +220,7 @@ export const classExamTargets = pgTable('class_exam_targets', {
 
 export const subjectExamTargets = pgTable('subject_exam_targets', {
   id: uuid('id').defaultRandom().primaryKey(),
-  examId: uuid('exam_id').notNull().references(() => examinations.id, { onDelete: 'cascade' }),
+  examId: uuid('exam_id').references(() => examinations.id, { onDelete: 'cascade' }),
   classId: uuid('class_id').notNull().references(() => classes.id, { onDelete: 'cascade' }),
   subjectId: uuid('subject_id').notNull().references(() => subjects.id, { onDelete: 'cascade' }),
   targetMeanPercentage: decimal('target_mean_percentage', { precision: 5, scale: 2 }).notNull(),

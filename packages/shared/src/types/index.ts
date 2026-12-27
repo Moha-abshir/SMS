@@ -120,3 +120,4 @@ export * from './notifications.js';
 
 export * from './staffChat.js';
 export * from './delegatedPermissions.js';
+export * from './subjectCode.js';

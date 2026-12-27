@@ -58,6 +58,6 @@ test('attendance batches preserve IDs, reject invalid rosters, and lock submissi
     db.select = originalSelect;
     await client`DROP TABLE IF EXISTS attendance_records, attendance_registers, students, classes`;
     await client`DROP TYPE IF EXISTS attendance_status`;
-    await client.end();
+    await client.end({ timeout: 2 });
   }
 });

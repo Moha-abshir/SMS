@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { sanitizeErrorMessage } from '../../lib/formatters';
 import { Modal } from '../../components/Modal';
+import { generateSubjectCode, getSubjectLevelPrefix } from '@school/shared/types';
 
 interface Subject {
   id: string;
@@ -94,19 +95,31 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   // Single Subject Submit
   const handleSingleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !code.trim()) {
-      toast.error('Subject Name and Code are required');
+    if (!name.trim()) {
+      toast.error('Subject Name is required');
       return;
     }
 
     try {
       setSubmitting(true);
+      const trimmedName = name.trim();
+      const trimmedCode = code.trim();
       if (editingId) {
-        await apiClient.put(`/api/subjects/${editingId}`, { name, code, levelCategory });
-        toast.success('Subject updated successfully');
+        const res = await apiClient.put(`/api/subjects/${editingId}`, {
+          name: trimmedName,
+          code: trimmedCode,
+          levelCategory,
+        });
+        const savedCode = res.data?.data?.code;
+        toast.success(savedCode ? `Subject updated (${savedCode})` : 'Subject updated successfully');
       } else {
-        await apiClient.post('/api/subjects', { name, code, levelCategory });
-        toast.success('Subject registered successfully');
+        const res = await apiClient.post('/api/subjects', {
+          name: trimmedName,
+          code: trimmedCode || undefined,
+          levelCategory,
+        });
+        const savedCode = res.data?.data?.code;
+        toast.success(savedCode ? `Subject registered (${savedCode})` : 'Subject registered successfully');
       }
 
       resetForm();
@@ -123,16 +136,16 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   // Bulk Subjects Submit
   const handleBulkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validRows = bulkRows.filter((r) => r.name.trim() && r.code.trim());
+    const validRows = bulkRows.filter((r) => r.name.trim());
 
     if (validRows.length === 0) {
-      toast.error('Please enter at least one subject name and code');
+      toast.error('Please enter at least one subject name');
       return;
     }
 
     const payload = validRows.map((r) => ({
       name: r.name.trim(),
-      code: r.code.trim(),
+      code: r.code.trim() || undefined,
       levelCategory: bulkLevelCategory,
     }));
 
@@ -164,14 +177,33 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
   const handleBulkRowChange = (index: number, field: 'name' | 'code', value: string) => {
     setBulkRows((prev) => {
       const copy = [...prev];
-      copy[index][field] = value;
-      // Auto-generate code from name if code is untouched
-      if (field === 'name' && (!copy[index].code || copy[index].code === value.slice(0, -1).toUpperCase())) {
-        copy[index].code = value.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase();
-      }
+      copy[index] = { ...copy[index], [field]: value };
       return copy;
     });
   };
+
+  const existingCodesForSingle = subjects
+    .filter((s) => s.id !== editingId)
+    .map((s) => s.code);
+  const singlePrefix = getSubjectLevelPrefix(levelCategory);
+  const autoSingleCode = name.trim()
+    ? generateSubjectCode(name.trim(), levelCategory, existingCodesForSingle)
+    : '';
+
+  const bulkPrefix = getSubjectLevelPrefix(bulkLevelCategory);
+  const bulkPreviewCodes = (() => {
+    const takenCodes = subjects.map((s) => s.code);
+    return bulkRows.map((row) => {
+      if (row.code.trim()) {
+        takenCodes.push(row.code.trim().toUpperCase());
+        return '';
+      }
+      if (!row.name.trim()) return '';
+      const generated = generateSubjectCode(row.name.trim(), bulkLevelCategory, takenCodes);
+      takenCodes.push(generated);
+      return generated;
+    });
+  })();
 
   const handleDelete = async (id: string, subName: string) => {
     if (deletingSubjectId) return;
@@ -265,6 +297,9 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
             </div>
 
             {/* Dynamic Rows Table */}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Short code is optional — leave it blank to auto-generate with the level prefix (<span className="font-mono font-semibold">PPE-</span>, <span className="font-mono font-semibold">LP-</span>, <span className="font-mono font-semibold">UP-</span>, <span className="font-mono font-semibold">JSS-</span>).
+            </p>
             <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
               {bulkRows.map((row, idx) => (
                 <div key={idx} className="flex items-center gap-1.5 sm:gap-2">
@@ -278,11 +313,15 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                   />
                   <input
                     type="text"
-                    maxLength={15}
-                    placeholder="Code (e.g. LP-MATH)"
+                    maxLength={20}
+                    placeholder={
+                      bulkPreviewCodes[idx]
+                        ? `Auto: ${bulkPreviewCodes[idx]}`
+                        : `Auto (${bulkPrefix}-...)`
+                    }
                     value={row.code}
                     onChange={(e) => handleBulkRowChange(idx, 'code', e.target.value)}
-                    className="w-24 sm:w-36 shrink-0 bg-white border border-sky-100 rounded-xl px-2 sm:px-2.5 py-2 text-xs uppercase font-mono font-bold text-slate-800 focus:border-sky-500 outline-none"
+                    className="w-28 sm:w-40 shrink-0 bg-white border border-sky-100 rounded-xl px-2 sm:px-2.5 py-2 text-xs uppercase font-mono font-bold text-slate-800 placeholder:normal-case placeholder:font-normal focus:border-sky-500 outline-none"
                   />
                   <button
                     type="button"
@@ -344,17 +383,25 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
 
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Code *
+                  Code (Optional)
                 </label>
                 <input
                   type="text"
-                  required
-                  maxLength={15}
-                  placeholder="e.g. LP-MATH"
+                  maxLength={20}
+                  placeholder={
+                    autoSingleCode
+                      ? `Auto: ${autoSingleCode}`
+                      : `Auto (${singlePrefix}-MATH)`
+                  }
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
-                  className="w-full bg-white border border-sky-100 rounded-xl px-2.5 py-2 text-xs uppercase font-mono font-bold text-slate-800 focus:border-sky-500 outline-none"
+                  className="w-full bg-white border border-sky-100 rounded-xl px-2.5 py-2 text-xs uppercase font-mono font-bold text-slate-800 placeholder:normal-case placeholder:font-normal focus:border-sky-500 outline-none"
                 />
+                {!code.trim() && autoSingleCode && (
+                  <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                    Auto-code: <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">{autoSingleCode}</span>
+                  </p>
+                )}
               </div>
 
               <div className="sm:col-span-3">

@@ -4,14 +4,38 @@ import jwt from 'jsonwebtoken';
 import { authenticate, invalidateUserSessionCache } from '../src/middleware/auth.js';
 import { db } from '../src/config/db.js';
 import { env } from '../src/config/env.js';
+import { users, userDelegatedPermissions, teacherLeaveRequests } from '@school/shared';
 
 test('session middleware rejects revoked/malformed claims and fails closed on database outage', async () => {
   const original = db.select;
   let failure = false;
-  (db as any).select = () => ({ from: () => ({ where: async () => {
-    if (failure) throw new Error('database unavailable');
-    return [{ tokenVersion: 2, isActive: true }];
-  } }) });
+  (db as any).select = () => ({
+    from: (table: unknown) => ({
+      where: () => {
+        if (table === users) {
+          return failure
+            ? Promise.reject(new Error('database unavailable'))
+            : Promise.resolve([{ tokenVersion: 2, isActive: true }]);
+        }
+        if (table === userDelegatedPermissions) {
+          return failure
+            ? Promise.reject(new Error('database unavailable'))
+            : Promise.resolve([]);
+        }
+        if (table === teacherLeaveRequests) {
+          return {
+            orderBy: async () => {
+              if (failure) throw new Error('database unavailable');
+              return [];
+            },
+          };
+        }
+        return failure
+          ? Promise.reject(new Error('database unavailable'))
+          : Promise.resolve([]);
+      },
+    }),
+  });
   const run = async (claims: object) => {
     invalidateUserSessionCache('test-user');
     let status = 200;

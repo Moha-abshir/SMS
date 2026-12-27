@@ -62,6 +62,11 @@ export function PublishedExamTimetableView() {
   const [printOpen, setPrintOpen] = useState(false);
 
   const examsResource = useApiResource<any[]>('/api/exams?publishedOnly=true', Array.isArray);
+  const refreshExams = examsResource.refresh;
+  useEffect(() => {
+    window.addEventListener('exam-invigilation', refreshExams);
+    return () => window.removeEventListener('exam-invigilation', refreshExams);
+  }, [refreshExams]);
   const classesResource = useApiResource<any[]>('/api/admissions/classes', Array.isArray);
   const settingsResource = useApiResource<any>('/api/settings/public');
 
@@ -263,7 +268,7 @@ export function PublishedExamTimetableView() {
               {exams.map((row) => (
                 <option key={row.exam.id} value={row.exam.id}>
                   {row.exam.title} · {row.term?.year} / Term {row.term?.termNumber}
-                  {row.exam.status === 'LOCKED' ? ' (Concluded)' : ''}
+                  {row.exam.status === 'LOCKED' ? ' (Results deployed)' : ''}
                 </option>
               ))}
             </select>

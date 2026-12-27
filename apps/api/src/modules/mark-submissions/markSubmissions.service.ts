@@ -384,6 +384,9 @@ export class MarkSubmissionsService {
       });
 
       const totalExpected = classSubjects.length;
+      const submittedCount = papers.filter((p) =>
+        ['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'LOCKED'].includes(p.status),
+      ).length;
       const lockedCount = papers.filter((p) => p.status === 'LOCKED').length;
       // Archived exams predate explicit forwarding records; keep their locked papers readable.
       const isReceived = totalExpected > 0 && papers.every(p =>
@@ -397,6 +400,7 @@ export class MarkSubmissionsService {
         class: cls,
         classTeacher: effectiveClassTeacher,
         totalExpected,
+        submittedCount,
         lockedCount,
         isReceived,
         isPermanentlyLocked: isReceived,

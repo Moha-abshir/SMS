@@ -5,7 +5,8 @@ export type NavigationGroup =
   | 'Fees & Payments'
   | 'Finance & Reporting'
   | 'Communication'
-  | 'Exams'
+  | 'Schoolwide Exams'
+  | 'Class & Subject Exams'
   | 'Continuous Assessment';
 
 export const DEFAULT_NAVIGATION_GROUP_ORDER: readonly NavigationGroup[] = [
@@ -15,7 +16,8 @@ export const DEFAULT_NAVIGATION_GROUP_ORDER: readonly NavigationGroup[] = [
   'Fees & Payments',
   'Finance & Reporting',
   'Communication',
-  'Exams',
+  'Schoolwide Exams',
+  'Class & Subject Exams',
   'Continuous Assessment',
 ];
 
@@ -25,7 +27,8 @@ const ROLE_NAVIGATION_GROUP_ORDER: Record<string, readonly NavigationGroup[]> = 
     'Students',
     'Classes & Teaching',
     'School Administration',
-    'Exams',
+    'Schoolwide Exams',
+    'Class & Subject Exams',
     'Continuous Assessment',
     'Communication',
     'Fees & Payments',
@@ -35,14 +38,16 @@ const ROLE_NAVIGATION_GROUP_ORDER: Record<string, readonly NavigationGroup[]> = 
     'Students',
     'Classes & Teaching',
     'School Administration',
-    'Exams',
+    'Schoolwide Exams',
+    'Class & Subject Exams',
     'Continuous Assessment',
     'Communication',
     'Fees & Payments',
     'Finance & Reporting',
   ],
   DOS: [
-    'Exams',
+    'Schoolwide Exams',
+    'Class & Subject Exams',
     'Continuous Assessment',
     'Classes & Teaching',
     'Communication',
@@ -56,7 +61,8 @@ const ROLE_NAVIGATION_GROUP_ORDER: Record<string, readonly NavigationGroup[]> = 
     'Finance & Reporting',
     'Communication',
     'Classes & Teaching',
-    'Exams',
+    'Class & Subject Exams',
+    'Schoolwide Exams',
     'Continuous Assessment',
     'Students',
     'School Administration',
@@ -67,13 +73,15 @@ const ROLE_NAVIGATION_GROUP_ORDER: Record<string, readonly NavigationGroup[]> = 
     'Communication',
     'Students',
     'Classes & Teaching',
-    'Exams',
+    'Class & Subject Exams',
+    'Schoolwide Exams',
     'Continuous Assessment',
     'Finance & Reporting',
   ],
   TEACHER: [
     'Classes & Teaching',
-    'Exams',
+    'Class & Subject Exams',
+    'Schoolwide Exams',
     'Continuous Assessment',
     'Communication',
     'Students',

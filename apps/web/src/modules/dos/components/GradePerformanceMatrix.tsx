@@ -339,7 +339,7 @@ export const GradePerformanceMatrix: React.FC<GradePerformanceMatrixProps> = ({
                     colSpan={6}
                     className="px-4 py-2 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400"
                   >
-                    Section A: Pre-Primary & Primary Levels (4-Tier Rubric: PP1 – Grade 6)
+                    Section A: Pre-Primary & Primary (PP1 – Grade 6)
                   </td>
                 </tr>
                 {primaryClasses.map(renderGradeRow)}
@@ -354,7 +354,7 @@ export const GradePerformanceMatrix: React.FC<GradePerformanceMatrixProps> = ({
                     colSpan={6}
                     className="px-4 py-2 text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400"
                   >
-                    Section B: Junior Secondary Levels (8-Point Scale: Grade 7 – Grade 9)
+                    Section B: Junior Secondary (Grade 7 – Grade 9)
                   </td>
                 </tr>
                 {juniorClasses.map(renderGradeRow)}

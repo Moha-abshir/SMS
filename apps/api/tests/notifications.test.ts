@@ -52,7 +52,7 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
     for (const [method, original] of restore) Reflect.set(db, method, original);
     if (savedUrl === undefined) delete process.env.NOTIFICATIONS_DATABASE_URL;
     else process.env.NOTIFICATIONS_DATABASE_URL = savedUrl;
-    await client.end();
+    await client.end({ timeout: 2 });
   });
   await once(server, 'listening');
   await initializeSchoolEventSchema();
@@ -261,12 +261,12 @@ test('staff notifications follow committed workflows, enforce inbox ownership an
   assert.ok((await titles(teacher.id)).includes('Class marks ready to forward'));
   await db.update(s.markSubmissions).set({ status: 'LOCKED', forwardedToDeputyAt: new Date() }).where(s.eq(s.markSubmissions.id, marksheet.id));
   assert.ok((await titles(deputy.id)).includes('Class marks ready for deputy review'));
-  assert.ok((await titles(dos.id)).includes('Examination ready to conclude'));
+  assert.ok((await titles(deputy.id)).includes('All marksheets received — ready to deploy'));
   await db.update(s.markSubmissions).set({ status: 'DRAFT', forwardedToDeputyAt: null }).where(s.eq(s.markSubmissions.id, marksheet.id));
   assert.ok((await titles(cover.id)).includes('Marksheet reopened'));
   assert.ok((await titles(teacher.id)).includes('Class marks need to be forwarded again'));
   await db.update(s.examinations).set({ status: 'LOCKED' }).where(s.eq(s.examinations.id, exam.id));
-  assert.ok((await titles(head.id)).includes('Examination concluded'));
+  assert.ok((await titles(head.id)).includes('Examination results deployed'));
   await db.insert(s.examResultSmsJobs).values({ examId: exam.id, requestedBy: head.id });
   await db.update(s.examResultSmsJobs).set({ state: 'COMPLETED' }).where(s.eq(s.examResultSmsJobs.examId, exam.id));
   assert.ok((await titles(head.id)).includes('Exam result SMS dispatch complete'));

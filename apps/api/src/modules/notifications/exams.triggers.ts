@@ -40,10 +40,12 @@ export async function installExamNotifications(tx: FinanceTransaction) {
           format('%s was withdrawn for scheduling changes. Check Published Exam Timetables after it is republished.', NEW.title),
           '/exam-timetables?examId=' || NEW.id, 'View timetable');
       ELSIF NEW.status='LOCKED' THEN
-        PERFORM notify_staff(notification_role_users('HEAD_TEACHER','DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'),
-          event, 'exams', 'Examination concluded', format('%s has concluded. The submitted results are ready to view.', NEW.title), '/school-results?examId=' || NEW.id, 'View results');
+        PERFORM notify_staff(notification_role_users('HEAD_TEACHER','DOS','DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'),
+          event, 'exams', 'Examination results deployed', format('Results for %s have been deployed and are now ready to view.', NEW.title), '/school-results?examId=' || NEW.id, 'View results');
         PERFORM notify_staff(notification_exam_teachers(NEW.id, true),
-          event, 'exams', 'Examination concluded', format('%s has concluded. The submitted results are ready to view.', NEW.title), '/class-performance?examId=' || NEW.id, 'View results');
+          event, 'exams', 'Examination results deployed', format('Results for %s have been deployed and are now ready to view.', NEW.title), '/class-performance?examId=' || NEW.id, 'View class results');
+        PERFORM notify_staff(notification_exam_teachers(NEW.id, false),
+          event, 'exams', 'Examination results deployed', format('Results for %s have been deployed and are now ready to view.', NEW.title), '/subject-performance?examId=' || NEW.id, 'View subject results');
       END IF;
       RETURN NEW;
     END
@@ -51,14 +53,15 @@ export async function installExamNotifications(tx: FinanceTransaction) {
   `);
   await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_exam_assignment() RETURNS trigger LANGUAGE plpgsql AS $fn$
-    DECLARE exam uuid; label text; published boolean; cohort text; duty text; removed boolean := NEW.deleted_at IS NOT NULL;
+    DECLARE exam uuid; subj_id uuid; subject_name text; label text; published boolean; cohort text; duty text; removed boolean := NEW.deleted_at IS NOT NULL;
     BEGIN
       IF TG_OP='UPDATE' AND (NEW.deleted_at IS NULL) = (OLD.deleted_at IS NULL) THEN RETURN NEW; END IF;
       IF TG_TABLE_NAME='marking_allocations' THEN
         exam := NEW.exam_id;
+        subj_id := NEW.subject_id;
         duty := 'Marking';
       ELSE
-        SELECT s.exam_id INTO exam FROM exam_sessions s WHERE s.id=NEW.exam_session_id;
+        SELECT s.exam_id, s.subject_id INTO exam, subj_id FROM exam_sessions s WHERE s.id=NEW.exam_session_id;
         duty := 'Invigilation';
       END IF;
       SELECT x.title, x.status='APPROVED' INTO label, published FROM examinations x WHERE x.id=exam AND x.deleted_at IS NULL;
@@ -67,10 +70,19 @@ export async function installExamNotifications(tx: FinanceTransaction) {
         PERFORM pg_notify('staff_notification_events', json_build_object('kind','exam-invigilation','recipientId',NEW.teacher_id)::text);
       END IF;
       SELECT c.name INTO cohort FROM classes c WHERE c.id=NEW.class_id;
+      IF subj_id IS NOT NULL THEN
+        SELECT sub.name INTO subject_name FROM subjects sub WHERE sub.id=subj_id;
+      END IF;
       PERFORM notify_staff(ARRAY[NEW.teacher_id], TG_TABLE_NAME || ':' || NEW.id || ':' || txid_current(), 'exams',
         duty || CASE WHEN removed THEN ' assignment ended' ELSE ' assigned' END,
-        format('%s for %s (%s) %s.', duty, label, cohort, CASE WHEN removed THEN 'was removed' ELSE 'was assigned to you' END),
-        CASE WHEN duty = 'Marking' AND NOT removed THEN '/marks-entry?examId=' || exam || '&classId=' || NEW.class_id ELSE '/exam-timetables?examId=' || exam END,
+        CASE WHEN subject_name IS NOT NULL
+          THEN format('%s for %s (%s — %s) %s.', duty, label, cohort, subject_name, CASE WHEN removed THEN 'was removed' ELSE 'was assigned to you' END)
+          ELSE format('%s for %s (%s) %s.', duty, label, cohort, CASE WHEN removed THEN 'was removed' ELSE 'was assigned to you' END)
+        END,
+        CASE WHEN duty = 'Marking' AND NOT removed
+          THEN '/marks-entry?examId=' || exam || '&classId=' || NEW.class_id || COALESCE('&subjectId=' || subj_id::text, '')
+          ELSE '/exam-timetables?examId=' || exam
+        END,
         CASE WHEN duty = 'Marking' AND NOT removed THEN 'Enter marks' ELSE 'View timetable' END);
       RETURN NEW;
     END
@@ -94,12 +106,13 @@ export async function installExamNotifications(tx: FinanceTransaction) {
       IF forwarded THEN
         PERFORM notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), class_event || ':forwarded',
           'exams', 'Class marks ready for deputy review', format('%s forwarded its marks for %s.', class_name, exam_title), '/mark-review' || target, 'Review marks');
-        IF NOT EXISTS (SELECT 1 FROM exam_sessions p LEFT JOIN mark_submissions m
+        IF NOT EXISTS (SELECT 1 FROM exam_sessions p JOIN examinations x ON x.id=p.exam_id LEFT JOIN mark_submissions m
           ON m.exam_id=p.exam_id AND m.class_id=p.class_id AND m.subject_id=p.subject_id AND m.deleted_at IS NULL
           WHERE p.exam_id=NEW.exam_id AND p.deleted_at IS NULL AND p.class_id IS NOT NULL
+          AND NOT (COALESCE(x.excluded_class_ids, '[]'::jsonb) @> to_jsonb(p.class_id::text))
           AND (m.forwarded_to_deputy_at IS NULL OR m.status NOT IN ('LOCKED','APPROVED'))) THEN
-          PERFORM notify_staff(notification_role_users('DOS'), 'exam-ready:' || NEW.exam_id || ':' || txid_current(),
-            'exams', 'Examination ready to conclude', format('Every class has forwarded its marks for %s.', exam_title), '/exams?examId=' || NEW.exam_id, 'Conclude exam');
+          PERFORM notify_staff(notification_role_users('DEPUTY_HEAD','DEPUTY_HEAD_TEACHER'), 'exam-ready:' || NEW.exam_id || ':' || txid_current(),
+            'exams', 'All marksheets received — ready to deploy', format('Every class has forwarded its marks for %s. You can now deploy the results.', exam_title), '/mark-review?examId=' || NEW.exam_id, 'Deploy results');
         END IF;
       ELSIF NEW.status='SUBMITTED' THEN
         IF NOT EXISTS (SELECT 1 FROM exam_sessions p LEFT JOIN mark_submissions m

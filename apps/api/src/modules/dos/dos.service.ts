@@ -339,7 +339,7 @@ export class DosService {
       const [latestExam] = await db
         .select()
         .from(examinations)
-        .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+        .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'LOCKED')))
         .orderBy(desc(examinations.createdAt))
         .limit(1);
       if (latestExam) {
@@ -354,7 +354,7 @@ export class DosService {
       })
       .from(examinations)
       .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
-      .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+      .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'LOCKED')))
       .orderBy(desc(examinations.createdAt));
 
     const targetExamRecord = allExams.find((e) => e.exam.id === targetExamId);
@@ -1136,10 +1136,10 @@ export class DosService {
     const classMap = new Map(allClasses.map((c) => [c.id, c]));
     const subjectMap = new Map(allSubjects.map((s) => [s.id, s]));
 
-    // Helper: strip level prefixes UP-, LP-, JSS-, PPE-
+    // Helper: strip level prefixes UP-, LP-, JSS-, PPE-, PP-
     const cleanSubjectCode = (code?: string | null, name?: string | null): string => {
       const raw = code || name || 'SUBJ';
-      return raw.replace(/^(UP-|LP-|JSS-|PPE-)/i, '').trim() || raw;
+      return raw.replace(/^(UP|LP|JSS|PPE|PP)-/i, '').trim() || raw;
     };
 
     // Only current teaching ownership belongs on this personal performance page.
@@ -1183,87 +1183,199 @@ export class DosService {
       .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
       .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt));
 
-    // Query which exams have recorded scores
-    const scoreCounts = await db
-      .select({
-        examId: examScores.examId,
-        scoreCount: count(examScores.id),
-      })
-      .from(examScores)
-      .where(isNull(examScores.deletedAt))
-      .groupBy(examScores.examId);
+    // Validate explicit classId/subjectId authorization against the teacher's allocations
+    const requestedMatchesAlloc = (!classId && !subjectId) || userAllocations.some(
+      (a) => (!classId || a.classId === classId) && (!subjectId || a.subjectId === subjectId),
+    );
+    if (!requestedMatchesAlloc) {
+      throw Object.assign(new Error('This class and subject are outside your teaching allocations.'), { statusCode: 403 });
+    }
+
+    const allocatedClassIds = [...new Set(userAllocations.map((a) => a.classId))];
+    const allocatedSubjectIds = [...new Set(userAllocations.map((a) => a.subjectId))];
+
+    // Query which exams have recorded scores & finalized (forwarded/locked) submissions
+    const [scoreCounts, allSubRows] = await Promise.all([
+      db
+        .select({
+          examId: examScores.examId,
+          scoreCount: count(examScores.id),
+        })
+        .from(examScores)
+        .where(isNull(examScores.deletedAt))
+        .groupBy(examScores.examId),
+      allExams.length > 0 && allocatedClassIds.length > 0 && allocatedSubjectIds.length > 0
+        ? db
+            .select({
+              examId: markSubmissions.examId,
+              classId: markSubmissions.classId,
+              subjectId: markSubmissions.subjectId,
+              status: markSubmissions.status,
+              forwardedToDeputyAt: markSubmissions.forwardedToDeputyAt,
+            })
+            .from(markSubmissions)
+            .where(
+              and(
+                inArray(markSubmissions.examId, allExams.map((e) => e.exam.id)),
+                inArray(markSubmissions.classId, allocatedClassIds),
+                inArray(markSubmissions.subjectId, allocatedSubjectIds),
+                isNull(markSubmissions.deletedAt),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
 
     const scoreCountMap = new Map(scoreCounts.map((s) => [s.examId, Number(s.scoreCount)]));
+    const subByExamAndPair = new Map<string, (typeof allSubRows)[number]>();
+    for (const row of allSubRows) {
+      subByExamAndPair.set(`${row.examId}:${row.classId}:${row.subjectId}`, row);
+    }
+
+    const finalizedByExam = new Map<string, Set<string>>();
+    for (const e of allExams) {
+      const set = new Set<string>();
+      if (e.exam.status === 'LOCKED') {
+        for (const a of userAllocations) {
+          const cls = classMap.get(a.classId);
+          if (!cls || !isClassIncludedInExam(cls, e.exam.excludedClassIds)) continue;
+          set.add(`${a.classId}:${a.subjectId}`);
+        }
+      }
+      finalizedByExam.set(e.exam.id, set);
+    }
+
+    const eligibleExams = allExams.filter(
+      (e) => e.exam.status === 'LOCKED' && (finalizedByExam.get(e.exam.id)?.size || 0) > 0,
+    );
+    const pendingExamCount = allExams.filter((e) => e.exam.status !== 'LOCKED').length;
+    const pendingExamRow =
+      allExams.find(
+        (e) =>
+          e.exam.status === 'APPROVED' &&
+          userAllocations.some((a) => {
+            const cls = classMap.get(a.classId);
+            return cls && isClassIncludedInExam(cls, e.exam.excludedClassIds);
+          }),
+      ) || null;
+    const pendingExam = pendingExamRow
+      ? { id: pendingExamRow.exam.id, title: pendingExamRow.exam.title }
+      : null;
+    const now = new Date();
+
+    // Identify next upcoming published examination (never LOCKED/DRAFT, not started, no marks entered)
+    const upcomingExamsEmptyCheck = allExams.filter((e) => {
+      if (e.exam.status !== 'APPROVED') return false;
+      if ((scoreCountMap.get(e.exam.id) || 0) > 0) return false;
+      const sDate = e.exam.startDate ? new Date(e.exam.startDate) : null;
+      return !sDate || sDate > now;
+    });
+    upcomingExamsEmptyCheck.sort((a, b) => {
+      if (a.exam.startDate && b.exam.startDate) return new Date(a.exam.startDate).getTime() - new Date(b.exam.startDate).getTime();
+      if (a.exam.startDate) return -1;
+      if (b.exam.startDate) return 1;
+      return new Date(a.exam.createdAt).getTime() - new Date(b.exam.createdAt).getTime();
+    });
+
+    if (eligibleExams.length === 0) {
+      const nextExamRecord = upcomingExamsEmptyCheck[0] || null;
+      return {
+        examsList: [],
+        selectedExam: null,
+        compareExam: null,
+        pendingExamCount,
+        pendingExam,
+        pendingAllocationsCount: userAllocations.length,
+        targetMean: null,
+        nextExam: nextExamRecord
+          ? {
+              id: nextExamRecord.exam.id,
+              title: nextExamRecord.exam.title,
+              status: nextExamRecord.exam.status,
+              startDate: nextExamRecord.exam.startDate,
+              termName: `Term ${nextExamRecord.term.termNumber} (${nextExamRecord.term.year})`,
+              hasStarted: false,
+            }
+          : null,
+        nextExamTarget: null,
+        subjectsList: [],
+        selectedSubject: null,
+        selectedClass: null,
+        teacherAllocations: [],
+        subjectMetrics: null,
+        remedialLearners: [],
+        topPerformers: [],
+        droppedLearners: [],
+        studentsMarksheet: [],
+        userScope: {
+          isLeadership,
+          isSubjectTeacher: true,
+          totalAllocations: userAllocations.length,
+        },
+      };
+    }
 
     let selectedExamRecord = (examId && examId !== 'latest')
-      ? allExams.find((e) => e.exam.id === examId)
+      ? eligibleExams.find((e) => e.exam.id === examId)
       : null;
 
-    if (!selectedExamRecord && allExams.length > 0) {
-      // Default to the latest examination that has calculated results / terminated
-      selectedExamRecord = allExams.find((e) => (scoreCountMap.get(e.exam.id) || 0) > 0)
-        || allExams.find((e) => e.exam.status !== 'DRAFT')
-        || allExams[0];
+    if (!selectedExamRecord) {
+      selectedExamRecord = eligibleExams[0];
     }
 
-    const selectedExam = selectedExamRecord?.exam || null;
-    const selectedTerm = selectedExamRecord?.term || null;
+    const selectedExam = selectedExamRecord.exam;
+    const selectedTerm = selectedExamRecord.term;
+    const selectedFinalizedKeys = finalizedByExam.get(selectedExam.id) || new Set<string>();
 
-    if (!selectedExam) {
-      const err: any = new Error('No examinations found in the system.');
-      err.statusCode = 404;
-      throw err;
-    }
-
-    // Resolve compareExam (Baseline Exam)
+    // Resolve compareExam (Baseline Exam) strictly from finalized eligibleExams
     let compareExam: (typeof selectedExam) | null = null;
-    let compareExamRecord: (typeof allExams)[0] | null = null;
-    if (selectedExam) {
-      const currIdx = allExams.findIndex((e) => e.exam.id === selectedExam.id);
-      if (compareExamId && compareExamId !== 'auto' && compareExamId !== 'none') {
-        compareExamRecord = allExams.find((e) => e.exam.id === compareExamId) || null;
-        compareExam = compareExamRecord?.exam || null;
-      } else if (compareExamId !== 'none' && currIdx >= 0 && currIdx + 1 < allExams.length) {
-        compareExamRecord = allExams[currIdx + 1];
-        compareExam = compareExamRecord.exam;
-      }
+    let compareExamRecord: (typeof eligibleExams)[0] | null = null;
+    const currIdx = eligibleExams.findIndex((e) => e.exam.id === selectedExam.id);
+    if (compareExamId && compareExamId !== 'auto' && compareExamId !== 'none') {
+      compareExamRecord = eligibleExams.find((e) => e.exam.id === compareExamId) || null;
+      compareExam = compareExamRecord?.exam || null;
+    } else if (compareExamId !== 'none' && currIdx >= 0 && currIdx + 1 < eligibleExams.length) {
+      compareExamRecord = eligibleExams[currIdx + 1];
+      compareExam = compareExamRecord.exam;
     }
+    const compareFinalizedKeys = compareExam
+      ? (finalizedByExam.get(compareExam.id) || new Set<string>())
+      : new Set<string>();
 
-    // 4. Resolve Active Selected Allocation
-    let selectedAlloc = userAllocations[0];
+    // 4. Resolve Active Selected Allocation strictly from finalized allocations for selectedExam
+    const finalizedAllocations = userAllocations.filter((a) =>
+      selectedFinalizedKeys.has(`${a.classId}:${a.subjectId}`),
+    );
+    const pendingAllocationsCount = userAllocations.length - finalizedAllocations.length;
+
+    let selectedAlloc = finalizedAllocations[0];
     if (classId && subjectId) {
-      const found = userAllocations.find((a) => a.classId === classId && a.subjectId === subjectId);
+      const found = finalizedAllocations.find((a) => a.classId === classId && a.subjectId === subjectId);
       if (found) selectedAlloc = found;
     } else if (classId) {
-      const found = userAllocations.find((a) => a.classId === classId);
+      const found = finalizedAllocations.find((a) => a.classId === classId);
       if (found) selectedAlloc = found;
     } else if (subjectId) {
-      const found = userAllocations.find((a) => a.subjectId === subjectId);
+      const found = finalizedAllocations.find((a) => a.subjectId === subjectId);
       if (found) selectedAlloc = found;
     }
-
-    if ((classId && selectedAlloc.classId !== classId) || (subjectId && selectedAlloc.subjectId !== subjectId))
-      throw Object.assign(new Error('This class and subject are outside your teaching allocations.'), { statusCode: 403 });
 
     const selectedClass = classMap.get(selectedAlloc.classId) || allClasses[0];
     const selectedSubject = subjectMap.get(selectedAlloc.subjectId) || allSubjects[0];
     const isJunior = isJuniorSecondaryClass(selectedClass as any);
 
-    // 5. Batch Fetch Data for All Allocations (Enrolled Students, Current Scores, Baseline Scores)
-    const allocatedClassIds = [...new Set(userAllocations.map((a) => a.classId))];
-    const allocatedSubjectIds = [...new Set(userAllocations.map((a) => a.subjectId))];
+    // 5. Batch Fetch Data for Finalized Allocations (Enrolled Students, Current Scores, Baseline Scores)
+    const finalizedClassIds = [...new Set(finalizedAllocations.map((a) => a.classId))];
+    const finalizedSubjectIds = [...new Set(finalizedAllocations.map((a) => a.subjectId))];
+    const classIds = new Set(finalizedClassIds);
+    const activeStudents = (await getExamRoster(selectedExam.id)).filter((learner) => classIds.has(learner.classId));
+    const activeStudentClassMap = new Map(activeStudents.map((learner) => [learner.id, learner.classId]));
 
-    const classIds = new Set(allocatedClassIds);
-    const activeStudents = selectedExam
-      ? (await getExamRoster(selectedExam.id)).filter((learner) => classIds.has(learner.classId))
-      : await db.select().from(students).where(and(
-          eq(students.status, 'ACTIVE'), isNull(students.deletedAt), inArray(students.classId, allocatedClassIds),
-        ));
     const comparisonStudents = compareExam
       ? (await getExamRoster(compareExam.id)).filter((learner) => classIds.has(learner.classId))
       : [];
+    const comparisonStudentClassMap = new Map(comparisonStudents.map((learner) => [learner.id, learner.classId]));
 
-    const examScoreRows = (selectedExam && allocatedSubjectIds.length > 0 && allocatedClassIds.length > 0)
+    const rawExamScoreRows = (finalizedSubjectIds.length > 0 && activeStudents.length > 0)
       ? await db
           .select({
             id: examScores.id,
@@ -1279,14 +1391,18 @@ export class DosService {
           .where(
             and(
               eq(examScores.examId, selectedExam.id),
-              inArray(examScores.subjectId, allocatedSubjectIds),
+              inArray(examScores.subjectId, finalizedSubjectIds),
               inArray(examScores.studentId, activeStudents.map((learner) => learner.id)),
               isNull(examScores.deletedAt)
             )
           )
       : [];
+    const examScoreRows = rawExamScoreRows.filter((r) => {
+      const clsId = activeStudentClassMap.get(r.studentId);
+      return Boolean(clsId && selectedFinalizedKeys.has(`${clsId}:${r.subjectId}`));
+    });
 
-    const baselineScoreRows = (compareExam && allocatedSubjectIds.length > 0 && allocatedClassIds.length > 0)
+    const rawBaselineScoreRows = (compareExam && finalizedSubjectIds.length > 0 && comparisonStudents.length > 0)
       ? await db
           .select({
             id: examScores.id,
@@ -1300,7 +1416,7 @@ export class DosService {
           .where(
             and(
               eq(examScores.examId, compareExam.id),
-              inArray(examScores.subjectId, allocatedSubjectIds),
+              inArray(examScores.subjectId, finalizedSubjectIds),
               inArray(examScores.studentId, comparisonStudents.map((learner) => learner.id)),
               eq(examScores.isAbsent, false),
               isNotNull(examScores.marksObtained),
@@ -1308,9 +1424,13 @@ export class DosService {
             )
           )
       : [];
+    const baselineScoreRows = rawBaselineScoreRows.filter((r) => {
+      const clsId = comparisonStudentClassMap.get(r.studentId);
+      return Boolean(clsId && compareFinalizedKeys.has(`${clsId}:${r.subjectId}`));
+    });
 
-    // 6. Compute Teacher Allocations (Interactive Switcher & Benchmark Strip)
-    const teacherAllocations = userAllocations.map((alloc) => {
+    // 6. Compute Teacher Allocations (strictly finalized for selectedExam)
+    const teacherAllocations = finalizedAllocations.map((alloc) => {
       const cls = classMap.get(alloc.classId)!;
       const subj = subjectMap.get(alloc.subjectId)!;
       const allocIsJunior = isJuniorSecondaryClass(cls as any);
@@ -1482,30 +1602,12 @@ export class DosService {
       }
     }
 
-    // Submission Status
-    let submissionStatus: 'SUBMITTED' | 'DRAFT' | 'PENDING' = 'PENDING';
-    if (selectedExam) {
-      const [submission] = await db
-        .select({
-          status: markSubmissions.status,
-        })
-        .from(markSubmissions)
-        .where(
-          and(
-            eq(markSubmissions.examId, selectedExam.id),
-            eq(markSubmissions.classId, selectedAlloc.classId),
-            eq(markSubmissions.subjectId, selectedAlloc.subjectId),
-            isNull(markSubmissions.deletedAt)
-          )
-        )
-        .limit(1);
-
-      if (submission?.status === 'APPROVED' || submission?.status === 'SUBMITTED') {
-        submissionStatus = 'SUBMITTED';
-      } else if (currentClassScores.length > 0) {
-        submissionStatus = 'DRAFT';
-      }
-    }
+    // Submission Status (selected allocation is guaranteed finalized/locked)
+    const selectedSub = subByExamAndPair.get(`${selectedExam.id}:${selectedAlloc.classId}:${selectedAlloc.subjectId}`);
+    const submissionStatus: 'LOCKED' | 'SUBMITTED' =
+      selectedExam.status === 'LOCKED' || selectedSub?.status === 'LOCKED'
+        ? 'LOCKED'
+        : 'SUBMITTED';
 
     // Calculate class subject mean
     const scoreByStudentId = new Map(currentClassScores.map((s) => [s.studentId, s]));
@@ -1681,9 +1783,10 @@ export class DosService {
     const rawTargetPct = targetRow ? parseFloat(targetRow.targetMeanPercentage as any) : null;
     const rawTargetPoints = targetRow && targetRow.targetMeanPoints ? parseFloat(targetRow.targetMeanPoints as any) : null;
 
-    const now = new Date();
     const selectedStartDate = selectedExam.startDate ? new Date(selectedExam.startDate) : null;
-    const selectedExamHasStarted = selectedStartDate ? selectedStartDate <= now : (selectedExam.status !== 'DRAFT');
+    const selectedExamHasStarted =
+      selectedExam.status === 'LOCKED' ||
+      (selectedStartDate ? selectedStartDate <= now : selectedExam.status !== 'DRAFT');
 
     let wasSetBeforeExamStarted = false;
     if (targetRow) {
@@ -1705,17 +1808,20 @@ export class DosService {
     const isTargetMet = (targetMeanPct !== null && averageScore !== null) ? averageScore >= targetMeanPct : null;
     const setByTeacherName = targetRow && targetRow.teacherFirstName ? `${targetRow.teacherFirstName} ${targetRow.teacherLastName}` : null;
 
-    // Identify next upcoming examination (not yet started)
+    // Identify next upcoming published examination (never LOCKED/DRAFT, includes class, not started, no marks entered)
     const upcomingExams = allExams.filter((e) => {
       if (e.exam.id === selectedExam.id) return false;
+      if (e.exam.status !== 'APPROVED') return false;
+      if (!isClassIncludedInExam(selectedClass as any, e.exam.excludedClassIds)) return false;
+      if ((scoreCountMap.get(e.exam.id) || 0) > 0) return false;
       const sDate = e.exam.startDate ? new Date(e.exam.startDate) : null;
-      if (sDate && sDate > now) return true;
-      if (e.exam.status === 'DRAFT') return true;
-      return false;
+      return !sDate || sDate > now;
     });
 
     upcomingExams.sort((a, b) => {
       if (a.exam.startDate && b.exam.startDate) return new Date(a.exam.startDate).getTime() - new Date(b.exam.startDate).getTime();
+      if (a.exam.startDate) return -1;
+      if (b.exam.startDate) return 1;
       return new Date(a.exam.createdAt).getTime() - new Date(b.exam.createdAt).getTime();
     });
 
@@ -1750,12 +1856,46 @@ export class DosService {
             ? parseFloat(nt.targetMeanPoints as any)
             : (isJunior && Number.isFinite(nextPct) ? calculateJuniorPoints(nextPct, 100) : null),
           notes: nt.notes || null,
+          isQueued: false,
+        };
+      }
+    }
+
+    if (!nextExamTarget) {
+      const [pendingTarget] = await db
+        .select({
+          id: subjectExamTargets.id,
+          targetMeanPercentage: subjectExamTargets.targetMeanPercentage,
+          targetMeanPoints: subjectExamTargets.targetMeanPoints,
+          notes: subjectExamTargets.notes,
+        })
+        .from(subjectExamTargets)
+        .where(
+          and(
+            isNull(subjectExamTargets.examId),
+            eq(subjectExamTargets.classId, selectedAlloc.classId),
+            eq(subjectExamTargets.subjectId, selectedAlloc.subjectId),
+            isNull(subjectExamTargets.deletedAt)
+          )
+        )
+        .limit(1);
+
+      if (pendingTarget) {
+        const nextPct = parseFloat(pendingTarget.targetMeanPercentage as any);
+        nextExamTarget = {
+          id: pendingTarget.id,
+          targetMeanPercentage: nextPct,
+          targetMeanPoints: pendingTarget.targetMeanPoints
+            ? parseFloat(pendingTarget.targetMeanPoints as any)
+            : (isJunior && Number.isFinite(nextPct) ? calculateJuniorPoints(nextPct, 100) : null),
+          notes: pendingTarget.notes || null,
+          isQueued: true,
         };
       }
     }
 
     return {
-      examsList: allExams.map((e) => {
+      examsList: eligibleExams.map((e) => {
         const hasScores = (scoreCountMap.get(e.exam.id) || 0) > 0;
         return {
           id: e.exam.id,
@@ -1764,9 +1904,12 @@ export class DosService {
           hasScores,
           startDate: e.exam.startDate,
           termName: `Term ${e.term.termNumber} (${e.term.year})`,
-          label: `${e.exam.title} (Term ${e.term.termNumber} ${e.term.year})${!hasScores ? ' [Pending Marks]' : ''}`,
+          label: `${e.exam.title} (Term ${e.term.termNumber} ${e.term.year})`,
         };
       }),
+      pendingExamCount,
+      pendingExam,
+      pendingAllocationsCount,
       selectedExam: selectedExam
         ? {
             id: selectedExam.id,
@@ -1808,7 +1951,7 @@ export class DosService {
         : null,
       nextExamTarget,
       subjectsList: allSubjects
-        .filter((s) => userAllocations.some((a) => a.subjectId === s.id))
+        .filter((s) => finalizedAllocations.some((a) => a.subjectId === s.id))
         .map((s) => ({
         id: s.id,
         name: s.name,
@@ -1874,7 +2017,7 @@ export class DosService {
     classId: string,
     subjectId: string,
     body: {
-      examId: string;
+      examId?: string | null;
       targetMeanPercentage: number;
       targetMeanPoints?: number;
       notes?: string;
@@ -1893,24 +2036,108 @@ export class DosService {
       || scope.managedClasses.some(c => c.id === classId && ['PPE', 'LOWER_PRIMARY'].includes(c.levelCategory) && subject?.levelCategory === c.levelCategory);
     if (!allowed) throw Object.assign(new Error('This subject is outside your teaching allocations.'), { statusCode: 403 });
 
-    if (!body.examId || body.targetMeanPercentage === undefined || isNaN(Number(body.targetMeanPercentage))) {
-      const err: any = new Error('Valid Exam ID and Target Mean Percentage are required.');
+    if (body.targetMeanPercentage === undefined || isNaN(Number(body.targetMeanPercentage))) {
+      const err: any = new Error('A valid Target Mean Percentage is required.');
       err.statusCode = 400;
       throw err;
     }
 
-    const targetExam = await publishedExam(body.examId);
+    const [targetClass] = await db
+      .select({
+        id: classes.id,
+        name: classes.name,
+        levelCategory: classes.levelCategory,
+        numericOrder: classes.numericOrder,
+      })
+      .from(classes)
+      .where(and(eq(classes.id, classId), isNull(classes.deletedAt)));
+
+    if (!targetClass) {
+      const err: any = new Error('Specified class was not found.');
+      err.statusCode = 404;
+      throw err;
+    }
 
     const now = new Date();
-    const examStart = targetExam.startDate ? new Date(targetExam.startDate) : null;
-    const hasStarted = examStart ? examStart <= now : targetExam.status !== 'DRAFT';
+    let resolvedExamId: string | null = null;
 
-    if (hasStarted) {
-      const err: any = new Error(
-        `This examination (${targetExam.title}) has already started. Target expectations can only be set or modified before an examination commences.`
-      );
-      err.statusCode = 400;
-      throw err;
+    if (body.examId) {
+      const targetExam = await publishedExam(body.examId);
+
+      if (targetExam.status === 'LOCKED') {
+        const err: any = new Error(
+          `Results for ${targetExam.title} have already been deployed. Target mean can only be set for an upcoming examination.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      if (!isClassIncludedInExam(targetClass, targetExam.excludedClassIds)) {
+        const err: any = new Error(`${targetClass.name} is excluded from ${targetExam.title}.`);
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const examStart = targetExam.startDate ? new Date(targetExam.startDate) : null;
+      if (examStart && examStart <= now) {
+        const err: any = new Error(
+          `This examination (${targetExam.title}) has already started. Target expectations can only be set before an examination commences.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const [existingScore] = await db
+        .select({ id: examScores.id })
+        .from(examScores)
+        .where(and(eq(examScores.examId, body.examId), isNull(examScores.deletedAt)))
+        .limit(1);
+
+      if (existingScore) {
+        const err: any = new Error(
+          `Marking has already begun for ${targetExam.title}. Target mean can only be set for an upcoming examination before marking starts.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      resolvedExamId = targetExam.id;
+    } else {
+      const candidates = await db
+        .select({
+          id: examinations.id,
+          startDate: examinations.startDate,
+          excludedClassIds: examinations.excludedClassIds,
+          createdAt: examinations.createdAt,
+        })
+        .from(examinations)
+        .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'APPROVED')));
+
+      const candidateIds = candidates.map((e) => e.id);
+      const scoredIds = new Set<string>();
+      if (candidateIds.length > 0) {
+        const scoredRows = await db
+          .selectDistinct({ examId: examScores.examId })
+          .from(examScores)
+          .where(and(inArray(examScores.examId, candidateIds), isNull(examScores.deletedAt)));
+        for (const r of scoredRows) scoredIds.add(r.examId);
+      }
+
+      const eligible = candidates
+        .filter((e) => {
+          if (!isClassIncludedInExam(targetClass, e.excludedClassIds)) return false;
+          if (scoredIds.has(e.id)) return false;
+          const sDate = e.startDate ? new Date(e.startDate) : null;
+          return !sDate || sDate > now;
+        })
+        .sort((a, b) => {
+          if (a.startDate && b.startDate) return new Date(a.startDate).getTime() - new Date(b.startDate).getTime();
+          if (a.startDate) return -1;
+          if (b.startDate) return 1;
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        });
+
+      resolvedExamId = eligible[0]?.id ?? null;
     }
 
     const targetPct = Number(body.targetMeanPercentage);
@@ -1920,35 +2147,538 @@ export class DosService {
       throw err;
     }
 
-    await db
-      .insert(subjectExamTargets)
-      .values({
-        examId: body.examId,
-        classId,
-        subjectId,
-        targetMeanPercentage: String(targetPct),
-        targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
-        setById: user.id,
-        notes: body.notes || null,
-      })
-      .onConflictDoUpdate({
-        target: [subjectExamTargets.examId, subjectExamTargets.classId, subjectExamTargets.subjectId],
-        set: {
+    if (resolvedExamId) {
+      await db
+        .insert(subjectExamTargets)
+        .values({
+          examId: resolvedExamId,
+          classId,
+          subjectId,
           targetMeanPercentage: String(targetPct),
           targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
           setById: user.id,
           notes: body.notes || null,
-          updatedAt: new Date(),
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [subjectExamTargets.examId, subjectExamTargets.classId, subjectExamTargets.subjectId],
+          set: {
+            targetMeanPercentage: String(targetPct),
+            targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
+            setById: user.id,
+            notes: body.notes || null,
+            updatedAt: new Date(),
+          },
+        });
+    } else {
+      const [existingPending] = await db
+        .select({ id: subjectExamTargets.id })
+        .from(subjectExamTargets)
+        .where(
+          and(
+            isNull(subjectExamTargets.examId),
+            eq(subjectExamTargets.classId, classId),
+            eq(subjectExamTargets.subjectId, subjectId),
+            isNull(subjectExamTargets.deletedAt),
+          ),
+        )
+        .limit(1);
 
+      if (existingPending) {
+        await db
+          .update(subjectExamTargets)
+          .set({
+            targetMeanPercentage: String(targetPct),
+            targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
+            setById: user.id,
+            notes: body.notes || null,
+            updatedAt: new Date(),
+          })
+          .where(eq(subjectExamTargets.id, existingPending.id));
+      } else {
+        await db.insert(subjectExamTargets).values({
+          examId: null,
+          classId,
+          subjectId,
+          targetMeanPercentage: String(targetPct),
+          targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
+          setById: user.id,
+          notes: body.notes || null,
+        });
+      }
+    }
+
+    const isQueued = resolvedExamId === null;
     return {
       success: true,
-      message: 'Subject target mean expectation saved successfully.',
+      queued: isQueued,
+      message: isQueued
+        ? 'Subject target mean saved for the next examination.'
+        : 'Subject target mean expectation saved successfully.',
       targetMean: {
         targetMeanPercentage: targetPct,
         targetMeanPoints: body.targetMeanPoints || null,
+        isQueued,
       },
+    };
+  }
+
+  /**
+   * Schoolwide subject results categorized by CBC education level.
+   */
+  static async getSchoolwideSubjectResults(examId?: string) {
+    if (examId && examId !== 'latest') await publishedExam(examId);
+
+    const allExams = await db
+      .select({
+        exam: examinations,
+        term: academicTerms,
+      })
+      .from(examinations)
+      .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
+      .where(and(isNull(examinations.deletedAt), inArray(examinations.status, ['APPROVED', 'LOCKED'])))
+      .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt));
+
+    if (allExams.length === 0) {
+      return { examsList: [], selectedExam: null, categories: [] };
+    }
+
+    const [scoreCounts, allSubRows] = await Promise.all([
+      db
+        .select({
+          examId: examScores.examId,
+          scoreCount: count(examScores.id),
+        })
+        .from(examScores)
+        .where(isNull(examScores.deletedAt))
+        .groupBy(examScores.examId),
+      db
+        .select({
+          examId: markSubmissions.examId,
+          classId: markSubmissions.classId,
+          subjectId: markSubmissions.subjectId,
+          status: markSubmissions.status,
+          forwardedToDeputyAt: markSubmissions.forwardedToDeputyAt,
+        })
+        .from(markSubmissions)
+        .where(
+          and(
+            inArray(markSubmissions.examId, allExams.map((e) => e.exam.id)),
+            isNull(markSubmissions.deletedAt),
+          ),
+        ),
+    ]);
+
+    const scoreCountMap = new Map(scoreCounts.map((s) => [s.examId, Number(s.scoreCount)]));
+    const finalizedPairsByExam = new Map<string, Set<string>>();
+    for (const sub of allSubRows) {
+      const examRow = allExams.find((e) => e.exam.id === sub.examId);
+      if (!examRow) continue;
+      const isFinalized =
+        examRow.exam.status === 'LOCKED'
+          ? ['LOCKED', 'APPROVED'].includes(sub.status)
+          : sub.forwardedToDeputyAt !== null &&
+            sub.forwardedToDeputyAt !== undefined &&
+            ['LOCKED', 'APPROVED'].includes(sub.status);
+      if (!isFinalized) continue;
+      let set = finalizedPairsByExam.get(sub.examId);
+      if (!set) {
+        set = new Set<string>();
+        finalizedPairsByExam.set(sub.examId, set);
+      }
+      set.add(`${sub.classId}:${sub.subjectId}`);
+    }
+
+    const eligibleExams = allExams.filter((e) => e.exam.status === 'LOCKED');
+    const pendingExamCount = allExams.length - eligibleExams.length;
+    const pendingExamRow = allExams.find((e) => e.exam.status === 'APPROVED') || null;
+    const pendingExam = pendingExamRow
+      ? { id: pendingExamRow.exam.id, title: pendingExamRow.exam.title }
+      : null;
+
+    if (eligibleExams.length === 0) {
+      return {
+        examsList: [],
+        selectedExam: null,
+        pendingExam,
+        categories: [],
+        pendingExamCount,
+      };
+    }
+
+    let selectedExamRecord =
+      examId && examId !== 'latest'
+        ? eligibleExams.find((e) => e.exam.id === examId)
+        : null;
+
+    if (!selectedExamRecord) {
+      selectedExamRecord = eligibleExams[0];
+    }
+
+    const selectedExam = selectedExamRecord.exam;
+    const selectedTerm = selectedExamRecord.term;
+    const selectedFinalizedPairs = finalizedPairsByExam.get(selectedExam.id) || new Set<string>();
+
+    const [
+      allSubjects,
+      allClassesRows,
+      roster,
+      scoreRows,
+      submissionRows,
+      teacherAllocRows,
+      markingAllocRows,
+    ] = await Promise.all([
+      db
+        .select()
+        .from(subjects)
+        .where(isNull(subjects.deletedAt))
+        .orderBy(subjects.name),
+      db
+        .select({
+          id: classes.id,
+          name: classes.name,
+          levelCategory: classes.levelCategory,
+          numericOrder: classes.numericOrder,
+          classTeacherFirstName: users.firstName,
+          classTeacherLastName: users.lastName,
+        })
+        .from(classes)
+        .leftJoin(users, eq(classes.classTeacherId, users.id))
+        .where(isNull(classes.deletedAt))
+        .orderBy(classes.numericOrder, classes.name),
+      getExamRoster(selectedExam.id),
+      db
+        .select({
+          studentId: examScores.studentId,
+          subjectId: examScores.subjectId,
+          marksObtained: examScores.marksObtained,
+          maxMarks: examScores.maxMarks,
+          isAbsent: examScores.isAbsent,
+        })
+        .from(examScores)
+        .where(and(eq(examScores.examId, selectedExam.id), isNull(examScores.deletedAt))),
+      db
+        .select({
+          classId: markSubmissions.classId,
+          subjectId: markSubmissions.subjectId,
+          status: markSubmissions.status,
+        })
+        .from(markSubmissions)
+        .where(and(eq(markSubmissions.examId, selectedExam.id), isNull(markSubmissions.deletedAt))),
+      db
+        .select({
+          classId: teacherSubjectAllocations.classId,
+          subjectId: teacherSubjectAllocations.subjectId,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(teacherSubjectAllocations)
+        .innerJoin(users, eq(teacherSubjectAllocations.teacherId, users.id))
+        .where(isNull(teacherSubjectAllocations.deletedAt)),
+      db
+        .select({
+          classId: markingAllocations.classId,
+          subjectId: markingAllocations.subjectId,
+          firstName: users.firstName,
+          lastName: users.lastName,
+        })
+        .from(markingAllocations)
+        .innerJoin(users, eq(markingAllocations.teacherId, users.id))
+        .where(and(eq(markingAllocations.examId, selectedExam.id), isNull(markingAllocations.deletedAt))),
+    ]);
+
+    const includedClasses = allClassesRows.filter((cls) =>
+      isClassIncludedInExam(cls, selectedExam.excludedClassIds),
+    );
+
+    const studentClassMap = new Map<string, string>();
+    const studentsByClass = new Map<string, number>();
+    for (const st of roster) {
+      studentClassMap.set(st.id, st.classId);
+      studentsByClass.set(st.classId, (studentsByClass.get(st.classId) || 0) + 1);
+    }
+
+    const submissionStatusMap = new Map<string, string>();
+    for (const sub of submissionRows) {
+      submissionStatusMap.set(`${sub.classId}:${sub.subjectId}`, sub.status);
+    }
+
+    const subjectTeacherMap = new Map<string, string>();
+    for (const row of teacherAllocRows) {
+      subjectTeacherMap.set(`${row.classId}:${row.subjectId}`, `${row.firstName} ${row.lastName}`.trim());
+    }
+    const markingTeacherMap = new Map<string, string>();
+    for (const row of markingAllocRows) {
+      markingTeacherMap.set(`${row.classId}:${row.subjectId}`, `${row.firstName} ${row.lastName}`.trim());
+    }
+
+    // Group scores strictly for finalized (forwarded/locked) class-subject pairs
+    type ScoreEntry = { marksObtained: string | number | null; maxMarks: number | null; isAbsent: boolean };
+    const scoresByPair = new Map<string, ScoreEntry[]>();
+    for (const sc of scoreRows) {
+      const clsId = studentClassMap.get(sc.studentId);
+      if (!clsId) continue;
+      const key = `${clsId}:${sc.subjectId}`;
+      if (selectedExam.status !== 'LOCKED' && !selectedFinalizedPairs.has(key)) continue;
+      const list = scoresByPair.get(key);
+      if (list) list.push(sc);
+      else scoresByPair.set(key, [sc]);
+    }
+
+    const cleanSubjectCode = (code?: string | null, name?: string | null): string => {
+      const raw = code || name || 'SUBJ';
+      return raw.replace(/^(UP|LP|JSS|PPE|PP)-/i, '').trim() || raw;
+    };
+
+    const normalizeLevelCategory = (cat?: string | null): 'PPE' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'JUNIOR' => {
+      const upper = String(cat || '').toUpperCase();
+      if (upper === 'PPE') return 'PPE';
+      if (upper === 'LOWER_PRIMARY') return 'LOWER_PRIMARY';
+      if (upper === 'JUNIOR') return 'JUNIOR';
+      return 'UPPER_PRIMARY';
+    };
+
+    const toShortClassName = (name: string): string => {
+      const match = name.match(/^Grade\s+(\d+)/i);
+      if (match) return `G${match[1]}`;
+      return name;
+    };
+
+    const categoryDefs: Array<{
+      key: 'PPE' | 'LOWER_PRIMARY' | 'UPPER_PRIMARY' | 'JUNIOR';
+      label: string;
+      gradesLabel: string;
+      isJunior: boolean;
+    }> = [
+      { key: 'PPE', label: 'Pre-Primary', gradesLabel: 'PP1 – PP2', isJunior: false },
+      { key: 'LOWER_PRIMARY', label: 'Lower Primary', gradesLabel: 'Grades 1 – 3', isJunior: false },
+      { key: 'UPPER_PRIMARY', label: 'Upper Primary', gradesLabel: 'Grades 4 – 6', isJunior: false },
+      { key: 'JUNIOR', label: 'Junior Secondary', gradesLabel: 'Grades 7 – 9', isJunior: true },
+    ];
+
+    const categories = categoryDefs
+      .map((cat) => {
+        const catClasses = includedClasses.filter((cls) => normalizeLevelCategory(cls.levelCategory) === cat.key);
+        const catSubjects = allSubjects.filter((subj) => normalizeLevelCategory(subj.levelCategory) === cat.key);
+        if (catSubjects.length === 0 && catClasses.length === 0) return null;
+
+        let catMarksSum = 0;
+        let catPointsSum = 0;
+        let catSatTotal = 0;
+        let catProficientTotal = 0;
+        let subjectsWithMarks = 0;
+
+        const subjectItems = catSubjects.map((subj) => {
+          let subjMarksSum = 0;
+          let subjPointsSum = 0;
+          let subjSat = 0;
+          let subjEnrolled = 0;
+          let subjAbsent = 0;
+          let subjProficient = 0;
+          let subjRemedial = 0;
+          let classesWithMarks = 0;
+          const subjRubrics = { EE: 0, ME: 0, AE: 0, BE: 0 };
+
+          const classItems = catClasses.map((cls) => {
+            const key = `${cls.id}:${subj.id}`;
+            const isFinalized =
+              selectedExam.status === 'LOCKED' || selectedFinalizedPairs.has(key);
+            const classTeacherName =
+              cls.classTeacherFirstName || cls.classTeacherLastName
+                ? `${cls.classTeacherFirstName || ''} ${cls.classTeacherLastName || ''}`.trim()
+                : null;
+            const teacherName =
+              cat.key === 'PPE' || cat.key === 'LOWER_PRIMARY'
+                ? classTeacherName
+                : subjectTeacherMap.get(key) || markingTeacherMap.get(key) || null;
+            const totalEnrolled = studentsByClass.get(cls.id) || 0;
+
+            if (!isFinalized) {
+              subjEnrolled += totalEnrolled;
+              return {
+                classId: cls.id,
+                className: cls.name,
+                shortClassName: toShortClassName(cls.name),
+                teacherName,
+                totalEnrolled,
+                totalSat: 0,
+                absentCount: 0,
+                meanPercentage: null,
+                meanPoints: null,
+                rubricCode: null,
+                proficiencyRate: null,
+                remedialCount: 0,
+                rubricDistribution: { EE: 0, ME: 0, AE: 0, BE: 0 },
+                submissionStatus: 'AWAITING_CT',
+                isFinalized: false,
+              };
+            }
+
+            const pairScores = scoresByPair.get(key) || [];
+            const satScores = pairScores.filter((s) => !s.isAbsent && s.marksObtained !== null);
+            const explicitAbsent = pairScores.filter((s) => s.isAbsent).length;
+
+            const totalSat = satScores.length;
+            const absentCount =
+              pairScores.length > 0 ? Math.max(explicitAbsent, totalEnrolled - totalSat) : 0;
+
+            let marksSum = 0;
+            let pointsSum = 0;
+            let proficientCount = 0;
+            let remedialCount = 0;
+            const rubrics = { EE: 0, ME: 0, AE: 0, BE: 0 };
+
+            for (const sc of satScores) {
+              const pct = normalizeScorePct(sc.marksObtained!, sc.maxMarks ?? 100);
+              marksSum += pct;
+              const rub = calculateCbcRubric(pct, 100);
+              rubrics[rub.code]++;
+              const pts = calculateJuniorPoints(pct, 100);
+              pointsSum += pts;
+
+              if (cat.isJunior) {
+                if (isJuniorProficient(pts)) proficientCount++;
+                if (isJuniorNeedsAttention(pts)) remedialCount++;
+              } else {
+                if (rub.code === 'EE' || rub.code === 'ME') proficientCount++;
+                if (pct < 50 || rub.code === 'BE') remedialCount++;
+              }
+            }
+
+            const meanPercentage = totalSat > 0 ? Math.round((marksSum / totalSat) * 10) / 10 : null;
+            const meanPoints = totalSat > 0 && cat.isJunior ? Math.round((pointsSum / totalSat) * 10) / 10 : null;
+            const rubricCode =
+              totalSat > 0
+                ? cat.isJunior
+                  ? meanPoints! >= 7
+                    ? 'EE'
+                    : meanPoints! >= 5
+                      ? 'ME'
+                      : meanPoints! >= 3
+                        ? 'AE'
+                        : 'BE'
+                  : calculateCbcRubric(meanPercentage!, 100).code
+                : null;
+            const proficiencyRate = totalSat > 0 ? Math.round((proficientCount / totalSat) * 100) : null;
+
+            const subStatus = submissionStatusMap.get(key);
+            const submissionStatus = subStatus || (selectedExam.status === 'LOCKED' ? 'LOCKED' : 'APPROVED');
+
+            if (totalSat > 0) classesWithMarks++;
+            subjEnrolled += totalEnrolled;
+            subjSat += totalSat;
+            subjAbsent += absentCount;
+            subjMarksSum += marksSum;
+            subjPointsSum += pointsSum;
+            subjProficient += proficientCount;
+            subjRemedial += remedialCount;
+            subjRubrics.EE += rubrics.EE;
+            subjRubrics.ME += rubrics.ME;
+            subjRubrics.AE += rubrics.AE;
+            subjRubrics.BE += rubrics.BE;
+
+            return {
+              classId: cls.id,
+              className: cls.name,
+              shortClassName: toShortClassName(cls.name),
+              teacherName,
+              totalEnrolled,
+              totalSat,
+              absentCount,
+              meanPercentage,
+              meanPoints,
+              rubricCode,
+              proficiencyRate,
+              remedialCount,
+              rubricDistribution: rubrics,
+              submissionStatus,
+              isFinalized: true,
+            };
+          });
+
+          if (subjSat > 0) {
+            subjectsWithMarks++;
+            catMarksSum += subjMarksSum;
+            catPointsSum += subjPointsSum;
+            catSatTotal += subjSat;
+            catProficientTotal += subjProficient;
+          }
+
+          const meanPercentage = subjSat > 0 ? Math.round((subjMarksSum / subjSat) * 10) / 10 : null;
+          const meanPoints = subjSat > 0 && cat.isJunior ? Math.round((subjPointsSum / subjSat) * 10) / 10 : null;
+          const rubricCode =
+            subjSat > 0
+              ? cat.isJunior
+                ? meanPoints! >= 7
+                  ? 'EE'
+                  : meanPoints! >= 5
+                    ? 'ME'
+                    : meanPoints! >= 3
+                      ? 'AE'
+                      : 'BE'
+                : calculateCbcRubric(meanPercentage!, 100).code
+              : null;
+          const proficiencyRate = subjSat > 0 ? Math.round((subjProficient / subjSat) * 100) : null;
+
+          return {
+            subjectId: subj.id,
+            subjectName: subj.name,
+            subjectCode: subj.code || subj.name,
+            cleanCode: cleanSubjectCode(subj.code, subj.name),
+            isJunior: cat.isJunior,
+            totalEnrolled: subjEnrolled,
+            totalSat: subjSat,
+            absentCount: subjAbsent,
+            classesWithMarks,
+            totalClasses: catClasses.length,
+            meanPercentage,
+            meanPoints,
+            rubricCode,
+            proficiencyRate,
+            remedialCount: subjRemedial,
+            rubricDistribution: subjRubrics,
+            classes: classItems,
+          };
+        });
+
+        const categoryMeanPct = catSatTotal > 0 ? Math.round((catMarksSum / catSatTotal) * 10) / 10 : null;
+        const categoryMeanPts = catSatTotal > 0 && cat.isJunior ? Math.round((catPointsSum / catSatTotal) * 10) / 10 : null;
+        const categoryProficiency = catSatTotal > 0 ? Math.round((catProficientTotal / catSatTotal) * 100) : null;
+
+        return {
+          key: cat.key,
+          label: cat.label,
+          gradesLabel: cat.gradesLabel,
+          isJunior: cat.isJunior,
+          subjectCount: subjectItems.length,
+          subjectsWithMarks,
+          meanPercentage: categoryMeanPct,
+          meanPoints: categoryMeanPts,
+          proficiencyRate: categoryProficiency,
+          subjects: subjectItems,
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+    return {
+      examsList: eligibleExams.map((e) => {
+        const hasScores = (scoreCountMap.get(e.exam.id) || 0) > 0;
+        return {
+          id: e.exam.id,
+          title: e.exam.title,
+          status: e.exam.status,
+          hasScores,
+          termName: `Term ${e.term.termNumber} (${e.term.year})`,
+        };
+      }),
+      pendingExamCount,
+      pendingExam,
+      selectedExam: {
+        id: selectedExam.id,
+        title: selectedExam.title,
+        status: selectedExam.status,
+        termName: `Term ${selectedTerm.termNumber} (${selectedTerm.year})`,
+      },
+      categories,
     };
   }
 }

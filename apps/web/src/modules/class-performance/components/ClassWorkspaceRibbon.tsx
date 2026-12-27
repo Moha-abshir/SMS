@@ -127,8 +127,14 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
   const hasPriorExam = compareExamId !== 'none' && deltaPct !== null && (improvedCount > 0 || stableCount > 0 || droppedCount > 0);
 
   const levelLabel = isJuniorSecondary
-    ? 'Junior Secondary · 8-Point Scale'
-    : `${levelCategory.replace('_', ' ')} · 4-Tier Rubric`;
+    ? 'Junior Secondary'
+    : levelCategory === 'UPPER_PRIMARY'
+      ? 'Upper Primary'
+      : levelCategory === 'LOWER_PRIMARY'
+        ? 'Lower Primary'
+        : levelCategory === 'PPE'
+          ? 'Pre-Primary'
+          : levelCategory.replace(/_/g, ' ');
 
   // Determine if next exam exists for target button
   const upcomingExam = nextExam || null;
@@ -175,32 +181,28 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
 
         {/* Right side */}
         <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 xl:w-auto">
-          {/* Target Mean CTA - Targets upcoming exam */}
+          {/* Target Mean CTA - Strictly targets the next upcoming exam (or queued for next exam) */}
           <button
             type="button"
-            onClick={() => onOpenTargetModal?.(upcomingExam ? upcomingExam.id : selectedExam.id)}
+            onClick={() => onOpenTargetModal?.(upcomingExam?.id)}
             className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer ${
-              upcomingExam && nextExamTarget?.targetMeanPercentage !== null && nextExamTarget?.targetMeanPercentage !== undefined
+              nextExamTarget?.targetMeanPercentage !== null && nextExamTarget?.targetMeanPercentage !== undefined
                 ? 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20'
                 : 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 hover:border-sky-500 hover:text-sky-500 dark:hover:text-sky-400'
             }`}
-            title={upcomingExam ? `Set target mean expectation for next exam: ${upcomingExam.title}` : 'Set class target mean'}
+            title={
+              upcomingExam
+                ? `Set target mean for next exam: ${upcomingExam.title}`
+                : 'Set target mean for the next examination (applies once DoS publishes it)'
+            }
           >
             <Target className="w-3.5 h-3.5 shrink-0" />
-            {upcomingExam ? (
-              nextExamTarget?.targetMeanPercentage !== null && nextExamTarget?.targetMeanPercentage !== undefined ? (
-                <span>
-                  Target Next: <strong>{nextExamTarget.targetMeanPercentage}%</strong>
-                </span>
-              ) : (
-                <span>+ Set Target (Next Exam)</span>
-              )
-            ) : targetMean?.targetMeanPercentage !== null && targetMean?.targetMeanPercentage !== undefined && targetMean?.wasSetBeforeExamStarted ? (
+            {nextExamTarget?.targetMeanPercentage !== null && nextExamTarget?.targetMeanPercentage !== undefined ? (
               <span>
-                Target: <strong>{targetMean.targetMeanPercentage}%</strong>
+                Next Target: <strong>{nextExamTarget.targetMeanPercentage}%</strong>
               </span>
             ) : (
-              <span>+ Set Target Mean</span>
+              <span>+ Set Next Exam Target</span>
             )}
           </button>
 

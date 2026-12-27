@@ -766,11 +766,6 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
               {/* Status and Method Banner & Search Bar */}
               <div className="mt-3 flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100 dark:border-[#112038]">
                 <div className="flex items-center gap-2 flex-wrap">
-                  {/* Grading badge */}
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                    {isJunior ? 'CBC 8-Point Scale (1–8 pts)' : 'CBC 4-Level Rubrics (EE, ME, AE, BE)'}
-                  </span>
-
                   {/* Submission status badge */}
                   {status === 'LOCKED' ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">

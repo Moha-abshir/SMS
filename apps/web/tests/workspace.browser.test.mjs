@@ -357,12 +357,15 @@ test('Director of Studies sidebar follows the exam workflow and keeps teaching a
     }));
     await page.goto(origin + '/marks-entry');
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
-    const exams = await sidebarGroup(nav, 'Exams');
-    await exams.getByRole('link', { name: 'Marksheet Entry', exact: true }).waitFor();
+    const schoolwideExams = await sidebarGroup(nav, 'Schoolwide Exams');
+    const classExams = await sidebarGroup(nav, 'Class & Subject Exams');
+    await classExams.getByRole('link', { name: 'Marksheet Entry', exact: true }).waitFor();
     const hrefs = group => group.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
-    assert.deepEqual(await hrefs(exams), [
-      '/exams', '/marking-allocations', '/marks-entry', '/class-exam-progress',
-      '/mark-review', '/class-performance', '/student-reports', '/subject-performance', '/school-results',
+    assert.deepEqual(await hrefs(schoolwideExams), [
+      '/exams', '/marking-allocations', '/mark-review', '/school-subject-results', '/school-results',
+    ]);
+    assert.deepEqual(await hrefs(classExams), [
+      '/marks-entry', '/class-exam-progress', '/class-performance', '/student-reports',
     ]);
     assert.deepEqual(await hrefs(await sidebarGroup(nav, 'Classes & Teaching')), [
       '/timetable', '/class-register', '/my-learners',
@@ -394,6 +397,9 @@ test('published exam timetables show the teacher’s current duties and disappea
     sessionTime: '08:30 - 09:30',
   };
   try {
+    await page.route('**/api/exams?publishedOnly=true', route => route.fulfill({
+      json: { success: true, data: currentExam ? [{ exam: currentExam, term }] : [] },
+    }));
     await page.route('**/api/exams/my-invigilation', route => route.fulfill({
       json: {
         success: true,
@@ -401,6 +407,7 @@ test('published exam timetables show the teacher’s current duties and disappea
       },
     }));
     await page.goto(origin + '/exam-timetables?examId=previous-exam');
+    await page.getByRole('tab', { name: /My Invigilation Duties/ }).click();
     const assignments = page.getByRole('region', { name: 'Invigilation assignments' });
     await assignments.getByRole('heading', { name: exam.title, exact: true }).waitFor();
     await assignments.getByText('Mathematics · Grade 7').waitFor();
@@ -412,12 +419,13 @@ test('published exam timetables show the teacher’s current duties and disappea
     await page.evaluate(() => window.dispatchEvent(new Event('exam-invigilation')));
     await page.waitForURL('**/overview');
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
-    const exams = await sidebarGroup(nav, 'Exams');
+    const exams = await sidebarGroup(nav, 'Class & Subject Exams');
     assert.equal(await exams.getByRole('link', { name: 'Published Exam Timetables' }).count(), 0);
 
     currentExam = { id: 'new-exam', title: 'New published examination' };
     await page.evaluate(() => window.dispatchEvent(new Event('exam-invigilation')));
     await exams.getByRole('link', { name: 'Published Exam Timetables' }).click();
+    await page.getByRole('tab', { name: /My Invigilation Duties/ }).click();
     await assignments.getByRole('heading', { name: currentExam.title, exact: true }).waitFor();
     await assignments.getByText('You have no invigilation assignments for this examination.').waitFor();
   } finally {
@@ -441,13 +449,13 @@ test('head teacher sees only their assigned class in exam progress from the mobi
     await page.goto(origin + '/marks-entry');
     await page.getByRole('button', { name: 'Toggle navigation menu' }).click();
     const nav = page.getByRole('navigation', { name: 'Workspaces' });
-    const exams = await sidebarGroup(nav, 'Exams');
+    const exams = await sidebarGroup(nav, 'Class & Subject Exams');
     await exams.getByRole('link', { name: /^Class Exam Progress/ }).click();
     const overview = page.getByRole('region', { name: 'Class submission overview' });
-    await overview.getByRole('heading', { name: cls.name, exact: true }).waitFor();
-    await page.getByRole('heading', { name: 'Mathematics' }).waitFor();
+    await overview.getByText(cls.name, { exact: true }).waitFor();
+    await page.getByText('Mathematics', { exact: true }).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Class', exact: true }).count(), 0);
-    assert.equal(await page.getByRole('heading', { name: 'Science', exact: true }).count(), 0);
+    assert.equal(await page.getByText('Science', { exact: true }).count(), 0);
     await overview.getByRole('combobox', { name: 'Examination', exact: true }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   } finally {
@@ -458,6 +466,15 @@ test('head teacher sees only their assigned class in exam progress from the mobi
 test('marksheet first open renders learner rows, and a failed request can be retried', async () => {
   const { context, page } = await workspace();
   try {
+    await page.route('**/api/mark-submissions/classes-overview?*', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: [{ class: cls, papers: [{ ...paper, status: 'SUBMITTED' }] }],
+        }),
+      }),
+    );
     await page.goto(origin + '/class-exam-progress');
     await page
       .getByRole('button', { name: 'Review marks', exact: true })
@@ -679,8 +696,8 @@ test('the CAT search and create controls fit a tablet viewport', async () => {
     await page.goto(origin + '/marks-entry?assessment=cat');
     await page.waitForURL('**/cat-entry');
     await page.getByRole('button', { name: 'New CAT', exact: true }).click();
-    await page.getByRole('combobox', { name: /^CAT number/ }).selectOption('5');
-    await page.getByRole('button', { name: 'Create Assessment' }).click();
+    await page.getByRole('combobox', { name: /^CAT number/i }).selectOption('5');
+    await page.getByRole('button', { name: 'Create CAT', exact: true }).click();
     await page.getByText('Aisha Review', { exact: true }).waitFor();
     assert.equal(await page.getByTitle('Print Marksheet').count(), 0);
     assert.equal(await page.getByText('NORMALIZED %', { exact: true }).count(), 0);
@@ -709,6 +726,12 @@ test('a Friday paper can move to the morning only after an explicit valid time c
   };
   const writes = [];
   try {
+    await page.route('**/api/exams', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: [{ exam: { ...exam, status: 'DRAFT' }, term }] }),
+      }),
+    );
     await page.route('**/api/exams/*/sessions?*', (route) =>
       route.fulfill({
         contentType: 'application/json',
@@ -726,7 +749,7 @@ test('a Friday paper can move to the morning only after an explicit valid time c
     });
     await page.goto(origin + '/exams');
     await page
-      .getByRole('button', { name: 'Change date / time', exact: true })
+      .getByRole('button', { name: /Change date or time for Mathematics/i })
       .click();
     await page.getByLabel('Paper start time', { exact: true }).fill('10:15');
     assert.equal(
@@ -763,7 +786,7 @@ test('concluded examinations have no reactivation or publishing controls', async
       }),
     );
     await page.goto(origin + '/exams');
-    await page.getByText('Examination concluded', { exact: true }).waitFor();
+    await page.getByText('Deployed', { exact: true }).waitFor();
     assert.equal(
       await page
         .getByRole('button', { name: /Reactivate|Return to draft|^Publish$/i })
@@ -771,7 +794,7 @@ test('concluded examinations have no reactivation or publishing controls', async
       0,
     );
     await page
-      .getByRole('button', { name: 'New examination', exact: true })
+      .getByRole('button', { name: 'New exam', exact: true })
       .waitFor();
   } finally {
     await context.close();
@@ -1032,7 +1055,7 @@ test('CAT performance failures have a retry instead of fabricated empty results'
 
 test('older timetables require confirmed hours and breaks before a paper is edited', async () => {
   const { context, page } = await workspace('DOS');
-  let stored = { ...exam, scheduleConfig: null };
+  let stored = { ...exam, status: 'DRAFT', scheduleConfig: null };
   const writes = [];
   try {
     await page.route('**/api/exams', (route) =>
@@ -1073,7 +1096,7 @@ test('older timetables require confirmed hours and breaks before a paper is edit
     );
     await page.goto(origin + '/exams');
     await page
-      .getByRole('button', { name: 'Change date / time', exact: true })
+      .getByRole('button', { name: /Change date or time for Mathematics/i })
       .click();
     await page
       .getByRole('heading', { name: 'Examination hours & breaks', exact: true })
@@ -1090,10 +1113,10 @@ test('older timetables require confirmed hours and breaks before a paper is edit
       .getByRole('button', { name: 'Save examination hours', exact: true })
       .click();
     await page
-      .getByRole('button', { name: 'Change date / time', exact: true })
+      .getByRole('button', { name: /Change date or time for Mathematics/i })
       .waitFor();
     await page
-      .getByRole('button', { name: 'Change date / time', exact: true })
+      .getByRole('button', { name: /Change date or time for Mathematics/i })
       .click();
     await page.getByLabel('Paper start time', { exact: true }).waitFor();
     assert.equal(writes.length, 1);
@@ -1170,7 +1193,7 @@ for (const width of [390, 768, 1366]) {
       );
       await page.goto(origin + '/subject-performance');
       await page
-        .getByText('Assessment: KNEC-12345', { exact: true })
+        .getByText('KNEC-12345', { exact: true })
         .filter({ visible: true })
         .waitFor();
       if (process.env.UI_REVIEW_DIR)
@@ -1179,7 +1202,7 @@ for (const width of [390, 768, 1366]) {
           fullPage: true,
         });
       await page
-        .getByPlaceholder('Search learner or assessment number...')
+        .getByRole('searchbox', { name: 'Search learner or assessment number' })
         .fill('KNEC-12345');
       await page
         .getByText('Aisha Review', { exact: true })
@@ -1191,8 +1214,6 @@ for (const width of [390, 768, 1366]) {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      if (width < 768)
-        assert(await page.locator('article').first().isVisible());
       assert.deepEqual(errors, []);
     } finally {
       await context.close();
@@ -1278,7 +1299,7 @@ test('the marksheet closed warning follows the selected examination', async () =
     await page.locator('select').first().selectOption('closed-exam');
     await page
       .getByText(
-        'This examination has concluded. Its marksheets are read-only.',
+        'Results for this examination have been deployed. Its marksheets are read-only.',
         { exact: false },
       )
       .waitFor();
@@ -1338,16 +1359,30 @@ test('the exam timetable print preview uses white paper in dark mode', async () 
 });
 
 test('conclusion waits for publication and class forwarding', async () => {
-  const { context, page } = await workspace('DOS', 768);
+  const { context: dosContext, page: dosPage } = await workspace('DOS', 768);
+  try {
+    await dosPage.goto(origin + '/exams');
+    await dosPage.getByRole('heading', { name: 'Exam Timetabling', exact: true }).waitFor();
+    assert.equal(
+      await dosPage.getByRole('button', { name: 'Conclude examination', exact: true }).count(),
+      0,
+    );
+  } finally {
+    await dosContext.close();
+  }
+
+  const { context, page } = await workspace('DEPUTY_HEAD', 768);
   let allowed = false;
   try {
-    await page.route('**/api/exams/exam-1/termination-readiness', (route) =>
+    await page.route('**/api/exams/exam-1/deploy-readiness', (route) =>
       route.fulfill({
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
           data: {
+            canDeploy: allowed,
             canConclude: allowed,
+            pendingClassIds: allowed ? [] : ['class-1'],
             reason: allowed
               ? 'All class marksheets have been forwarded to the Deputy Head.'
               : 'Waiting for 1 class marksheet(s) to be forwarded to the Deputy Head.',
@@ -1355,33 +1390,21 @@ test('conclusion waits for publication and class forwarding', async () => {
         }),
       }),
     );
-    await page.goto(origin + '/exams');
-    await page
-      .getByText(
-        'Waiting for 1 class marksheet(s) to be forwarded to the Deputy Head.',
-        { exact: true },
-      )
-      .waitFor();
-    assert(
-      await page
-        .getByRole('button', { name: 'Conclude examination', exact: true })
-        .isDisabled(),
-    );
+    await page.goto(origin + '/mark-review');
+    const deployBtn = page.getByRole('button', { name: 'Deploy Results', exact: true });
+    await deployBtn.waitFor();
+    assert(await deployBtn.isDisabled());
     allowed = true;
     await page
-      .getByRole('button', { name: 'Refresh exam timetable', exact: true })
+      .getByRole('button', { name: 'Refresh exam mark review', exact: true })
       .click();
-    await page
-      .getByText(
-        'All class marksheets have been forwarded to the Deputy Head.',
-        { exact: true },
-      )
-      .waitFor();
-    assert(
-      await page
-        .getByRole('button', { name: 'Conclude examination', exact: true })
-        .isEnabled(),
-    );
+    await page.waitForFunction(() => {
+      const btn = [...document.querySelectorAll('button')].find(
+        (el) => el.textContent?.trim() === 'Deploy Results',
+      );
+      return Boolean(btn && !btn.disabled);
+    });
+    assert(await deployBtn.isEnabled());
   } finally {
     await context.close();
   }
@@ -1524,7 +1547,7 @@ test('self-contained class teachers can explicitly forward their completed class
     await page
       .getByRole('button', { name: 'Confirm & forward', exact: true })
       .click();
-    await page.getByText('Class marksheet locked', { exact: true }).waitFor();
+    await page.getByText('Locked', { exact: true }).first().waitFor();
     assert(forwarded);
     await forward.waitFor({ state: 'detached' });
   } finally {
@@ -2236,7 +2259,7 @@ test('Secretary can manage admissions and cannot view official letters', async (
     assert.deepEqual(await communicationLinks.getByRole('link').allTextContents(), ['School Events', 'Parent Communication']);
     const administrationLinks = await sidebarGroup(nav, 'School Administration');
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).waitFor();
-    assert.deepEqual(await administrationLinks.getByRole('link').allTextContents(), ['Admissions', 'Visitor Logbook']);
+    assert.deepEqual(await administrationLinks.getByRole('link').allTextContents(), ['Staff & Subjects', 'Admissions', 'Visitor Logbook']);
     await administrationLinks.getByRole('link', { name: 'Admissions', exact: true }).click();
     await page.getByRole('heading', { name: 'Class directory', exact: true }).waitFor();
     await page.getByRole('heading', { name: 'Lower Primary (1–3)', exact: true }).waitFor();
@@ -5388,6 +5411,9 @@ test('the secretary cannot open exam timetables or results directly', async () =
   const { context, page } = await workspace('SECRETARY', 1366);
   let examRequests = 0;
   try {
+    await page.route('**/api/teacher/workstation', (route) => route.fulfill({
+      json: { success: true, data: { classTeacher: null, managedClasses: [], subjectAllocations: [] } },
+    }));
     await page.route('**/api/exams**', (route) => {
       examRequests++;
       return route.fulfill({ json: { success: true, data: [] } });
@@ -5396,6 +5422,8 @@ test('the secretary cannot open exam timetables or results directly', async () =
     await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
     assert.equal(await page.getByText('Published Exam Timetables', { exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Exams', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Schoolwide Exams', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Class & Subject Exams', exact: true }).count(), 0);
     await page.goto(origin + '/subject-performance');
     await page.getByRole('heading', { name: 'Permission Denied' }).waitFor();
     assert.equal(examRequests, 0);

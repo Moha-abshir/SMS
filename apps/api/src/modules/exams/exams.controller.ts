@@ -68,7 +68,16 @@ export class ExamsController {
       const result = await ExamsService.terminateExamPeriod(examId);
       return res.status(200).json({ success: true, message: result.message });
     } catch (error: any) {
-      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to terminate exam period') });
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to deploy examination results') });
+    }
+  }
+
+  static async deployExamResults(req: Request, res: Response) {
+    try {
+      const result = await ExamsService.deployExamResults(req.params.id);
+      return res.status(200).json({ success: true, message: result.message });
+    } catch (error: any) {
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to deploy examination results') });
     }
   }
 

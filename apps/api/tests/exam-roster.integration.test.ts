@@ -22,9 +22,11 @@ test('admissions and later class changes preserve past exam participation and ma
 }, async () => {
   const client = postgres(process.env.EXAM_ROSTER_TEST_DATABASE_URL!);
   const local = schema.drizzle(client, { schema });
-  const methods = ['select', 'insert', 'execute', 'transaction'] as const;
+  const methods = ['select', 'selectDistinct', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
   const originals = methods.map((method) => db[method]);
+  const originalQuery = db.query;
   for (const method of methods) Reflect.set(db, method, local[method].bind(local));
+  (db as any).query = local.query;
 
   try {
     const [role] = await db.insert(schema.roles).values({ name: 'SECRETARY' }).returning();
@@ -72,6 +74,10 @@ test('admissions and later class changes preserve past exam participation and ma
       examId: past.id, studentId: enrolled.id, subjectId: subject.id, marksObtained: '74.00',
       enteredById: secretary.id,
     });
+    await db.insert(schema.markSubmissions).values({
+      examId: past.id, classId: grade.id, subjectId: subject.id, teacherId: secretary.id,
+      status: 'LOCKED', forwardedToDeputyAt: new Date(),
+    });
 
     // This learner's admission freezes the earlier roster before the new row is
     // written, even if nobody has opened the exam since the first paper started.
@@ -79,15 +85,6 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.deepEqual((await getExamRoster(past.id, grade.id)).map(({ id }) => id), [enrolled.id]);
     assert.deepEqual(new Set((await getExamRoster(next.id, grade.id)).map(({ id }) => id)), new Set([enrolled.id, late.id, afterFirstPaper.id]));
 
-    const workspace = await ClassWorkspaceService.getClassWorkspace(grade.id, past.id, 'none', head);
-    assert.deepEqual(workspace.learners.map(({ studentId }) => studentId), [enrolled.id]);
-    const school = await SchoolwideOverviewService.getSchoolwideOverview(past.id, 'none');
-    const summary = school.allGradeRows.find(({ classId }) => classId === grade.id);
-    assert.equal(summary?.enrolledCount, 1);
-    assert.equal(summary?.satCount, 1);
-    const subjectResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
-    assert.equal(subjectResults.subjectMetrics.totalEnrolled, 1);
-    assert.equal(subjectResults.subjectMetrics.totalSat, 1);
     const workstation = await TeacherService.getTeacherWorkstation(secretary.id);
     const pastTask = workstation.markEntryTasks.find((task) => task.examId === past.id);
     assert.equal(pastTask?.totalStudents, 1);
@@ -98,12 +95,32 @@ test('admissions and later class changes preserve past exam participation and ma
     ]);
     const nextEntry = await MarkSubmissionsService.getMarksheetEntry(next.id, grade.id, subject.id, secretary.id, 'HEAD_TEACHER');
     assert.equal(nextEntry.scores.find(({ studentId }) => studentId === late.id)?.marksObtained, null);
+    await local.update(schema.markSubmissions).set({ status: 'DRAFT', forwardedToDeputyAt: null })
+      .where(schema.and(schema.eq(schema.markSubmissions.examId, past.id), schema.eq(schema.markSubmissions.classId, grade.id), schema.eq(schema.markSubmissions.subjectId, subject.id)));
     await assert.rejects(
       MarkSubmissionsService.saveMarksheetDraft(past.id, grade.id, subject.id, [
         { studentId: late.id, marksObtained: 70 },
       ], secretary.id, 'HEAD_TEACHER'),
       /outside the examination roster/,
     );
+    await local.update(schema.markSubmissions).set({ status: 'LOCKED', forwardedToDeputyAt: new Date() })
+      .where(schema.and(schema.eq(schema.markSubmissions.examId, past.id), schema.eq(schema.markSubmissions.classId, grade.id), schema.eq(schema.markSubmissions.subjectId, subject.id)));
+
+    // Results pages only expose deployed (LOCKED) exams; undeployed exams stay hidden.
+    const undeployedResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
+    assert.equal(undeployedResults.selectedExam, null);
+
+    // Deploy the past exam and verify all results pages expose the frozen roster.
+    await local.update(schema.examinations).set({ status: 'LOCKED' }).where(schema.eq(schema.examinations.id, past.id));
+    const workspace = await ClassWorkspaceService.getClassWorkspace(grade.id, past.id, 'none', head);
+    assert.deepEqual(workspace.learners.map(({ studentId }) => studentId), [enrolled.id]);
+    const school = await SchoolwideOverviewService.getSchoolwideOverview(past.id, 'none');
+    const summary = school.allGradeRows.find(({ classId }) => classId === grade.id);
+    assert.equal(summary?.enrolledCount, 1);
+    assert.equal(summary?.satCount, 1);
+    const subjectResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
+    assert.equal(subjectResults.subjectMetrics?.totalEnrolled, 1);
+    assert.equal(subjectResults.subjectMetrics?.totalSat, 1);
 
     const [captured] = await db.select().from(schema.examCandidateRosters)
       .where(schema.eq(schema.examCandidateRosters.examId, past.id));
@@ -208,6 +225,7 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.deepEqual(archived.learners.map(({ studentId }) => studentId), [enrolled.id]);
   } finally {
     methods.forEach((method, index) => Reflect.set(db, method, originals[index]));
-    await client.end();
+    (db as any).query = originalQuery;
+    await client.end({ timeout: 2 });
   }
 });

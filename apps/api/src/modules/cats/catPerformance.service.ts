@@ -153,6 +153,7 @@ export class CatPerformanceService {
             catId: catScores.catId,
             studentId: catScores.studentId,
             marksObtained: catScores.marksObtained,
+            isAbsent: catScores.isAbsent,
           })
           .from(catScores)
           .where(

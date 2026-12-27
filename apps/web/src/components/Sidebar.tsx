@@ -91,6 +91,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
   const officeTeacher = userRole === 'BURSAR' || userRole === 'SECRETARY';
   const isDeputy =
     userRole === 'DEPUTY_HEAD' || userRole === 'DEPUTY_HEAD_TEACHER';
+  const isSchoolwideExamRole =
+    userRole === 'DOS' || userRole === 'HEAD_TEACHER' || isDeputy;
 
   // Lock body scroll only when mobile drawer is open
   useEffect(() => {
@@ -312,31 +314,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     {
       path: '/exam-timetables',
       label: 'Published Exam Timetables',
-      group: 'Exams',
+      group: isSchoolwideExamRole ? 'Schoolwide Exams' : 'Class & Subject Exams',
       roles: publishedTimetableRoles,
     },
     {
       path: '/exams',
       label: 'Exam Timetabling',
-      group: 'Exams',
+      group: 'Schoolwide Exams',
       roles: ['DOS'],
     },
     {
       path: '/marking-allocations',
       label: 'Marking Allocations',
-      group: 'Exams',
+      group: 'Schoolwide Exams',
       roles: ['DOS'],
     },
     {
       path: '/marks-entry',
       label: 'Marksheet Entry',
-      group: 'Exams',
+      group: 'Class & Subject Exams',
       roles: ['TEACHER', 'HEAD_TEACHER', 'DEPUTY_HEAD', 'DOS', 'BURSAR', 'SECRETARY'],
     },
     {
       path: '/class-exam-progress',
       label: 'Class Exam Progress',
-      group: 'Exams',
+      group: 'Class & Subject Exams',
       isClassTeacherFeature: true,
       roles: [
         'TEACHER',
@@ -351,14 +353,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     {
       path: '/mark-review',
       label: 'Exam Mark Review',
-      group: 'Exams',
+      group: 'Schoolwide Exams',
       roles: ['DOS', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER'],
       permission: 'marks:review',
     },
     {
       path: '/class-performance',
       label: 'Class Results',
-      group: 'Exams',
+      group: 'Class & Subject Exams',
       isClassTeacherFeature: true,
       roles: [
         'TEACHER',
@@ -373,7 +375,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     {
       path: '/student-reports',
       label: 'Student Reports',
-      group: 'Exams',
+      group: 'Class & Subject Exams',
       isClassTeacherFeature: true,
       roles: [
         'TEACHER',
@@ -387,8 +389,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
     },
     {
       path: '/subject-performance',
-      label: 'Subject Results',
-      group: 'Exams',
+      label: 'My Subject Results',
+      group: 'Class & Subject Exams',
       roles: [
         'HEAD_TEACHER',
         'DEPUTY_HEAD',
@@ -400,9 +402,16 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       ],
     },
     {
+      path: '/school-subject-results',
+      label: 'Subject Results',
+      group: 'Schoolwide Exams',
+      roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
+      permission: 'results:schoolwide',
+    },
+    {
       path: '/school-results',
       label: 'Schoolwide Results',
-      group: 'Exams',
+      group: 'Schoolwide Exams',
       roles: ['HEAD_TEACHER', 'DEPUTY_HEAD', 'DEPUTY_HEAD_TEACHER', 'DOS'],
       permission: 'results:schoolwide',
     },
@@ -536,6 +545,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         !isClassTeacher && !hasSubjectAllocations && !(item.path === '/timetable' && hasDelegated)) return false;
     if (userRole === 'DOS' && item.path === '/timetable' && !isClassTeacher && !hasSubjectAllocations && !hasDelegated) return false;
 
+    // Personal Subject Results: visible ONLY for staff with active subject allocations (or PP1-G3 class teachers)
+    if (item.path === '/subject-performance' && !hasSubjectAllocations && !(isClassTeacher && isLowerPrimaryOrPP)) {
+      return false;
+    }
+
     // 3. Assignment-based teaching links
     if (userRole === 'TEACHER' || officeTeacher) {
       if (
@@ -546,11 +560,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
         return false;
       // Class Performance: strictly visible ONLY for active Class Teachers
       if (item.path === '/class-performance' && !isClassTeacher) {
-        return false;
-      }
-
-      // Subject Performance: strictly visible ONLY for teachers with active subject allocations
-      if (item.path === '/subject-performance' && !hasSubjectAllocations) {
         return false;
       }
 
@@ -579,7 +588,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
 
   const renderLink = (item: NavItem, nested = false) => (
     <Link
-      key={item.label}
+      key={item.path}
       to={item.path}
       aria-current={item === activeItem ? 'page' : undefined}
       onClick={() => setMobileOpen(false)}

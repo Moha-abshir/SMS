@@ -10,12 +10,17 @@ import {
   previewYearEndPromotion,
   runYearEndPromotion,
 } from '../src/modules/academic-terms/yearEndPromotion.js';
+import { acquireSecurityDbLock } from './helpers/securityDbLock.js';
 
 test(
   'year-end promotion graduates cleared Grade 9 learners and holds unpaid ones in PENDING_GRADUATION',
   { skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 60000 },
   async () => {
-    const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4 });
+    const releaseLock = await acquireSecurityDbLock(process.env.SECURITY_TEST_DATABASE_URL!);
+    const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, {
+      max: 4,
+      connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+    });
     const local = s.drizzle(client);
     const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
     const saved = new Map(methods.map((key) => [key, db[key]]));
@@ -49,7 +54,8 @@ test(
       }
     } finally {
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await client.end({ timeout: 2 });
+      await releaseLock();
     }
   },
 );

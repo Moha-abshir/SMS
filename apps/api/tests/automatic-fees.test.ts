@@ -492,7 +492,7 @@ test(
       );
     } finally {
       for (const k of methods) (db as any)[k] = originals.get(k);
-      await client.end();
+      await client.end({ timeout: 2 });
     }
   },
 );

@@ -14,6 +14,7 @@ import { ParentPaymentsService as P } from "../src/modules/finance/parentPayment
 import { FeeDeferralsService as D } from "../src/modules/finance/feeDeferrals.service.js";
 import { FinanceService as F } from "../src/modules/finance/finance.service.js";
 import { BursarService } from "../src/modules/bursar/bursar.service.js";
+import { closeHttpServer } from "./helpers/securityDbLock.js";
 
 test(
   "parent payments allocate oldest debt, reject excess and retain separate child receipts",
@@ -962,7 +963,7 @@ test(
           await db.update(s.feePayments).set({ isReversed: true }).where(s.eq(s.feePayments.id, String(directlyPosted.receipts[0].id)));
           assert.deepEqual((await call(officeToken, paymentsPath)).body.data, [payments.body.data[1]]);
         } finally {
-          await new Promise<void>((resolve) => server.close(() => resolve()));
+          await closeHttpServer(server);
         }
       });
       await t.test(
@@ -1000,7 +1001,7 @@ test(
       );
     } finally {
       for (const k of methods) (db as any)[k] = originals.get(k);
-      await client.end();
+      await client.end({ timeout: 2 });
     }
   },
 );

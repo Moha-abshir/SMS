@@ -27,6 +27,8 @@ import {
   teacherSubjectAllocations,
   markSubmissions,
   examScores,
+  classExamTargets,
+  subjectExamTargets,
   eq,
   and,
   ne,
@@ -129,6 +131,18 @@ export class ExamsService {
         fields.title = data.title.trim();
       }
       const nextTermId = data.termId || existing.termId;
+      if (
+        existing.status !== 'DRAFT' &&
+        (data.termId !== undefined ||
+          data.startDate !== undefined ||
+          data.endDate !== undefined ||
+          data.scheduleConfig !== undefined ||
+          data.excludedClassIds !== undefined)
+      ) {
+        throw new Error(
+          'Examination dates, hours, and breaks can only be modified while the timetable is in Draft mode.',
+        );
+      }
       if (data.termId) {
         fields.termId = data.termId;
         if (data.excludedClassIds === undefined && data.termId !== existing.termId) {
@@ -310,23 +324,21 @@ export class ExamsService {
   }
 
   static async updateExamStatus(id: string, status: unknown) {
-    if (status !== 'DRAFT' && status !== 'APPROVED' && status !== 'LOCKED')
-      throw new Error(
-        'Use Draft, Published or Concluded for an examination timetable.',
-      );
     if (status === 'LOCKED') {
-      await this.terminateExamPeriod(id);
-      const [closed] = await db.select().from(examinations).where(eq(examinations.id, id));
-      return closed;
+      throw new Error(
+        'Only the Deputy Head can deploy and finalize examination results from Exam Mark Review.',
+      );
     }
+    if (status !== 'DRAFT' && status !== 'APPROVED')
+      throw new Error(
+        'Use Draft or Published for an examination timetable.',
+      );
     return db.transaction(async (tx) => {
       const exam = await lockExamSchedule(tx, id);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${id}`}, 0))`);
-      if (status === 'DRAFT' && exam.status === 'APPROVED') {
-        await assertNoLiveExamMarks(
-          tx,
-          id,
-          'Cannot return this examination to draft because student marks or submissions already exist.',
+      if (status === 'DRAFT' && exam.status !== 'DRAFT') {
+        throw new Error(
+          'A published examination timetable cannot be returned to draft. Only invigilator reassignments are allowed after publication.',
         );
       }
       if (status === 'APPROVED') {
@@ -351,6 +363,102 @@ export class ExamsService {
         .set({ status, updatedAt: new Date() })
         .where(eq(examinations.id, id))
         .returning();
+
+      if (status === 'APPROVED') {
+        const allClasses = await tx
+          .select({
+            id: classes.id,
+            levelCategory: classes.levelCategory,
+            numericOrder: classes.numericOrder,
+          })
+          .from(classes)
+          .where(isNull(classes.deletedAt));
+
+        const includedClassIds = allClasses
+          .filter((cls) => isClassIncludedInExam(cls, updated.excludedClassIds))
+          .map((cls) => cls.id);
+
+        if (includedClassIds.length > 0) {
+          const [pendingClassTargets, existingClassTargets, pendingSubjectTargets, existingSubjectTargets] =
+            await Promise.all([
+              tx
+                .select({
+                  id: classExamTargets.id,
+                  classId: classExamTargets.classId,
+                })
+                .from(classExamTargets)
+                .where(
+                  and(
+                    isNull(classExamTargets.examId),
+                    isNull(classExamTargets.deletedAt),
+                    inArray(classExamTargets.classId, includedClassIds),
+                  ),
+                ),
+              tx
+                .select({ classId: classExamTargets.classId })
+                .from(classExamTargets)
+                .where(
+                  and(
+                    eq(classExamTargets.examId, updated.id),
+                    isNull(classExamTargets.deletedAt),
+                    inArray(classExamTargets.classId, includedClassIds),
+                  ),
+                ),
+              tx
+                .select({
+                  id: subjectExamTargets.id,
+                  classId: subjectExamTargets.classId,
+                  subjectId: subjectExamTargets.subjectId,
+                })
+                .from(subjectExamTargets)
+                .where(
+                  and(
+                    isNull(subjectExamTargets.examId),
+                    isNull(subjectExamTargets.deletedAt),
+                    inArray(subjectExamTargets.classId, includedClassIds),
+                  ),
+                ),
+              tx
+                .select({
+                  classId: subjectExamTargets.classId,
+                  subjectId: subjectExamTargets.subjectId,
+                })
+                .from(subjectExamTargets)
+                .where(
+                  and(
+                    eq(subjectExamTargets.examId, updated.id),
+                    isNull(subjectExamTargets.deletedAt),
+                    inArray(subjectExamTargets.classId, includedClassIds),
+                  ),
+                ),
+            ]);
+
+          const existingClassSet = new Set(existingClassTargets.map((t) => t.classId));
+          const now = new Date();
+          for (const row of pendingClassTargets) {
+            if (existingClassSet.has(row.classId)) continue;
+            await tx
+              .update(classExamTargets)
+              .set({ examId: updated.id, updatedAt: now })
+              .where(eq(classExamTargets.id, row.id));
+            existingClassSet.add(row.classId);
+          }
+
+          const existingSubjectSet = new Set(
+            existingSubjectTargets.map((t) => `${t.classId}:${t.subjectId}`),
+          );
+          for (const row of pendingSubjectTargets) {
+            const key = `${row.classId}:${row.subjectId}`;
+            if (existingSubjectSet.has(key)) continue;
+            await tx
+              .update(subjectExamTargets)
+              .set({ examId: updated.id, updatedAt: now })
+              .where(eq(subjectExamTargets.id, row.id));
+            existingSubjectSet.add(key);
+          }
+        }
+      }
+
       return updated;
     });
   }
@@ -376,25 +484,29 @@ export class ExamsService {
       if (!submission?.forwardedToDeputyAt || !['LOCKED', 'APPROVED'].includes(submission.status)) pending.add(paper.classId);
     }
     const canConclude = exam.status === 'APPROVED' && papers.some(paper => paper.classId) && pending.size === 0;
-    const reason = exam.status === 'LOCKED' ? 'This examination has already concluded.'
-      : exam.status !== 'APPROVED' ? 'Publish the examination before concluding it.'
-      : !papers.length ? 'Schedule and publish examination papers first.'
+    const reason = exam.status === 'LOCKED' ? 'Results for this examination have already been deployed.'
+      : exam.status !== 'APPROVED' ? 'Publish the examination before deploying results.'
+      : !papers.length ? 'No examination papers are scheduled.'
       : pending.size ? `Waiting for ${pending.size} class marksheet(s) to be forwarded to the Deputy Head.`
-      : 'All class marksheets have been forwarded to the Deputy Head.';
-    return { canConclude, reason, pendingClassIds: [...pending] };
+      : 'All class marksheets have been forwarded and are ready for deployment.';
+    return { canDeploy: canConclude, canConclude, reason, pendingClassIds: [...pending] };
   }
 
-  static async terminateExamPeriod(examId?: string) {
-    if (!examId) throw new Error('Select the examination to conclude.');
+  static async deployExamResults(examId?: string) {
+    if (!examId) throw new Error('Select the examination to deploy.');
     await db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('exam-timetable-edit',0))`);
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`exam-lifecycle:${examId}`}, 0))`);
       const readiness = await this.terminationReadiness(examId, tx);
-      if (!readiness.canConclude) throw new Error(readiness.reason);
+      if (!readiness.canDeploy) throw new Error(readiness.reason);
       await captureExamRoster(tx, examId);
       await tx.update(examinations).set({ status: 'LOCKED', updatedAt: new Date() }).where(eq(examinations.id, examId));
     });
-    return { success: true, message: 'Examination concluded. It cannot be reopened.' };
+    return { success: true, message: 'Examination results deployed. Results are now visible across all roles.' };
+  }
+
+  static async terminateExamPeriod(examId?: string) {
+    return this.deployExamResults(examId);
   }
 
   static async getExamSessions(examId: string, classId?: string) {
@@ -576,6 +688,11 @@ export class ExamsService {
 
     await db.transaction(async (tx) => {
       const freshExam = await lockExamSchedule(tx, data.examId);
+      if (freshExam.status !== 'DRAFT') {
+        throw new Error(
+          'Cannot regenerate an examination timetable after it has been published. Only invigilator reassignments are allowed.',
+        );
+      }
       await assertNoLiveExamMarks(
         tx,
         data.examId,
@@ -827,6 +944,11 @@ export class ExamsService {
           'Only papers in the same examination and class can be swapped.',
         );
       const exam = await lockExamSchedule(tx, a.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'Papers cannot be swapped after the examination timetable has been published. Only invigilator reassignments are allowed.',
+        );
+      }
       const durationA =
         a.durationMinutes ??
         examTimeRange(a.sessionTime).end - examTimeRange(a.sessionTime).start;
@@ -876,6 +998,11 @@ export class ExamsService {
   }) {
     return db.transaction(async (tx) => {
       const exam = await lockExamSchedule(tx, data.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'New papers cannot be added after the examination timetable has been published.',
+        );
+      }
       if (!data.classId)
         throw new Error('A class is required for an examination paper.');
       const [targetClass] = await tx
@@ -939,6 +1066,11 @@ export class ExamsService {
         .where(and(eq(examSessions.id, id), isNull(examSessions.deletedAt)));
       if (!paper) throw new Error('Exam paper session not found');
       const exam = await lockExamSchedule(tx, paper.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'Paper dates and times cannot be changed after the examination timetable has been published. Only invigilator reassignments are allowed.',
+        );
+      }
       if (data.subjectId && data.subjectId !== paper.subjectId)
         throw new Error(
           'Change the schedule of this paper without changing its learning area.',
@@ -977,7 +1109,12 @@ export class ExamsService {
         .from(examSessions)
         .where(and(eq(examSessions.id, id), isNull(examSessions.deletedAt)));
       if (!paper) throw new Error('Exam paper session not found');
-      await lockExamSchedule(tx, paper.examId);
+      const exam = await lockExamSchedule(tx, paper.examId);
+      if (exam.status !== 'DRAFT') {
+        throw new Error(
+          'Papers cannot be removed after the examination timetable has been published.',
+        );
+      }
       if (paper.classId) {
         const [sub] = await tx
           .select({ id: markSubmissions.id })

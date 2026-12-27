@@ -41,10 +41,126 @@ html, body {
   background: white !important;
 }
 
+.print-paper:has(#summative-report-sheet) {
+  padding: 8mm 10mm;
+}
+
 .print-content#summative-report-sheet,
 #summative-report-sheet {
-  border: 2px solid #0f172a !important;
-  padding: 6mm !important;
+  border: 1.5px solid #0f172a !important;
+  border-radius: 6px !important;
+  padding: 5mm 6mm !important;
+  box-sizing: border-box;
+  font-size: 9pt;
+  line-height: 1.25;
+}
+
+#summative-report-sheet .sr-header {
+  margin-bottom: 3mm !important;
+}
+
+#summative-report-sheet .sr-header h2 {
+  font-size: 13pt !important;
+  line-height: 1.2 !important;
+}
+
+#summative-report-sheet .sr-header p {
+  font-size: 8pt !important;
+  margin-top: 0.5mm !important;
+}
+
+#summative-report-sheet .sr-meta {
+  margin-bottom: 3.5mm !important;
+  font-size: 8.5pt !important;
+  line-height: 1.25 !important;
+}
+
+#summative-report-sheet .sr-meta span {
+  padding: 1.1mm 2.2mm !important;
+}
+
+#summative-report-sheet .sr-table {
+  width: 100% !important;
+  table-layout: fixed;
+  font-size: 8.5pt !important;
+  line-height: 1.2 !important;
+}
+
+#summative-report-sheet .sr-table .sr-col-subject {
+  width: 37% !important;
+}
+
+#summative-report-sheet .sr-table .sr-col-level {
+  width: 9% !important;
+}
+
+#summative-report-sheet .sr-table .sr-col-comment {
+  width: 12% !important;
+}
+
+#summative-report-sheet .sr-table thead th {
+  padding: 1.1mm 1.5mm !important;
+  font-size: 7.5pt !important;
+  line-height: 1.15 !important;
+}
+
+#summative-report-sheet .sr-table tbody td {
+  padding: 1.6mm 2mm !important;
+  vertical-align: middle;
+}
+
+#summative-report-sheet .sr-table .sr-score-val {
+  font-size: 10.5pt !important;
+  line-height: 1.1 !important;
+}
+
+#summative-report-sheet .sr-table .sr-comment-code {
+  font-size: 9pt !important;
+}
+
+#summative-report-sheet .sr-footer {
+  margin-top: 4mm !important;
+  display: grid !important;
+  grid-template-columns: 1.45fr 1fr !important;
+  gap: 4.5mm !important;
+  align-items: start;
+  break-inside: avoid;
+}
+
+#summative-report-sheet .sr-signoffs {
+  display: flex;
+  flex-direction: column;
+  gap: 2.2mm !important;
+  font-size: 8pt !important;
+  line-height: 1.25 !important;
+}
+
+#summative-report-sheet .sr-signoffs > * {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+#summative-report-sheet .sr-rubrics-box {
+  padding: 2.5mm 3mm !important;
+  font-size: 7.5pt !important;
+  line-height: 1.25 !important;
+}
+
+#summative-report-sheet .sr-rubrics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8mm;
+  margin: 0 !important;
+}
+
+#summative-report-sheet .sr-rubrics-list > li {
+  margin: 0 !important;
+}
+
+#summative-report-sheet .sr-rubrics-list.sr-rubrics-junior {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8mm 2.5mm;
 }
 
 .print-content .no-print {

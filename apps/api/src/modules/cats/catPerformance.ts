@@ -29,6 +29,7 @@ export interface PerformanceScore {
   catId: string;
   studentId: string;
   marksObtained: string | number | null;
+  isAbsent?: boolean | null;
 }
 
 /** One pass over recorded scores. Missing marks are never converted into zero. */
@@ -51,6 +52,7 @@ export function summarizeCatPerformance(
         ...cat,
         enrolled: enrolled.get(cat.classId) || 0,
         scored: 0,
+        absent: 0,
         sum: 0,
         needsSupport: 0,
         highest: null as number | null,
@@ -69,6 +71,7 @@ export function summarizeCatPerformance(
       subjectCode: string;
       sum: number;
       scored: number;
+      absent: number;
       expected: number;
       atRisk: Set<string>;
       assessments: number;
@@ -85,6 +88,7 @@ export function summarizeCatPerformance(
         subjectCode: cat.subjectCode,
         sum: 0,
         scored: 0,
+        absent: 0,
         expected: 0,
         atRisk: new Set(),
         assessments: 0,
@@ -108,12 +112,28 @@ export function summarizeCatPerformance(
     }
   >();
   const attempts = new Map<string, Map<string, number>>();
+  const absentAttempts = new Map<string, Set<string>>();
   const seen = new Set<string>();
   let invalidScoreCount = 0;
   for (const score of scores) {
     const cat = assessments.get(score.catId),
       learner = roster.get(score.studentId);
     if (!cat || !learner || learner.classId !== cat.classId) continue;
+    const key = `${score.catId}:${score.studentId}`;
+    if (score.isAbsent) {
+      if (seen.has(key)) {
+        invalidScoreCount++;
+        continue;
+      }
+      seen.add(key);
+      cat.absent++;
+      subjects.get(`${cat.classId}:${cat.subjectId}`)!.absent++;
+      if (includeSubjectLearners) {
+        if (!absentAttempts.has(learner.id)) absentAttempts.set(learner.id, new Set());
+        absentAttempts.get(learner.id)!.add(cat.id);
+      }
+      continue;
+    }
     if (
       score.marksObtained === null ||
       score.marksObtained === undefined ||
@@ -121,7 +141,6 @@ export function summarizeCatPerformance(
     )
       continue;
     const marks = recordedCatMark(score.marksObtained, cat.maxMarks);
-    const key = `${score.catId}:${score.studentId}`;
     if (seen.has(key) || marks === null) {
       invalidScoreCount++;
       continue;
@@ -169,14 +188,14 @@ export function summarizeCatPerformance(
     mean: row.scored ? round(sum / row.scored) : null,
     highest: row.highest === null ? null : round(row.highest),
     lowest: row.lowest === null ? null : round(row.lowest),
-    missing: Math.max(0, row.enrolled - row.scored),
+    missing: Math.max(0, row.enrolled - row.scored - row.absent),
   }));
   const subjectRows = [...subjects.values()]
     .map(({ sum, atRisk, ...row }) => ({
       ...row,
       mean: row.scored ? round(sum / row.scored) : null,
       needsSupport: atRisk.size,
-      missing: Math.max(0, row.expected - row.scored),
+      missing: Math.max(0, row.expected - row.scored - row.absent),
     }))
     .sort(
       (a, b) =>
@@ -224,6 +243,7 @@ export function summarizeCatPerformance(
     const results = cats.filter((cat) => cat.classId === learner.classId).map((cat) => ({
       catId: cat.id, catNumber: cat.catNumber, maxMarks: cat.maxMarks,
       marks: attempts.get(learner.id)?.get(cat.id) ?? null,
+      isAbsent: Boolean(absentAttempts.get(learner.id)?.has(cat.id)),
     }));
     const recorded = results.filter((result) => result.marks !== null);
     const earned = round(recorded.reduce((sum, result) => sum + result.marks!, 0));

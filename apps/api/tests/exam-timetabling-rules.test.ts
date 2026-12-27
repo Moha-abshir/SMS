@@ -9,6 +9,7 @@ import { db } from '../src/config/db.js';
 import { ExamsService } from '../src/modules/exams/exams.service.js';
 import { AcademicAllocationsService } from '../src/modules/academic-allocations/academicAllocations.service.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
+import { acquireSecurityDbLock, closeHttpServer } from './helpers/securityDbLock.js';
 
 const testDbUrl = process.env.TIMETABLE_TEST_DATABASE_URL || process.env.SECURITY_TEST_DATABASE_URL;
 
@@ -16,7 +17,11 @@ test(
   'exam timetabling rules: approved regeneration/revert guards, invigilator clashes/leave, marking locks, and HTTP auth',
   { skip: !testDbUrl, timeout: 60000 },
   async () => {
-    const client = postgres(testDbUrl!, { max: 4 });
+    const releaseLock = await acquireSecurityDbLock(testDbUrl!);
+    const client = postgres(testDbUrl!, {
+      max: 4,
+      connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+    });
     const local = s.drizzle(client);
     const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
     const saved = new Map(methods.map((key) => [key, db[key]]));
@@ -116,7 +121,7 @@ test(
         .values([{
           title: `TT Term 3 ${suffix}`,
           termId: term3.id,
-          status: 'APPROVED',
+          status: 'DRAFT',
           excludedClassIds: [cls9.id],
           startDate: '2096-10-05',
           endDate: '2096-10-09',
@@ -141,20 +146,27 @@ test(
         },
       };
 
-      // 1. APPROVED Term 3 exam with 0 marks CAN regenerate with unchanged excludedClassIds
+      // 1. DRAFT Term 3 exam can generate timetable, then publish (APPROVED)
       await ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls9.id] });
-
-      // 2. APPROVED Term 3 exam CANNOT change excludedClassIds
-      await assert.rejects(
-        () => ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls6.id, cls9.id] }),
-        /excluded|draft|cohort|changed/i,
-      );
-
-      // 3. APPROVED exam with 0 marks CAN revert to DRAFT, then re-approve
-      await ExamsService.updateExamStatus(exam.id, 'DRAFT');
-      const [reverted] = await db.select().from(s.examinations).where(s.eq(s.examinations.id, exam.id));
-      assert.equal(reverted.status, 'DRAFT');
       await ExamsService.updateExamStatus(exam.id, 'APPROVED');
+
+      // 2. Once APPROVED (even with 0 marks), reverting to DRAFT, regenerating, and updating schedule/dates must all reject
+      await assert.rejects(
+        () => ExamsService.updateExamStatus(exam.id, 'DRAFT'),
+        /published|draft/i,
+      );
+      await assert.rejects(
+        () => ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls9.id] }),
+        /published|regenerate/i,
+      );
+      await assert.rejects(
+        () => ExamsService.updateExam(exam.id, { startDate: '2096-10-06' }),
+        /draft|modified/i,
+      );
+      await assert.rejects(
+        () => ExamsService.updateExam(exam.id, { excludedClassIds: [cls6.id, cls9.id] }),
+        /draft|modified|excluded/i,
+      );
 
       // 4. Add approved unreturned leave for tLeave covering 2096-10-05
       await db.insert(s.teacherLeaveRequests).values({
@@ -175,6 +187,49 @@ test(
       const cls4Session = genSessions.find((x) => x.classId === cls4.id)!;
       const cls6Session = genSessions.find((x) => x.classId === cls6.id)!;
       assert.ok(cls4Session && cls6Session, 'Expected generated sessions for both Grade 4 and Grade 6');
+
+      // 4b. Once APPROVED, all paper schedule mutations (update, create, delete) must reject
+      await assert.rejects(
+        () => ExamsService.updateExamSession(cls4Session.id, { sessionDate: '2096-10-06' }),
+        /published|changed/i,
+      );
+      await assert.rejects(
+        () => ExamsService.createExamSession({
+          examId: exam.id,
+          classId: cls4.id,
+          subjectId: subUpper.id,
+          sessionDate: '2096-10-07',
+          sessionTime: '08:00 - 09:00',
+          durationMinutes: 60,
+        }),
+        /published|added/i,
+      );
+      await assert.rejects(
+        () => ExamsService.deleteExamSession(cls4Session.id),
+        /published|removed/i,
+      );
+
+      // 4c. Same-class swap on APPROVED exam also rejects
+      const [cls4ExtraSub] = await db
+        .insert(s.subjects)
+        .values([{ name: 'Swap Guard Sub', code: `SW${suffix}`.slice(0, 18), levelCategory: 'UPPER_PRIMARY' as const }])
+        .returning();
+      subjectIds.push(cls4ExtraSub.id);
+      const [cls4SecondSession] = await db
+        .insert(s.examSessions)
+        .values([{
+          examId: exam.id,
+          classId: cls4.id,
+          subjectId: cls4ExtraSub.id,
+          sessionDate: '2096-10-06',
+          sessionTime: '08:00 - 09:00',
+          durationMinutes: 60,
+        }])
+        .returning();
+      await assert.rejects(
+        () => ExamsService.swapExamSessions(cls4Session.id, cls4SecondSession.id),
+        /published|swapped/i,
+      );
 
       // 5. getAvailableInvigilators flags cross-class clash (t2) & approved unreturned leave (tLeave) & excludes non-teaching office staff
       const available = await AcademicAllocationsService.getAvailableInvigilators(cls4Session.id);
@@ -209,6 +264,21 @@ test(
       });
       assert.ok(markingAlloc);
 
+      // 7b. Verify marking & invigilation notifications include the subject name (and marking CTA includes subjectId)
+      const t1Notifs = await client`
+        SELECT title, message, href
+        FROM staff_notifications
+        WHERE recipient_id = ${t1.id}::uuid
+        ORDER BY created_at DESC
+      `;
+      const markingNotif = t1Notifs.find((n: any) => n.title === 'Marking assigned');
+      assert.ok(markingNotif, 'Expected Marking assigned notification');
+      assert.match(markingNotif.message, new RegExp(`\\(${cls4.name} — ${subUpper.name}\\)`));
+      assert.ok(String(markingNotif.href).includes(`subjectId=${subUpper.id}`), 'Expected subjectId in marking notification href');
+      const invigNotif = t1Notifs.find((n: any) => n.title === 'Invigilation assigned');
+      assert.ok(invigNotif, 'Expected Invigilation assigned notification');
+      assert.match(invigNotif.message, new RegExp(`\\(${cls4.name} — ${subUpper.name}\\)`));
+
       // 8. HTTP 403 for regular TEACHER on GET /api/academic-allocations/invigilators/available
       const teacherToken = jwt.sign({ id: t1.id, email: t1.email, roleId: teacherRoleId, roleName: 'TEACHER', tokenVersion: 1, permissions: [] }, env.JWT_SECRET, { expiresIn: '5m' });
       const dosToken = jwt.sign({ id: dos.id, email: dos.email, roleId: dosRoleId, roleName: 'DOS', tokenVersion: 1, permissions: [] }, env.JWT_SECRET, { expiresIn: '5m' });
@@ -226,7 +296,7 @@ test(
         });
         assert.equal(allowedRes.status, 200);
       } finally {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await closeHttpServer(server);
       }
 
       // 9. Once a live mark submission exists, regenerating & reverting APPROVED exam MUST fail
@@ -239,11 +309,11 @@ test(
       });
       await assert.rejects(
         () => ExamsService.generateExamTimetable({ ...baseGenPayload, excludedClassIds: [cls9.id] }),
-        /marks|submissions|cannot be regenerated/i,
+        /published|regenerate|marks|submissions/i,
       );
       await assert.rejects(
         () => ExamsService.updateExamStatus(exam.id, 'DRAFT'),
-        /marks|submissions|draft/i,
+        /published|draft|marks|submissions/i,
       );
 
       // 10. On a LOCKED exam, removeInvigilator, assignMarking, removeMarking must ALL reject
@@ -463,7 +533,8 @@ test(
         await db.delete(s.users).where(s.inArray(s.users.id, userIds));
       }
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await client.end({ timeout: 2 });
+      await releaseLock();
     }
   },
 );
