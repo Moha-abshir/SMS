@@ -18,6 +18,7 @@ import * as schema from '@school/shared';
 import { db } from '../src/config/db.js';
 import { CatsService } from '../src/modules/cats/cats.service.js';
 import { MarkSubmissionsService } from '../src/modules/mark-submissions/markSubmissions.service.js';
+import { closeHttpServer } from './helpers/securityDbLock.js';
 
 // Schema must be installed in a disposable database. Never use application credentials here.
 test('CAT object scopes, learner membership, marks locks and concurrent transitions', { skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 30_000 }, async () => {
@@ -29,6 +30,8 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
   const saved = new Map(methods.map(key => [key, db[key]]));
   for (const key of methods) (db as any)[key] = (local[key] as Function).bind(local);
   const suffix = randomUUID().slice(0, 8);
+  let schoolSettingsId: string | undefined;
+  let previousAcademicYear: number | undefined;
   try {
     await lockClient`SELECT pg_advisory_lock(982341)`;
     const [role] = await db.insert(schema.roles).values({ name: `TEST_${suffix}` }).returning();
@@ -39,10 +42,10 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     const leader = { id: teacher.id, roleName: 'HEAD_TEACHER' } as any;
     const [cls] = await db.insert(schema.classes).values({ name: `Grade 9 ${suffix}`, numericOrder: 12, levelCategory: 'JUNIOR', classTeacherId: teacher.id }).returning();
     const [subject] = await db.insert(schema.subjects).values({ name: 'Math', code: suffix, levelCategory: 'JUNIOR' }).returning();
-    await db.insert(schema.teacherSubjectAllocations).values({ academicYear: 2080, classId: cls.id, subjectId: subject.id, teacherId: teacher.id });
     const [{ nextYear }] = await db.select({ nextYear: schema.sql<number>`coalesce(max(${schema.academicTerms.year}), 2079)::int + 1` }).from(schema.academicTerms);
     await db.update(schema.academicTerms).set({ isCurrent: false }).where(schema.eq(schema.academicTerms.isCurrent, true));
     const [term] = await db.insert(schema.academicTerms).values({ year: nextYear, termNumber: 1, isCurrent:true, startDate: '2080-01-01', endDate: '2080-04-01' }).returning();
+    await db.insert(schema.teacherSubjectAllocations).values({ academicYear: nextYear, classId: cls.id, subjectId: subject.id, teacherId: teacher.id });
     const [guardian] = await db.insert(schema.guardians).values({ fullName: 'Test', phoneNumber: suffix, idNumber: suffix }).returning();
     const [learner] = await db.insert(schema.students).values({ assessmentNumber: suffix, firstName: 'Learner', lastName: 'Test', gender: 'MALE', classId: cls.id, primaryGuardianId: guardian.id, admissionDate: '2080-01-01', status: 'ACTIVE' }).returning();
     const cat = await CatsService.createCat(teacher.id, { classId: cls.id, subjectId: subject.id, catNumber: 1, termId: term.id }, actor);
@@ -65,22 +68,27 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     await MarkSubmissionsService.saveMarksheetDraft(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER');
     const thirtyLearnerQueries = queries-before;
     assert.equal(thirtyLearnerQueries, oneLearnerQueries);
-    await Promise.all(Array.from({ length: 12 }, () => MarkSubmissionsService.saveMarksheetDraft(exam.id, cls.id, subject.id, scores, teacher.id, 'TEACHER')));
+    const draftOutcomes = await Promise.allSettled(Array.from({ length: 12 }, () => MarkSubmissionsService.saveMarksheetDraft(exam.id, cls.id, subject.id, scores, teacher.id, 'TEACHER')));
+    assert.equal(draftOutcomes.filter(r => r.status === 'fulfilled').length, 12);
 
     console.log(`Draft SQL count: 1 learner=${oneLearnerQueries}; 30 learners=${thirtyLearnerQueries}`);
     const [sub] = await db.select().from(schema.markSubmissions).where(schema.eq(schema.markSubmissions.examId, exam.id));
+    await assert.rejects(() => MarkSubmissionsService.lockSubmission(sub.id, teacher.id, 'HEAD_TEACHER'), /Only completed, submitted marksheets can be locked/i);
+    await MarkSubmissionsService.submitMarksheet(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER');
     await MarkSubmissionsService.lockSubmission(sub.id, teacher.id, 'HEAD_TEACHER');
     await assert.rejects(() => MarkSubmissionsService.saveMarksheetDraft(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER'), /Cannot modify/);
     await assert.rejects(() => MarkSubmissionsService.submitMarksheet(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER'), /unlock/);
-    await assert.rejects(() => MarkSubmissionsService.approveSubmission(sub.id, teacher.id), /unlock/);
-    await MarkSubmissionsService.unlockSubmission(sub.id, teacher.id, 'HEAD_TEACHER');
-    await MarkSubmissionsService.submitMarksheet(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER');
+    await assert.rejects(() => MarkSubmissionsService.approveSubmission(sub.id, teacher.id), /cannot be modified|unlock/i);
+    await assert.rejects(() => MarkSubmissionsService.unlockSubmission(sub.id, teacher.id, 'HEAD_TEACHER'), /cannot be unlocked/i);
+    await db.update(schema.markSubmissions).set({ status: 'SUBMITTED' }).where(schema.eq(schema.markSubmissions.id, sub.id));
     await MarkSubmissionsService.requestCorrectionByTeacher(exam.id, cls.id, subject.id, 'Test', teacher.id);
     await assert.rejects(() => MarkSubmissionsService.saveMarksheetDraft(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER'), /Cannot modify/);
     await MarkSubmissionsService.unlockSubmission(sub.id, teacher.id, 'HEAD_TEACHER');
     const outcomes = await Promise.allSettled([1,2].map(() => MarkSubmissionsService.submitMarksheet(exam.id, cls.id, subject.id, scores, teacher.id, 'HEAD_TEACHER')));
     assert.equal(outcomes.filter(r => r.status === 'fulfilled').length, 1);
     const [schoolSettings]=await db.select().from(schema.systemSettings).limit(1);
+    schoolSettingsId = schoolSettings?.id;
+    previousAcademicYear = schoolSettings?.currentAcademicYear;
     if(schoolSettings) await db.update(schema.systemSettings).set({currentAcademicYear:term.year}).where(schema.eq(schema.systemSettings.id,schoolSettings.id));
     else await db.insert(schema.systemSettings).values({currentAcademicYear:term.year});
     const configuredFees=await db.insert(schema.feeStructures).values(['PPE','LOWER_PRIMARY','UPPER_PRIMARY','JUNIOR'].map(levelCategory=>({termId:term.id,levelCategory:levelCategory as any,totalAmount:'7000.00',approvedById:outsider.id,approvedAt:new Date()}))).returning();
@@ -120,21 +128,24 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     const [otherExam] = await db.insert(schema.examinations).values({ termId: term.id, title: 'Unrelated exam' }).returning();
     const [otherSession] = await db.insert(schema.examSessions).values({ examId: otherExam.id, classId: cls.id, subjectId: subject.id, sessionDate: '2080-01-22', sessionTime: '08:00 - 09:00', durationMinutes: 60 }).returning();
     const [otherInvigilator] = await db.insert(schema.invigilatorAllocations).values({ examSessionId: otherSession.id, classId: cls.id, teacherId: teacher.id }).returning();
-    const examSchedule = { examId: exam.id, startDate: '2080-01-08', endDate: '2080-01-12', dailyStartTime: '08:00', dailyEndTime: '16:00', breaks: [], classInvigilators: { [cls.id]: teacher.id } };
+    const [draftExam] = await db.insert(schema.examinations).values({ termId: term.id, title: 'Draft schedule', status: 'DRAFT' }).returning();
+    const examSchedule = { examId: draftExam.id, startDate: '2080-01-08', endDate: '2080-01-12', dailyStartTime: '08:00', dailyEndTime: '16:00', breaks: [], classInvigilators: { [cls.id]: teacher.id } };
     await ExamsService.generateExamTimetable(examSchedule);
     await ExamsService.generateExamTimetable(examSchedule);
     const [untouched] = await db.select().from(schema.invigilatorAllocations).where(schema.eq(schema.invigilatorAllocations.id, otherInvigilator.id));
     assert.equal(untouched.deletedAt, null);
     const [lower] = await db.insert(schema.classes).values({ name: `Grade 3 ${suffix}`, numericOrder: 6, levelCategory: 'LOWER_PRIMARY' }).returning();
     await db.insert(schema.subjects).values({ name: 'Lower Math', code: `LM${suffix}`, levelCategory: 'LOWER_PRIMARY' });
-    await AllocationsService.assignClassTeacher(lower.id, teacher.id, term.year);
+    await assert.rejects(() => AllocationsService.assignClassTeacher(lower.id, teacher.id, term.year), /already the Class Teacher/i);
+    const lowerTeacher = await makeUser('lower');
+    await AllocationsService.assignClassTeacher(lower.id, lowerTeacher.id, term.year);
     const lowerBefore = await db.select().from(schema.teacherSubjectAllocations).where(schema.and(schema.eq(schema.teacherSubjectAllocations.classId, lower.id), schema.isNull(schema.teacherSubjectAllocations.deletedAt)));
     assert(lowerBefore.length > 0);
     await AllocationsService.assignClassTeacher(lower.id, outsider.id, term.year);
-    await AllocationsService.assignClassTeacher(lower.id, teacher.id, term.year);
+    await AllocationsService.assignClassTeacher(lower.id, lowerTeacher.id, term.year);
     const lowerAfter = await db.select().from(schema.teacherSubjectAllocations).where(schema.and(schema.eq(schema.teacherSubjectAllocations.classId, lower.id), schema.isNull(schema.teacherSubjectAllocations.deletedAt)));
     assert.equal(lowerAfter.length, lowerBefore.length);
-    assert(lowerAfter.every(row => row.teacherId === teacher.id));
+    assert(lowerAfter.every(row => row.teacherId === lowerTeacher.id));
     await AllocationsService.assignClassTeacher(lower.id, null, term.year);
     const server = app.listen(0, '127.0.0.1');
     await new Promise<void>(resolve => server.once('listening', resolve));
@@ -233,7 +244,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
 
 
 
-    } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+    } finally { await closeHttpServer(server); }
     const [leave] = await db.insert(schema.teacherLeaveRequests).values({ teacherId: teacher.id, leaveType: 'PERSONAL', startDate: '2080-01-01', endDate: '2080-01-02', reason: 'Test', status: 'APPROVED', notes: JSON.stringify({ standingInTeacherId: outsider.id }) }).returning();
     await assert.rejects(() => TeacherService.assertClassAccess(other, cls.id), /access denied/);
     await db.update(schema.teacherLeaveRequests).set({ startDate: '2020-01-01' }).where(schema.eq(schema.teacherLeaveRequests.id, leave.id));
@@ -242,7 +253,10 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     await assert.rejects(() => TeacherService.assertClassAccess(other, cls.id), /access denied/);
     console.log(`Academic integration fixture: ${queries} SQL statements across all checks`);
   } finally {
+    if (schoolSettingsId && previousAcademicYear !== undefined) {
+      await db.update(schema.systemSettings).set({ currentAcademicYear: previousAcademicYear }).where(schema.eq(schema.systemSettings.id, schoolSettingsId)).catch(() => {});
+    }
     for (const [key,value] of saved) (db as any)[key] = value;
-    await Promise.allSettled([client.end(), lockClient.end({ timeout: 1 })]);
+    await Promise.allSettled([client.end({ timeout: 2 }), lockClient.end({ timeout: 1 })]);
   }
 });

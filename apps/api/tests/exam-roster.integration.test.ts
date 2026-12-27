@@ -93,12 +93,16 @@ test('admissions and later class changes preserve past exam participation and ma
     ]);
     const nextEntry = await MarkSubmissionsService.getMarksheetEntry(next.id, grade.id, subject.id, secretary.id, 'HEAD_TEACHER');
     assert.equal(nextEntry.scores.find(({ studentId }) => studentId === late.id)?.marksObtained, null);
+    await local.update(schema.markSubmissions).set({ status: 'DRAFT', forwardedToDeputyAt: null })
+      .where(schema.and(schema.eq(schema.markSubmissions.examId, past.id), schema.eq(schema.markSubmissions.classId, grade.id), schema.eq(schema.markSubmissions.subjectId, subject.id)));
     await assert.rejects(
       MarkSubmissionsService.saveMarksheetDraft(past.id, grade.id, subject.id, [
         { studentId: late.id, marksObtained: 70 },
       ], secretary.id, 'HEAD_TEACHER'),
       /outside the examination roster/,
     );
+    await local.update(schema.markSubmissions).set({ status: 'LOCKED', forwardedToDeputyAt: new Date() })
+      .where(schema.and(schema.eq(schema.markSubmissions.examId, past.id), schema.eq(schema.markSubmissions.classId, grade.id), schema.eq(schema.markSubmissions.subjectId, subject.id)));
 
     // Results pages only expose deployed (LOCKED) exams; undeployed exams stay hidden.
     const undeployedResults = await DosService.getSubjectPerformance(past.id, subject.id, grade.id, head, 'none');
@@ -219,6 +223,6 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.deepEqual(archived.learners.map(({ studentId }) => studentId), [enrolled.id]);
   } finally {
     methods.forEach((method, index) => Reflect.set(db, method, originals[index]));
-    await client.end();
+    await client.end({ timeout: 2 });
   }
 });

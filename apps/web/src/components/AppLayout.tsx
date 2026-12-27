@@ -13,25 +13,26 @@ interface AppLayoutProps {
   onLogout: () => void;
 }
 
+export function hasSecretaryTeachingScope(userRole?: string | null): boolean {
+  if (userRole !== 'SECRETARY') return true;
+  try {
+    const raw = localStorage.getItem('teacher_workstation');
+    if (!raw) return false;
+    const ws = JSON.parse(raw);
+    return Boolean(
+      ws?.classTeacher ||
+      (Array.isArray(ws?.managedClasses) && ws.managedClasses.length > 0) ||
+      (Array.isArray(ws?.subjectAllocations) && ws.subjectAllocations.length > 0),
+    );
+  } catch {
+    return false;
+  }
+}
+
 export const AppLayout: React.FC<AppLayoutProps> = ({ user, onLogout }) => {
   const location = useLocation();
   const userRole = user?.roleName || user?.role;
-  const hasSecretaryTeachingScope = (() => {
-    if (userRole !== 'SECRETARY') return true;
-    try {
-      const raw = localStorage.getItem('teacher_workstation');
-      if (!raw) return false;
-      const ws = JSON.parse(raw);
-      return Boolean(
-        ws?.classTeacher ||
-        (Array.isArray(ws?.managedClasses) && ws.managedClasses.length > 0) ||
-        (Array.isArray(ws?.subjectAllocations) && ws.subjectAllocations.length > 0),
-      );
-    } catch {
-      return false;
-    }
-  })();
-  const canViewInvigilation = publishedTimetableRoles.includes(userRole) && hasSecretaryTeachingScope;
+  const canViewInvigilation = publishedTimetableRoles.includes(userRole) && hasSecretaryTeachingScope(userRole);
   const invigilation = useApiResource<CurrentInvigilation>(
     canViewInvigilation ? '/api/exams/my-invigilation' : null,
     (data) => !!data && typeof data === 'object' && 'exam' in data && 'assignments' in data && Array.isArray(data.assignments),

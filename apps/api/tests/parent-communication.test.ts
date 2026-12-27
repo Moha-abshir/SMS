@@ -10,17 +10,23 @@ import { db } from '../src/config/db.js';
 import { env } from '../src/config/env.js';
 import { initializeParentCommunicationSchema } from '../src/config/parentCommunicationMigration.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
+import { acquireSecurityDbLock, closeHttpServer } from './helpers/securityDbLock.js';
 
 test('parent SMS role limits, recipient validation, delivery and duplicate protection', { skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 30_000 }, async (ctx) => {
-  const connection = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4 });
+  const releaseLock = await acquireSecurityDbLock(process.env.SECURITY_TEST_DATABASE_URL!);
+  const connection = postgres(process.env.SECURITY_TEST_DATABASE_URL!, {
+    max: 4,
+    connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+  });
   const local = drizzle(connection);
   const original = { select: db.select, insert: db.insert, update: db.update, execute: db.execute };
   Object.assign(db, { select: local.select.bind(local), insert: local.insert.bind(local), update: local.update.bind(local), execute: local.execute.bind(local) });
   const server = app.listen(0, '127.0.0.1');
   ctx.after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await closeHttpServer(server);
     Object.assign(db, original);
-    await connection.end();
+    await connection.end({ timeout: 2 });
+    await releaseLock();
   });
   await once(server, 'listening');
   await initializeParentCommunicationSchema();

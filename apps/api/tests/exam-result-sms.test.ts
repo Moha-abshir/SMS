@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import jwt from 'jsonwebtoken';
 import postgres from 'postgres';
 import {
-  academicTerms, classes, drizzle, eq, examCandidateRosters, examResultSmsItems, examScores,
-  examinations, guardians, roles, students, subjects, users,
+  academicTerms, classes, drizzle, eq, examCandidateRosters, examResultSmsItems, examResultSmsJobs, examScores,
+  examinations, guardians, inArray, roles, students, subjects, users,
 } from '@school/shared';
 import { measureSms } from '@school/shared/types';
 import app from '../src/app.js';
@@ -16,6 +16,7 @@ import { initializeExamResultSmsSchema } from '../src/config/examResultSmsMigrat
 import { processExamResultSms } from '../src/modules/exams/examResultSms.service.js';
 import { formatExamResultSms } from '../src/modules/exams/examResultSmsFormat.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
+import { acquireSecurityDbLock, closeHttpServer } from './helpers/securityDbLock.js';
 
 test('SMS accounting honors GSM extensions and Unicode boundaries', () => {
   assert.deepEqual(measureSms('A'.repeat(160)), { encoding: 'text', units: 160, singleLimit: 160, segments: 1 });
@@ -46,7 +47,11 @@ test('exam results prefer one SMS, preserve every score in two and reject overfl
 test('exam SMS uses the concluded roster and dispatches each grade once in order', {
   skip: !process.env.SECURITY_TEST_DATABASE_URL, timeout: 30_000,
 }, async (ctx) => {
-  const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4 });
+  const releaseLock = await acquireSecurityDbLock(process.env.SECURITY_TEST_DATABASE_URL!);
+  const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, {
+    max: 4,
+    connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+  });
   const local = drizzle(client);
   const original = { select: db.select, insert: db.insert, update: db.update, execute: db.execute, transaction: db.transaction };
   Object.assign(db, {
@@ -57,13 +62,19 @@ test('exam SMS uses the concluded roster and dispatches each grade once in order
   const previousSender = env.HOSTPINNACLE_SENDER_ID;
   env.HOSTPINNACLE_API_KEY = 'fixture-key';
   env.HOSTPINNACLE_SENDER_ID = 'TESTSCHOOL';
+  const createdExamIds: string[] = [];
   const server = app.listen(0, '127.0.0.1');
   ctx.after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await closeHttpServer(server);
+    if (createdExamIds.length) {
+      await local.delete(examResultSmsItems).where(inArray(examResultSmsItems.examId, createdExamIds)).catch(() => {});
+      await local.delete(examResultSmsJobs).where(inArray(examResultSmsJobs.examId, createdExamIds)).catch(() => {});
+    }
     Object.assign(db, original);
     env.HOSTPINNACLE_API_KEY = previousKey;
     env.HOSTPINNACLE_SENDER_ID = previousSender;
-    await client.end();
+    await client.end({ timeout: 2 });
+    await releaseLock();
   });
   await once(server, 'listening');
   await initializeExamResultSmsSchema();
@@ -81,6 +92,7 @@ test('exam SMS uses the concluded roster and dispatches each grade once in order
   const [closed, open] = await local.insert(examinations).values([
     { title: 'Fixture concluded', termId, status: 'LOCKED' }, { title: 'Fixture open', termId, status: 'APPROVED' },
   ]).returning();
+  createdExamIds.push(closed.id, open.id);
   const [pp2, pp1] = await local.insert(classes).values([
     { name: `PP2 ${suffix}`, levelCategory: 'PPE', numericOrder: 3 },
     { name: `PP1 ${suffix}`, levelCategory: 'PPE', numericOrder: 2 },

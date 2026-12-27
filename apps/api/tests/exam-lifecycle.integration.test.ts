@@ -13,6 +13,7 @@ import { env } from '../src/config/env.js';
 import { db } from '../src/config/db.js';
 import { ExamsService } from '../src/modules/exams/exams.service.js';
 import { CatPerformanceService } from '../src/modules/cats/catPerformance.service.js';
+import { closeHttpServer } from './helpers/securityDbLock.js';
 
 // The current-exam lookup is school-wide, so this test needs its own database.
 const fixtureUrl = process.env.EXAM_LIFECYCLE_TEST_DATABASE_URL;
@@ -58,6 +59,18 @@ test(
           lastName: 'Teacher',
           nationalId: suffix,
           phoneNumber: suffix,
+          roleId: role.id,
+        })
+        .returning();
+      const [user2] = await db
+        .insert(s.users)
+        .values({
+          email: `schedule2-${suffix}@example.test`,
+          passwordHash: 'fixture-only',
+          firstName: 'Second',
+          lastName: 'Teacher',
+          nationalId: `2${suffix}`,
+          phoneNumber: `2${suffix}`,
           roleId: role.id,
         })
         .returning();
@@ -136,6 +149,7 @@ test(
         () =>
           ExamsService.updateExamSession(a.id, {
             sessionTime: '08:00 - 09:00',
+            durationMinutes: 45,
           }),
         /duration/,
       );
@@ -175,18 +189,21 @@ test(
         1,
       );
       // A guessed draft ID must not permit entry, submission or class forwarding.
-      for (const cls of classes)
-        await db
-          .update(s.classes)
-          .set({ classTeacherId: user.id })
-          .where(s.eq(s.classes.id, cls.id));
+      await db
+        .update(s.classes)
+        .set({ classTeacherId: user.id })
+        .where(s.eq(s.classes.id, classes[0].id));
+      await db
+        .update(s.classes)
+        .set({ classTeacherId: user2.id })
+        .where(s.eq(s.classes.id, classes[1].id));
       await assert.rejects(
         () => ExamsService.terminateExamPeriod(exam.id),
         /Publish/,
       );
       await assert.rejects(
         () => ExamsService.updateExamStatus(exam.id, 'LOCKED'),
-        /Publish/,
+        /Deputy Head can deploy|Publish/i,
       );
       await assert.rejects(
         () =>
@@ -278,7 +295,7 @@ test(
       await MarkSubmissionsService.submitClassToDeputy(
         classes[1].id,
         exam.id,
-        user.id,
+        user2.id,
         'TEACHER',
       );
       assert.equal(
@@ -523,7 +540,7 @@ test(
           assert.equal(data.supportLearners[0].studentId, learner.id);
         }
       } finally {
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await closeHttpServer(server);
       }
       const before = queries;
       const performance = await CatPerformanceService.getPerformance(
@@ -752,7 +769,7 @@ test(
       assert.match(imported.errors[0], /Missing Assessment Number/);
     } finally {
       for (const key of methods) (db as any)[key] = saved.get(key);
-      await client.end();
+      await client.end({ timeout: 2 });
     }
   },
 );

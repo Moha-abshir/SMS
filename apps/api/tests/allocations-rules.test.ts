@@ -5,6 +5,7 @@ import * as s from '@school/shared';
 import { db } from '../src/config/db.js';
 import { AllocationsService } from '../src/modules/allocations/allocations.service.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
+import { acquireSecurityDbLock } from './helpers/securityDbLock.js';
 
 const testDbUrl = process.env.ALLOCATIONS_TEST_DATABASE_URL || process.env.SECURITY_TEST_DATABASE_URL;
 
@@ -12,7 +13,11 @@ test(
   'allocations enforce special-role lower-class restriction and two-way self-contained mutual exclusion',
   { skip: !testDbUrl, timeout: 60000 },
   async () => {
-    const client = postgres(testDbUrl!, { max: 4 });
+    const releaseLock = await acquireSecurityDbLock(testDbUrl!);
+    const client = postgres(testDbUrl!, {
+      max: 4,
+      connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+    });
     const local = s.drizzle(client);
     const methods = ['select', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
     const saved = new Map(methods.map((key) => [key, db[key]]));
@@ -195,7 +200,8 @@ test(
         await db.delete(s.users).where(s.inArray(s.users.id, userIds));
       }
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await client.end({ timeout: 2 });
+      await releaseLock();
     }
   }
 );

@@ -9,6 +9,7 @@ test('formatSummativeCell formats primary 4-tier rubric levels and codes', () =>
     percentage: 82,
     scoreValue: 4,
     commentCode: 'EE',
+    isAbsent: false,
   });
   assert.deepEqual(formatSummativeCell(60, 100, false), {
     marksObtained: 60,
@@ -16,6 +17,7 @@ test('formatSummativeCell formats primary 4-tier rubric levels and codes', () =>
     percentage: 60,
     scoreValue: 3,
     commentCode: 'ME',
+    isAbsent: false,
   });
   assert.deepEqual(formatSummativeCell(42, 100, false), {
     marksObtained: 42,
@@ -23,6 +25,7 @@ test('formatSummativeCell formats primary 4-tier rubric levels and codes', () =>
     percentage: 42,
     scoreValue: 2,
     commentCode: 'AE',
+    isAbsent: false,
   });
   assert.deepEqual(formatSummativeCell(30, 100, false), {
     marksObtained: 30,
@@ -30,6 +33,7 @@ test('formatSummativeCell formats primary 4-tier rubric levels and codes', () =>
     percentage: 30,
     scoreValue: 1,
     commentCode: 'BE',
+    isAbsent: false,
   });
 });
 
@@ -40,6 +44,7 @@ test('formatSummativeCell formats junior secondary 8-point scale and normalizes 
     percentage: 92,
     scoreValue: 8,
     commentCode: 'EE1',
+    isAbsent: false,
   });
   assert.deepEqual(formatSummativeCell('75', 100, true), {
     marksObtained: 75,
@@ -47,6 +52,7 @@ test('formatSummativeCell formats junior secondary 8-point scale and normalizes 
     percentage: 75,
     scoreValue: 7,
     commentCode: 'EE2',
+    isAbsent: false,
   });
   assert.deepEqual(formatSummativeCell(25, 100, true), {
     marksObtained: 25,
@@ -54,6 +60,7 @@ test('formatSummativeCell formats junior secondary 8-point scale and normalizes 
     percentage: 25,
     scoreValue: 3,
     commentCode: 'AE2',
+    isAbsent: false,
   });
   assert.equal(formatSummativeCell(NaN, 100, false), null);
 });

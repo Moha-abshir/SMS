@@ -11,6 +11,7 @@ import { env } from '../src/config/env.js';
 import { initializeSchoolEventParentGroups, initializeSchoolEventSchema } from '../src/config/schoolEventSmsMigration.js';
 import { processSchoolEventSms } from '../src/modules/school-events/schoolEventSms.worker.js';
 import { HostPinnacleService } from '../src/services/hostpinnacle.service.js';
+import { closeHttpServer } from './helpers/securityDbLock.js';
 
 const fixtureUrl = process.env.SCHOOL_EVENTS_TEST_DATABASE_URL;
 
@@ -26,10 +27,10 @@ test('Secretary reviews event recipients and queues one shared SMS per mobile', 
 
   const server = app.listen(0, '127.0.0.1');
   context.after(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await closeHttpServer(server);
     Object.assign(db, saved);
     Object.assign(env, credentials);
-    await client.end();
+    await client.end({ timeout: 2 });
   });
   await once(server, 'listening');
   await initializeSchoolEventSchema();

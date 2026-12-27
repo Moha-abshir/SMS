@@ -12,6 +12,7 @@ import { DosService } from '../src/modules/dos/dos.service.js';
 import { formatExamResultSms } from '../src/modules/exams/examResultSmsFormat.js';
 import { processExamResultSms, queueExamResultSms } from '../src/modules/exams/examResultSms.service.js';
 import { initializeNotificationSchema } from '../src/modules/notifications/notifications.schema.js';
+import { acquireSecurityDbLock } from './helpers/securityDbLock.js';
 
 const testDbUrl = process.env.ANALYTICS_TEST_DATABASE_URL || process.env.SECURITY_TEST_DATABASE_URL;
 
@@ -83,7 +84,11 @@ test(
   'analytics & SMS integration: maxMarks normalization, tie-ranking, Term 3 exclusions, summative roster, safe SMS retry, and lease SQL',
   { skip: !testDbUrl, timeout: 60000 },
   async () => {
-    const client = postgres(testDbUrl!, { max: 4 });
+    const releaseLock = await acquireSecurityDbLock(testDbUrl!);
+    const client = postgres(testDbUrl!, {
+      max: 4,
+      connection: { statement_timeout: 15_000, lock_timeout: 10_000 },
+    });
     const local = s.drizzle(client);
     const methods = ['select', 'selectDistinct', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
     const saved = new Map(methods.map((key) => [key, db[key]]));
@@ -339,7 +344,8 @@ test(
       if (subjectIds.length) await db.delete(s.subjects).where(s.inArray(s.subjects.id, subjectIds));
       if (userIds.length) await db.delete(s.users).where(s.inArray(s.users.id, userIds));
       for (const [key, fn] of saved) (db as any)[key] = fn;
-      await client.end();
+      await client.end({ timeout: 2 });
+      await releaseLock();
     }
   },
 );

@@ -15,7 +15,7 @@ const ResetPasswordPage = lazyWithRetry(() => import('./modules/auth/ResetPasswo
 const VerifyEmailChangePage = lazyWithRetry(() => import('./modules/auth/VerifyEmailChangePage').then(module => ({ default: module.VerifyEmailChangePage })));
 const MyAccountView = lazyWithRetry(() => import('./modules/auth/MyAccountView').then(module => ({ default: module.MyAccountView })));
 const RoleGuideView = lazyWithRetry(() => import('./modules/guide/RoleGuideView').then(module => ({ default: module.RoleGuideView })));
-import { AppLayout } from './components/AppLayout';
+import { AppLayout, hasSecretaryTeachingScope } from './components/AppLayout';
 import { Forbidden403Page } from './components/Forbidden403Page';
 import { RoleGuard } from './components/RoleGuard';
 const SecretaryOverview = lazyWithRetry(() => import('./modules/secretary/SecretaryOverview').then(module => ({ default: module.SecretaryOverview })));
@@ -435,9 +435,13 @@ const AppContent: React.FC = () => {
           <Route
             path="/subject-performance"
             element={
-              <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'TEACHER', 'BURSAR', 'SECRETARY']} user={currentUser}>
-                <SubjectPerformanceView />
-              </RoleGuard>
+              role === 'SECRETARY' && !hasSecretaryTeachingScope(role) ? (
+                <Forbidden403Page requestedPath="/subject-performance" userRole="SECRETARY" />
+              ) : (
+                <RoleGuard allowedRoles={['HEAD_TEACHER', ...DEPUTY_ROLES, 'DOS', 'TEACHER', 'BURSAR', 'SECRETARY']} user={currentUser}>
+                  <SubjectPerformanceView />
+                </RoleGuard>
+              )
             }
           />
           <Route path="/fee-intake" element={<RoleGuard allowedRoles={['SECRETARY']} user={currentUser}><FeePaymentIntakeView /></RoleGuard>} />
@@ -525,9 +529,11 @@ const AppContent: React.FC = () => {
           />
 
           {/* BATCH 3: Director of Studies Routes */}
-          <Route path="/exam-timetables" element={role === 'DOS'
-            ? <Navigate to={`/exams${search}`} replace />
-            : <PublishedExamTimetableView />} />
+          <Route path="/exam-timetables" element={role === 'SECRETARY' && !hasSecretaryTeachingScope(role)
+            ? <Forbidden403Page requestedPath="/exam-timetables" userRole="SECRETARY" />
+            : role === 'DOS'
+              ? <Navigate to={`/exams${search}`} replace />
+              : <PublishedExamTimetableView />} />
           <Route
             path="/exams"
             element={
