@@ -11,6 +11,8 @@ import {
   X,
   CheckCircle2,
   Calendar,
+  Clock,
+  Lock,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -457,15 +459,27 @@ export const ClassPerformanceView: React.FC = () => {
         )}
         <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2.5">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            {workspace?.pendingExam ? (
+              <Clock className="h-5 w-5 text-amber-500" aria-hidden="true" />
+            ) : workspace ? (
+              <Lock className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="h-5 w-5 text-amber-500" aria-hidden="true" />
+            )}
           </div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            {workspace ? 'No examination results deployed yet' : 'No Class Workspace Available'}
+            {workspace?.pendingExam
+              ? `${workspace.pendingExam.title} is being marked or under review`
+              : workspace
+                ? 'No examination results yet'
+                : 'No Class Workspace Available'}
           </h2>
           <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-            {workspace
-              ? `Results for ${workspace.classInfo?.name || 'this class'} will appear here once the Deputy Head deploys the examination results.`
-              : 'You may not be currently assigned as a Class Teacher, or no examination records exist for this grade.'}
+            {workspace?.pendingExam
+              ? 'You will be notified once the Deputy Head deploys the results.'
+              : workspace
+                ? 'Results will appear here once an examination is conducted and deployed by the Deputy Head.'
+                : 'You may not be currently assigned as a Class Teacher, or no examination records exist for this grade.'}
           </p>
         </div>
       </div>

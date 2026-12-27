@@ -1248,6 +1248,18 @@ export class DosService {
       (e) => e.exam.status === 'LOCKED' && (finalizedByExam.get(e.exam.id)?.size || 0) > 0,
     );
     const pendingExamCount = allExams.filter((e) => e.exam.status !== 'LOCKED').length;
+    const pendingExamRow =
+      allExams.find(
+        (e) =>
+          e.exam.status === 'APPROVED' &&
+          userAllocations.some((a) => {
+            const cls = classMap.get(a.classId);
+            return cls && isClassIncludedInExam(cls, e.exam.excludedClassIds);
+          }),
+      ) || null;
+    const pendingExam = pendingExamRow
+      ? { id: pendingExamRow.exam.id, title: pendingExamRow.exam.title }
+      : null;
     const now = new Date();
 
     // Identify next upcoming examination (not yet started) for empty state or target modal
@@ -1269,6 +1281,7 @@ export class DosService {
         selectedExam: null,
         compareExam: null,
         pendingExamCount,
+        pendingExam,
         pendingAllocationsCount: userAllocations.length,
         targetMean: null,
         nextExam: nextExamRecord
@@ -1854,6 +1867,7 @@ export class DosService {
         };
       }),
       pendingExamCount,
+      pendingExam,
       pendingAllocationsCount,
       selectedExam: selectedExam
         ? {
@@ -2108,11 +2122,16 @@ export class DosService {
 
     const eligibleExams = allExams.filter((e) => e.exam.status === 'LOCKED');
     const pendingExamCount = allExams.length - eligibleExams.length;
+    const pendingExamRow = allExams.find((e) => e.exam.status === 'APPROVED') || null;
+    const pendingExam = pendingExamRow
+      ? { id: pendingExamRow.exam.id, title: pendingExamRow.exam.title }
+      : null;
 
     if (eligibleExams.length === 0) {
       return {
         examsList: [],
         selectedExam: null,
+        pendingExam,
         categories: [],
         pendingExamCount,
       };
@@ -2484,6 +2503,7 @@ export class DosService {
         };
       }),
       pendingExamCount,
+      pendingExam,
       selectedExam: {
         id: selectedExam.id,
         title: selectedExam.title,

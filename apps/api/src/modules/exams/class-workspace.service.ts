@@ -102,7 +102,7 @@ export class ClassWorkspaceService {
     user?: AuthenticatedUser
   ) {
     const userScope = await this.resolveUserScope(user, classId);
-    let { selectedExam, compareExam, availableExams, allExams } = await SchoolwideOverviewService.resolveExams(
+    let { selectedExam, compareExam, pendingExam, availableExams, allExams } = await SchoolwideOverviewService.resolveExams(
       examId,
       compareExamId
     );
@@ -129,8 +129,13 @@ export class ClassWorkspaceService {
             .where(isNull(classes.deletedAt))
             .orderBy(classes.numericOrder, classes.name)
         : [{ id: classRow.id, name: classRow.name }];
+      const matchingPendingExam =
+        pendingExam && isClassIncludedInExam(classRow, pendingExam.excludedClassIds)
+          ? { id: pendingExam.id, title: pendingExam.title }
+          : null;
       return {
         empty: true,
+        pendingExam: matchingPendingExam,
         classInfo: {
           id: classRow.id,
           name: classRow.name,
@@ -1798,6 +1803,31 @@ export class ClassWorkspaceService {
       .filter((exam) => isClassIncludedInExam(classRow, exam.excludedClassIds))
       .map(({ excludedClassIds: _excl, ...rest }) => rest);
 
+    let pendingExam: { id: string; title: string } | null = null;
+    if (termExams.length === 0) {
+      const pendingCandidates = await db
+        .select({
+          id: examinations.id,
+          title: examinations.title,
+          excludedClassIds: examinations.excludedClassIds,
+        })
+        .from(examinations)
+        .where(
+          and(
+            eq(examinations.termId, selectedTerm.id),
+            isNull(examinations.deletedAt),
+            eq(examinations.status, 'APPROVED'),
+          ),
+        )
+        .orderBy(desc(examinations.createdAt));
+      const matched = pendingCandidates.find((exam) =>
+        isClassIncludedInExam(classRow, exam.excludedClassIds),
+      );
+      if (matched) {
+        pendingExam = { id: matched.id, title: matched.title };
+      }
+    }
+
     const selectedExams = selectSummativeExams(termExams, query.examIds);
     const selectedExamIds = selectedExams.map((e) => e.id);
 
@@ -1916,6 +1946,7 @@ export class ClassWorkspaceService {
         classTeacherName,
       },
       termExams,
+      pendingExam,
       selectedExamIds,
       subjects: classSubjects,
       learners,

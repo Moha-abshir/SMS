@@ -6,6 +6,7 @@ import {
   Search,
   X,
   Eye,
+  Clock,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -79,6 +80,7 @@ interface Payload {
     status: string;
     termName: string;
   } | null;
+  pendingExam?: { id: string; title: string } | null;
   pendingExamCount?: number;
   categories: CategoryGroup[];
 }
@@ -347,13 +349,21 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
         {!error && !loading && !payload?.selectedExam ? (
           <div className="workspace-panel mx-auto max-w-xl p-8 text-center space-y-2.5">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-              <Lock className="h-5 w-5" aria-hidden="true" />
+              {payload?.pendingExam ? (
+                <Clock className="h-5 w-5 text-amber-500" aria-hidden="true" />
+              ) : (
+                <Lock className="h-5 w-5" aria-hidden="true" />
+              )}
             </div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              No examination results deployed yet
+              {payload?.pendingExam
+                ? `${payload.pendingExam.title} is being marked or under review`
+                : 'No examination results yet'}
             </h2>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Results appear here once the Deputy Head deploys the examination results.
+              {payload?.pendingExam
+                ? 'You will be notified once the Deputy Head deploys the results.'
+                : 'Results will appear here once an examination is conducted and deployed by the Deputy Head.'}
             </p>
           </div>
         ) : (

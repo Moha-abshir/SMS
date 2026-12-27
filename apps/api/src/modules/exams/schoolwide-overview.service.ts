@@ -97,9 +97,21 @@ export class SchoolwideOverviewService {
       .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt));
 
     if (allExams.length === 0) {
+      const [pendingExam] = await db
+        .select({
+          id: examinations.id,
+          title: examinations.title,
+          excludedClassIds: examinations.excludedClassIds,
+        })
+        .from(examinations)
+        .innerJoin(academicTerms, eq(examinations.termId, academicTerms.id))
+        .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'APPROVED')))
+        .orderBy(desc(academicTerms.year), desc(academicTerms.termNumber), desc(examinations.createdAt))
+        .limit(1);
       return {
         selectedExam: null,
         compareExam: null,
+        pendingExam: pendingExam || null,
         availableExams: [],
         allExams: [],
       };
@@ -164,6 +176,7 @@ export class SchoolwideOverviewService {
     return {
       selectedExam,
       compareExam,
+      pendingExam: null,
       availableExams,
       allExams,
     };
@@ -263,12 +276,13 @@ export class SchoolwideOverviewService {
    * Aggregates schoolwide performance overview
    */
   static async getSchoolwideOverview(examId?: string, compareExamId?: string) {
-    const { selectedExam, compareExam, availableExams } = await this.resolveExams(examId, compareExamId);
+    const { selectedExam, compareExam, pendingExam, availableExams } = await this.resolveExams(examId, compareExamId);
 
     if (!selectedExam) {
       return {
         selectedExam: null,
         compareExam: null,
+        pendingExam: pendingExam ? { id: pendingExam.id, title: pendingExam.title } : null,
         availableExams: [],
         summaryRibbon: null,
         primaryClasses: [],
