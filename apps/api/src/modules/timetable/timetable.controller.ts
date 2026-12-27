@@ -1,7 +1,12 @@
-import { isAssignedTeachingRole } from '@school/shared';
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { TimetableService } from './timetable.service.js';
+import { hasDelegatedPermission } from '../../middleware/auth.js';
+
+function canManageTimetable(req: Request): boolean {
+  const role = (req as any).user?.roleName;
+  return role === 'DEPUTY_HEAD' || role === 'DEPUTY_HEAD_TEACHER' || hasDelegatedPermission(req, 'timetable:manage');
+}
 
 export class TimetableController {
   static async getConfig(req: Request, res: Response) {
@@ -10,6 +15,10 @@ export class TimetableController {
       const term = req.query.term ? parseInt(req.query.term as string, 10) : undefined;
 
       const config = await TimetableService.getConfig(year, term);
+      if (!canManageTimetable(req) && config && typeof config === 'object') {
+        const { teacherConstraints: _tc, subjectRequirements: _sr, ...publicConfig } = config as any;
+        return res.status(200).json({ success: true, data: publicConfig });
+      }
       return res.status(200).json({ success: true, data: config });
     } catch (error: any) {
       logServerError('Error fetching timetable config:', error);
@@ -109,10 +118,9 @@ export class TimetableController {
   static async getTeacherTimetable(req: Request, res: Response) {
     try {
       let { teacherId } = req.params;
-      const userRole = (req as any).user?.roleName;
 
-      // If user is HEAD_TEACHER or regular TEACHER, strictly scope to their personal timetable
-      if (userRole === 'HEAD_TEACHER' || isAssignedTeachingRole(userRole)) {
+      // Only Deputy Head Teacher or staff delegated timetable:manage may view another teacher's timetable
+      if (!canManageTimetable(req)) {
         teacherId = (req as any).user?.id || teacherId;
       }
 
@@ -129,8 +137,15 @@ export class TimetableController {
 
   static async validateMovement(req: Request, res: Response) {
     try {
-      const { slotId, targetDay, targetPeriodIndex } = req.body;
-      const validation = await TimetableService.validateMovement(slotId, targetDay, targetPeriodIndex);
+      const { slotId, targetDay, targetPeriodIndex, targetStartTime, targetEndTime } = req.body;
+      const validation = await TimetableService.validateMovement(
+        slotId,
+        targetDay,
+        targetPeriodIndex,
+        undefined,
+        targetStartTime,
+        targetEndTime
+      );
       return res.status(200).json({ success: true, data: validation });
     } catch (error: any) {
       logServerError('Error validating movement:', error);

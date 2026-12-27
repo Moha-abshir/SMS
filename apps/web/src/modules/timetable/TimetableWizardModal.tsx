@@ -381,8 +381,17 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     if (fridaySpecial.isSpecial) {
       const jStart = timeToMinutes(fridaySpecial.jummahBreakStart);
       const jReturn = timeToMinutes(fridaySpecial.afternoonReturnTime);
+      const jDismissal = timeToMinutes(fridaySpecial.afternoonDismissalTime);
+      if (jStart <= 0) {
+        toast.error('Friday Jummah break start time must be a valid time.');
+        return false;
+      }
       if (jReturn <= jStart) {
         toast.error('Friday afternoon return time must be after Jummah break start time.');
+        return false;
+      }
+      if (jDismissal <= 0 || jDismissal < jReturn) {
+        toast.error('Friday afternoon dismissal time is required and must be on or after the afternoon return time.');
         return false;
       }
     }
@@ -759,10 +768,15 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     const regularDays = schoolDays.filter((d) => !(d.toUpperCase() === 'FRIDAY' && validJummah));
     const regularDayCount = regularDays.length;
 
+    const periodTimesByDay: Record<string, Record<number, { startTime: string; endTime: string }>> = {};
+    let maxDeadGapMinutes = 0;
+    let fridayLastEndMins = 0;
+
     let maxFridayPeriods = 0;
     if (hasFriday && validJummah) {
       const friEndMins = fridayDismissalMins > dayStartMins ? fridayDismissalMins : 960;
       const friBreaks = getDayBreaks('FRIDAY', true);
+      const friTimes: Record<number, { startTime: string; endTime: string }> = {};
       let t = dayStartMins;
       let watchdog = 0;
       while (t + lessonDuration <= friEndMins && ++watchdog <= 100) {
@@ -779,9 +793,19 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
           t = Math.max(t + 1, timeToMinutes(upcomingBreak.endTime));
           continue;
         }
-        maxFridayPeriods++;
+        if (maxFridayPeriods < regularDayPeriods) {
+          maxFridayPeriods++;
+          friTimes[maxFridayPeriods] = {
+            startTime: minutesToTime(t),
+            endTime: minutesToTime(t + lessonDuration),
+          };
+          fridayLastEndMins = t + lessonDuration;
+        } else {
+          break;
+        }
         t += lessonDuration;
       }
+      periodTimesByDay['FRIDAY'] = friTimes;
     }
 
     // Walk every regular day until `regularDayPeriods` teaching slots are placed,
@@ -790,7 +814,9 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
     let maxLastEndMins = dayStartMins + lessonDuration;
 
     for (const day of daysToWalk) {
-      const dayBreaks = getDayBreaks(day.toUpperCase(), false);
+      const dayUpper = day.toUpperCase();
+      const dayBreaks = getDayBreaks(dayUpper, false);
+      const dayTimes: Record<number, { startTime: string; endTime: string }> = {};
       let currentTimeMins = dayStartMins;
       let placed = 0;
       let dayLastEndMins = dayStartMins + lessonDuration;
@@ -803,13 +829,23 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
           return currentTimeMins < bEnd && currentTimeMins + lessonDuration > bStart;
         });
         if (upcomingBreak) {
+          const bStart = timeToMinutes(upcomingBreak.startTime);
+          const deadGap = bStart - currentTimeMins;
+          if (deadGap > maxDeadGapMinutes) {
+            maxDeadGapMinutes = deadGap;
+          }
           currentTimeMins = Math.max(currentTimeMins + 1, timeToMinutes(upcomingBreak.endTime));
           continue;
         }
+        placed++;
+        dayTimes[placed] = {
+          startTime: minutesToTime(currentTimeMins),
+          endTime: minutesToTime(currentTimeMins + lessonDuration),
+        };
         currentTimeMins += lessonDuration;
         dayLastEndMins = currentTimeMins;
-        placed++;
       }
+      periodTimesByDay[dayUpper] = dayTimes;
       if (dayLastEndMins > maxLastEndMins) {
         maxLastEndMins = dayLastEndMins;
       }
@@ -830,11 +866,14 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
 
     return {
       endTime: minutesToTime(maxLastEndMins),
+      fridayEndTime: hasFriday && validJummah && fridayLastEndMins > 0 ? minutesToTime(fridayLastEndMins) : '',
+      maxDeadGapMinutes,
       totalWeeklySlots,
       regularDayPeriods,
       fridayPeriods,
       maxDailyPeriods: Math.max(1, regularDayPeriods, fridayPeriods),
       slotsByDay,
+      periodTimesByDay,
     };
   };
 
@@ -1780,6 +1819,22 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                     Calculated end time exceeds 8:00 PM limit.
                                   </p>
                                 )}
+                                {!exceedsLimit && (lvl.stats.maxDeadGapMinutes >= 10 || (lvl.stats.fridayEndTime && timeToMinutes(lvl.stats.fridayEndTime) > timeToMinutes(lvl.stats.endTime))) && (
+                                  <div className="space-y-0.5 text-[10px] text-amber-700 dark:text-amber-300/90">
+                                    {lvl.stats.maxDeadGapMinutes >= 10 && (
+                                      <p className="flex items-center gap-1">
+                                        <Info className="w-3 h-3 shrink-0" />
+                                        Fixed break leaves a {lvl.stats.maxDeadGapMinutes}m gap before a break.
+                                      </p>
+                                    )}
+                                    {lvl.stats.fridayEndTime && timeToMinutes(lvl.stats.fridayEndTime) > timeToMinutes(lvl.stats.endTime) && (
+                                      <p className="flex items-center gap-1">
+                                        <Info className="w-3 h-3 shrink-0" />
+                                        Friday ends later ({formatTime12h(lvl.stats.fridayEndTime)}) than Mon–Thu ({formatTime12h(lvl.stats.endTime)}).
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
@@ -1809,6 +1864,12 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                             const fallbackDay = schoolDays.includes('THURSDAY')
                               ? 'THURSDAY'
                               : schoolDays[schoolDays.length - 1] || 'THURSDAY';
+                            const defaultPeriod = levelSchedules.useLevelSpecificDurations
+                              ? Math.min(
+                                  weeklySlotStatsByLevel.UPPER_PRIMARY.regularDayPeriods,
+                                  weeklySlotStatsByLevel.JUNIOR.regularDayPeriods
+                                )
+                              : weeklySlotStatsByLevel.base.regularDayPeriods;
                             setCoCurriculars((prev) => [
                               ...prev,
                               {
@@ -1816,7 +1877,7 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                 name: 'Games & Sports',
                                 day: fallbackDay,
                                 days: [fallbackDay],
-                                periodIndex: weeklySlotStats.regularDayPeriods || 1,
+                                periodIndex: defaultPeriod || 1,
                                 classIds: classesList.map((c: any) => c.id),
                               },
                             ]);
@@ -1919,6 +1980,17 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                       }
                                       className="w-16 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] font-mono text-center"
                                     />
+                                    {levelSchedules.useLevelSpecificDurations && (() => {
+                                      const ccDays = getCoCurricularDays(cc).filter((d) => schoolDays.includes(d));
+                                      const sampleDay = (ccDays[0] || schoolDays[0] || 'MONDAY').toUpperCase();
+                                      const upTime = weeklySlotStatsByLevel.UPPER_PRIMARY.periodTimesByDay[sampleDay]?.[cc.periodIndex];
+                                      const jssTime = weeklySlotStatsByLevel.JUNIOR.periodTimesByDay[sampleDay]?.[cc.periodIndex];
+                                      return (
+                                        <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                          UP: {upTime ? `${upTime.startTime}–${upTime.endTime}` : 'N/A'} · JSS: {jssTime ? `${jssTime.startTime}–${jssTime.endTime}` : 'N/A'}
+                                        </span>
+                                      );
+                                    })()}
                                   </div>
                                   <button
                                     type="button"
@@ -1931,6 +2003,27 @@ export const TimetableWizardModal: React.FC<TimetableWizardModalProps> = ({
                                     <Trash2 className="w-4 h-4" />
                                   </button>
                                 </div>
+
+                                {(() => {
+                                  const ccDays = getCoCurricularDays(cc).filter((d) => schoolDays.includes(d));
+                                  const outOfRangeClasses = classesList.filter((cls: any) => {
+                                    if (!(cc.classIds || []).includes(cls.id)) return false;
+                                    const clsStats = getStatsForClass(cls.id);
+                                    return ccDays.some((d) => {
+                                      const validPeriods = clsStats.slotsByDay[d.toUpperCase()] || [];
+                                      return !validPeriods.includes(Number(cc.periodIndex));
+                                    });
+                                  });
+                                  if (outOfRangeClasses.length === 0) return null;
+                                  const previewNames = outOfRangeClasses.slice(0, 4).map((c: any) => c.name).join(', ');
+                                  const extraCount = outOfRangeClasses.length > 4 ? ` +${outOfRangeClasses.length - 4} more` : '';
+                                  return (
+                                    <p className="flex items-center gap-1.5 text-[10px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg px-2 py-1">
+                                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                                      Period {cc.periodIndex} exceeds the daily schedule for {previewNames}{extraCount} on one or more selected days — it will be skipped for those classes/days.
+                                    </p>
+                                  );
+                                })()}
 
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[10px] font-semibold text-slate-400 mr-1">Classes:</span>

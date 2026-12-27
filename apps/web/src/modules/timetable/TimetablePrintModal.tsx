@@ -38,10 +38,14 @@ interface TimetablePrintModalProps {
   academicYear: number;
   term: number;
   periodsGrid: Record<string, PeriodGridDef[]>;
+  periodsGridByLevel?: {
+    UPPER_PRIMARY?: Record<string, PeriodGridDef[]>;
+    JUNIOR?: Record<string, PeriodGridDef[]>;
+  };
   slots: TimetableSlotItem[];
   schoolDays?: string[];
   viewType: 'class' | 'teacher' | 'master';
-  classes?: Array<{ id: string; name: string }>;
+  classes?: Array<{ id: string; name: string; levelCategory?: string }>;
   isMixedLevelSchedule?: boolean;
   coCurriculars?: Array<{
     id?: string;
@@ -54,6 +58,12 @@ interface TimetablePrintModalProps {
   selectedClassId?: string;
 }
 
+const toMinutes = (t?: string) => {
+  if (!t || !/^\d{1,2}:\d{2}$/.test(t)) return 0;
+  const [h, m] = t.split(':').map(Number);
+  return h * 60 + m;
+};
+
 export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
   isOpen,
   onClose,
@@ -64,6 +74,7 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
   academicYear,
   term,
   periodsGrid,
+  periodsGridByLevel,
   slots,
   schoolDays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'],
   viewType,
@@ -210,13 +221,22 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                     const dayLessons = slots
                       .filter((s) => s.dayOfWeek === day)
                       .map((s) => ({ kind: 'lesson' as const, startTime: s.startTime, endTime: s.endTime, slot: s }));
-                    const dayBreaks = (periodsGrid[day] || [])
-                      .filter((p) => p.isBreak)
-                      .map((b) => ({ kind: 'break' as const, startTime: b.startTime, endTime: b.endTime, breakName: b.breakName }));
-                    const timeline = [...dayLessons, ...dayBreaks].sort((a, b) =>
-                      a.startTime.localeCompare(b.startTime)
-                    );
                     if (dayLessons.length === 0) return null;
+
+                    const firstLessonStartMins = Math.min(...dayLessons.map((l) => toMinutes(l.startTime)));
+                    const lastLessonEndMins = Math.max(...dayLessons.map((l) => toMinutes(l.endTime)));
+
+                    const dayBreaks = (periodsGrid[day] || [])
+                      .filter((p) => {
+                        if (!p.isBreak) return false;
+                        const bStart = toMinutes(p.startTime);
+                        const bEnd = toMinutes(p.endTime);
+                        return bStart >= firstLessonStartMins && bEnd <= lastLessonEndMins;
+                      })
+                      .map((b) => ({ kind: 'break' as const, startTime: b.startTime, endTime: b.endTime, breakName: b.breakName }));
+                    const timeline = [...dayLessons, ...dayBreaks].sort(
+                      (a, b) => toMinutes(a.startTime) - toMinutes(b.startTime)
+                    );
 
                     return (
                       <div key={day} className="break-inside-avoid border border-black overflow-hidden">
@@ -403,92 +423,122 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
                   </table>
                 </div>
               ) : (
-                /* Master Grid (Class-by-Class Table per Day) */
+                /* Master Grid (Class-by-Class Table per Day; splits by level when Upper Primary & Junior bells differ) */
                 <div className="space-y-6">
                   {schoolDays.map((day) => {
-                    const daySlots = periodsGrid[day] || [];
-                    if (daySlots.length === 0) return null;
+                    const upSlots = periodsGridByLevel?.UPPER_PRIMARY?.[day] || [];
+                    const jssSlots = periodsGridByLevel?.JUNIOR?.[day] || [];
+                    const levelSignature = (arr: PeriodGridDef[]) =>
+                      arr.map((p) => `${p.isBreak ? 'B' : 'P'}${p.periodIndex}:${p.startTime}-${p.endTime}`).join('|');
+                    const hasSeparateGrids =
+                      upSlots.length > 0 &&
+                      jssSlots.length > 0 &&
+                      levelSignature(upSlots) !== levelSignature(jssSlots);
 
-                    return (
-                      <div key={day} className="break-inside-avoid">
-                        <div className="bg-neutral-100 border border-black border-b-0 text-black font-bold px-3 py-1.5 text-xs uppercase tracking-wider">
-                          {day} Schedule — Upper Primary & Junior Secondary
-                        </div>
-                        <table className="w-full border-collapse border border-black text-xs text-black">
-                          <thead>
-                            <tr className="bg-neutral-100 text-black font-semibold">
-                              <th className="border border-black p-1.5 text-left w-24">Class</th>
-                              {daySlots.map((p) => (
-                                <th
-                                  key={p.startTime}
-                                  className="border border-black p-1 text-center text-[10px]"
-                                >
-                                  {p.isBreak ? (
-                                    <div>{p.breakName}</div>
-                                  ) : (
-                                    <>
-                                      <div>Period {p.periodIndex}</div>
-                                      <div className="text-[8.5px] font-normal">
-                                        {p.startTime}–{p.endTime}
-                                      </div>
-                                    </>
-                                  )}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {classes.map((cls) => (
-                              <tr key={cls.id}>
-                                <td className="border border-black p-1.5 font-bold text-black bg-neutral-100">
-                                  {cls.name}
-                                </td>
-                                {daySlots.map((p) => {
-                                  if (p.isBreak) {
+                    const renderMasterTable = (
+                      label: string,
+                      tableSlots: PeriodGridDef[],
+                      tableClasses: Array<{ id: string; name: string; levelCategory?: string }>
+                    ) => {
+                      if (tableSlots.length === 0 || tableClasses.length === 0) return null;
+                      return (
+                        <div key={`${day}-${label}`} className="break-inside-avoid">
+                          <div className="bg-neutral-100 border border-black border-b-0 text-black font-bold px-3 py-1.5 text-xs uppercase tracking-wider">
+                            {day} Schedule — {label}
+                          </div>
+                          <table className="w-full border-collapse border border-black text-xs text-black">
+                            <thead>
+                              <tr className="bg-neutral-100 text-black font-semibold">
+                                <th className="border border-black p-1.5 text-left w-24">Class</th>
+                                {tableSlots.map((p) => (
+                                  <th
+                                    key={`${p.isBreak ? 'b' : 'p'}-${p.startTime}-${p.periodIndex}`}
+                                    className="border border-black p-1 text-center text-[10px]"
+                                  >
+                                    {p.isBreak ? (
+                                      <div>{p.breakName}</div>
+                                    ) : (
+                                      <>
+                                        <div>Period {p.periodIndex}</div>
+                                        <div className="text-[8.5px] font-normal">
+                                          {p.startTime}–{p.endTime}
+                                        </div>
+                                      </>
+                                    )}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {tableClasses.map((cls) => (
+                                <tr key={cls.id}>
+                                  <td className="border border-black p-1.5 font-bold text-black bg-neutral-100">
+                                    {cls.name}
+                                  </td>
+                                  {tableSlots.map((p) => {
+                                    if (p.isBreak) {
+                                      return (
+                                        <td
+                                          key={`b-${p.startTime}`}
+                                          className="border border-black p-1 text-center bg-neutral-100 text-[10px] text-black"
+                                        >
+                                          —
+                                        </td>
+                                      );
+                                    }
+
+                                    const slot = masterSlotsMap.get(`${cls.id}_${day}_${p.periodIndex}`);
+                                    const coCurr = !slot ? findCoCurricular(day, p.periodIndex, cls.id) : null;
+
                                     return (
                                       <td
-                                        key={p.startTime}
-                                        className="border border-black p-1 text-center bg-neutral-100 text-[10px] text-black"
+                                        key={`p-${p.startTime}-${p.periodIndex}`}
+                                        className="border border-black p-1 text-center align-middle bg-white text-black"
                                       >
-                                        —
+                                        {slot ? (
+                                          <div className="leading-tight">
+                                            <div className="font-semibold text-black">
+                                              {slot.subjectCode || slot.subjectName}
+                                            </div>
+                                            <div className="text-[9px] text-black truncate mt-0.5">
+                                              {slot.teacherLastName || slot.teacherFirstName}
+                                            </div>
+                                          </div>
+                                        ) : coCurr ? (
+                                          <div className="leading-tight text-black">
+                                            <div className="font-semibold text-[10px]">{coCurr.name}</div>
+                                            <div className="text-[8px]">Co-Curricular</div>
+                                          </div>
+                                        ) : (
+                                          <span className="text-[10px]">—</span>
+                                        )}
                                       </td>
                                     );
-                                  }
+                                  })}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      );
+                    };
 
-                                  const slot = masterSlotsMap.get(`${cls.id}_${day}_${p.periodIndex}`);
-                                  const coCurr = !slot ? findCoCurricular(day, p.periodIndex, cls.id) : null;
+                    if (hasSeparateGrids) {
+                      const upClasses = classes.filter((c) => c.levelCategory === 'UPPER_PRIMARY');
+                      const jssClasses = classes.filter((c) => c.levelCategory === 'JUNIOR');
+                      const otherClasses = classes.filter(
+                        (c) => c.levelCategory !== 'UPPER_PRIMARY' && c.levelCategory !== 'JUNIOR'
+                      );
+                      return (
+                        <div key={day} className="space-y-4">
+                          {renderMasterTable('Upper Primary (Grades 4–6)', upSlots, upClasses)}
+                          {renderMasterTable('Junior School (Grades 7–9)', jssSlots, [...jssClasses, ...otherClasses])}
+                        </div>
+                      );
+                    }
 
-                                  return (
-                                    <td
-                                      key={p.startTime}
-                                      className="border border-black p-1 text-center align-middle bg-white text-black"
-                                    >
-                                      {slot ? (
-                                        <div className="leading-tight">
-                                          <div className="font-semibold text-black">
-                                            {slot.subjectCode || slot.subjectName}
-                                          </div>
-                                          <div className="text-[9px] text-black truncate mt-0.5">
-                                            {slot.teacherLastName || slot.teacherFirstName}
-                                          </div>
-                                        </div>
-                                      ) : coCurr ? (
-                                        <div className="leading-tight text-black">
-                                          <div className="font-semibold text-[10px]">{coCurr.name}</div>
-                                          <div className="text-[8px]">Co-Curricular</div>
-                                        </div>
-                                      ) : (
-                                        <span className="text-[10px]">—</span>
-                                      )}
-                                    </td>
-                                  );
-                                })}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    );
+                    const daySlots = periodsGrid[day] || [];
+                    return renderMasterTable('Upper Primary & Junior Secondary', daySlots, classes);
                   })}
                 </div>
               )}

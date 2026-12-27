@@ -982,3 +982,60 @@ test('engine avoids unintended same-day duplicates, rotates morning periods, and
     }
   }
 });
+
+test('mixed-level teacher weekly capacity uses max across taught levels so freePeriods are not zeroed out', () => {
+  const upGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: ['MONDAY'],
+    startTime: '08:00',
+    endTime: '10:20', // 4 * 35m = 140m -> 4 periods
+    lessonDurationMinutes: 35,
+    breaks: [],
+  });
+  const jssGrid = TimetableEngine.computePeriodsGrid({
+    schoolDays: ['MONDAY'],
+    startTime: '08:00',
+    endTime: '12:00', // 6 * 40m = 240m -> 6 periods
+    lessonDurationMinutes: 40,
+    breaks: [],
+  });
+
+  const allocations: ClassSubjectTeacherItem[] = [
+    {
+      classId: 'c-up',
+      className: 'Grade 4',
+      levelCategory: 'UPPER_PRIMARY',
+      subjectId: 's-math-up',
+      subjectCode: 'UP-MATH',
+      subjectName: 'Math',
+      teacherId: 't-mixed',
+      teacherName: 'Mixed Teacher',
+      lessonsPerWeek: 3,
+      doubleLessonsCount: 0,
+    },
+    {
+      classId: 'c-jss',
+      className: 'Grade 7',
+      levelCategory: 'JUNIOR',
+      subjectId: 's-math-jss',
+      subjectCode: 'JSS-MATH',
+      subjectName: 'Math',
+      teacherId: 't-mixed',
+      teacherName: 'Mixed Teacher',
+      lessonsPerWeek: 2,
+      doubleLessonsCount: 0,
+    },
+  ];
+
+  const result = TimetableEngine.generate({
+    periodsGrid: jssGrid,
+    periodsGridByLevel: { UPPER_PRIMARY: upGrid, JUNIOR: jssGrid },
+    allocations,
+    teacherConstraints: { maxConsecutiveLessons: 6, minFreePeriodsPerWeek: 0 },
+  });
+
+  const summary = result.teacherSummaries?.find((t) => t.teacherId === 't-mixed');
+  assert.ok(summary, 'Expected teacher summary for mixed-level teacher');
+  assert.equal(summary.totalLessons, 5);
+  // max(4, 6) = 6, so 6 - 5 = 1 free period (NOT min(4, 6) - 5 -> clamped to 0)
+  assert.equal(summary.freePeriods, 1);
+});

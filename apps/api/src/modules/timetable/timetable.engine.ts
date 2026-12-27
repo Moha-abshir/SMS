@@ -885,12 +885,12 @@ export class TimetableEngine {
     const getTeacherWeeklyCapacity = (teacherId: string): number => {
       const levels = teacherLevels.get(teacherId);
       if (!levels || levels.size === 0) return baseStats.total;
-      let minSlots = Infinity;
+      let maxSlots = -Infinity;
       for (const lvl of levels) {
         const cnt = weeklySlotsByLevel.get(lvl);
-        if (cnt !== undefined && cnt < minSlots) minSlots = cnt;
+        if (cnt !== undefined && cnt > maxSlots) maxSlots = cnt;
       }
-      return Number.isFinite(minSlots) ? minSlots : baseStats.total;
+      return Number.isFinite(maxSlots) ? maxSlots : baseStats.total;
     };
 
     const resultSlots: GeneratedSlot[] = [];
