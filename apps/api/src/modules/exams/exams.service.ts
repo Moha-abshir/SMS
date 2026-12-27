@@ -27,6 +27,8 @@ import {
   teacherSubjectAllocations,
   markSubmissions,
   examScores,
+  classExamTargets,
+  subjectExamTargets,
   eq,
   and,
   ne,
@@ -361,6 +363,102 @@ export class ExamsService {
         .set({ status, updatedAt: new Date() })
         .where(eq(examinations.id, id))
         .returning();
+
+      if (status === 'APPROVED') {
+        const allClasses = await tx
+          .select({
+            id: classes.id,
+            levelCategory: classes.levelCategory,
+            numericOrder: classes.numericOrder,
+          })
+          .from(classes)
+          .where(isNull(classes.deletedAt));
+
+        const includedClassIds = allClasses
+          .filter((cls) => isClassIncludedInExam(cls, updated.excludedClassIds))
+          .map((cls) => cls.id);
+
+        if (includedClassIds.length > 0) {
+          const [pendingClassTargets, existingClassTargets, pendingSubjectTargets, existingSubjectTargets] =
+            await Promise.all([
+              tx
+                .select({
+                  id: classExamTargets.id,
+                  classId: classExamTargets.classId,
+                })
+                .from(classExamTargets)
+                .where(
+                  and(
+                    isNull(classExamTargets.examId),
+                    isNull(classExamTargets.deletedAt),
+                    inArray(classExamTargets.classId, includedClassIds),
+                  ),
+                ),
+              tx
+                .select({ classId: classExamTargets.classId })
+                .from(classExamTargets)
+                .where(
+                  and(
+                    eq(classExamTargets.examId, updated.id),
+                    isNull(classExamTargets.deletedAt),
+                    inArray(classExamTargets.classId, includedClassIds),
+                  ),
+                ),
+              tx
+                .select({
+                  id: subjectExamTargets.id,
+                  classId: subjectExamTargets.classId,
+                  subjectId: subjectExamTargets.subjectId,
+                })
+                .from(subjectExamTargets)
+                .where(
+                  and(
+                    isNull(subjectExamTargets.examId),
+                    isNull(subjectExamTargets.deletedAt),
+                    inArray(subjectExamTargets.classId, includedClassIds),
+                  ),
+                ),
+              tx
+                .select({
+                  classId: subjectExamTargets.classId,
+                  subjectId: subjectExamTargets.subjectId,
+                })
+                .from(subjectExamTargets)
+                .where(
+                  and(
+                    eq(subjectExamTargets.examId, updated.id),
+                    isNull(subjectExamTargets.deletedAt),
+                    inArray(subjectExamTargets.classId, includedClassIds),
+                  ),
+                ),
+            ]);
+
+          const existingClassSet = new Set(existingClassTargets.map((t) => t.classId));
+          const now = new Date();
+          for (const row of pendingClassTargets) {
+            if (existingClassSet.has(row.classId)) continue;
+            await tx
+              .update(classExamTargets)
+              .set({ examId: updated.id, updatedAt: now })
+              .where(eq(classExamTargets.id, row.id));
+            existingClassSet.add(row.classId);
+          }
+
+          const existingSubjectSet = new Set(
+            existingSubjectTargets.map((t) => `${t.classId}:${t.subjectId}`),
+          );
+          for (const row of pendingSubjectTargets) {
+            const key = `${row.classId}:${row.subjectId}`;
+            if (existingSubjectSet.has(key)) continue;
+            await tx
+              .update(subjectExamTargets)
+              .set({ examId: updated.id, updatedAt: now })
+              .where(eq(subjectExamTargets.id, row.id));
+            existingSubjectSet.add(key);
+          }
+        }
+      }
+
       return updated;
     });
   }

@@ -292,6 +292,37 @@ export class ClassWorkspaceService {
           targetMeanPercentage: parseFloat(nt.targetMeanPercentage as any),
           targetMeanPoints: nt.targetMeanPoints ? parseFloat(nt.targetMeanPoints as any) : null,
           notes: nt.notes || null,
+          isQueued: false,
+        };
+      }
+    }
+
+    if (!nextExamTarget) {
+      const [pendingTarget] = await db
+        .select({
+          id: classExamTargets.id,
+          targetMeanPercentage: classExamTargets.targetMeanPercentage,
+          targetMeanPoints: classExamTargets.targetMeanPoints,
+          notes: classExamTargets.notes,
+          createdAt: classExamTargets.createdAt,
+        })
+        .from(classExamTargets)
+        .where(
+          and(
+            isNull(classExamTargets.examId),
+            eq(classExamTargets.classId, classId),
+            isNull(classExamTargets.deletedAt)
+          )
+        )
+        .limit(1);
+
+      if (pendingTarget) {
+        nextExamTarget = {
+          id: pendingTarget.id,
+          targetMeanPercentage: parseFloat(pendingTarget.targetMeanPercentage as any),
+          targetMeanPoints: pendingTarget.targetMeanPoints ? parseFloat(pendingTarget.targetMeanPoints as any) : null,
+          notes: pendingTarget.notes || null,
+          isQueued: true,
         };
       }
     }
@@ -1616,7 +1647,7 @@ export class ClassWorkspaceService {
   static async setTargetMean(
     classId: string,
     body: {
-      examId: string;
+      examId?: string | null;
       targetMeanPercentage: number;
       targetMeanPoints?: number;
       notes?: string;
@@ -1636,35 +1667,8 @@ export class ClassWorkspaceService {
       throw err;
     }
 
-    if (!body.examId || body.targetMeanPercentage === undefined || isNaN(Number(body.targetMeanPercentage))) {
-      const err: any = new Error('Valid Exam ID and Target Mean Percentage are required.');
-      err.statusCode = 400;
-      throw err;
-    }
-
-    await publishedExam(body.examId);
-    // Verify examination exists, is not deployed, includes class, has not started, and has no marks yet
-    const [targetExam] = await db
-      .select({
-        id: examinations.id,
-        title: examinations.title,
-        startDate: examinations.startDate,
-        status: examinations.status,
-        excludedClassIds: examinations.excludedClassIds,
-      })
-      .from(examinations)
-      .where(and(eq(examinations.id, body.examId), isNull(examinations.deletedAt)));
-
-    if (!targetExam) {
-      const err: any = new Error('Specified examination was not found.');
-      err.statusCode = 404;
-      throw err;
-    }
-
-    if (targetExam.status === 'LOCKED') {
-      const err: any = new Error(
-        `Results for ${targetExam.title} have already been deployed. Target mean can only be set for an upcoming examination.`
-      );
+    if (body.targetMeanPercentage === undefined || isNaN(Number(body.targetMeanPercentage))) {
+      const err: any = new Error('A valid Target Mean Percentage is required.');
       err.statusCode = 400;
       throw err;
     }
@@ -1685,34 +1689,103 @@ export class ClassWorkspaceService {
       throw err;
     }
 
-    if (!isClassIncludedInExam(targetClass, targetExam.excludedClassIds)) {
-      const err: any = new Error(`${targetClass.name} is excluded from ${targetExam.title}.`);
-      err.statusCode = 400;
-      throw err;
-    }
-
     const now = new Date();
-    const examStart = targetExam.startDate ? new Date(targetExam.startDate) : null;
-    if (examStart && examStart <= now) {
-      const err: any = new Error(
-        `This examination (${targetExam.title}) has already started. Target expectations can only be set before an examination commences.`
-      );
-      err.statusCode = 400;
-      throw err;
-    }
+    let resolvedExamId: string | null = null;
 
-    const [existingScore] = await db
-      .select({ id: examScores.id })
-      .from(examScores)
-      .where(and(eq(examScores.examId, body.examId), isNull(examScores.deletedAt)))
-      .limit(1);
+    if (body.examId) {
+      await publishedExam(body.examId);
+      // Verify examination exists, is not deployed, includes class, has not started, and has no marks yet
+      const [targetExam] = await db
+        .select({
+          id: examinations.id,
+          title: examinations.title,
+          startDate: examinations.startDate,
+          status: examinations.status,
+          excludedClassIds: examinations.excludedClassIds,
+        })
+        .from(examinations)
+        .where(and(eq(examinations.id, body.examId), isNull(examinations.deletedAt)));
 
-    if (existingScore) {
-      const err: any = new Error(
-        `Marking has already begun for ${targetExam.title}. Target mean can only be set for an upcoming examination before marking starts.`
-      );
-      err.statusCode = 400;
-      throw err;
+      if (!targetExam) {
+        const err: any = new Error('Specified examination was not found.');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      if (targetExam.status === 'LOCKED') {
+        const err: any = new Error(
+          `Results for ${targetExam.title} have already been deployed. Target mean can only be set for an upcoming examination.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      if (!isClassIncludedInExam(targetClass, targetExam.excludedClassIds)) {
+        const err: any = new Error(`${targetClass.name} is excluded from ${targetExam.title}.`);
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const examStart = targetExam.startDate ? new Date(targetExam.startDate) : null;
+      if (examStart && examStart <= now) {
+        const err: any = new Error(
+          `This examination (${targetExam.title}) has already started. Target expectations can only be set before an examination commences.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const [existingScore] = await db
+        .select({ id: examScores.id })
+        .from(examScores)
+        .where(and(eq(examScores.examId, body.examId), isNull(examScores.deletedAt)))
+        .limit(1);
+
+      if (existingScore) {
+        const err: any = new Error(
+          `Marking has already begun for ${targetExam.title}. Target mean can only be set for an upcoming examination before marking starts.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      resolvedExamId = targetExam.id;
+    } else {
+      const candidates = await db
+        .select({
+          id: examinations.id,
+          startDate: examinations.startDate,
+          excludedClassIds: examinations.excludedClassIds,
+          createdAt: examinations.createdAt,
+        })
+        .from(examinations)
+        .where(and(isNull(examinations.deletedAt), eq(examinations.status, 'APPROVED')));
+
+      const candidateIds = candidates.map((e) => e.id);
+      const scoredIds = new Set<string>();
+      if (candidateIds.length > 0) {
+        const scoredRows = await db
+          .selectDistinct({ examId: examScores.examId })
+          .from(examScores)
+          .where(and(inArray(examScores.examId, candidateIds), isNull(examScores.deletedAt)));
+        for (const r of scoredRows) scoredIds.add(r.examId);
+      }
+
+      const eligible = candidates
+        .filter((e) => {
+          if (!isClassIncludedInExam(targetClass, e.excludedClassIds)) return false;
+          if (scoredIds.has(e.id)) return false;
+          const sDate = e.startDate ? new Date(e.startDate) : null;
+          return !sDate || sDate > now;
+        })
+        .sort((a, b) => {
+          if (a.startDate && b.startDate) return new Date(a.startDate).getTime() - new Date(b.startDate).getTime();
+          if (a.startDate) return -1;
+          if (b.startDate) return 1;
+          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        });
+
+      resolvedExamId = eligible[0]?.id ?? null;
     }
 
     const targetPct = Number(body.targetMeanPercentage);
@@ -1722,33 +1795,74 @@ export class ClassWorkspaceService {
       throw err;
     }
 
-    await db
-      .insert(classExamTargets)
-      .values({
-        examId: body.examId,
-        classId,
-        targetMeanPercentage: String(targetPct),
-        targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
-        setById: user.id,
-        notes: body.notes || null,
-      })
-      .onConflictDoUpdate({
-        target: [classExamTargets.examId, classExamTargets.classId],
-        set: {
+    if (resolvedExamId) {
+      await db
+        .insert(classExamTargets)
+        .values({
+          examId: resolvedExamId,
+          classId,
           targetMeanPercentage: String(targetPct),
           targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
           setById: user.id,
           notes: body.notes || null,
-          updatedAt: new Date(),
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [classExamTargets.examId, classExamTargets.classId],
+          set: {
+            targetMeanPercentage: String(targetPct),
+            targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
+            setById: user.id,
+            notes: body.notes || null,
+            updatedAt: new Date(),
+          },
+        });
+    } else {
+      const [existingPending] = await db
+        .select({ id: classExamTargets.id })
+        .from(classExamTargets)
+        .where(
+          and(
+            isNull(classExamTargets.examId),
+            eq(classExamTargets.classId, classId),
+            isNull(classExamTargets.deletedAt),
+          ),
+        )
+        .limit(1);
 
+      if (existingPending) {
+        await db
+          .update(classExamTargets)
+          .set({
+            targetMeanPercentage: String(targetPct),
+            targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
+            setById: user.id,
+            notes: body.notes || null,
+            updatedAt: new Date(),
+          })
+          .where(eq(classExamTargets.id, existingPending.id));
+      } else {
+        await db.insert(classExamTargets).values({
+          examId: null,
+          classId,
+          targetMeanPercentage: String(targetPct),
+          targetMeanPoints: body.targetMeanPoints ? String(body.targetMeanPoints) : null,
+          setById: user.id,
+          notes: body.notes || null,
+        });
+      }
+    }
+
+    const isQueued = resolvedExamId === null;
     return {
       success: true,
-      message: 'Class target mean expectation saved successfully.',
+      queued: isQueued,
+      message: isQueued
+        ? 'Class target mean saved for the next examination.'
+        : 'Class target mean expectation saved successfully.',
       targetMean: {
         targetMeanPercentage: targetPct,
         targetMeanPoints: body.targetMeanPoints || null,
+        isQueued,
       },
     };
   }

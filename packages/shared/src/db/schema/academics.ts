@@ -203,7 +203,7 @@ export const reportCardRemarks = pgTable('report_card_remarks', {
 
 export const classExamTargets = pgTable('class_exam_targets', {
   id: uuid('id').defaultRandom().primaryKey(),
-  examId: uuid('exam_id').notNull().references(() => examinations.id, { onDelete: 'cascade' }),
+  examId: uuid('exam_id').references(() => examinations.id, { onDelete: 'cascade' }),
   classId: uuid('class_id').notNull().references(() => classes.id, { onDelete: 'cascade' }),
   targetMeanPercentage: decimal('target_mean_percentage', { precision: 5, scale: 2 }).notNull(),
   targetMeanPoints: decimal('target_mean_points', { precision: 4, scale: 2 }),
@@ -219,7 +219,7 @@ export const classExamTargets = pgTable('class_exam_targets', {
 
 export const subjectExamTargets = pgTable('subject_exam_targets', {
   id: uuid('id').defaultRandom().primaryKey(),
-  examId: uuid('exam_id').notNull().references(() => examinations.id, { onDelete: 'cascade' }),
+  examId: uuid('exam_id').references(() => examinations.id, { onDelete: 'cascade' }),
   classId: uuid('class_id').notNull().references(() => classes.id, { onDelete: 'cascade' }),
   subjectId: uuid('subject_id').notNull().references(() => subjects.id, { onDelete: 'cascade' }),
   targetMeanPercentage: decimal('target_mean_percentage', { precision: 5, scale: 2 }).notNull(),

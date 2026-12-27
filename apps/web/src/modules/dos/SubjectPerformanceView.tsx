@@ -197,19 +197,14 @@ export const SubjectPerformanceView: React.FC = () => {
     const nextExamId = data.nextExam?.id || null;
     setTargetModalExamId(nextExamId);
 
-    if (nextExamId) {
-      if (data.nextExamTarget?.targetMeanPercentage !== null && data.nextExamTarget?.targetMeanPercentage !== undefined) {
-        setTargetPercentageInput(String(data.nextExamTarget.targetMeanPercentage));
-        setTargetNotesInput(data.nextExamTarget.notes || '');
-      } else {
-        const defaultTarget = metrics.averageScore
-          ? Math.min(100, Math.round(metrics.averageScore + 2))
-          : 65;
-        setTargetPercentageInput(String(defaultTarget));
-        setTargetNotesInput('');
-      }
+    if (data.nextExamTarget?.targetMeanPercentage !== null && data.nextExamTarget?.targetMeanPercentage !== undefined) {
+      setTargetPercentageInput(String(data.nextExamTarget.targetMeanPercentage));
+      setTargetNotesInput(data.nextExamTarget.notes || '');
     } else {
-      setTargetPercentageInput('');
+      const defaultTarget = metrics.averageScore
+        ? Math.min(100, Math.round(metrics.averageScore + 2))
+        : 65;
+      setTargetPercentageInput(String(defaultTarget));
       setTargetNotesInput('');
     }
 
@@ -217,11 +212,8 @@ export const SubjectPerformanceView: React.FC = () => {
   };
 
   const handleSaveTargetMean = async () => {
-    if (!selectedClassId || !selectedSubjectId || !data?.nextExam?.id) {
-      toast.error('No upcoming examination is available to set a target mean.');
-      return;
-    }
-    const nextExam = data.nextExam;
+    if (!selectedClassId || !selectedSubjectId || !data) return;
+    const nextExam = data.nextExam || null;
     const targetVal = parseFloat(targetPercentageInput);
     if (isNaN(targetVal) || targetVal < 0 || targetVal > 100) {
       toast.error('Please enter a valid target mean percentage between 0 and 100');
@@ -233,14 +225,19 @@ export const SubjectPerformanceView: React.FC = () => {
       const res = await apiClient.post(
         `/api/dos/subject-performance/${selectedClassId}/${selectedSubjectId}/target-mean`,
         {
-          examId: nextExam.id,
+          examId: nextExam?.id || null,
           targetMeanPercentage: targetVal,
           notes: targetNotesInput || undefined,
         },
       );
 
       if (res.data?.success) {
-        toast.success(`Target mean for ${nextExam.title} saved.`);
+        const isQueued = Boolean(res.data?.queued ?? !nextExam);
+        toast.success(
+          isQueued
+            ? 'Target mean saved for the next examination.'
+            : `Target mean for ${nextExam.title} saved.`,
+        );
         announce('Target mean saved.');
         setShowTargetModal(false);
 
@@ -253,6 +250,7 @@ export const SubjectPerformanceView: React.FC = () => {
               targetMeanPercentage: targetVal,
               targetMeanPoints: computedPts,
               notes: targetNotesInput || null,
+              isQueued,
             },
           };
         });
@@ -398,9 +396,7 @@ export const SubjectPerformanceView: React.FC = () => {
     );
   }
 
-  const targetDisplay = upcomingExam
-    ? data?.nextExamTarget?.targetMeanPercentage
-    : null;
+  const targetDisplay = data?.nextExamTarget?.targetMeanPercentage ?? null;
 
   const meanRubricCode =
     metrics.totalSat > 0
@@ -451,12 +447,12 @@ export const SubjectPerformanceView: React.FC = () => {
           title={
             upcomingExam
               ? `Set target mean for next exam: ${upcomingExam.title}`
-              : 'No upcoming examination published yet'
+              : 'Set target mean for the next examination (applies once DoS publishes it)'
           }
         >
           <Target className="h-4 w-4" aria-hidden="true" />
           <span>
-            {upcomingExam && targetDisplay !== null && targetDisplay !== undefined
+            {targetDisplay !== null && targetDisplay !== undefined
               ? `Next target: ${targetDisplay}%`
               : 'Set next exam target'}
           </span>
@@ -911,118 +907,101 @@ export const SubjectPerformanceView: React.FC = () => {
       >
         <div className="space-y-4">
           {void targetModalExamId}
-          {!upcomingExam ? (
-            <>
-              <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="font-semibold">No upcoming examination scheduled</p>
-                  <p className="mt-1 leading-relaxed opacity-90">
-                    Target means can only be set for the next upcoming examination once it is published by the Director of Studies. Targets cannot be set or modified for the currently displayed or previous examinations.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  className="workspace-button-secondary"
-                  onClick={() => setShowTargetModal(false)}
-                >
-                  Close
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300">
-                <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>
+          <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300">
+            <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {upcomingExam ? (
+                <>
                   Next examination: <strong>{upcomingExam.title}</strong>
                   {upcomingExam.startDate ? ` (starts ${upcomingExam.startDate})` : ''}
-                </span>
-              </div>
+                </>
+              ) : (
+                <>
+                  Setting target for the <strong>next examination</strong> — this target will automatically apply once the Director of Studies publishes the next exam.
+                </>
+              )}
+            </span>
+          </div>
 
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Target percentage for{' '}
-                <strong className="text-slate-900 dark:text-slate-100">
-                  {activeAllocInfo?.subjectName || selectedSubject?.name}
-                </strong>{' '}
-                in{' '}
-                <strong className="text-slate-900 dark:text-slate-100">
-                  {activeAllocInfo?.className || selectedClass?.name}
-                </strong>
-                .
-              </p>
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Target percentage for{' '}
+            <strong className="text-slate-900 dark:text-slate-100">
+              {activeAllocInfo?.subjectName || selectedSubject?.name}
+            </strong>{' '}
+            in{' '}
+            <strong className="text-slate-900 dark:text-slate-100">
+              {activeAllocInfo?.className || selectedClass?.name}
+            </strong>
+            .
+          </p>
 
-              <div className="space-y-3">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Target Mean Percentage (%)
-                  </span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="100"
-                    value={targetPercentageInput}
-                    onChange={(e) => setTargetPercentageInput(e.target.value)}
-                    placeholder="e.g. 68.0"
-                    className="workspace-input block w-full font-semibold tabular-nums"
-                  />
-                </label>
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Target Mean Percentage (%)
+              </span>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="100"
+                value={targetPercentageInput}
+                onChange={(e) => setTargetPercentageInput(e.target.value)}
+                placeholder="e.g. 68.0"
+                className="workspace-input block w-full font-semibold tabular-nums"
+              />
+            </label>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {[60, 65, 70, 75].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setTargetPercentageInput(String(preset))}
-                      className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-sky-700 dark:hover:text-sky-300 cursor-pointer"
-                    >
-                      {preset}% ({preset >= 75 ? 'EE' : 'ME'})
-                    </button>
-                  ))}
-                </div>
-
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Notes / Strategy (Optional)
-                  </span>
-                  <textarea
-                    rows={2}
-                    value={targetNotesInput}
-                    onChange={(e) => setTargetNotesInput(e.target.value)}
-                    placeholder="Brief plan for reaching this target…"
-                    className="workspace-input block w-full resize-none text-xs"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <div className="flex flex-wrap gap-1.5">
+              {[60, 65, 70, 75].map((preset) => (
                 <button
+                  key={preset}
                   type="button"
-                  className="workspace-button-secondary"
-                  disabled={isSavingTarget}
-                  onClick={() => setShowTargetModal(false)}
+                  onClick={() => setTargetPercentageInput(String(preset))}
+                  className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:border-sky-700 dark:hover:text-sky-300 cursor-pointer"
                 >
-                  Cancel
+                  {preset}% ({preset >= 75 ? 'EE' : 'ME'})
                 </button>
-                <button
-                  type="button"
-                  className="workspace-button-primary"
-                  disabled={isSavingTarget}
-                  onClick={handleSaveTargetMean}
-                >
-                  {isSavingTarget ? (
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span>Save target</span>
-                </button>
-              </div>
-            </>
-          )}
+              ))}
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Notes / Strategy (Optional)
+              </span>
+              <textarea
+                rows={2}
+                value={targetNotesInput}
+                onChange={(e) => setTargetNotesInput(e.target.value)}
+                placeholder="Brief plan for reaching this target…"
+                className="workspace-input block w-full resize-none text-xs"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button
+              type="button"
+              className="workspace-button-secondary"
+              disabled={isSavingTarget}
+              onClick={() => setShowTargetModal(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="workspace-button-primary"
+              disabled={isSavingTarget}
+              onClick={handleSaveTargetMean}
+            >
+              {isSavingTarget ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>Save target</span>
+            </button>
+          </div>
         </div>
       </Modal>
     </div>

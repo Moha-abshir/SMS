@@ -220,6 +220,29 @@ const migrations = [
     version: '019-exam-deploy-notifications',
     run: initializeNotificationSchema,
   },
+  {
+    version: '020-pending-next-exam-targets',
+    run: async () => {
+      await db.execute(sql`
+        ALTER TABLE class_exam_targets
+          ALTER COLUMN exam_id DROP NOT NULL
+      `);
+      await db.execute(sql`
+        ALTER TABLE subject_exam_targets
+          ALTER COLUMN exam_id DROP NOT NULL
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS class_exam_targets_pending_class_uq
+          ON class_exam_targets (class_id)
+          WHERE exam_id IS NULL AND deleted_at IS NULL
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS subject_exam_targets_pending_class_subject_uq
+          ON subject_exam_targets (class_id, subject_id)
+          WHERE exam_id IS NULL AND deleted_at IS NULL
+      `);
+    },
+  },
 ];
 
 async function migrate() {
