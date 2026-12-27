@@ -22,9 +22,11 @@ test('admissions and later class changes preserve past exam participation and ma
 }, async () => {
   const client = postgres(process.env.EXAM_ROSTER_TEST_DATABASE_URL!);
   const local = schema.drizzle(client, { schema });
-  const methods = ['select', 'insert', 'execute', 'transaction'] as const;
+  const methods = ['select', 'selectDistinct', 'insert', 'update', 'delete', 'execute', 'transaction'] as const;
   const originals = methods.map((method) => db[method]);
+  const originalQuery = db.query;
   for (const method of methods) Reflect.set(db, method, local[method].bind(local));
+  (db as any).query = local.query;
 
   try {
     const [role] = await db.insert(schema.roles).values({ name: 'SECRETARY' }).returning();
@@ -223,6 +225,7 @@ test('admissions and later class changes preserve past exam participation and ma
     assert.deepEqual(archived.learners.map(({ studentId }) => studentId), [enrolled.id]);
   } finally {
     methods.forEach((method, index) => Reflect.set(db, method, originals[index]));
+    (db as any).query = originalQuery;
     await client.end({ timeout: 2 });
   }
 });

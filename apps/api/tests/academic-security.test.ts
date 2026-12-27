@@ -25,10 +25,12 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
   const lockClient = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 1 });
   const client = postgres(process.env.SECURITY_TEST_DATABASE_URL!, { max: 4, connection: { statement_timeout: 10_000, lock_timeout: 10_000 } });
   let queries = 0;
-  const local = schema.drizzle(client, { logger: { logQuery() { queries++; } } });
-  const methods = ['select','insert','update','delete','execute','transaction'] as const;
+  const local = schema.drizzle(client, { schema, logger: { logQuery() { queries++; } } });
+  const methods = ['select','selectDistinct','insert','update','delete','execute','transaction'] as const;
   const saved = new Map(methods.map(key => [key, db[key]]));
+  const savedQuery = db.query;
   for (const key of methods) (db as any)[key] = (local[key] as Function).bind(local);
+  (db as any).query = local.query;
   const suffix = randomUUID().slice(0, 8);
   let schoolSettingsId: string | undefined;
   let previousAcademicYear: number | undefined;
@@ -135,7 +137,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     const [untouched] = await db.select().from(schema.invigilatorAllocations).where(schema.eq(schema.invigilatorAllocations.id, otherInvigilator.id));
     assert.equal(untouched.deletedAt, null);
     const [lower] = await db.insert(schema.classes).values({ name: `Grade 3 ${suffix}`, numericOrder: 6, levelCategory: 'LOWER_PRIMARY' }).returning();
-    await db.insert(schema.subjects).values({ name: 'Lower Math', code: `LM${suffix}`, levelCategory: 'LOWER_PRIMARY' });
+    const [lowerSubject] = await db.insert(schema.subjects).values({ name: 'Lower Math', code: `LM${suffix}`, levelCategory: 'LOWER_PRIMARY' }).returning();
     await assert.rejects(() => AllocationsService.assignClassTeacher(lower.id, teacher.id, term.year), /already the Class Teacher/i);
     const lowerTeacher = await makeUser('lower');
     await AllocationsService.assignClassTeacher(lower.id, lowerTeacher.id, term.year);
@@ -147,6 +149,9 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
     assert.equal(lowerAfter.length, lowerBefore.length);
     assert(lowerAfter.every(row => row.teacherId === lowerTeacher.id));
     await AllocationsService.assignClassTeacher(lower.id, null, term.year);
+    await db.delete(schema.teacherSubjectAllocations).where(schema.eq(schema.teacherSubjectAllocations.classId, lower.id));
+    await db.delete(schema.classes).where(schema.eq(schema.classes.id, lower.id));
+    await db.delete(schema.subjects).where(schema.eq(schema.subjects.id, lowerSubject.id));
     const server = app.listen(0, '127.0.0.1');
     await new Promise<void>(resolve => server.once('listening', resolve));
     try {
@@ -257,6 +262,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
       await db.update(schema.systemSettings).set({ currentAcademicYear: previousAcademicYear }).where(schema.eq(schema.systemSettings.id, schoolSettingsId)).catch(() => {});
     }
     for (const [key,value] of saved) (db as any)[key] = value;
+    (db as any).query = savedQuery;
     await Promise.allSettled([client.end({ timeout: 2 }), lockClient.end({ timeout: 1 })]);
   }
 });
