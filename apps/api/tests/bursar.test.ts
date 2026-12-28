@@ -690,14 +690,21 @@ test(
           assert.equal(term2Overview.collected, "40.00");
           assert.equal(term2Overview.missingRates, 1);
           assert.deepEqual(await FeeDeferralsService.incoming(second, 25, 0), {
-            total: 1,
-            items: [{
-              id: learners[2].id, learnerName: "Unpaid Learner", className: grade.name,
-              sourceYear: year, sourceTerm: 1,
-              approvedAmount: "100.00", remainingAmount: "60.00",
-            }],
+            total: 2,
+            items: [
+              {
+                id: learners[1].id, learnerName: "Partial Learner", className: grade.name,
+                sourceYear: year - 1, sourceTerm: 3,
+                approvedAmount: "100.00", remainingAmount: "45.00",
+              },
+              {
+                id: learners[2].id, learnerName: "Unpaid Learner", className: grade.name,
+                sourceYear: year, sourceTerm: 1,
+                approvedAmount: "100.00", remainingAmount: "60.00",
+              },
+            ],
           });
-          assert.deepEqual(await FeeDeferralsService.incoming(second, 25, 25), { total: 1, items: [] });
+          assert.deepEqual(await FeeDeferralsService.incoming(second, 25, 25), { total: 2, items: [] });
 
           await db.update(schema.academicTerms).set({ isCurrent: false }).where(schema.eq(schema.academicTerms.id, second.id));
           await db.update(schema.academicTerms).set({ isCurrent: true }).where(schema.eq(schema.academicTerms.id, third.id));
