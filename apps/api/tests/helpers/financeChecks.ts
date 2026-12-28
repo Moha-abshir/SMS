@@ -16,13 +16,15 @@ export async function financeChecks(f: {
 }) {
   const { teacherId, headId, learnerId, classId, term, suffix, billId, fees } =
     f;
+  const nairobiToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date());
+  const paymentDate = `${term.year}-01-15` <= nairobiToday ? `${term.year}-01-15T12:00:00+03:00` : `${nairobiToday}T12:00:00+03:00`;
   const base = {
     studentId: learnerId,
     academicYear: term.year,
     termNumber: term.termNumber,
     paymentMethod: 'CASH' as const,
     paidBy: 'Finance test',
-    paymentDate: `${term.year}-01-15T12:00:00+03:00`,
+    paymentDate,
     amountPaid: '0.10',
     requestKey: randomUUID(),
   };

@@ -60,7 +60,7 @@ export async function feeAccountProjection(
         ${
           term
             ? sql`WHEN ${activeFeeLearner()} AND ${selectedIsCurrent}
-          AND (s.admission_date IS NULL OR (extract(year FROM s.admission_date) <= ${term.year} AND NOT (${term.termNumber === 3} AND s.admission_date > ${term.endDate}::date)))
+          AND (s.admission_date IS NULL OR (s.admission_date <= make_date(GREATEST(${term.year}::int, extract(year FROM ${term.endDate}::date)::int), 12, 31) AND NOT (${term.termNumber === 3} AND s.admission_date > ${term.endDate}::date)))
           THEN CASE WHEN cf.id IS NOT NULL THEN cf.total_amount ELSE lf.total_amount END`
             : sql``
         }
@@ -70,7 +70,7 @@ export async function feeAccountProjection(
     LEFT JOIN fee_structures cf ON cf.term_id=${term?.id || null}::uuid AND cf.class_id=c.id AND cf.deleted_at IS NULL
     LEFT JOIN fee_structures lf ON lf.term_id=${term?.id || null}::uuid AND lf.class_id IS NULL AND lf.level_category=c.level_category AND lf.deleted_at IS NULL
     WHERE ${financeLearnerEligibility(last,term ? sql`(${selectedIsCurrent} OR s.admission_date<=${term.endDate}::date)` : sql`true`,sql`ch.history_count>0 OR r.history_count>0`)}
-      AND (${!term} OR ch.history_count > 0 OR r.history_count > 0 OR s.admission_date IS NULL OR (extract(year FROM s.admission_date) <= ${term?.year ?? f.academicYear} AND NOT (${term?.termNumber === 3} AND s.admission_date > ${(term?.endDate ?? `${f.academicYear}-12-31`)}::date)))
+      AND (${!term} OR ch.history_count > 0 OR r.history_count > 0 OR s.admission_date IS NULL OR (s.admission_date <= make_date(GREATEST(${term?.year ?? f.academicYear}::int, extract(year FROM ${(term?.endDate ?? `${f.academicYear}-12-31`)}::date)::int), 12, 31) AND NOT (${term?.termNumber === 3} AND s.admission_date > ${(term?.endDate ?? `${f.academicYear}-12-31`)}::date)))
   ), accounts AS (
     SELECT *,greatest(opening-least(greatest(opening,0),paid),0)::text AS "previousBalance",greatest(opening+coalesce(expected,0)-paid-greatest(opening-least(greatest(opening,0),paid),0),0)::text AS "currentBalance",expected::text AS "expectedAmount",paid::text AS "paidAmount",opening::text AS "openingBalance",
       greatest(opening,0)::text AS "arrearsBroughtForward",greatest(-opening,0)::text AS "advanceBroughtForward",

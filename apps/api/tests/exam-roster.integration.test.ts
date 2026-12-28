@@ -174,7 +174,7 @@ test('admissions and later class changes preserve past exam participation and ma
     await db.insert(schema.feeStructures).values({
       termId: term2020T3.id,
       levelCategory: 'JUNIOR',
-      totalAmount: '7000.00',
+      totalAmount: '0.00',
     });
     // Viewing/seeding next-year terms must not mark them active while 2020 Term 3 is current.
     const nextYearTerms = await AcademicTermsService.ensureThreeTerms(2021);

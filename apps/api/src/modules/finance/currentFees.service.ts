@@ -63,7 +63,7 @@ export class CurrentFeesService {
       LEFT JOIN fee_structures lf ON lf.term_id=${term.id}::uuid AND lf.class_id IS NULL AND lf.level_category=c.level_category AND lf.deleted_at IS NULL
       LEFT JOIN student_bills b ON b.student_id=s.id AND b.term_id=${term.id}::uuid AND b.deleted_at IS NULL
       WHERE ${activeFeeLearner()}
-        AND (s.admission_date IS NULL OR (extract(year FROM s.admission_date) <= ${term.year} AND NOT (${term.termNumber === 3} AND s.admission_date > ${term.endDate}::date)))
+        AND (s.admission_date IS NULL OR (s.admission_date <= make_date(GREATEST(${term.year}::int, extract(year FROM ${term.endDate}::date)::int), 12, 31) AND NOT (${term.termNumber === 3} AND s.admission_date > ${term.endDate}::date)))
         ${rosterScope} ORDER BY s.id FOR SHARE OF s,c`);
     const missing = new Set<string>();
     const creates: (typeof studentBills.$inferInsert)[] = [];
