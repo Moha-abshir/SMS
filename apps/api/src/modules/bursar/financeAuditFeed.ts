@@ -361,7 +361,7 @@ function presentEvent(row: AuditRow) {
 }
 
 export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
-  const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
+  const pattern = `%${(f.search ?? "").replace(/[\\%_]/g, "\\$&")}%`;
   const eventDate = sql`(a.created_at AT TIME ZONE 'Africa/Nairobi')::date`;
   const where = sql`WHERE a.deleted_at IS NULL AND (
       a.entity_name IN ('fee_payments','student_bills','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals','fee_payment_intakes')
