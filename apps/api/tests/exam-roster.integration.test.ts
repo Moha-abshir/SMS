@@ -167,10 +167,15 @@ test('admissions and later class changes preserve past exam participation and ma
       primaryGuardianId: guardian.id, status: 'ACTIVE', admissionDate: '2020-01-10',
     }).returning();
     await db.insert(schema.systemSettings).values({ currentAcademicYear: 2020 });
-    await db.insert(schema.academicTerms).values([
+    const [term2020T3] = await db.insert(schema.academicTerms).values([
       { year: 2020, termNumber: 3, startDate: '2020-09-01', endDate: '2020-12-01', isCurrent: true },
       { year: 2021, termNumber: 1, startDate: '2021-01-05', endDate: '2021-04-01' },
-    ]);
+    ]).returning();
+    await db.insert(schema.feeStructures).values({
+      termId: term2020T3.id,
+      levelCategory: 'JUNIOR',
+      totalAmount: '7000.00',
+    });
     // Viewing/seeding next-year terms must not mark them active while 2020 Term 3 is current.
     const nextYearTerms = await AcademicTermsService.ensureThreeTerms(2021);
     assert.equal(nextYearTerms.some((term) => term.isCurrent), false);

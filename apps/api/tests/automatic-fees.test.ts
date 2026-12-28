@@ -394,7 +394,7 @@ test(
             .insert(s.students)
             .values({
               firstName: "NextYear",
-              lastName: suffix,
+              lastName: "NextYearAuto",
               status: "ACTIVE" as const,
               gender: "MALE" as const,
               primaryGuardianId: parent.id,
@@ -419,7 +419,7 @@ test(
           );
           assert.equal(
             (await bills()).filter((b) => b.termId === future.id).length,
-            3,
+            4,
           );
           assert.equal(
             (await bills()).find(

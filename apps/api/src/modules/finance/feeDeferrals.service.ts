@@ -381,7 +381,7 @@ export class FeeDeferralsService {
         );
       if (approve) {
         const [activeLearner] = await tx.execute(
-          sql`SELECT s.id FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id=${row.student_id}::uuid AND ${activeFeeLearner()}`,
+          sql`SELECT s.id FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id=${row.student_id}::uuid AND s.deleted_at IS NULL AND c.deleted_at IS NULL AND s.status IN ('ACTIVE', 'PENDING')`,
         );
         if (!activeLearner) {
           throw new FinanceValidationError(

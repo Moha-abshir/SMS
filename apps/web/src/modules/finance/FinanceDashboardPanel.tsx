@@ -67,6 +67,11 @@ export function FinanceQuickActions() {
       title: "Fee structures",
       description: "View the school’s saved fee rates",
     },
+    {
+      path: "/finance-audit",
+      title: "Finance audit",
+      description: "Review finance activity history",
+    },
   ];
   return (
     <section aria-labelledby="finance-shortcuts" className="space-y-3">
@@ -108,7 +113,7 @@ export function FinanceQuickActions() {
           ))}
         </div>
       </div>
-      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
         {secondary.map(({ path, title, description }) => (
           <Link
             key={path}

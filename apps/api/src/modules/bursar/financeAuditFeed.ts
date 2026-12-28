@@ -421,7 +421,7 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
       coalesce(p.receipt_number, e.voucher_number, i.receipt_number, fi.reference) AS reference,
       coalesce(p.academic_year, e.academic_year, i.academic_year, t.year) AS year,
       coalesce(p.term_number, e.term_number, i.term_number, t.term_number) AS term,
-      c.name AS "className", ec.name AS category, coalesce(pp.payment_method, fi.payment_method) AS "groupedMethod"
+      c.name AS "className", ec.name AS category, coalesce(pp.payment_method::text, fi.payment_method) AS "groupedMethod"
     FROM page a
     LEFT JOIN fee_payments p ON a.entity_name = 'fee_payments' AND p.id = a.entity_id
     LEFT JOIN parent_fee_payments pp ON a.entity_name = 'parent_fee_payments' AND pp.id = a.entity_id

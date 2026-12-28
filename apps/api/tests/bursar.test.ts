@@ -613,6 +613,7 @@ test(
           assert.deepEqual(overview.classes.find(({ id }) => id === grade.id), {
             id: grade.id, name: grade.name, learners: 5, withPayment: 2,
             full: 2, partial: 1, unpaid: 1, review: 1, collected: "200.00",
+            outstanding: "245.00", arrears: "45.00", appliedToTerm: "155.00",
           });
           assert.equal(overview.classes.find(({ id }) => id === emptyGrade.id)?.learners, 0);
           assert.equal(overview.collected, "200.00");

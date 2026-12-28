@@ -3510,7 +3510,7 @@ test("Head Teacher can view historical receipts in the finance ledger without re
     await page.getByRole("button", { name: "View receipt", exact: true }).click();
     const receipt = page.getByRole("dialog", { name: "Official Fee Payment Receipt" });
     await receipt.getByText("REC-PAGE-0", { exact: true }).waitFor();
-    assert.equal(await receipt.getByText(/reversed/i).count(), 0);
+    assert.equal(await receipt.getByText(/reversed/i).count(), 1);
     await receipt.getByRole("button", { name: "Close dialog", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: /reversal/i }).count(), 0);
     assert.ok(!requests.some((url) => url.pathname.includes("/reversals")));

@@ -185,6 +185,11 @@ export function FeePaymentView() {
                       className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left hover:bg-sky-50 focus-visible:bg-sky-50 dark:hover:bg-sky-950/30 dark:focus-visible:bg-sky-950/30"
                       onClick={() => {
                         setSelectedStudentId(student?.id);
+                        if (student) {
+                          setMode("parent");
+                          setSearch(p.fullName);
+                          setQuery(p.fullName);
+                        }
                         setParent(p);
                       }}
                     >
@@ -404,6 +409,7 @@ function ParentPaymentModal({
     if (
       submitting.current ||
       invalid ||
+      missingRef ||
       !entries.length ||
       !context.data ||
       !date
@@ -793,7 +799,6 @@ function ParentPaymentModal({
                 disabled={
                   busy ||
                   invalid ||
-                  missingRef ||
                   !entries.length ||
                   !date ||
                   date > today() ||

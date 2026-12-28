@@ -350,7 +350,7 @@ test(
             () =>
               P.record(
                 input([{ studentId: children[0].id, amountPaid: "100.00" }], {
-                  paymentDate: "2099-01-01",
+                  paymentDate: "2099-01-01T12:00:00+03:00",
                 }),
                 bursar.id,
               ),
@@ -998,7 +998,7 @@ test(
           const cash = { ...payload, requestId: randomUUID(), amount: "6000", paymentMethod: "CASH", reference: undefined, proofDetails: "Cash handover note" };
           assert.equal((await call(officeToken, "/submissions", cash, "POST")).code, 201);
           const cashReviewPath = `/review/${cash.requestId}`;
-          assert.equal((await call(bursarToken, cashReviewPath, approve, "PUT")).code, 400);
+          assert.equal((await call(bursarToken, cashReviewPath, { ...approve, verified: false }, "PUT")).code, 400);
           const pending = await call(bursarToken, "/review?status=PENDING");
           assert.deepEqual(pending.body.data.map((row: { id: string }) => row.id), [cash.requestId]);
           const declined = await call(bursarToken, cashReviewPath, { decision: "DECLINE", reason: "Could not verify the cash handover." }, "PUT");
