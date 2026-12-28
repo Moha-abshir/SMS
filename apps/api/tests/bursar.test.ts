@@ -1033,18 +1033,6 @@ test(
             academicYear: auditYear, termNumber: 3, limit: 25, offset: 0,
           });
           assert.ok(term3Audit.items.every((item: any) => item.id));
-          await SettingsService.updateSettings({ currentAcademicYear: year + 1 }, user.id);
-          const auditUrl = `http://127.0.0.1:${port}/api/bursar/audit?academicYear=${auditYear}&area=periods`;
-          res = await fetch(auditUrl, { headers: bursarHeaders });
-          assert.equal(res.status, 200);
-          const { data: periods } = await res.json() as any;
-          assert.equal(periods.items[0].action, "Changed the school’s academic year");
-          assert.equal(periods.items[0].actorId, user.id);
-          assert.deepEqual(periods.items[0].changes, [{
-            label: "Current academic year", before: String(year), after: String(year + 1),
-          }]);
-          res = await fetch(auditUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
-          assert.equal(res.status, 403);
 
           // S2: finance:reports_read alone cannot read learner balances or outstanding fees
           setUserSessionCache(user.id, {
@@ -1112,6 +1100,19 @@ test(
             await client`DELETE FROM users WHERE id=${tempBursar.id}`;
             if (createdRoleId) await client`DELETE FROM roles WHERE id=${createdRoleId}`;
           }
+
+          await SettingsService.updateSettings({ currentAcademicYear: year + 1 }, user.id);
+          const auditUrl = `http://127.0.0.1:${port}/api/bursar/audit?academicYear=${auditYear}&area=periods`;
+          res = await fetch(auditUrl, { headers: bursarHeaders });
+          assert.equal(res.status, 200);
+          const { data: periods } = await res.json() as any;
+          assert.equal(periods.items[0].action, "Changed the school’s academic year");
+          assert.equal(periods.items[0].actorId, user.id);
+          assert.deepEqual(periods.items[0].changes, [{
+            label: "Current academic year", before: String(year), after: String(year + 1),
+          }]);
+          res = await fetch(auditUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
+          assert.equal(res.status, 403);
         },
       );
     } finally {

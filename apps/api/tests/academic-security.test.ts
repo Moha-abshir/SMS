@@ -225,7 +225,7 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
 
       // S1: SECRETARY cannot settle a learner balance during exit even if calling expel directly
       const secretaryExitSettlement = await fetch(`http://127.0.0.1:${port}/api/admissions/students/${learner.id}/expel`, {
-        method: 'POST',
+        method: 'PUT',
         headers: { authorization: `Bearer ${secretaryToken}`, 'content-type': 'application/json' },
         body: JSON.stringify({ reason: 'Unauthorized settlement test', settlement: { settleBalance: true, amountPaid: '100', paymentMethod: 'CASH' } }),
       });
