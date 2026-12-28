@@ -13,6 +13,7 @@ import {
 } from "@school/shared";
 import {
   cents,
+  signedCents,
   money,
   currentFinanceTerm,
   receivedForBill,
@@ -98,19 +99,19 @@ export class ParentPaymentsService {
       term,
       children: children.map((child: any) => {
         const own = byStudent.get(child.id) || [];
-        const opening = Number(child.openingBalance),
-          paid = Number(child.paidAmount),
-          outstanding = Number(child.outstanding);
-        const previous = Math.max(
+        const openingMinor = signedCents(child.openingBalance);
+        const paidMinor = cents(child.paidAmount, true);
+        const outstandingMinor = cents(child.outstanding, true);
+        const previousMinor = Math.max(
           0,
-          opening - Math.min(Math.max(opening, 0), paid),
+          openingMinor - Math.min(Math.max(openingMinor, 0), paidMinor),
         );
         return {
           ...child,
           bills: own,
-          previousBalance: previous.toFixed(2),
-          currentBalance: Math.max(0, outstanding - previous).toFixed(2),
-          maxPayable: Math.max(0, Number(child.outstanding)).toFixed(2),
+          previousBalance: money(previousMinor),
+          currentBalance: money(Math.max(0, outstandingMinor - previousMinor)),
+          maxPayable: money(Math.max(0, outstandingMinor)),
         };
       }),
     };
@@ -176,6 +177,18 @@ export class ParentPaymentsService {
       );
     const total = entries.reduce((sum, e) => sum + e.minor, 0);
     cents(money(total));
+    const nairobiDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Nairobi",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const paidAt = new Date(input.paymentDate);
+    if (nairobiDate.format(paidAt) > nairobiDate.format(new Date())) {
+      throw new FinanceValidationError(
+        "A completed fee payment cannot be dated in the future.",
+      );
+    }
     const reference =
       input.paymentMethod === "MANUAL_MPESA"
         ? input.mpesaRefCode!.trim().toUpperCase()
@@ -194,6 +207,8 @@ export class ParentPaymentsService {
       )
       .digest("hex");
     const postPayment = async (tx: FinanceTransaction) => {
+      // Lock fee-configuration before payment-key to match exit/graduation flows (no AB-BA deadlock).
+      await CurrentFeesService.lock(tx);
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`payment-key:${input.requestKey}`},0))`,
       );
@@ -214,7 +229,6 @@ export class ParentPaymentsService {
         throw new FinanceValidationError(
           "This earlier payment request requires review in payment history; its key cannot be reused.",
         );
-      await CurrentFeesService.lock(tx);
       const term = await currentFinanceTerm(tx, true);
       if (term.id !== input.currentTermId)
         throw new FinanceValidationError(
@@ -241,18 +255,14 @@ export class ParentPaymentsService {
           return this.result(tx, String(original.id), true);
         }
         const [old] = await tx.execute(
-          sql`SELECT id FROM fee_payments WHERE upper(trim(mpesa_ref_code))=${reference} LIMIT 1`,
+          sql`SELECT id FROM fee_payments WHERE upper(trim(mpesa_ref_code))=${reference} AND deleted_at IS NULL AND NOT is_reversed LIMIT 1`,
         );
         if (old)
           throw new FinanceValidationError(
             "Payment reference has already been recorded. Check payment history.",
           );
       }
-      const [parent] = await tx.execute(
-        sql`SELECT id,full_name FROM guardians WHERE id=${input.parentId}::uuid AND deleted_at IS NULL FOR SHARE`,
-      );
-      if (!parent) throw new FinanceValidationError("Parent not found.");
-      // One guarded read for the whole family prevents cross-parent allocations and relationship races.
+      // Lock students/classes/guardians together in one guarded read to avoid AB-BA deadlocks with guardian edits.
       const ids = entries.map((e) => e.studentId);
       const children = await tx.execute<{
         id: string;
@@ -260,22 +270,28 @@ export class ParentPaymentsService {
         levelCategory: NonNullable<typeof feePayments.$inferInsert.receiptLevelCategory>;
       }>(
         sql`SELECT s.id, c.name AS "className", c.level_category AS "levelCategory"
-        FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id IN (${sql.join(
+        FROM students s JOIN classes c ON c.id=s.class_id JOIN guardians g ON g.id=s.primary_guardian_id
+        WHERE s.id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
           sql`,`,
-        )}) AND s.primary_guardian_id=${input.parentId}::uuid
-        ${intakeTransaction && !options?.allowNonActive ? sql`AND s.status='ACTIVE' AND s.deleted_at IS NULL` : sql``} FOR SHARE OF s,c`,
+        )}) AND s.primary_guardian_id=${input.parentId}::uuid AND g.deleted_at IS NULL
+        ${intakeTransaction && !options?.allowNonActive ? sql`AND s.status='ACTIVE' AND s.deleted_at IS NULL` : sql``}
+        ORDER BY s.id FOR SHARE OF s,c,g`,
       );
       if (children.length !== entries.length)
         throw new FinanceValidationError(
           intakeTransaction
             ? "The learner is no longer active or linked to the same parent. Review this payment separately."
-            : "A selected learner is not linked to this parent. Refresh the parent record.",
+            : "A selected learner is not linked to this parent or the parent record is unavailable. Refresh the parent record.",
         );
+      const [parent] = await tx.execute(
+        sql`SELECT id,full_name FROM guardians WHERE id=${input.parentId}::uuid AND deleted_at IS NULL`,
+      );
+      if (!parent) throw new FinanceValidationError("Parent not found.");
       const placementByStudent = new Map(children.map((child) => [child.id, child]));
       await CurrentFeesService.apply(tx, actorId, false, ids);
       const bills = await tx.execute(
-        sql`SELECT b.id,t.year,t.term_number AS "termNumber",b.student_id AS "studentId",b.paid_amount::text AS paid,b.balance::text,b.net_amount::text AS net FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id IN (${sql.join(
+        sql`SELECT b.id,b.term_id AS "termId",t.year,t.term_number AS "termNumber",b.student_id AS "studentId",b.paid_amount::text AS paid,b.balance::text,b.net_amount::text AS net FROM student_bills b JOIN academic_terms t ON t.id=b.term_id WHERE b.student_id IN (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
           sql`,`,
         )}) AND b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber} ORDER BY b.id FOR UPDATE OF b`,
@@ -314,12 +330,13 @@ export class ParentPaymentsService {
         byChild.set(String(bill.studentId), list);
       }
       const plan = entries.map((e) => {
-        const own = billDebts(byChild.get(e.studentId) || []);
+        const studentBillsList = byChild.get(e.studentId) || [];
+        const own = billDebts(studentBillsList);
         const outstanding = own.reduce((sum, b) => sum + b.dueMinor, 0);
-        if (e.minor > outstanding)
-          throw new FinanceValidationError(
-            "Overpayments are not allowed. A learner amount exceeds their posted outstanding balance.",
-          );
+        const netBalanceBefore = studentBillsList.reduce(
+          (sum, b) => sum + signedCents(b.balance),
+          0,
+        );
         let remaining = e.minor;
         const allocations = [] as { billId: string; amount: string }[];
         for (const b of own) {
@@ -330,19 +347,53 @@ export class ParentPaymentsService {
           }
           if (!remaining) break;
         }
-        if (remaining || !allocations.length)
-          throw new FinanceValidationError(
-            "No unpaid posted bill is available for this learner.",
+        // Overpayment policy (X + 10): any extra paid carries forward as credit on the current-term bill.
+        if (remaining > 0) {
+          const creditTarget =
+            studentBillsList.find((b) => String(b.termId) === term.id) ??
+            [...studentBillsList].sort(
+              (a, b) =>
+                Number(b.year) * 3 +
+                Number(b.termNumber) -
+                (Number(a.year) * 3 + Number(a.termNumber)),
+            )[0];
+          if (!creditTarget) {
+            throw new FinanceValidationError(
+              "No posted fee bill is available for this learner yet. Configure current term fees first.",
+            );
+          }
+          const existingAlloc = allocations.find(
+            (a) => a.billId === String(creditTarget.id),
           );
-        return { ...e, allocations, balanceAfterPayment: money(outstanding - e.minor) };
+          if (existingAlloc) {
+            existingAlloc.amount = money(cents(existingAlloc.amount) + remaining);
+          } else {
+            allocations.push({
+              billId: String(creditTarget.id),
+              amount: money(remaining),
+            });
+          }
+          remaining = 0;
+        }
+        if (!allocations.length)
+          throw new FinanceValidationError(
+            "No fee bill is available for this learner.",
+          );
+        const netAfter = Math.min(netBalanceBefore, outstanding) - e.minor;
+        return {
+          ...e,
+          allocations,
+          balanceAfterPayment: money(netBalanceBefore - e.minor),
+          creditCarried: netAfter < 0 ? money(-netAfter) : "0.00",
+        };
       });
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`receipts:${term.year}`},0))`,
       );
+      const receiptPrefix = `REC-${term.year}-%`;
       const [{ sequence }] = await tx.execute(
-        sql`SELECT coalesce(max((substring(receipt_number from '^REC-[0-9]+-([0-9]+)'))::bigint),0)::int+1 AS sequence FROM fee_payments WHERE academic_year=${term.year}`,
+        sql`SELECT coalesce(max((substring(receipt_number from '^REC-[0-9]+-([0-9]+)'))::bigint),0)::int+1 AS sequence FROM fee_payments WHERE receipt_number LIKE ${receiptPrefix}`,
       );
-      const paidAt = new Date(input.paymentDate);
       const [group] = await tx.execute(
         sql`INSERT INTO parent_fee_payments(parent_id,term_id,amount,payment_method,mpesa_ref_code,actor_id,fingerprint,payment_date,notes) VALUES(${input.parentId}::uuid,${term.id}::uuid,${money(total)},${input.paymentMethod},${reference},${actorId}::uuid,${fingerprint},${paidAt.toISOString()}::timestamptz,${input.notes || null}) RETURNING id`,
       );

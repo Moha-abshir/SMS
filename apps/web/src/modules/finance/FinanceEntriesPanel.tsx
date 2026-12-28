@@ -6,7 +6,7 @@ import {
   Search,
   Tags,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { toast } from "react-toastify";
 import { apiClient } from "../../lib/apiClient";
 import { useApiResource } from "../../hooks/useApiResource";
@@ -21,6 +21,7 @@ import {
   date,
   today,
   methods,
+  formatMethod,
   Field,
   State,
   Pager,
@@ -49,8 +50,10 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
     [voidRow, setVoidRow] = useState<any>(null),
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false),
+    [downloadingId, setDownloadingId] = useState<string | null>(null),
     [category, setCategory] = useState(false),
     [voucher, setVoucher] = useState<any>(null);
+  const voucherPrintId = useId();
   const isExpense = kind === "expense";
   const endpoint = isExpense ? "expenses" : "income";
   const recordLabel = isExpense ? "Record expense" : "Record non-fee income";
@@ -71,6 +74,8 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
   const [formPeriod, setFormPeriod] = useState<EntryPeriod>();
   const rowButton = "workspace-button-secondary !min-h-8";
   async function download(row: any) {
+    if (downloadingId) return;
+    setDownloadingId(row.id);
     try {
       const res = await apiClient.get<Blob>(
         `/api/bursar/${endpoint}/${row.id}/attachment`,
@@ -89,14 +94,17 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
       URL.revokeObjectURL(url);
     } catch {
       toast.error("Could not download attachment. Please retry.");
+    } finally {
+      setDownloadingId(null);
     }
   }
   async function voidEntry(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || reason.trim().length < 10) return;
     setBusy(true);
     try {
       await apiClient.post(`/api/bursar/${endpoint}/${voidRow.id}/void`, {
-        reason,
+        reason: reason.trim(),
       });
       setVoidRow(null);
       setReason("");
@@ -197,7 +205,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                 <article className="py-3 first:pt-0 last:pb-0" key={row.id}>
                   <div className="flex flex-wrap justify-between gap-3">
                     <div className="min-w-0">
-                      <h2 className="break-words font-semibold">{row.title}</h2>
+                      <h3 className="break-words font-semibold text-slate-900 dark:text-slate-100">{row.title}</h3>
                       <p className="mt-1 break-words text-sm text-slate-500">
                         {[row.number, date(row.date), row.party].filter(Boolean).join(" · ")}
                       </p>
@@ -235,10 +243,12 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                     </button>
                     {row.hasAttachment && (
                       <button
+                        type="button"
                         className={rowButton}
+                        disabled={downloadingId === row.id}
                         onClick={() => download(row)}
                       >
-                        Download attachment
+                        {downloadingId === row.id ? "Downloading…" : "Download attachment"}
                       </button>
                     )}
                     {canWrite && !row.voidedAt && (
@@ -284,27 +294,47 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
       {voidRow && (
         <Modal
           isOpen
+          preventClose={busy}
           onClose={() => !busy && setVoidRow(null)}
           title="Correct a recorded transaction"
         >
           <form className="space-y-4" onSubmit={voidEntry}>
-            <p>
-              {voidRow.number} · {fmt(voidRow.amount)}. This removes the amount
-              from active totals and preserves the record.
+            <p className="text-sm text-slate-700 dark:text-slate-300">
+              <strong>{voidRow.number}</strong> · {fmt(voidRow.amount)}. This removes the amount from active totals and preserves the record.
             </p>
             <Field title="Reason (at least 10 characters)">
               <textarea
                 required
                 minLength={10}
                 maxLength={1000}
+                disabled={busy}
                 className={input}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
             </Field>
-            <button className={button} disabled={busy}>
-              Confirm void
-            </button>
+            {reason.length > 0 && reason.trim().length < 10 && (
+              <p className="text-xs text-rose-600 dark:text-rose-400">
+                Enter at least 10 non-space characters.
+              </p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={() => setVoidRow(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy || reason.trim().length < 10}
+                className="inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {busy ? "Voiding…" : "Confirm void"}
+              </button>
+            </div>
           </form>
         </Modal>
       )}
@@ -323,12 +353,13 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
           }
         >
           <button
+            type="button"
             className={button}
-            onClick={() => printElement("entry-voucher", voucher.number)}
+            onClick={() => printElement(voucherPrintId, voucher.number)}
           >
             Print / Save PDF
           </button>
-          <div id="entry-voucher" className="mt-4 space-y-3">
+          <div id={voucherPrintId} className="physical-paper-document mt-4 space-y-2.5 rounded-lg border border-slate-200 p-4">
             <SchoolHeader
               school={options.data?.school || currentPeriod}
               title={
@@ -338,12 +369,13 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             {Object.entries({
               Number: voucher.number,
               Date: date(voucher.date),
+              ...(kind === "expense" && voucher.category ? { Category: voucher.category } : {}),
               Description: voucher.title,
               Amount: fmt(voucher.amount),
               ...(voucher.party && {
                 [kind === "expense" ? "Supplier / recipient" : "Received from"]: voucher.party,
               }),
-              Method: voucher.paymentMethod || "Not recorded",
+              Method: formatMethod(voucher.paymentMethod),
               Reference: voucher.reference || "—",
               "Recorded by": voucher.recordedBy,
               Notes: voucher.notes || "—",
@@ -411,6 +443,8 @@ function EntryForm({
     if (busy) return;
     setBusy(true);
     setError("");
+    let fingerprint = "";
+    let journal: Record<string, string> = {};
     try {
       // Retain only fingerprints and request keys, never payer details or attachment contents.
       const hash = async (value: BufferSource) =>
@@ -418,7 +452,7 @@ function EntryForm({
           .map((b) => b.toString(16).padStart(2, "0"))
           .join("");
       const { requestKey: unused, ...fields } = form;
-      const fingerprint = await hash(
+      fingerprint = await hash(
         new TextEncoder().encode(
           JSON.stringify({
             ...fields,
@@ -426,7 +460,6 @@ function EntryForm({
           }),
         ),
       );
-      let journal: any = {};
       try {
         journal = JSON.parse(sessionStorage.getItem(storageKey) || "{}");
       } catch {}
@@ -465,6 +498,10 @@ function EntryForm({
       setError(message);
       setUncertain(!e.response || e.response.status >= 500);
       if (e.response?.status === 400) {
+        if (fingerprint) {
+          delete journal[fingerprint];
+          sessionStorage.setItem(storageKey, JSON.stringify(journal));
+        }
         setForm((old: any) => ({ ...old, requestKey: crypto.randomUUID() }));
       }
     } finally {
@@ -474,6 +511,7 @@ function EntryForm({
   return (
     <Modal
       isOpen
+      preventClose={busy}
       onClose={() => !busy && close()}
       title={`Record ${kind === "expense" ? "expense" : "non-fee income"}`}
       maxWidth="max-w-3xl"

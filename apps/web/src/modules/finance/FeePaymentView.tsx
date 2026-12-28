@@ -22,7 +22,7 @@ import {
 } from "./PaymentCarryForwardDialog";
 import { FeeReceiptModal } from "./FeeReceiptModal";
 import { NonReversiblePaymentNotice } from "./NonReversiblePaymentNotice";
-import { Field, fmt, today } from "./FinanceWorkspaceParts";
+import { Field, fmt, readAuthUser, today } from "./FinanceWorkspaceParts";
 const minor = (value: string) =>
   /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN;
 export function FeePaymentView() {
@@ -31,7 +31,7 @@ export function FeePaymentView() {
     (v) =>
       typeof (v as any)?.id === "string" && Number.isInteger((v as any)?.year),
   );
-  const actor = JSON.parse(localStorage.getItem("auth_user") || "{}");
+  const actor = readAuthUser();
   const isBursar = (actor.roleName || actor.role) === "BURSAR";
   const [carryPayment, setCarryPayment] = useState<PaymentCarryDetails | null>(
     null,
@@ -45,7 +45,7 @@ export function FeePaymentView() {
     [result, setResult] = useState<any>(null),
     [receipt, setReceipt] = useState<any>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 1000);
+    const timer = setTimeout(() => setQuery(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
   const searchLabel =
@@ -185,11 +185,6 @@ export function FeePaymentView() {
                       className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left hover:bg-sky-50 focus-visible:bg-sky-50 dark:hover:bg-sky-950/30 dark:focus-visible:bg-sky-950/30"
                       onClick={() => {
                         setSelectedStudentId(student?.id);
-                        if (student) {
-                          setMode("parent");
-                          setSearch(p.fullName);
-                          setQuery("");
-                        }
                         setParent(p);
                       }}
                     >
@@ -240,8 +235,7 @@ export function FeePaymentView() {
               </div>
             </div>
             <p className="border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300">
-              Payments clear the oldest unpaid fees first. The outstanding
-              balance is the maximum payable.
+              Payments clear the oldest unpaid fees first. Any amount paid above the current balance automatically carries forward as credit to the next term.
             </p>
             <Link
               className="inline-flex min-h-9 items-center gap-2 text-xs font-semibold text-sky-700 hover:underline dark:text-sky-300"
@@ -302,7 +296,7 @@ export function FeePaymentView() {
               Array.isArray(value.carryForwardOptions) &&
               value.carryForwardOptions.length > 0;
             setCarryPayment(canRequest ? value : null);
-            setShowCarryPrompt(canRequest);
+            setShowCarryPrompt(false);
             setParent(null);
             setSearch("");
             setQuery("");
@@ -356,7 +350,7 @@ function ParentPaymentModal({
     [date, setDate] = useState(today),
     [notes, setNotes] = useState(""),
     [busy, setBusy] = useState(false);
-  const actor = JSON.parse(localStorage.getItem("auth_user") || "{}");
+  const actor = readAuthUser();
   const journal = `finance-parent-payment-attempt:${actor.id}`,
     legacyJournal = `finance-payment-attempt:${actor.id}`;
   const [unresolved, setUnresolved] = useState(() =>
@@ -364,6 +358,7 @@ function ParentPaymentModal({
       sessionStorage.getItem(journal) || sessionStorage.getItem(legacyJournal),
     ),
   );
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const submitting = useRef(false);
   const children = [...(context.data?.children || [])].sort(
     (a, b) =>
@@ -376,9 +371,20 @@ function ParentPaymentModal({
       value !== "" &&
       (!Number.isSafeInteger(minor(value)) ||
         minor(value) < 0 ||
-        minor(value) > minor(c.maxPayable))
+        minor(value) > 9999999999)
     );
   });
+  const missingRef = method === "MANUAL_MPESA" && !reference.trim();
+  const payableChildren = children.filter(
+    (c: any) => c.recordsConsistent !== false && c.balanceComplete !== false && Number(c.maxPayable) > 0,
+  );
+  const fillAllBalances = () => {
+    setAmounts((current) => {
+      const next = { ...current };
+      for (const c of payableChildren) next[c.id] = c.maxPayable;
+      return next;
+    });
+  };
   const entries = children
     .filter((c: any) => minor(amounts[c.id] || "0") > 0)
     .map((c: any) => ({
@@ -531,6 +537,7 @@ function ParentPaymentModal({
   return (
     <Modal
       isOpen
+      preventClose={busy}
       onClose={() => {
         if (!busy) close();
       }}
@@ -574,17 +581,7 @@ function ParentPaymentModal({
             type="button"
             disabled={busy}
             className="workspace-button-secondary"
-            onClick={() => {
-              if (
-                window.confirm(
-                  "Have you checked payment history and confirmed that a new payment should be started?",
-                )
-              ) {
-                sessionStorage.removeItem(journal);
-                sessionStorage.removeItem(legacyJournal);
-                setUnresolved(false);
-              }
-            }}
+            onClick={() => setConfirmResetOpen(true)}
           >
             Start a new payment after review
           </button>
@@ -605,31 +602,60 @@ function ParentPaymentModal({
             <legend className="mb-1 text-sm font-semibold">
               Learner allocations
             </legend>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Enter an amount for each learner included in this payment.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Enter an amount for each learner. Extra paid carries forward as credit.
+              </p>
+              {payableChildren.length > 1 && (
+                <button
+                  type="button"
+                  className="workspace-button-secondary !min-h-8 !px-2.5 !py-1 !text-[11px]"
+                  onClick={fillAllBalances}
+                >
+                  Pay all in full
+                </button>
+              )}
+            </div>
             {children.map((child: any) => {
               const entered = minor(amounts[child.id] || "0"),
+                maxPay = minor(child.maxPayable),
                 previous = minor(child.previousBalance),
-                towardPrevious = Math.min(Math.max(entered || 0, 0), previous);
+                towardPrevious = Math.min(Math.max(entered || 0, 0), previous),
+                creditExtra = entered > maxPay ? entered - maxPay : 0;
               return (
                 <article
                   key={child.id}
                   className="min-w-0 space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800"
                 >
-                  <div>
-                    <h3 className="text-sm font-semibold">
-                      {child.learnerName}
-                    </h3>
-                    {child.id === selectedStudentId && (
-                      <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">
-                        Selected student
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold">
+                        {child.learnerName}
+                      </h3>
+                      {child.id === selectedStudentId && (
+                        <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">
+                          Selected student
+                        </p>
+                      )}
+                      <p className="text-xs text-slate-500">
+                        {child.className} · KNEC:{" "}
+                        {child.assessmentNumber || "Not assigned"}
                       </p>
+                    </div>
+                    {Number(child.maxPayable) > 0 && child.recordsConsistent !== false && (
+                      <button
+                        type="button"
+                        className="workspace-button-secondary !min-h-7 !px-2 !py-0.5 !text-[11px]"
+                        onClick={() =>
+                          setAmounts((current) => ({
+                            ...current,
+                            [child.id]: child.maxPayable,
+                          }))
+                        }
+                      >
+                        Pay full
+                      </button>
                     )}
-                    <p className="text-xs text-slate-500">
-                      {child.className} · KNEC:{" "}
-                      {child.assessmentNumber || "Not assigned"}
-                    </p>
                   </div>
                   <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {[
@@ -650,13 +676,14 @@ function ParentPaymentModal({
                       aria-label={`Amount for ${child.learnerName} (KES)`}
                       type="number"
                       min="0"
-                      max={child.maxPayable}
+                      max="99999999.99"
                       step="0.01"
-                      className="workspace-input w-full"
+                      inputMode="decimal"
+                      className="workspace-input w-full tabular-nums"
                       placeholder="0.00"
                       disabled={
-                        Number(child.maxPayable) <= 0 ||
-                        child.recordsConsistent === false
+                        child.recordsConsistent === false ||
+                        child.balanceComplete === false
                       }
                       value={amounts[child.id] || ""}
                       onChange={(e) =>
@@ -667,16 +694,15 @@ function ParentPaymentModal({
                       }
                     />
                   </Field>
-                  {entered > minor(child.maxPayable) && (
-                    <p role="alert" className="text-xs text-rose-600">
-                      This exceeds the learner’s outstanding balance.
-                      Overpayments are not allowed.
+                  {creditExtra > 0 && (
+                    <p role="status" className="rounded-md bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/45 dark:text-emerald-300">
+                      Includes {fmt(creditExtra / 100)} overpayment credit carried forward to next term.
                     </p>
                   )}
                   {entered > 0 && (
                     <p className="text-xs text-slate-500">
                       To previous fees: {fmt(towardPrevious / 100)} · To current
-                      fees: {fmt(Math.max(0, entered - towardPrevious) / 100)}
+                      fees: {fmt(Math.max(0, Math.min(entered, maxPay) - towardPrevious) / 100)}
                     </p>
                   )}
 
@@ -729,6 +755,7 @@ function ParentPaymentModal({
                   aria-label="Payment date"
                   required
                   type="date"
+                  max={today()}
                   className="workspace-input w-full"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
@@ -766,8 +793,10 @@ function ParentPaymentModal({
                 disabled={
                   busy ||
                   invalid ||
+                  missingRef ||
                   !entries.length ||
                   !date ||
+                  date > today() ||
                   entries.some(
                     (e: any) =>
                       children.find((c: any) => c.id === e.studentId)
@@ -783,6 +812,39 @@ function ParentPaymentModal({
           </div>
         </form>
       )}
+      <Modal
+        isOpen={confirmResetOpen}
+        onClose={() => setConfirmResetOpen(false)}
+        title="Start a new payment?"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-600 dark:text-slate-300">
+            Have you checked payment history and confirmed that the previous attempt was not recorded?
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              className="workspace-button-secondary"
+              onClick={() => setConfirmResetOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="workspace-button-primary"
+              onClick={() => {
+                sessionStorage.removeItem(journal);
+                sessionStorage.removeItem(legacyJournal);
+                setUnresolved(false);
+                setConfirmResetOpen(false);
+              }}
+            >
+              Yes, start new payment
+            </button>
+          </div>
+        </div>
+      </Modal>
     </Modal>
   );
 }

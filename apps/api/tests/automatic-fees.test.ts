@@ -154,6 +154,7 @@ test(
           assert.equal(refreshed.from?.id, terms[0].id);
           assert.equal(refreshed.openExams[0].id, openExam.id);
           assert.equal(refreshed.pendingCarryForwards, 1);
+          assert.equal(typeof refreshed.pendingIntakes, "number");
           await assert.rejects(
             () => T.updateTerm(terms[1].id, { isCurrent: true }, head.id, { reviewToken: refreshed.reviewToken }),
             /enter a reason/i,
@@ -189,8 +190,41 @@ test(
           assert.equal(statement.account.currentBalance, "7500.00");
           assert.equal(statement.summary.ledgerReconciles, true);
           await assert.rejects(
-            () => pay("7500.01", terms[1].id),
-            /Overpayments/,
+            () =>
+              P.record(
+                {
+                  requestKey: randomUUID(),
+                  parentId: parent.id,
+                  currentTermId: terms[1].id,
+                  paymentDate: "2099-01-01T12:00:00+03:00",
+                  paymentMethod: "CASH",
+                  entries: [{ studentId: children[0].id, amountPaid: "100" }],
+                },
+                head.id,
+              ),
+            /future/,
+          );
+          // X + 10 overpayment on children[1] carries forward as next-term credit without disturbing children[0]
+          const overpaid = await P.record(
+            {
+              requestKey: randomUUID(),
+              parentId: parent.id,
+              currentTermId: terms[1].id,
+              paymentDate: "2026-12-02T12:00:00+03:00",
+              paymentMethod: "CASH",
+              entries: [{ studentId: children[1].id, amountPaid: "15010" }],
+            },
+            head.id,
+          );
+          assert.equal(overpaid.receipts[0].balanceAfterPayment, "-10.00");
+          const child1Term2 = (await bills()).find(
+            (b) => b.studentId === children[1].id && b.termId === terms[1].id,
+          )!;
+          assert.equal(child1Term2.balance, "-10.00");
+          const afterOverpay = await P.context(parent.id);
+          assert.equal(
+            afterOverpay.children.find((c: any) => c.id === children[1].id)?.maxPayable,
+            "0.00",
           );
           await assert.rejects(() => pay("1", terms[0].id), /term changed/);
         },
@@ -215,13 +249,34 @@ test(
             )?.billedAmount,
             "7000.00",
           );
+          // Lowering current-term fee below amount paid converts the excess into next-term credit
+          await Rates.batchUpdate(
+            [{ id: rates[1].id, totalAmount: "400" }],
+            head.id,
+          );
+          const lowered = (await bills()).find(
+            (b) => b.studentId === children[0].id && b.termId === terms[1].id,
+          )!;
+          assert.equal(lowered.billedAmount, "400.00");
+          assert.equal(lowered.paidAmount, "500.00");
+          assert.equal(lowered.balance, "-100.00");
+          // Restore rate so subsequent subtests continue with 8500.00
+          await Rates.batchUpdate(
+            [{ id: rates[1].id, totalAmount: "8500" }],
+            head.id,
+          );
+          const restored = (await bills()).find(
+            (b) => b.studentId === children[0].id && b.termId === terms[1].id,
+          )!;
+          assert.equal(restored.balance, "8000.00");
+          // Past terms are locked and cannot be edited
           await assert.rejects(
             () =>
               Rates.batchUpdate(
-                [{ id: rates[1].id, totalAmount: "400" }],
+                [{ id: rates[0].id, totalAmount: "7100" }],
                 head.id,
               ),
-            /already paid/,
+            /past terms are locked/,
           );
           assert.equal(
             (
@@ -326,6 +381,32 @@ test(
             await client.unsafe("DROP FUNCTION auto_fee_fail()");
           }
           assert.equal((await T.getCurrentTerm(2026))?.id, terms[2].id);
+          await assert.rejects(
+            () => T.getTransitionReview(terms[0].id),
+            /Cannot switch back to an earlier term/,
+          );
+          await assert.rejects(
+            () => T.getTransitionReview(future.id),
+            /Select a term within the current academic year/,
+          );
+          // Future-year admission is not billed during 2026 Term 3
+          const [futureAdmission] = await db
+            .insert(s.students)
+            .values({
+              firstName: "NextYear",
+              lastName: suffix,
+              status: "ACTIVE" as const,
+              gender: "MALE" as const,
+              primaryGuardianId: parent.id,
+              classId: cls.id,
+              admissionDate: "2027-01-15",
+            })
+            .returning();
+          await C.synchronize(head.id);
+          assert.equal(
+            (await bills()).some((b) => b.studentId === futureAdmission.id && b.termId === terms[2].id),
+            false,
+          );
           await db.insert(s.feeStructures).values({
             termId: future.id,
             levelCategory: "LOWER_PRIMARY",

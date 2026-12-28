@@ -209,14 +209,19 @@ export class FinanceService {
     cents(input.amountPaid);
     if(!/^[0-9a-f-]{36}$/i.test(input.requestKey||''))throw new FinanceValidationError('A unique payment request key is required.');
     if(!input.paymentDate)throw new FinanceValidationError("Payment date is required.");
-    if(Number.isNaN(new Date(input.paymentDate).getTime()))throw new FinanceValidationError('Invalid payment date.');
+    const normalizedDate = input.paymentDate instanceof Date
+      ? input.paymentDate.toISOString()
+      : /^\d{4}-\d{2}-\d{2}$/.test(String(input.paymentDate).trim())
+        ? `${String(input.paymentDate).trim()}T12:00:00+03:00`
+        : String(input.paymentDate);
+    if(Number.isNaN(new Date(normalizedDate).getTime()))throw new FinanceValidationError('Invalid payment date.');
     const term=await currentFinanceTerm();
     if(input.academicYear!==term.year||input.termNumber!==term.termNumber)throw new FinanceValidationError('New fee payments use the Head Teacher’s current academic term.');
     const [learner]=await db.select().from(students).where(eq(students.id,input.studentId));
     if(!learner)throw new FinanceValidationError('Learner not found.');
     if(input.billId){const [bill]=await db.select().from(studentBills).where(and(eq(studentBills.id,input.billId),eq(studentBills.studentId,input.studentId),isNull(studentBills.deletedAt)));if(!bill)throw new FinanceValidationError('The selected bill does not belong to this learner.');}
     const {ParentPaymentsService}=await import('./parentPayments.service.js');
-    const result=await ParentPaymentsService.record({requestKey:input.requestKey,parentId:learner.primaryGuardianId,currentTermId:term.id,paymentMethod:input.paymentMethod,mpesaRefCode:input.mpesaRefCode,paymentDate:input.paymentDate,notes:input.notes,entries:[{studentId:input.studentId,amountPaid:input.amountPaid}]},actorId);
+    const result=await ParentPaymentsService.record({requestKey:input.requestKey,parentId:learner.primaryGuardianId,currentTermId:term.id,paymentMethod:input.paymentMethod,mpesaRefCode:input.mpesaRefCode,paymentDate:normalizedDate,notes:input.notes,entries:[{studentId:input.studentId,amountPaid:input.amountPaid}]},actorId);
     return {...result.receipts[0],id:String(result.receipts[0].id),receiptNumber:String(result.receipts[0].receiptNumber),alreadyRecorded:result.alreadyRecorded};
   }
   private static async receipt(
@@ -269,6 +274,7 @@ export class FinanceService {
       : undefined;
     return and(
       isNull(feePayments.deletedAt),
+      eq(feePayments.isReversed, false),
       filters.from ? sql`(${feePayments.paymentDate} AT TIME ZONE 'Africa/Nairobi')::date >= ${filters.from}::date` : undefined,
       filters.to ? sql`(${feePayments.paymentDate} AT TIME ZONE 'Africa/Nairobi')::date <= ${filters.to}::date` : undefined,
       filters.studentId

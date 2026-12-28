@@ -3,15 +3,24 @@ import React from "react";
 import { toast } from "react-toastify";
 import { RequestError } from "../../components/RequestError";
 export const input =
-  "w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
+  "workspace-input w-full";
 export const button =
-  "inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800";
+  "workspace-button-secondary";
 export const panel =
-  "rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900";
+  "workspace-panel";
 export const fmt = (v: unknown) =>
   `KES ${Number(v || 0).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-export const date = (v: string) =>
-  new Date(v).toLocaleDateString("en-KE", { timeZone: "Africa/Nairobi" });
+export const date = (v: string | null | undefined) => {
+  if (!v) return "—";
+  const parsed = new Date(v);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleDateString("en-KE", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Africa/Nairobi",
+  });
+};
 export const today = () =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Nairobi",
@@ -22,10 +31,31 @@ export const today = () =>
 export const methods = [
   ["CASH", "Cash"],
   ["MANUAL_MPESA", "M-Pesa"],
-  ["BANK_DEPOSIT", "Bank"],
+  ["MPESA_STK_PUSH", "M-Pesa (STK)"],
+  ["BANK_DEPOSIT", "Bank deposit"],
   ["CHEQUE", "Cheque"],
   ["OTHER", "Other"],
-];
+] as const;
+export const formatMethod = (method?: string | null) => {
+  if (!method) return "Not recorded";
+  return methods.find(([key]) => key === method)?.[1] ?? method.replace(/_/g, " ");
+};
+export function readAuthUser(): {
+  id?: string;
+  roleName?: string;
+  role?: string;
+  permissions?: string[];
+  delegatedPermissions?: string[];
+} {
+  try {
+    const raw = localStorage.getItem("auth_user");
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 export type Page =
   | "dashboard"
   | "balances"

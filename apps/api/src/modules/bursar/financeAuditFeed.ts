@@ -4,7 +4,7 @@ import type { z } from "zod";
 import type { auditFilters } from "./bursar.rules.js";
 
 const area = sql`CASE
-  WHEN a.entity_name IN ('fee_payments', 'parent_fee_payments') THEN 'payments'
+  WHEN a.entity_name IN ('fee_payments', 'parent_fee_payments', 'fee_payment_intakes') THEN 'payments'
   WHEN a.entity_name IN ('student_bills', 'fee_structures', 'fee_deferrals') THEN 'fees'
   WHEN a.entity_name IN ('expenses', 'expense_categories') THEN 'expenses'
   WHEN a.entity_name = 'other_income' THEN 'income'
@@ -57,12 +57,18 @@ const actionLabels: Record<string, string> = {
   EXPENSE_CATEGORY_CREATED: "Added an expense category",
   EXPENSE_CATEGORY_UPDATED: "Updated an expense category",
   EXPENSE_CATEGORY_ARCHIVED: "Archived an expense category",
+  EXPENSE_CATEGORY_RESTORED: "Restored an expense category",
+  FEE_INTAKE_SUBMITTED: "Submitted a payment intake",
+  FEE_INTAKE_POSTED: "Approved & posted a payment intake",
+  FEE_INTAKE_DECLINED: "Declined a payment intake",
+  FEE_INTAKE_CANCELLED: "Cancelled a payment intake",
   ACADEMIC_TERM_CHANGED: "Updated an academic term",
   FINANCE_YEAR_CHANGED: "Changed the school’s academic year",
 };
 const entityLabels: Record<string, string> = {
   fee_payments: "Fee payment",
   parent_fee_payments: "Parent payment",
+  fee_payment_intakes: "Payment intake",
   student_bills: "Learner bill",
   fee_structures: "Fee structure",
   fee_deferrals: "Fee carry-forward",
@@ -358,12 +364,24 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
   const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
   const eventDate = sql`(a.created_at AT TIME ZONE 'Africa/Nairobi')::date`;
   const where = sql`WHERE a.deleted_at IS NULL AND (
-      a.entity_name IN ('fee_payments','student_bills','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals')
+      a.entity_name IN ('fee_payments','student_bills','fee_structures','expenses','other_income','expense_categories','parent_fee_payments','fee_deferrals','fee_payment_intakes')
       OR (a.entity_name = 'academic_terms' AND a.action = 'ACADEMIC_TERM_CHANGED')
       OR (a.entity_name = 'system_settings' AND a.action = 'FINANCE_YEAR_CHANGED')
     )
     AND a.created_at >= (make_date(${f.academicYear},1,1)::timestamp AT TIME ZONE 'Africa/Nairobi')
     AND a.created_at < (make_date(${f.academicYear + 1},1,1)::timestamp AT TIME ZONE 'Africa/Nairobi')
+    ${f.termNumber ? sql`AND (
+      EXISTS (SELECT 1 FROM fee_payments p WHERE a.entity_name = 'fee_payments' AND p.id = a.entity_id AND p.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM expenses e WHERE a.entity_name = 'expenses' AND e.id = a.entity_id AND e.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM other_income i WHERE a.entity_name = 'other_income' AND i.id = a.entity_id AND i.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM student_bills b JOIN academic_terms t ON t.id = b.term_id WHERE a.entity_name = 'student_bills' AND b.id = a.entity_id AND t.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM fee_deferrals d JOIN academic_terms t ON t.id = d.term_id WHERE a.entity_name = 'fee_deferrals' AND d.id = a.entity_id AND t.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM fee_structures fs JOIN academic_terms t ON t.id = fs.term_id WHERE a.entity_name = 'fee_structures' AND fs.id = a.entity_id AND t.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM parent_fee_payments pp JOIN academic_terms t ON t.id = pp.term_id WHERE a.entity_name = 'parent_fee_payments' AND pp.id = a.entity_id AND t.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM fee_payment_intakes fi JOIN academic_terms t ON t.id = fi.term_id WHERE a.entity_name = 'fee_payment_intakes' AND fi.id = a.entity_id AND t.term_number = ${f.termNumber})
+      OR EXISTS (SELECT 1 FROM academic_terms t WHERE a.entity_name = 'academic_terms' AND t.id = a.entity_id AND t.term_number = ${f.termNumber})
+      OR coalesce((a.new_values->>'termNumber')::int, (a.old_values->>'termNumber')::int) = ${f.termNumber}
+    )` : sql``}
     ${f.from ? sql`AND ${eventDate} >= ${f.from}::date` : sql``}
     ${f.to ? sql`AND ${eventDate} <= ${f.to}::date` : sql``}
     ${f.area ? sql`AND ${area} = ${f.area}` : sql``}
@@ -375,10 +393,15 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
         THEN ${voidedIncomeLabel} ELSE ${actionLabels.OTHER_INCOME_RECORDED} END) ILIKE ${pattern})
       OR ${actorName} ILIKE ${pattern} OR a.user_identifier ILIKE ${pattern} OR a.entity_id::text ILIKE ${pattern}
       OR concat_ws(' ', a.new_values->>'number', a.new_values->>'receiptNumber', a.new_values->>'receipt_number',
-        a.new_values->>'title', a.new_values->>'name', a.new_values->>'paidBy', a.new_values->>'paid_by', a.old_values->>'title', a.old_values->>'name') ILIKE ${pattern}
-      OR EXISTS (SELECT 1 FROM expenses e WHERE a.entity_name = 'expenses' AND e.id = a.entity_id AND e.voucher_number ILIKE ${pattern})
-      OR EXISTS (SELECT 1 FROM other_income i WHERE a.entity_name = 'other_income' AND i.id = a.entity_id AND i.receipt_number ILIKE ${pattern})
-      OR EXISTS (SELECT 1 FROM fee_payments p WHERE a.entity_name = 'fee_payments' AND p.id = a.entity_id AND p.receipt_number ILIKE ${pattern})
+        a.new_values->>'title', a.new_values->>'name', a.new_values->>'paidBy', a.new_values->>'paid_by',
+        a.new_values->>'reference', a.new_values->>'mpesaRefCode', a.new_values->>'reason', a.new_values->>'party',
+        a.old_values->>'title', a.old_values->>'name', a.old_values->>'reference') ILIKE ${pattern}
+      OR EXISTS (SELECT 1 FROM expenses e WHERE a.entity_name = 'expenses' AND e.id = a.entity_id AND (e.voucher_number ILIKE ${pattern} OR e.reference ILIKE ${pattern} OR e.vendor_name ILIKE ${pattern} OR e.void_reason ILIKE ${pattern}))
+      OR EXISTS (SELECT 1 FROM other_income i WHERE a.entity_name = 'other_income' AND i.id = a.entity_id AND (i.receipt_number ILIKE ${pattern} OR i.reference ILIKE ${pattern} OR i.party ILIKE ${pattern} OR i.void_reason ILIKE ${pattern}))
+      OR EXISTS (SELECT 1 FROM fee_payments p LEFT JOIN students ps ON ps.id = p.student_id WHERE a.entity_name = 'fee_payments' AND p.id = a.entity_id AND (p.receipt_number ILIKE ${pattern} OR p.mpesa_ref_code ILIKE ${pattern} OR p.bank_ref_number ILIKE ${pattern} OR concat_ws(' ', ps.first_name, ps.middle_name, ps.last_name) ILIKE ${pattern}))
+      OR EXISTS (SELECT 1 FROM fee_payment_intakes fi LEFT JOIN students fs ON fs.id = fi.student_id WHERE a.entity_name = 'fee_payment_intakes' AND fi.id = a.entity_id AND (fi.reference ILIKE ${pattern} OR fi.decision_reason ILIKE ${pattern} OR concat_ws(' ', fs.first_name, fs.middle_name, fs.last_name) ILIKE ${pattern}))
+      OR EXISTS (SELECT 1 FROM student_bills sb LEFT JOIN students ss ON ss.id = sb.student_id WHERE a.entity_name = 'student_bills' AND sb.id = a.entity_id AND concat_ws(' ', ss.first_name, ss.middle_name, ss.last_name) ILIKE ${pattern})
+      OR EXISTS (SELECT 1 FROM fee_deferrals fd LEFT JOIN students ds ON ds.id = fd.student_id WHERE a.entity_name = 'fee_deferrals' AND fd.id = a.entity_id AND concat_ws(' ', ds.first_name, ds.middle_name, ds.last_name) ILIKE ${pattern})
     )`
         : sql``
     }`;
@@ -395,22 +418,24 @@ export async function financeAuditFeed(f: z.infer<typeof auditFilters>) {
       a.old_values AS before, a.new_values AS after,
       nullif(btrim(concat_ws(' ', s.first_name, nullif(s.middle_name, ''), s.last_name)), '') AS learner,
       coalesce(nullif(p.paid_by, ''), g.full_name) AS payer,
-      coalesce(p.receipt_number, e.voucher_number, i.receipt_number) AS reference,
-      coalesce(p.academic_year, t.year) AS year, coalesce(p.term_number, t.term_number) AS term,
-      c.name AS "className", ec.name AS category, pp.payment_method AS "groupedMethod"
+      coalesce(p.receipt_number, e.voucher_number, i.receipt_number, fi.reference) AS reference,
+      coalesce(p.academic_year, e.academic_year, i.academic_year, t.year) AS year,
+      coalesce(p.term_number, e.term_number, i.term_number, t.term_number) AS term,
+      c.name AS "className", ec.name AS category, coalesce(pp.payment_method, fi.payment_method) AS "groupedMethod"
     FROM page a
     LEFT JOIN fee_payments p ON a.entity_name = 'fee_payments' AND p.id = a.entity_id
     LEFT JOIN parent_fee_payments pp ON a.entity_name = 'parent_fee_payments' AND pp.id = a.entity_id
+    LEFT JOIN fee_payment_intakes fi ON a.entity_name = 'fee_payment_intakes' AND fi.id = a.entity_id
     LEFT JOIN student_bills b ON a.entity_name = 'student_bills' AND b.id = a.entity_id
     LEFT JOIN fee_deferrals d ON a.entity_name = 'fee_deferrals' AND d.id = a.entity_id
     LEFT JOIN fee_structures f ON a.entity_name = 'fee_structures' AND f.id = a.entity_id
     LEFT JOIN expenses e ON a.entity_name = 'expenses' AND e.id = a.entity_id
     LEFT JOIN other_income i ON a.entity_name = 'other_income' AND i.id = a.entity_id
     LEFT JOIN expense_categories ec ON ec.id = e.category_id
-    LEFT JOIN students s ON s.id = coalesce(p.student_id, b.student_id, d.student_id)
+    LEFT JOIN students s ON s.id = coalesce(p.student_id, b.student_id, d.student_id, fi.student_id)
     LEFT JOIN guardians g ON g.id = pp.parent_id
     LEFT JOIN classes c ON c.id = f.class_id
-    LEFT JOIN academic_terms t ON t.id = coalesce(b.term_id, d.term_id, f.term_id, pp.term_id,
+    LEFT JOIN academic_terms t ON t.id = coalesce(b.term_id, d.term_id, f.term_id, pp.term_id, fi.term_id,
       CASE WHEN a.entity_name = 'academic_terms' THEN a.entity_id END)
     ORDER BY a.created_at DESC, a.id DESC`),
     db.execute<{ total: number }>(

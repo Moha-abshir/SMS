@@ -6,7 +6,7 @@ import { cents, currentFinanceTerm, FinanceValidationError, money, outstandingCe
 import { recordSingleLearnerSettlementInTx } from '../finance/parentPayments.service.js';
 import { buildImportTemplateWorkbook, MIN_BULK_IMPORT_STUDENTS, parseExcelWorkbook } from './admissionsExcel.js';
 import { db } from '../../config/db.js';
-import { students, studentTransferRequests, guardians, classes, auditLogs, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
+import { students, studentTransferRequests, guardians, classes, auditLogs, feeDeferrals, feePaymentIntakes, and, eq, isNull, desc, ilike, or, inArray, ne, sql, roles, users } from '@school/shared';
 
 export const createTransferRequestInput = z.object({
   studentId: z.uuid('Select a valid learner.'),
@@ -191,7 +191,7 @@ export class AdmissionsService {
           classId: studentData.classId,
           primaryGuardianId: targetGuardianId!,
           admissionDate:
-            studentData.admissionDate || new Date().toISOString().split('T')[0],
+            studentData.admissionDate || new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date()),
           approvedById,
           status: approvedById ? 'ACTIVE' : 'PENDING',
           createdBy: admittedById,
@@ -203,7 +203,7 @@ export class AdmissionsService {
         action: 'ADMISSION_SUBMITTED',
         newValues: { status: newStudent.status, approvedById, activity: 'admissions.submit' },
       });
-      if (approvedById) await CurrentFeesService.apply(tx, admittedById);
+      if (approvedById) await CurrentFeesService.apply(tx, admittedById, false, [newStudent.id]);
       return newStudent;
     });
   }
@@ -564,9 +564,12 @@ export class AdmissionsService {
       const guardianIds = new Map(guardianRows.map(guardian => [guardian.idNumber, guardian.id]));
       const studentValues = validRows.map(item => ({ ...item.student, primaryGuardianId: guardianIds.get(item.guardian.idNumber)!,
         approvedById, status: approvedById ? 'ACTIVE' as const : 'PENDING' as const, createdBy: admittedById }));
-      for (let offset = 0; offset < studentValues.length; offset += 500)
-        await tx.insert(students).values(studentValues.slice(offset, offset + 500));
-      if (approvedById) await CurrentFeesService.apply(tx, admittedById);
+      const insertedIds: string[] = [];
+      for (let offset = 0; offset < studentValues.length; offset += 500) {
+        const rows = await tx.insert(students).values(studentValues.slice(offset, offset + 500)).returning({ id: students.id });
+        for (const r of rows) insertedIds.push(r.id);
+      }
+      if (approvedById && insertedIds.length) await CurrentFeesService.apply(tx, admittedById, false, insertedIds);
       insertedCount = studentValues.length;
       await tx.insert(auditLogs).values({
         actorId: admittedById,
@@ -610,7 +613,7 @@ export class AdmissionsService {
         actorId: approvedById, userIdentifier: approvedById, entityName: 'students', entityId: studentId,
         action: 'ADMISSION_APPROVED', oldValues: { status: 'PENDING' }, newValues: { status: 'ACTIVE' },
       });
-      await CurrentFeesService.apply(tx, approvedById);
+      await CurrentFeesService.apply(tx, approvedById, false, [studentId]);
       return updated;
     });
   }
@@ -622,7 +625,6 @@ export class AdmissionsService {
   ) {
     return db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
-      await CurrentFeesService.apply(tx);
       const [updated] = await tx
         .update(students)
         .set({
@@ -639,7 +641,6 @@ export class AdmissionsService {
         actorId: rejectedById, userIdentifier: rejectedById, entityName: 'students', entityId: studentId,
         action: 'ADMISSION_REJECTED', oldValues: { status: 'PENDING' }, newValues: { decision: 'REJECTED', reason },
       });
-      await CurrentFeesService.apply(tx);
       return updated;
     });
   }
@@ -696,7 +697,7 @@ export class AdmissionsService {
   ) {
     await CurrentFeesService.lock(tx);
     await captureStartedExamRosters(tx);
-    await CurrentFeesService.apply(tx, actorId);
+    await CurrentFeesService.apply(tx, actorId, false, [studentId]);
 
     const [existing] = await tx
       .select()
@@ -791,7 +792,26 @@ export class AdmissionsService {
       },
     });
 
-    await CurrentFeesService.apply(tx, actorId);
+    // Auto-close pending carry-forward requests and pending intake submissions on learner exit.
+    await tx
+      .update(feeDeferrals)
+      .set({
+        status: 'REJECTED',
+        decidedById: actorId,
+        decidedAt: new Date(),
+        decisionReason: 'Learner exited school',
+      })
+      .where(and(eq(feeDeferrals.studentId, studentId), eq(feeDeferrals.status, 'PENDING')));
+    await tx
+      .update(feePaymentIntakes)
+      .set({
+        status: 'DECLINED',
+        decidedBy: actorId,
+        decidedAt: new Date(),
+        decisionReason: 'Learner exited school',
+      })
+      .where(and(eq(feePaymentIntakes.studentId, studentId), eq(feePaymentIntakes.status, 'PENDING')));
+
     return {
       student: updated,
       paymentId: settledPayment?.paymentId ?? null,

@@ -4,7 +4,7 @@ import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
 import { useApiResource } from "../../hooks/useApiResource";
 import { printElement } from "../../lib/printElement";
-import { State, csv, fmt, methods } from "./FinanceWorkspaceParts";
+import { State, csv, fmt, formatMethod } from "./FinanceWorkspaceParts";
 
 export type ReportExportKind = "collections" | "expenses";
 type ReportTransaction = {
@@ -49,9 +49,7 @@ export function FinancialReportExportDialog({
           row.date,
           row.payer || "Not recorded",
           row.learner ?? "",
-          methods.find(([code]) => code === row.method)?.[1] ??
-            row.method ??
-            "",
+          formatMethod(row.method),
           row.amount,
         ]
       : [row.date, row.category ?? "", row.description ?? "", row.amount],
@@ -113,9 +111,9 @@ export function FinancialReportExportDialog({
               tabIndex={0}
               aria-label={`${title} export preview`}
             >
-              <div id={id}>
+              <div id={id} className="physical-paper-document rounded-lg p-2">
                 <table className="w-full min-w-[30rem] text-left text-sm">
-                  <thead className="bg-slate-50 dark:bg-slate-900">
+                  <thead className="bg-slate-50">
                     <tr>
                       {heading.map((label, i) => (
                         <th
@@ -128,7 +126,7 @@ export function FinancialReportExportDialog({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  <tbody className="divide-y divide-slate-200">
                     {rows.map((row, index) => (
                       <tr key={index}>
                         {row.map((value, i) => (
@@ -144,6 +142,21 @@ export function FinancialReportExportDialog({
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-400 font-bold">
+                      <th colSpan={heading.length - 1} scope="row" className="p-2.5 text-right uppercase text-xs">
+                        Total (KES)
+                      </th>
+                      <td className="whitespace-nowrap p-2.5 text-right tabular-nums">
+                        {fmt(
+                          rows.reduce(
+                            (sum, r) => sum + Math.round(Number(r[heading.length - 1] || 0) * 100),
+                            0,
+                          ) / 100,
+                        ).replace(/^KES /, "")}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             </div>

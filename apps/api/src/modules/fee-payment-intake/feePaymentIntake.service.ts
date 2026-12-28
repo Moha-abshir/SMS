@@ -123,15 +123,29 @@ export class FeePaymentIntakeService {
       if (!learner) throw new FeeIntakeError('Active learner or guardian not found.', 404);
 
       if (input.paymentMethod === 'MANUAL_MPESA') {
-        const [posted] = await tx.execute(sql`SELECT id FROM fee_payments WHERE upper(trim(mpesa_ref_code))=${reference} LIMIT 1`);
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`payment-ref:mpesa:${reference}`},0))`);
+        const [posted] = await tx.execute(sql`SELECT id FROM fee_payments WHERE upper(trim(mpesa_ref_code))=${reference} AND deleted_at IS NULL AND NOT is_reversed LIMIT 1`);
         if (posted) throw new FeeIntakeError('This M-Pesa reference is already in payment history.', 409);
+      }
+      const { base } = await feeAccountProjection({ academicYear: term.year, termNumber: term.termNumber }, tx as unknown as typeof db);
+      const [acct] = await tx.execute<{ balanceComplete: boolean; recordsConsistent: boolean }>(sql`
+        ${base} SELECT "balanceComplete", "recordsConsistent" FROM accounts WHERE id=${input.studentId}::uuid
+      `);
+      if (acct && !acct.recordsConsistent) {
+        throw new FeeIntakeError('This learner’s account needs reconciliation before submitting a payment.', 409);
+      }
+      if (acct && !acct.balanceComplete) {
+        throw new FeeIntakeError('Current term fees have not been configured for this learner yet.', 409);
       }
       const [row] = await tx.insert(intakes).values({
         id: input.requestId, studentId: input.studentId, guardianId: learner.guardianId, termId: term.id, submittedBy: actorId,
         amount, paymentDate: input.paymentDate, paymentMethod: input.paymentMethod, reference, proofDetails, fingerprint,
       }).onConflictDoNothing().returning({ id: intakes.id, status: intakes.status });
       if (!row) throw new FeeIntakeError('This payment reference is already in the intake queue.', 409);
-      await financeAudit(tx, actorId, 'FEE_INTAKE_SUBMITTED', 'fee_payment_intakes', row.id, null, { studentId: input.studentId, amount });
+      await financeAudit(tx, actorId, 'FEE_INTAKE_SUBMITTED', 'fee_payment_intakes', row.id, null, {
+        studentId: input.studentId, amount, paymentMethod: input.paymentMethod, reference,
+        paymentDate: input.paymentDate, termId: term.id, proofDetails,
+      });
       return row;
     });
   }
@@ -150,22 +164,51 @@ export class FeePaymentIntakeService {
       .orderBy(desc(intakes.createdAt), desc(intakes.id)).limit(26).offset(offset);
   }
 
+  static async cancel(id: string, actorId: string) {
+    return db.transaction(async (tx) => {
+      const [row] = await tx.select().from(intakes).where(eq(intakes.id, id)).for('update');
+      if (!row) throw new FeeIntakeError('Intake submission not found.', 404);
+      if (row.submittedBy !== actorId) throw new FeeIntakeError('You can only cancel your own submissions.', 403);
+      if (row.status !== 'PENDING') throw new FeeIntakeError('Only pending submissions can be cancelled.', 409);
+      await tx.update(intakes).set({
+        status: 'DECLINED', decidedBy: actorId, decidedAt: new Date(), decisionReason: 'Cancelled by submitter',
+      }).where(eq(intakes.id, id));
+      await financeAudit(tx, actorId, 'FEE_INTAKE_CANCELLED', 'fee_payment_intakes', id,
+        { status: row.status, studentId: row.studentId, amount: row.amount, reference: row.reference },
+        { status: 'DECLINED', reason: 'Cancelled by submitter' });
+      return { id, status: 'DECLINED' as const };
+    });
+  }
+
   static async decide(id: string, actorId: string, decision: 'POST' | 'DECLINE', reason?: string) {
     return db.transaction(async (tx) => {
       const [row] = await tx.select().from(intakes).where(eq(intakes.id, id)).for('update');
       if (!row) throw new FeeIntakeError('Intake submission not found.', 404);
       const status = decision === 'POST' ? 'POSTED' : 'DECLINED';
-      if (row.status === status) return { id, status, receiptId: row.receiptId };
+      if (row.status === status) {
+        if (row.decidedBy === actorId && (row.decisionReason ?? null) === (reason || null)) {
+          return { id, status, receiptId: row.receiptId };
+        }
+        throw new FeeIntakeError('This submission has already been reviewed.', 409);
+      }
       if (row.status !== 'PENDING') throw new FeeIntakeError('This submission has already been reviewed.', 409);
       let receiptId: string | null = null;
       if (decision === 'POST') {
-        const [active] = await tx.execute(sql`SELECT s.id FROM students s JOIN classes c ON c.id=s.class_id
-          WHERE s.id=${row.studentId}::uuid AND ${activeFeeLearner()}`);
+        const [active] = await tx.execute<{ id: string; guardianId: string }>(sql`SELECT s.id, g.id AS "guardianId"
+          FROM students s JOIN classes c ON c.id=s.class_id JOIN guardians g ON g.id=s.primary_guardian_id
+          WHERE s.id=${row.studentId}::uuid AND ${activeFeeLearner()} AND g.deleted_at IS NULL`);
         if (!active) throw new FeeIntakeError('This learner is no longer active. Review the payment separately.', 409);
+        const nowIso = new Date().toISOString();
+        const paymentTimestamp = row.paymentDate === currentSchoolDate.format(new Date())
+          ? nowIso
+          : `${row.paymentDate}T12:00:00+03:00`;
+        const noteParts = [`Verified office payment intake ${row.id}`];
+        if (row.paymentMethod === 'CASH' && row.reference) noteParts.push(`Handover ref: ${row.reference}`);
+        if (row.proofDetails) noteParts.push(`Proof: ${row.proofDetails}`);
         const payment = await ParentPaymentsService.record({
-          requestKey: row.id, parentId: row.guardianId, currentTermId: row.termId, paymentMethod: row.paymentMethod,
+          requestKey: row.id, parentId: active.guardianId, currentTermId: row.termId, paymentMethod: row.paymentMethod,
           mpesaRefCode: row.paymentMethod === 'MANUAL_MPESA' ? row.reference : undefined,
-          paymentDate: `${row.paymentDate}T12:00:00+03:00`, notes: `Verified office payment intake ${row.id}`,
+          paymentDate: paymentTimestamp, notes: noteParts.join(' · '),
           entries: [{ studentId: row.studentId, amountPaid: row.amount }],
         }, actorId, tx);
         receiptId = String(payment.receipts[0].id);
@@ -174,7 +217,7 @@ export class FeePaymentIntakeService {
         status, decidedBy: actorId, decidedAt: new Date(), decisionReason: reason || null, receiptId,
       }).where(eq(intakes.id, id));
       await financeAudit(tx, actorId, `FEE_INTAKE_${status}`, 'fee_payment_intakes', id,
-        { status: row.status }, { status, receiptId, reason: reason || null });
+        { status: row.status }, { status, receiptId, reason: reason || null, reference: row.reference });
       return { id, status, receiptId };
     });
   }

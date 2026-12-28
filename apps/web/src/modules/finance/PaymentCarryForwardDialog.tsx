@@ -110,6 +110,7 @@ export function PaymentCarryForwardDialog({
   return (
     <Modal
       isOpen
+      preventClose={busy}
       title="Request carry-forward for remaining fees?"
       onClose={() => !busy && close()}
       maxWidth="max-w-xl"

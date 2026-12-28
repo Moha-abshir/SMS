@@ -25,6 +25,11 @@ export function cents(value: unknown, allowZero = false): number {
     );
   return result;
 }
+export function signedCents(value: unknown): number {
+  const text = String(value ?? "0").trim();
+  if (text.startsWith("-")) return -cents(text.slice(1), true);
+  return cents(text, true);
+}
 export function outstandingCents(value: unknown): number {
   const text = String(value ?? "0").trim();
   if (!text || text.startsWith("-")) return 0;

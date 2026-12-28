@@ -229,7 +229,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
               {data.pendingCarryForwardsCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => handleGo('learner_balances', '/learner-balances')}
+                  onClick={() => handleGo('learner_balances', '/learner-balances?tab=carry')}
                   className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
                 >
                   <span>{data.pendingCarryForwardsCount} Fee Carry-Forward request{data.pendingCarryForwardsCount === 1 ? '' : 's'} awaiting decision</span>

@@ -47,12 +47,12 @@ const respond =
   };
 router.get(
   '/current-period',
-  authorizePermission('finance:view'),
+  authorizePermission(['finance:view', 'finance:record_payment']),
   respond(() => currentFinanceTerm()),
 );
 router.get(
   '/parents',
-  authorizePermission('finance:view'),
+  authorizePermission(['finance:view', 'finance:record_payment']),
   respond((req: any) =>
     ParentPaymentsService.search(
       z.string().trim().min(2).max(100).parse(req.query.search),
@@ -61,7 +61,7 @@ router.get(
 );
 router.get(
   '/parents/:id/payment-context',
-  authorizePermission('finance:view'),
+  authorizePermission(['finance:view', 'finance:record_payment']),
   respond((req: any) =>
     ParentPaymentsService.context(z.uuid().parse(req.params.id)),
   ),
@@ -206,11 +206,11 @@ router.get('/summary', authorizePermission('finance:view'), FinanceController.ge
 router.get('/billing-preview', authorizePermission('finance:view'), FinanceController.previewBilling);
 router.post('/billing', authorizePermission('finance:bill'), FinanceController.generateBills);
 
-router.get('/learners', authorizePermission('finance:view'), respond((req: any) =>
+router.get('/learners', authorizePermission(['finance:view', 'finance:record_payment']), respond((req: any) =>
   ParentPaymentsService.searchLearners(z.string().trim().min(2).max(100).parse(req.query.search)),
 ));
 
-router.get('/receipts/:paymentId' , authorizePermission('finance:view'), async (req,res) => {
+router.get('/receipts/:paymentId', authorizePermission(['finance:view', 'finance:record_payment']), async (req,res) => {
   try {
     const { z } = await import('zod');
     const { FinanceService } = await import('./finance.service.js');

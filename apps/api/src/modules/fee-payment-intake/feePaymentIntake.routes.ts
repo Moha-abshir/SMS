@@ -55,6 +55,8 @@ router.get('/submissions/mine', only('SECRETARY'), respond((req) => {
   const { status, offset } = listQuery.parse(req.query);
   return FeePaymentIntakeService.list(req.user!.id, status, offset);
 }, 'Could not load your submissions.'));
+router.delete('/submissions/:id', only('SECRETARY'), respond((req) =>
+  FeePaymentIntakeService.cancel(z.uuid().parse(req.params.id), req.user!.id), 'Could not cancel this submission.'));
 router.get('/review', only('BURSAR'), respond((req) => {
   const { status, offset } = listQuery.parse(req.query);
   return FeePaymentIntakeService.list(undefined, status, offset);

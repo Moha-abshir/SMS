@@ -63,6 +63,7 @@ export function Audit({ initialYear }: { initialYear: number }) {
         ),
   );
   const [yearDraft, setYearDraft] = useState(String(year));
+  const [term, setTerm] = useState("");
   const [area, setArea] = useState("");
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
@@ -80,6 +81,7 @@ export function Audit({ initialYear }: { initialYear: number }) {
     limit: String(perPage),
     offset: String(page * perPage),
     search: query,
+    ...(term && { termNumber: term }),
     ...(area && { area }),
   });
   const audit = useApiResource<{ items: AuditEvent[]; total: number }>(
@@ -125,6 +127,22 @@ export function Audit({ initialYear }: { initialYear: number }) {
             </button>
           )}
         </form>
+        <Field title="Term">
+          <select
+            aria-label="Audit term"
+            className="workspace-input w-full"
+            value={term}
+            onChange={(event) => {
+              setTerm(event.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="">All terms</option>
+            {[1, 2, 3].map((t) => (
+              <option key={t} value={t}>Term {t}</option>
+            ))}
+          </select>
+        </Field>
         <Field title="Activity type">
           <select
             className="workspace-input w-full"
@@ -152,7 +170,7 @@ export function Audit({ initialYear }: { initialYear: number }) {
                 aria-label="Search finance audit"
                 className="workspace-input w-full !pl-9"
                 maxLength={100}
-                placeholder="Staff, action or reference"
+                placeholder="Staff, learner, M-Pesa code or reference"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />

@@ -60,6 +60,7 @@ export async function feeAccountProjection(
         ${
           term
             ? sql`WHEN ${activeFeeLearner()} AND ${selectedIsCurrent}
+          AND (s.admission_date IS NULL OR (extract(year FROM s.admission_date) <= ${term.year} AND NOT (${term.termNumber === 3} AND s.admission_date > ${term.endDate}::date)))
           THEN CASE WHEN cf.id IS NOT NULL THEN cf.total_amount ELSE lf.total_amount END`
             : sql``
         }
@@ -69,6 +70,7 @@ export async function feeAccountProjection(
     LEFT JOIN fee_structures cf ON cf.term_id=${term?.id || null}::uuid AND cf.class_id=c.id AND cf.deleted_at IS NULL
     LEFT JOIN fee_structures lf ON lf.term_id=${term?.id || null}::uuid AND lf.class_id IS NULL AND lf.level_category=c.level_category AND lf.deleted_at IS NULL
     WHERE ${financeLearnerEligibility(last,term ? sql`(${selectedIsCurrent} OR s.admission_date<=${term.endDate}::date)` : sql`true`,sql`ch.history_count>0 OR r.history_count>0`)}
+      AND (${!term} OR ch.history_count > 0 OR r.history_count > 0 OR s.admission_date IS NULL OR (extract(year FROM s.admission_date) <= ${term?.year ?? f.academicYear} AND NOT (${term?.termNumber === 3} AND s.admission_date > ${(term?.endDate ?? `${f.academicYear}-12-31`)}::date)))
   ), accounts AS (
     SELECT *,greatest(opening-least(greatest(opening,0),paid),0)::text AS "previousBalance",greatest(opening+coalesce(expected,0)-paid-greatest(opening-least(greatest(opening,0),paid),0),0)::text AS "currentBalance",expected::text AS "expectedAmount",paid::text AS "paidAmount",opening::text AS "openingBalance",
       greatest(opening,0)::text AS "arrearsBroughtForward",greatest(-opening,0)::text AS "advanceBroughtForward",
@@ -88,13 +90,23 @@ export async function feeAccountProjection(
 /** Posted account totals net each learner's advance against their own arrears.
  * Current charges are applied by configuration/admission/startup/payment events.
  */
-export async function postedAccountTotals(f: AccountPeriod) {
+export async function postedAccountTotals(
+  f: AccountPeriod,
+  reader: Pick<typeof db, "execute"> = db,
+) {
   const cutoff = f.academicYear * 3 + (f.termNumber || 3);
-  const rows = await db.execute(sql`WITH movements AS (
-    SELECT b.student_id,b.net_amount amount FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
-      WHERE b.deleted_at IS NULL AND t.year*3+t.term_number<=${cutoff}
-    UNION ALL SELECT p.student_id,-p.amount_paid FROM fee_payments p
-      WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND p.academic_year*3+p.term_number<=${cutoff}
+  const rows = await reader.execute(sql`WITH movements AS (
+    SELECT b.student_id,b.net_amount amount
+      FROM student_bills b
+      JOIN academic_terms t ON t.id=b.term_id
+      JOIN students s ON s.id=b.student_id
+      WHERE b.deleted_at IS NULL AND t.deleted_at IS NULL AND s.deleted_at IS NULL
+        AND t.year*3+t.term_number<=${cutoff}
+    UNION ALL SELECT p.student_id,-p.amount_paid
+      FROM fee_payments p
+      JOIN students s ON s.id=p.student_id
+      WHERE p.deleted_at IS NULL AND s.deleted_at IS NULL AND NOT p.is_reversed
+        AND p.academic_year*3+p.term_number<=${cutoff}
     ), net AS (SELECT student_id,sum(amount) balance FROM movements GROUP BY student_id)
     SELECT coalesce(sum(greatest(balance,0)),0)::text outstanding,
       coalesce(sum(greatest(-balance,0)),0)::text credits,

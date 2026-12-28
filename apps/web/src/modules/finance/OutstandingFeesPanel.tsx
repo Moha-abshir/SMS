@@ -78,6 +78,8 @@ type CarriedLearnerPage = {
     id: string;
     className: string;
     learnerName: string;
+    sourceYear?: number;
+    sourceTerm?: number;
     approvedAmount: string;
     remainingAmount: string;
   }[];
@@ -147,19 +149,17 @@ export function OutstandingFeesPanel() {
             </div>
           </dl>
 
-          {(summary.period.termNumber === 2 || summary.period.termNumber === 3) && (
-            <section aria-labelledby="incoming-fee-heading" className="workspace-panel flex flex-wrap items-center justify-between gap-3 !p-3 sm:!px-4">
-              <div>
-                <h2 id="incoming-fee-heading" className="text-sm font-semibold">Previous-term carry-forwards</h2>
-                <p className={`mt-1 text-xs ${muted}`}>
-                  Unpaid balances approved to carry from Term {summary.period.termNumber - 1} into this term.
-                </p>
-              </div>
-              <button type="button" className="workspace-button-secondary !min-h-9 gap-1.5" aria-haspopup="dialog" onClick={() => setSelected("carry-forward")}>
-                View carried-forward learners <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </section>
-          )}
+          <section aria-labelledby="incoming-fee-heading" className="workspace-panel flex flex-wrap items-center justify-between gap-3 !p-3 sm:!px-4">
+            <div>
+              <h2 id="incoming-fee-heading" className="text-sm font-semibold">Previous-term carry-forwards</h2>
+              <p className={`mt-1 text-xs ${muted}`}>
+                Unpaid balances approved to carry from earlier terms into Term {summary.period.termNumber}, {summary.period.year}.
+              </p>
+            </div>
+            <button type="button" className="workspace-button-secondary !min-h-9 gap-1.5" aria-haspopup="dialog" onClick={() => setSelected("carry-forward")}>
+              View carried-forward learners <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </section>
 
           <ul aria-label="Class fee summaries" className="workspace-panel divide-y divide-slate-200 overflow-hidden !p-0 dark:divide-slate-800">
             {summary.classes.map((row) => (
@@ -238,7 +238,7 @@ function CarriedLearners({ period, refreshSummary }: { period: Period; refreshSu
   return (
     <div className="space-y-3">
       <p className={`text-xs ${muted}`}>
-        Term {period.termNumber - 1} to Term {period.termNumber} · {period.year}
+        Approved balances due in Term {period.termNumber} · {period.year}
       </p>
       {resource.error ? (
         <div className="space-y-2">
@@ -252,7 +252,10 @@ function CarriedLearners({ period, refreshSummary }: { period: Period; refreshSu
               <li key={row.id} className="grid gap-2 px-3 py-2.5 sm:grid-cols-2 sm:items-center">
                 <div className="min-w-0">
                   <h3 className="break-words text-sm font-semibold">{row.learnerName}</h3>
-                  <p className={`text-xs ${muted}`}>{row.className}</p>
+                  <p className={`text-xs ${muted}`}>
+                    {row.className}
+                    {row.sourceTerm && row.sourceYear ? ` · From Term ${row.sourceTerm}, ${row.sourceYear}` : ""}
+                  </p>
                 </div>
                 <dl className="grid grid-cols-2 gap-2 sm:text-right">
                   <div>
@@ -267,7 +270,7 @@ function CarriedLearners({ period, refreshSummary }: { period: Period; refreshSu
               </li>
             ))}
             {!resource.data?.items.length && (
-              <li className={`p-4 text-sm ${muted}`}>No unpaid balances were carried forward from Term {period.termNumber - 1}.</li>
+              <li className={`p-4 text-sm ${muted}`}>No unpaid balances were carried forward into Term {period.termNumber}, {period.year}.</li>
             )}
           </ul>
           {(page > 0 || (resource.data?.total ?? 0) > 25) && (

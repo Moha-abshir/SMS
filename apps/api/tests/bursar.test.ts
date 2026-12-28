@@ -692,6 +692,7 @@ test(
             total: 1,
             items: [{
               id: learners[2].id, learnerName: "Unpaid Learner", className: grade.name,
+              sourceYear: year, sourceTerm: 1,
               approvedAmount: "100.00", remainingAmount: "60.00",
             }],
           });
@@ -706,7 +707,28 @@ test(
           assert.equal(term3Incoming.total, 1);
           assert.deepEqual(term3Incoming.items, [{
             id: learners[0].id, learnerName: "Full Learner", className: grade.name,
+            sourceYear: year, sourceTerm: 2,
             approvedAmount: "100.00", remainingAmount: "100.00",
+          }]);
+          // Term 3 -> Term 1 incoming carry-forward across academic years (B2)
+          const [nextTerm1] = await db.insert(schema.academicTerms).values({
+            year: year + 1, termNumber: 1, startDate: "2027-01-01", endDate: "2027-04-01",
+          }).returning();
+          await db.insert(schema.feeDeferrals).values({
+            studentId: learners[2].id, termId: third.id,
+            amount: "50.00", approvedAmount: "50.00", requestedById: user.id,
+            untilYear: year + 1, untilTerm: 1, status: "APPROVED",
+          });
+          await db.insert(schema.studentBills).values({
+            studentId: learners[2].id, termId: third.id, title: "Term 3 fees",
+            billedAmount: "300.00", netAmount: "300.00", balance: "300.00",
+          });
+          const crossYearIncoming = await FeeDeferralsService.incoming(nextTerm1, 25, 0);
+          assert.equal(crossYearIncoming.total, 1);
+          assert.deepEqual(crossYearIncoming.items, [{
+            id: learners[2].id, learnerName: "Unpaid Learner", className: grade.name,
+            sourceYear: year, sourceTerm: 3,
+            approvedAmount: "50.00", remainingAmount: "50.00",
           }]);
         },
       );
@@ -891,6 +913,18 @@ test(
           assert.equal(expenses.items[0].date, expense.entryDate);
           assert.equal(expenses.items[0].party, null);
           assert.equal(expenses.items[0].hasAttachment, true);
+          // Duplicate M-Pesa expense reference check (case-insensitive trim, B9)
+          const mpesaExpense = {
+            ...expense, requestKey: randomUUID(), title: "M-Pesa supplies",
+            paymentMethod: "MANUAL_MPESA", reference: "QK99EXPN01",
+          };
+          res = await postExpense(mpesaExpense);
+          assert.equal(res.status, 201);
+          res = await postExpense({
+            ...mpesaExpense, requestKey: randomUUID(), reference: "  qk99expn01  ",
+          });
+          assert.equal(res.status, 400);
+          assert.match((await res.json() as any).message, /already been recorded/);
           res = await fetch(`${expenseUrl}/${voucher.id}/attachment`, { headers: bursarHeaders });
           assert.equal(res.status, 200);
           assert.deepEqual(Buffer.from(await res.arrayBuffer()), invoice);
@@ -981,6 +1015,16 @@ test(
           const { data: nextExpenses } = await res.json() as any;
           assert.equal(nextExpenses.period.termNumber, 2);
           assert.equal(nextExpenses.total, 0);
+          // Closed-term expense cannot be voided (B9)
+          await assert.rejects(
+            () => S.voidEntry("expense", String(voucher.id), "Closed term void test", user.id),
+            /closed terms cannot be voided/,
+          );
+          // Audit termNumber filter (B12)
+          const term3Audit = await S.audit({
+            academicYear: auditYear, termNumber: 3, limit: 25, offset: 0,
+          });
+          assert.ok(term3Audit.items.every((item: any) => item.id));
           await SettingsService.updateSettings({ currentAcademicYear: year + 1 }, user.id);
           const auditUrl = `http://127.0.0.1:${port}/api/bursar/audit?academicYear=${auditYear}&area=periods`;
           res = await fetch(auditUrl, { headers: bursarHeaders });

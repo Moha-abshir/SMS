@@ -62,7 +62,9 @@ export class CurrentFeesService {
       LEFT JOIN fee_structures cf ON cf.term_id=${term.id}::uuid AND cf.class_id=c.id AND cf.deleted_at IS NULL
       LEFT JOIN fee_structures lf ON lf.term_id=${term.id}::uuid AND lf.class_id IS NULL AND lf.level_category=c.level_category AND lf.deleted_at IS NULL
       LEFT JOIN student_bills b ON b.student_id=s.id AND b.term_id=${term.id}::uuid AND b.deleted_at IS NULL
-      WHERE ${activeFeeLearner()} ${rosterScope} ORDER BY s.id FOR SHARE OF s,c`);
+      WHERE ${activeFeeLearner()}
+        AND (s.admission_date IS NULL OR (extract(year FROM s.admission_date) <= ${term.year} AND NOT (${term.termNumber === 3} AND s.admission_date > ${term.endDate}::date)))
+        ${rosterScope} ORDER BY s.id FOR SHARE OF s,c`);
     const missing = new Set<string>();
     const creates: (typeof studentBills.$inferInsert)[] = [];
     const changes: {
@@ -98,10 +100,6 @@ export class CurrentFeesService {
       if (net < 0)
         throw new FinanceValidationError(
           "A current fee cannot be lower than an existing waiver. Review that account first.",
-        );
-      if (net < cents(row.paid, true))
-        throw new FinanceValidationError(
-          "The new current fee would be lower than an amount already paid. Review that account before reducing the fee.",
         );
       changes.push({
         id: String(row.id),

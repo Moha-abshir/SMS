@@ -57,6 +57,7 @@ export function ExpenseCategoriesDialog({
   return (
     <Modal
       isOpen
+      preventClose={busy}
       compact
       maxWidth="max-w-xl"
       title="Expense categories"

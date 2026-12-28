@@ -41,6 +41,12 @@ export async function initializeBursarSchema() {
     await tx.execute(
       sql`CREATE INDEX IF NOT EXISTS expenses_period_idx ON expenses(academic_year,term_number,expense_date)`,
     );
+    await tx.execute(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS expenses_mpesa_reference_uq ON expenses (upper(trim(reference))) WHERE payment_method = 'MANUAL_MPESA' AND reference IS NOT NULL AND voided_at IS NULL AND deleted_at IS NULL`,
+    );
+    await tx.execute(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS other_income_mpesa_reference_uq ON other_income (upper(trim(reference))) WHERE payment_method = 'MANUAL_MPESA' AND reference IS NOT NULL AND voided_at IS NULL`,
+    );
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('expense-category'))`);
     for (const name of [
       "Stationery",

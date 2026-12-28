@@ -30,6 +30,7 @@ interface FeeReceipt {
   paymentMethod: string;
   mpesaRefCode?: string | null;
   bankRefNumber?: string | null;
+  isReversed?: boolean;
   allocations?: ReceiptAllocation[];
 }
 
@@ -180,7 +181,10 @@ export function FeeReceiptModal({
       title="Official Fee Payment Receipt"
       maxWidth="max-w-xl"
     >
-      <div id={printId} className="fee-receipt">
+      <div id={printId} className="fee-receipt physical-paper-document">
+        {receipt.isReversed && (
+          <p className="fee-receipt-reversed">REVERSED — This receipt is no longer valid.</p>
+        )}
         <header className="fee-receipt-header">
           <img src={school?.logoUrl || "/logo.svg"} alt="" />
           <div>
@@ -263,13 +267,6 @@ export function FeeReceiptModal({
                 <AmountCells amount={receipt.amountPaid} />
               </tr>
             )}
-            {["Examination", "Admission", "Food", "Graduation"].map((label) => (
-              <tr key={label}>
-                <th scope="row">{label}</th>
-                <td />
-                <td />
-              </tr>
-            ))}
           </tbody>
           <tfoot>
             <tr>
@@ -296,10 +293,16 @@ export function FeeReceiptModal({
               {receipt.bankRefNumber ? ` · ${receipt.bankRefNumber}` : ""}
             </ReceiptLine>
           )}
-          <ReceiptLine label="Balance (Kshs.)">
+          <ReceiptLine
+            label={
+              receipt.balanceAfterPayment != null && Number(receipt.balanceAfterPayment) < 0
+                ? "Credit for next term (Kshs.)"
+                : "Balance (Kshs.)"
+            }
+          >
             {receipt.balanceAfterPayment == null
               ? "Not recorded"
-              : currency.format(Number(receipt.balanceAfterPayment))}
+              : currency.format(Math.abs(Number(receipt.balanceAfterPayment)))}
           </ReceiptLine>
           <ReceiptLine label="Received by">
             {receipt.recordedByName || "—"}

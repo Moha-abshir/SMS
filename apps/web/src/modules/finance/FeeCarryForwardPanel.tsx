@@ -39,6 +39,7 @@ export function CarryForwardDialog({
   const nextTerm = (currentTerm.termNumber % 3) + 1;
   const nextYear = currentTerm.year + (nextTerm === 1 ? 1 : 0);
   const submit = async (row: CarryOption) => {
+    if (busy) return;
     setBusy(true);
     try {
       const response = await apiClient.post("/api/finance/carry-forward", {
@@ -68,6 +69,7 @@ export function CarryForwardDialog({
   return (
     <Modal
       isOpen
+      preventClose={busy}
       title={
         isHeadTeacher
           ? "Carry balance forward"
@@ -93,6 +95,7 @@ export function CarryForwardDialog({
           rows={2}
           maxLength={2000}
           className="workspace-input w-full"
+          disabled={busy}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
@@ -160,6 +163,7 @@ export function FeeCarryForwardPanel({
     (v) => Array.isArray((v as any)?.items),
   );
   const decide = async (row: any, approve: boolean) => {
+    if (busy) return;
     setBusy(row.id);
     try {
       await apiClient.put(`/api/finance/carry-forward/${row.id}/decision`, {
@@ -251,6 +255,7 @@ export function FeeCarryForwardPanel({
                 placeholder="Decision reason (optional)"
                 maxLength={2000}
                 className="workspace-input w-full"
+                disabled={Boolean(busy)}
                 value={reasons[row.id] || ""}
                 onChange={(e) =>
                   setReasons((current) => ({
@@ -288,7 +293,7 @@ export function FeeCarryForwardPanel({
         <div className="flex items-center gap-3 text-xs">
           <button
             className="workspace-button-secondary"
-            disabled={!page}
+            disabled={!page || resource.loading || Boolean(busy)}
             onClick={() => setPage(page - 1)}
           >
             Previous requests
@@ -296,7 +301,7 @@ export function FeeCarryForwardPanel({
           <span>Page {page + 1}</span>
           <button
             className="workspace-button-secondary"
-            disabled={(page + 1) * 25 >= (resource.data?.total ?? 0)}
+            disabled={(page + 1) * 25 >= (resource.data?.total ?? 0) || resource.loading || Boolean(busy)}
             onClick={() => setPage(page + 1)}
           >
             Next requests

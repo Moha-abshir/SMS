@@ -104,6 +104,7 @@ export class DashboardService {
           coalesce(sum(coalesce(nullif("appliedToTerm", ''), '0')::numeric), 0)::text AS "totalApplied",
           coalesce(sum(outstanding::numeric), 0)::text AS "totalOutstanding"
         FROM accounts
+        WHERE "activeLearner"
       `);
       totalBilled = parseFloat(totals?.totalExpected || '0');
       totalPaid = parseFloat(totals?.totalPaid || '0');
@@ -120,11 +121,21 @@ export class DashboardService {
       const [billsSum] = await db
         .select({
           totalBilled: sql<string>`COALESCE(SUM(net_amount), 0)`,
-          totalBalance: sql<string>`COALESCE(SUM(balance), 0)`,
+          totalBalance: sql<string>`COALESCE(SUM(GREATEST(balance, 0)), 0)`,
         })
         .from(studentBills)
         .innerJoin(academicTerms, eq(studentBills.termId, academicTerms.id))
-        .where(and(eq(academicTerms.year, activeYear), eq(academicTerms.termNumber, activeTermNumber), isNull(studentBills.deletedAt)));
+        .innerJoin(students, eq(studentBills.studentId, students.id))
+        .where(
+          and(
+            eq(academicTerms.year, activeYear),
+            eq(academicTerms.termNumber, activeTermNumber),
+            isNull(studentBills.deletedAt),
+            isNull(academicTerms.deletedAt),
+            isNull(students.deletedAt),
+            eq(students.status, 'ACTIVE'),
+          ),
+        );
       totalPaid = parseFloat(paymentsSum?.totalPaid || '0');
       totalBilled = parseFloat(billsSum?.totalBilled || '0');
       totalBalance = parseFloat(billsSum?.totalBalance || '0');

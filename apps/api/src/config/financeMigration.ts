@@ -43,6 +43,9 @@ export async function initializeFinanceSchema() {
     sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_structures_active_level_uq ON fee_structures(term_id,level_category) WHERE deleted_at IS NULL AND class_id IS NULL`,
   );
   await db.execute(
+    sql`CREATE INDEX IF NOT EXISTS fee_payments_mpesa_ref_upper_idx ON fee_payments (upper(trim(mpesa_ref_code))) WHERE mpesa_ref_code IS NOT NULL AND deleted_at IS NULL`,
+  );
+  await db.execute(
     sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_structures_active_class_uq ON fee_structures(term_id,class_id) WHERE deleted_at IS NULL AND class_id IS NOT NULL`,
   );
 }

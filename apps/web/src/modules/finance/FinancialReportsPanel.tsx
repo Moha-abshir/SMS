@@ -15,6 +15,7 @@ import {
   State,
   date,
   fmt,
+  formatMethod,
   today,
   type Options,
 } from "./FinanceWorkspaceParts";
@@ -36,6 +37,8 @@ type Report = {
   totalIncome: string;
   totalExpenses: string;
   netPosition: string;
+  basis?: string;
+  methods?: (Totals & { method: string })[];
   daily: (Totals & { date: string })[];
   expenseCategories: (Totals & { category: string })[];
 };
@@ -65,7 +68,7 @@ export function Reports({ options }: { options: Options }) {
   const [filters, setFilters] = useState(defaultFilters);
   const [draft, setDraft] = useState(defaultFilters);
   const [exportKind, setExportKind] = useState<ReportExportKind | null>(null);
-  const selected =
+  const currentTerm =
     terms.find((term) => term.id === termId) ??
     terms.find(
       (term) =>
@@ -73,10 +76,16 @@ export function Reports({ options }: { options: Options }) {
     ) ??
     terms.find((term) => term.isCurrent) ??
     terms[0];
-  const query = selected
+  const years = [...new Set(terms.map((t) => t.year))].sort((a, b) => b - a);
+  const selectedYear = termId.startsWith("year:")
+    ? Number(termId.slice(5))
+    : currentTerm?.year;
+  const isAllTerms = termId.startsWith("year:");
+  const selected = isAllTerms ? undefined : currentTerm;
+  const query = selectedYear
     ? new URLSearchParams({
-        academicYear: String(selected.year),
-        termNumber: String(selected.termNumber),
+        academicYear: String(selectedYear),
+        ...(selected ? { termNumber: String(selected.termNumber) } : {}),
         ...(filters.from && { from: filters.from }),
         ...(filters.to && { to: filters.to }),
       }).toString()
@@ -90,8 +99,10 @@ export function Reports({ options }: { options: Options }) {
   const hasDates = Boolean(filters.from || filters.to);
   const hasFilters = hasDates || filters.group !== defaultFilters.group;
   const invalidRange = Boolean(draft.from && draft.to && draft.from > draft.to);
-  const periodLabel = selected
-    ? `Term ${selected.termNumber} · ${selected.year}`
+  const periodLabel = selectedYear
+    ? isAllTerms
+      ? `All terms · ${selectedYear}`
+      : `Term ${selected?.termNumber} · ${selectedYear}`
     : "";
   const dateLabel = hasDates
     ? `${filters.from ? date(filters.from) : "Term start"} to ${filters.to ? date(filters.to) : "Term end"}`
@@ -117,8 +128,8 @@ export function Reports({ options }: { options: Options }) {
             <Field title="Term">
               <select
                 className="workspace-input w-full"
-                value={selected?.id ?? ""}
-                disabled={!selected}
+                value={isAllTerms ? termId : (selected?.id ?? "")}
+                disabled={!selectedYear}
                 onChange={(event) => {
                   setTermId(event.target.value);
                   const fullTerm = { ...filters, from: "", to: "" };
@@ -126,7 +137,12 @@ export function Reports({ options }: { options: Options }) {
                   setDraft(fullTerm);
                 }}
               >
-                {!selected && <option value="">No terms configured</option>}
+                {!selectedYear && <option value="">No terms configured</option>}
+                {years.map((y) => (
+                  <option key={`year:${y}`} value={`year:${y}`}>
+                    All terms · {y}
+                  </option>
+                ))}
                 {terms.map((term) => (
                   <option key={term.id} value={term.id}>
                     Term {term.termNumber} · {term.year}
@@ -135,7 +151,7 @@ export function Reports({ options }: { options: Options }) {
               </select>
             </Field>
           </div>
-          {selected && (
+          {selectedYear && (
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
@@ -176,7 +192,7 @@ export function Reports({ options }: { options: Options }) {
             {dateLabel}
           </p>
         )}
-        {selected && (
+        {selectedYear && (
           <form
             id="financial-report-filters"
             hidden={!expanded}
@@ -268,7 +284,7 @@ export function Reports({ options }: { options: Options }) {
           </form>
         )}
       </section>
-      {!selected && (
+      {!selectedYear && (
         <p className="workspace-panel text-sm">
           Ask the Head Teacher to configure an academic term.
         </p>
@@ -330,6 +346,23 @@ function ReportSummary({
             </div>
           ))}
         </dl>
+        {!!report.methods?.length && (
+          <div className="workspace-panel flex flex-wrap items-center gap-x-6 gap-y-2 !py-2.5 text-xs">
+            <span className="font-semibold text-slate-600 dark:text-slate-300">By payment method:</span>
+            {report.methods.map((m) => (
+              <span key={m.method} className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+                <span>{formatMethod(m.method)}</span>
+                <strong className="tabular-nums">{fmt(m.amount)}</strong>
+                <span className="text-slate-400">({m.count})</span>
+              </span>
+            ))}
+          </div>
+        )}
+        {report.basis && (
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+            {report.basis}
+          </p>
+        )}
       </section>
       <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
         <ReportBreakdown

@@ -3,19 +3,23 @@ import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from
 import { ChevronRight, ClipboardCheck, History, Plus, Search, Wallet } from 'lucide-react';
 import type { FeeIntakeBalance, FeeIntakeCarryForward, FeeIntakeEntry, FeeIntakeLearner, FeeIntakeStatus, IntakePaymentMethod, LearnerPaymentHistoryEntry } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
+import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { useApiResource } from '../../hooks/useApiResource';
 import { apiClient } from '../../lib/apiClient';
 import { FeeReceiptModal } from './FeeReceiptModal';
 import { NonReversiblePaymentNotice } from './NonReversiblePaymentNotice';
+import { fmt } from './FinanceWorkspaceParts';
 
 const pageSize = 25;
-const currency = new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES' });
-const formatMoney = (amount: string) => currency.format(Number(amount));
+const formatMoney = (amount: string) => fmt(amount);
 const dateFormat = new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium', timeZone: 'Africa/Nairobi' });
 const schoolDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Nairobi' }).format(new Date());
-const displayDate = (date: string) => dateFormat.format(new Date(date));
+const displayDate = (date: string) => {
+  const d = new Date(date);
+  return Number.isNaN(d.getTime()) ? '—' : dateFormat.format(d);
+};
 const methodLabel = { CASH: 'Cash', MANUAL_MPESA: 'M-Pesa' };
 const statusLabel = { PENDING: 'Awaiting bursar review', POSTED: 'Posted', DECLINED: 'Declined' };
 
@@ -70,9 +74,7 @@ export function FeePaymentIntakeView() {
   const [searchParams] = useSearchParams();
   const [section, setSection] = useState<(typeof officeSections)[number]['id']>(searchParams.get('tab') === 'submissions' ? 'submissions' : 'account');
   useEffect(() => {
-    if (searchParams.get('tab') === 'submissions') {
-      setSection('submissions');
-    }
+    setSection(searchParams.get('tab') === 'submissions' ? 'submissions' : 'account');
   }, [searchParams]);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
@@ -288,9 +290,24 @@ function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalan
   }
 
   return (
-    <Modal isOpen title="Submit payment details" maxWidth="max-w-lg" onClose={() => { if (!saving) onClose(); }}>
+    <Modal isOpen preventClose={saving} title="Submit payment details" maxWidth="max-w-lg" onClose={() => { if (!saving) onClose(); }}>
       <form onSubmit={submit} className="space-y-4">
-        <p className="text-sm font-medium">{balance.learner.learnerName} · {balance.learner.className}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-800 dark:bg-[#091326]">
+          <span className="font-semibold">{balance.learner.learnerName} · {balance.learner.className}</span>
+          <span className="tabular-nums text-slate-600 dark:text-slate-300">
+            Balance: <strong>{balance.balanceComplete ? formatMoney(balance.outstanding) : 'Unavailable'}</strong>
+          </span>
+        </div>
+        {!balance.recordsConsistent && (
+          <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            This account needs reconciliation before submitting payments.
+          </p>
+        )}
+        {balance.balanceComplete && Number(amount) > Number(balance.outstanding) && Number(amount) > 0 && (
+          <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+            Exceeds current balance by {formatMoney(String(Number(amount) - Number(balance.outstanding)))}. Extra paid will carry forward as credit to next term.
+          </p>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-xs font-semibold"><span>Payment method</span>
             <select value={method} onChange={(event) => { setMethod(event.target.value as IntakePaymentMethod); setReference(''); }} className="workspace-input w-full" disabled={saving}>
@@ -315,7 +332,7 @@ function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalan
         <NonReversiblePaymentNotice />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="workspace-button-secondary" disabled={saving} onClick={onClose}>Cancel</button>
-          <button type="submit" className="workspace-button-primary" disabled={saving || (method === 'CASH' && !reference.trim() && !proof.trim())}>
+          <button type="submit" className="workspace-button-primary" disabled={saving || !balance.recordsConsistent || !balance.balanceComplete || (method === 'CASH' && !reference.trim() && !proof.trim())}>
             {saving ? 'Submitting…' : 'Submit for bursar review'}
           </button>
         </div>
@@ -342,11 +359,28 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
   const [page, setPage] = useState(0);
   const [choice, setChoice] = useState<{ row: FeeIntakeEntry; decision: 'POST' | 'DECLINE' } | null>(null);
   const [receipt, setReceipt] = useState<FeeReceipt>(null);
+  const [lastReceiptId, setLastReceiptId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null);
   const school = useApiResource<ReceiptSchool>(review ? '/api/finance/current-period' : null);
   const query = new URLSearchParams({ offset: String(page * pageSize), ...(filter === 'ALL' ? {} : { status: filter }) });
   const entries = useApiResource<FeeIntakeEntry[]>(`/api/fee-intake/${review ? 'review' : 'submissions/mine'}?${query}`, Array.isArray);
+
+  async function cancelSubmission(id: string) {
+    if (cancelling) return;
+    setCancelling(id);
+    setFeedback(null);
+    try {
+      await apiClient.delete(`/api/fee-intake/submissions/${id}`);
+      entries.refresh();
+      setFeedback({ text: 'Submission cancelled. Any M-Pesa reference is now released.' });
+    } catch (error: any) {
+      setFeedback({ text: error.response?.data?.message || 'Could not cancel this submission.', error: true });
+    } finally {
+      setCancelling(null);
+    }
+  }
 
   async function showReceipt(id: string) {
     if (opening) return;
@@ -375,9 +409,18 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
           <button type="button" className="workspace-button-secondary" onClick={entries.refresh}>Refresh</button>
         </div>
       </div>
-      {feedback && <p role={feedback.error ? 'alert' : 'status'} className="text-sm">{feedback.text}</p>}
+      {feedback && (
+        <div role={feedback.error ? 'alert' : 'status'} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm ${feedback.error ? 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200' : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'}`}>
+          <span>{feedback.text}</span>
+          {review && lastReceiptId && !feedback.error && (
+            <button type="button" className="workspace-button-secondary !min-h-8" disabled={opening} onClick={() => void showReceipt(lastReceiptId)}>
+              Open official receipt
+            </button>
+          )}
+        </div>
+      )}
       {entries.error && <RequestError message={entries.error} onRetry={entries.refresh} />}
-      {entries.loading && <p role="status" className="text-sm text-slate-500">Loading submissions…</p>}
+      {entries.loading && <ContentSkeleton layout="cards" />}
       {entries.data?.length === 0 && <p className="text-sm text-slate-600 dark:text-slate-400">No submissions match this view.</p>}
       {!!entries.data?.length && <ul className="divide-y divide-slate-200 dark:divide-slate-800">
         {entries.data.slice(0, pageSize).map((row) => <li key={row.id} className="space-y-2 py-3">
@@ -392,6 +435,11 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
           {row.decisionReason && <p className="whitespace-pre-wrap break-words text-xs text-rose-700 dark:text-rose-300">{row.decisionReason}</p>}
           {row.receiptNumber && <p className="text-xs">Receipt {row.receiptNumber}</p>}
           {review && row.receiptId && <button type="button" className="workspace-button-secondary" disabled={opening} onClick={() => void showReceipt(row.receiptId!)}>Open official receipt</button>}
+          {!review && row.status === 'PENDING' && (
+            <button type="button" className="workspace-button-secondary" disabled={cancelling === row.id} onClick={() => void cancelSubmission(row.id)}>
+              {cancelling === row.id ? 'Cancelling…' : 'Cancel submission'}
+            </button>
+          )}
           {review && row.status === 'PENDING' && <div className="flex flex-wrap gap-2">
             <button type="button" className="workspace-button-primary" onClick={() => setChoice({ row, decision: 'POST' })}>Verify and post</button>
             <button type="button" className="workspace-button-secondary" onClick={() => setChoice({ row, decision: 'DECLINE' })}>Decline</button>
@@ -399,25 +447,25 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
         </li>)}
       </ul>}
       {(page > 0 || (entries.data?.length ?? 0) > pageSize) && <div className="flex gap-2">
-        <button className="workspace-button-secondary" type="button" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</button>
-        <button className="workspace-button-secondary" type="button" disabled={(entries.data?.length ?? 0) <= pageSize} onClick={() => setPage((p) => p + 1)}>Next</button>
+        <button className="workspace-button-secondary" type="button" disabled={page === 0 || entries.loading} onClick={() => setPage((p) => p - 1)}>Previous</button>
+        <button className="workspace-button-secondary" type="button" disabled={(entries.data?.length ?? 0) <= pageSize || entries.loading} onClick={() => setPage((p) => p + 1)}>Next</button>
       </div>}
-      {choice && <ReviewIntake row={choice.row} decision={choice.decision} onClose={() => setChoice(null)} onDone={(text) => {
-        setChoice(null); entries.refresh(); setFeedback({ text });
+      {choice && <ReviewIntake row={choice.row} decision={choice.decision} onClose={() => setChoice(null)} onDone={(text, receiptId) => {
+        setChoice(null); setLastReceiptId(receiptId || null); entries.refresh(); setFeedback({ text });
       }} />}
       {review && <FeeReceiptModal receipt={receipt} school={school.data} onClose={() => setReceipt(null)} />}
     </section>
   );
 }
 
-function ReviewIntake({ row, decision, onClose, onDone }: { row: FeeIntakeEntry; decision: 'POST' | 'DECLINE'; onClose: () => void; onDone: (text: string) => void }) {
+function ReviewIntake({ row, decision, onClose, onDone }: { row: FeeIntakeEntry; decision: 'POST' | 'DECLINE'; onClose: () => void; onDone: (text: string, receiptId?: string) => void }) {
   const [verified, setVerified] = useState(false);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const posting = decision === 'POST';
   const balance = useApiResource<FeeIntakeBalance>(posting ? `/api/fee-intake/learners/${row.studentId}/balance` : null);
-  const canPost = balance.data?.recordsConsistent && Number(balance.data.outstanding) >= Number(row.amount)
+  const canPost = balance.data?.recordsConsistent && balance.data.balanceComplete
     && balance.data.term.year === row.termYear && balance.data.term.termNumber === row.termNumber;
 
   async function submit(event: FormEvent) {
@@ -426,10 +474,11 @@ function ReviewIntake({ row, decision, onClose, onDone }: { row: FeeIntakeEntry;
     setSaving(true);
     setError('');
     try {
-      await apiClient.put(`/api/fee-intake/review/${row.id}`, posting
+      const response = await apiClient.put(`/api/fee-intake/review/${row.id}`, posting
         ? { decision, verified }
         : { decision, reason: reason.trim() });
-      onDone(posting ? 'Payment posted. The official receipt is available under Posted.' : 'Submission declined.');
+      const newReceiptId = response.data?.data?.receiptId;
+      onDone(posting ? 'Payment posted. Official receipt is ready.' : 'Submission declined.', newReceiptId);
     } catch (error: any) {
       setError(error.response?.data?.message || 'Could not confirm the review outcome.');
     } finally {
@@ -438,7 +487,7 @@ function ReviewIntake({ row, decision, onClose, onDone }: { row: FeeIntakeEntry;
   }
 
   return (
-    <Modal isOpen title={posting ? 'Verify and post payment' : 'Decline payment intake'} onClose={() => { if (!saving) onClose(); }}>
+    <Modal isOpen preventClose={saving} title={posting ? 'Verify and post payment' : 'Decline payment intake'} onClose={() => { if (!saving) onClose(); }}>
       <form className="space-y-3" onSubmit={(event) => void submit(event)}>
         <p className="text-sm"><strong>{row.learnerName}</strong> · {formatMoney(row.amount)} · {methodLabel[row.paymentMethod]}</p>
         {row.reference && <p className="text-xs break-all">Reference {row.reference}</p>}
@@ -447,13 +496,18 @@ function ReviewIntake({ row, decision, onClose, onDone }: { row: FeeIntakeEntry;
           {balance.loading && <p role="status" className="text-xs">Checking the current balance…</p>}
           {balance.error && <RequestError message={balance.error} onRetry={balance.refresh} />}
           {balance.data && <BalanceDetails balance={balance.data} />}
+          {balance.data && Number(row.amount) > Number(balance.data.outstanding) && (
+            <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+              Includes {formatMoney(String(Number(row.amount) - Number(balance.data.outstanding)))} overpayment credit carried forward to next term.
+            </p>
+          )}
           {balance.data && !canPost && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">The account balance, current term, or ledger needs review before this payment can be posted.</p>}
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={verified} onChange={(event) => setVerified(event.target.checked)} required disabled={!canPost || saving} />
             <span>I verified the payment against the M-Pesa record or cash received.</span>
           </label>
         </> : <label className="block space-y-1 text-sm"><span>Reason for declining</span>
-          <textarea className="workspace-input w-full" rows={3} value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} required />
+          <textarea className="workspace-input w-full" rows={3} value={reason} maxLength={500} disabled={saving} onChange={(event) => setReason(event.target.value)} required />
         </label>}
         {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
         {posting && <NonReversiblePaymentNotice />}

@@ -92,9 +92,21 @@ export class BursarController {
     const { limit, offset } = pageFilters.parse(req.query);
     return readCurrentPeriod(req, (period, reader) => FeeDeferralsService.incoming(period, limit, offset, reader));
   });
-  static exportBalances = bursarRead((req) =>
-    BursarService.exportBalances(balanceFilters.parse(req.query)),
-  );
+  static exportBalances = bursarRead(async (req) => {
+    const term = await currentFinanceTerm();
+    if (
+      (req.query.academicYear !== undefined && Number(req.query.academicYear) !== term.year) ||
+      (req.query.termNumber !== undefined && Number(req.query.termNumber) !== term.termNumber)
+    ) {
+      throw new FinanceValidationError("Learner balances use the current school term. Reload this page.");
+    }
+    if (req.query.currentTermId && req.query.currentTermId !== term.id) {
+      throw new FinanceValidationError("The school term changed. Refresh the current period.");
+    }
+    return BursarService.exportBalances(
+      balanceFilters.parse({ ...req.query, academicYear: term.year, termNumber: term.termNumber }),
+    );
+  });
   static balances = bursarRead(async(req) => {
     const term=await currentFinanceTerm();
     if((req.query.academicYear!==undefined&&Number(req.query.academicYear)!==term.year)||(req.query.termNumber!==undefined&&Number(req.query.termNumber)!==term.termNumber))throw new FinanceValidationError('Learner balances use the current school term. Reload this page.');

@@ -70,8 +70,28 @@ export class FeeStructuresService {
           row,
         ]),
     );
+    const currentTerm = terms.find((t) => t.isCurrent) ?? null;
+    const paidCountsByKey: Record<string, number> = {};
+    if (currentTerm) {
+      const paidRows = await db.execute<{ levelCategory: string; termId: string; count: number }>(sql`
+        SELECT c.level_category AS "levelCategory", b.term_id AS "termId", count(DISTINCT b.student_id)::int AS count
+        FROM student_bills b
+        JOIN students s ON s.id = b.student_id
+        JOIN classes c ON c.id = s.class_id
+        WHERE b.term_id = ${currentTerm.id}::uuid
+          AND b.deleted_at IS NULL
+          AND b.paid_amount > 0
+          AND s.deleted_at IS NULL
+        GROUP BY c.level_category, b.term_id
+      `);
+      for (const r of paidRows) {
+        paidCountsByKey[`${r.levelCategory}:${r.termId}`] = r.count;
+      }
+    }
     return {
       year,
+      currentTermId: currentTerm?.id ?? null,
+      paidCountsByKey,
       terms,
       savedRates: existing.map(({ structure: row, className }) => ({
         id: row.id,
@@ -157,13 +177,49 @@ export class FeeStructuresService {
             )
         : [];
       const validTerms = new Set(terms.map((row) => row.id));
+      const termById = new Map(terms.map((row) => [row.id, row]));
+      const [settingsRow] = await tx
+        .select({ year: systemSettings.currentAcademicYear })
+        .from(systemSettings)
+        .where(isNull(systemSettings.deletedAt))
+        .limit(1);
+      const activeTerm = settingsRow
+        ? (
+            await tx
+              .select()
+              .from(academicTerms)
+              .where(
+                and(
+                  eq(academicTerms.year, settingsRow.year),
+                  eq(academicTerms.isCurrent, true),
+                  isNull(academicTerms.deletedAt),
+                ),
+              )
+              .limit(1)
+          )[0] ?? null
+        : null;
+      const activeLevelRates = termIds.length
+        ? await tx
+            .select()
+            .from(feeStructures)
+            .where(
+              and(
+                inArray(feeStructures.termId, termIds),
+                isNull(feeStructures.classId),
+                isNull(feeStructures.deletedAt),
+              ),
+            )
+        : [];
+      const activeRateByKey = new Map(
+        activeLevelRates.map((r) => [`${r.termId}:${r.levelCategory}`, r]),
+      );
       const keys = new Set<string>();
       const unchanged: typeof existing = [];
       const values: Array<typeof feeStructures.$inferInsert> = [];
       for (const row of normalized) {
-        const before = row.id ? byId.get(row.id)! : null;
-        const termId = before?.termId || row.termId;
-        const levelCategory = before?.levelCategory || row.levelCategory;
+        const directBefore = row.id ? byId.get(row.id)! : null;
+        const termId = directBefore?.termId || row.termId;
+        const levelCategory = directBefore?.levelCategory || row.levelCategory;
         if (
           !termId ||
           !validTerms.has(termId) ||
@@ -171,6 +227,18 @@ export class FeeStructuresService {
           !(levelCategory in labels)
         )
           throw new Error('Choose a configured term and education level.');
+        const before =
+          directBefore ?? activeRateByKey.get(`${termId}:${levelCategory}`) ?? null;
+        const targetTerm = termById.get(termId)!;
+        if (
+          activeTerm &&
+          targetTerm.year * 3 + targetTerm.termNumber <
+            activeTerm.year * 3 + activeTerm.termNumber
+        ) {
+          throw new Error(
+            'Fee rates for past terms are locked and cannot be edited.',
+          );
+        }
         const key = `${termId}:${before?.classId || levelCategory}`;
         if (keys.has(key))
           throw new Error('Duplicate fee changes are not allowed.');
@@ -179,6 +247,7 @@ export class FeeStructuresService {
           unchanged.push(before);
           continue;
         }
+        if (before) byId.set(before.id, before);
         values.push({
           id: before?.id || randomUUID(),
           termId,

@@ -22,6 +22,7 @@ import {
   input,
   button,
   panel,
+  readAuthUser,
   Field,
   State,
   type Options,
@@ -48,15 +49,15 @@ export function BursarWorkspace({ page }: { page: Page }) {
   );
   const [year, setYear] = useState(new Date().getFullYear()),
     [term, setTerm] = useState(""),
-    [ready, setReady] = useState(false);
+    [ready, setReady] = useState(false),
+    [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
     if (options.data && !ready) {
-      const current = options.data.terms.find((t) => t.isCurrent);
-      setYear(
-        options.data.school?.currentAcademicYear ||
-          current?.year ||
-          new Date().getFullYear(),
-      );
+      const targetYear = options.data.school?.currentAcademicYear;
+      const current =
+        options.data.terms.find((t) => t.isCurrent && t.year === targetYear) ??
+        options.data.terms.find((t) => t.isCurrent);
+      setYear(targetYear || current?.year || new Date().getFullYear());
       setTerm(current ? String(current.termNumber) : "");
       setReady(true);
     }
@@ -68,9 +69,14 @@ export function BursarWorkspace({ page }: { page: Page }) {
     outstanding: "Outstanding Fees",
   };
   const isBalancePage = page === "balances" || page === "outstanding";
-  const authUser = JSON.parse(localStorage.getItem("auth_user") || "{}");
+  const authUser = readAuthUser();
   const role = authUser.roleName || authUser.role;
   const bursar = role === "BURSAR";
+  const canRecordPayment =
+    bursar ||
+    role === "HEAD_TEACHER" ||
+    Boolean(authUser.delegatedPermissions?.includes("finance:record_payment")) ||
+    Boolean(authUser.permissions?.includes("finance:record_payment"));
   if (page === "expenses" || page === "income") {
     return (
       <Entries
@@ -166,13 +172,15 @@ export function BursarWorkspace({ page }: { page: Page }) {
           }
         >
           {isBalancePage ? (
-            <Link to="/fee-payments" className="workspace-button-primary gap-2">
-              <Wallet aria-hidden="true" className="h-4 w-4" />
-              Record payment
-            </Link>
+            canRecordPayment ? (
+              <Link to="/fee-payments" className="workspace-button-primary gap-2">
+                <Wallet aria-hidden="true" className="h-4 w-4" />
+                Record payment
+              </Link>
+            ) : null
           ) : (
-            <button className={button} onClick={options.refresh}>
-              Refresh settings
+            <button className={button} onClick={() => setRefreshTick((n) => n + 1)}>
+              Refresh
             </button>
           )}
         </WorkspaceHeader>
@@ -232,8 +240,12 @@ export function BursarWorkspace({ page }: { page: Page }) {
                   </select>
               </Field>
               {page === "dashboard" && (
-                <button className={button} onClick={options.refresh}>
-                  Refresh settings
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() => setRefreshTick((n) => n + 1)}
+                >
+                  Refresh data
                 </button>
               )}
             </div>
@@ -241,7 +253,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
         )}
         {ready && options.data && (
           <React.Fragment key={page}>
-            {page === "dashboard" && <Dashboard period={period} />}
+            {page === "dashboard" && <Dashboard period={`${period}&r=${refreshTick}`} />}
             {page === "balances" && (
               <Balances
                 isHeadTeacher={role === "HEAD_TEACHER"}

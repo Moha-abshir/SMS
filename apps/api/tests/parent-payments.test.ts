@@ -342,20 +342,19 @@ test(
         },
       );
       await t.test(
-        "excess, cross-parent children and stale periods roll back the whole parent payment",
+        "future date, cross-parent children and stale periods roll back the whole parent payment",
         async () => {
           const before = await balances();
           const count = (await db.select().from(s.feePayments)).length;
           await assert.rejects(
             () =>
               P.record(
-                input([
-                  { studentId: children[0].id, amountPaid: "4000.01" },
-                  { studentId: children[1].id, amountPaid: "1.00" },
-                ]),
+                input([{ studentId: children[0].id, amountPaid: "100.00" }], {
+                  paymentDate: "2099-01-01",
+                }),
                 bursar.id,
               ),
-            /Overpayments/,
+            /future/,
           );
           await assert.rejects(
             () =>
@@ -383,19 +382,19 @@ test(
         },
       );
       await t.test(
-        "concurrent payments cannot overpay the same learner",
+        "concurrent payments serialize cleanly without losing updates",
         async () => {
           const results = await Promise.allSettled(
             [1, 2].map(() =>
               P.record(
-                input([{ studentId: children[0].id, amountPaid: "3000.00" }]),
+                input([{ studentId: children[0].id, amountPaid: "1500.00" }]),
                 bursar.id,
               ),
             ),
           );
           assert.equal(
             results.filter((r) => r.status === "fulfilled").length,
-            1,
+            2,
           );
           assert.equal(
             (await balances()).find((b) => b.id === aCurrent.id)!.balance,
@@ -413,6 +412,8 @@ test(
           await db.update(s.studentBills).set({ paidAmount: "4000.00", balance: "3000.00" })
             .where(s.eq(s.studentBills.id, aCurrent.id));
           assert.equal((await F.getReceipt(receipt.id)).isReversed, true);
+          const activePayments = await F.getPayments({ academicYear: 2026, termNumber: 2, limit: 50, offset: 0 });
+          assert.equal(activePayments.some((p: any) => p.id === receipt.id), false);
           const rows = await balances();
           assert.equal(
             rows.find((b) => b.id === aCurrent.id)!.balance,
@@ -433,6 +434,51 @@ test(
           const reconciliation = await F.reconciliation(2026, 2);
           assert.equal(reconciliation.mismatchCount, 0);
           assert.equal(reconciliation.unlinkedPayments, 0);
+        },
+      );
+      await t.test(
+        "X + 10 overpayment carries forward as next-term credit and reconciles",
+        async () => {
+          const [creditStudent] = await db
+            .insert(s.students)
+            .values({
+              firstName: "Credit",
+              lastName: suffix,
+              gender: "FEMALE" as const,
+              primaryGuardianId: parents[0].id,
+              classId: cls.id,
+              admissionDate: "2026-01-01",
+              status: "ACTIVE" as const,
+            })
+            .returning();
+          const [creditBill] = await db
+            .insert(s.studentBills)
+            .values({
+              studentId: creditStudent.id,
+              termId: terms[1].id,
+              title: "Term 2",
+              billedAmount: "500.00",
+              netAmount: "500.00",
+              paidAmount: "0.00",
+              balance: "500.00",
+            })
+            .returning();
+          const res = await P.record(
+            input([{ studentId: creditStudent.id, amountPaid: "510.00" }]),
+            bursar.id,
+          );
+          assert.equal(res.receipts[0].balanceAfterPayment, "-10.00");
+          const [updatedBill] = await db
+            .select()
+            .from(s.studentBills)
+            .where(s.eq(s.studentBills.id, creditBill.id));
+          assert.equal(updatedBill.balance, "-10.00");
+          const statement = await F.getStudentStatement(creditStudent.id, {
+            academicYear: 2026,
+            termNumber: 2,
+          });
+          assert.equal(statement.account.advanceForNextTerm, "10.00");
+          assert.equal(statement.summary.ledgerReconciles, true);
         },
       );
       await t.test(

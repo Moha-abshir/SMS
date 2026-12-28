@@ -32,8 +32,25 @@ export function FinancialManagementView() {
   const [selected, setSelected] = useState<AccountingPeriod | null>(() => {
     const year = Number(params.get("academicYear"));
     const term = params.get("termNumber");
-    return isValidYear(year) ? { year, term: term && /^[1-3]$/.test(term) ? term : "1" } : null;
+    return isValidYear(year)
+      ? { year, term: term && /^[1-3]$/.test(term) ? term : term === "" ? "" : "" }
+      : null;
   });
+  useEffect(() => {
+    const paramSection = params.get("section");
+    if (paramSection) {
+      const matched = sections.find(([id]) => id === paramSection)?.[0];
+      if (matched) setSection(matched);
+    }
+    const yearParam = params.get("academicYear");
+    if (yearParam !== null) {
+      const year = Number(yearParam);
+      if (isValidYear(year)) {
+        const term = params.get("termNumber");
+        setSelected({ year, term: term && /^[1-3]$/.test(term) ? term : "" });
+      }
+    }
+  }, [params]);
   const current = useApiResource<ConfiguredPeriod>(
     selected ? null : "/api/finance/current-period",
     (value) => {

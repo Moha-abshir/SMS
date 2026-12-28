@@ -207,9 +207,12 @@ export class FeeDeferralsService {
   static async list(offset = 0) {
     const term = await currentFinanceTerm();
     const items = await db.execute(
-      sql`WITH ${billDebtCtes(term)} SELECT d.id,d.student_id AS "studentId",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "learnerName",g.full_name AS "parentName",t.year,t.term_number AS "termNumber",d.amount::text AS "requestedAmount",d.approved_amount::text AS "approvedAmount",debt.due::text AS amount,d.status,d.reason,d.until_year AS "untilYear",d.until_term AS "untilTerm",d.decision_reason AS "decisionReason",count(*) OVER()::int total FROM fee_deferrals d JOIN students s ON s.id=d.student_id JOIN guardians g ON g.id=s.primary_guardian_id JOIN academic_terms t ON t.id=d.term_id JOIN debt ON debt.student_id=d.student_id AND debt.term_id=d.term_id ORDER BY (d.status='PENDING') DESC,d.created_at DESC,d.id LIMIT 25 OFFSET ${offset}`,
+      sql`WITH ${billDebtCtes(term)} SELECT d.id,d.student_id AS "studentId",concat_ws(' ',s.first_name,s.middle_name,s.last_name) AS "learnerName",g.full_name AS "parentName",t.year,t.term_number AS "termNumber",d.amount::text AS "requestedAmount",d.approved_amount::text AS "approvedAmount",debt.due::text AS amount,d.status,d.reason,d.until_year AS "untilYear",d.until_term AS "untilTerm",d.decision_reason AS "decisionReason" FROM fee_deferrals d JOIN students s ON s.id=d.student_id JOIN guardians g ON g.id=s.primary_guardian_id JOIN academic_terms t ON t.id=d.term_id JOIN debt ON debt.student_id=d.student_id AND debt.term_id=d.term_id ORDER BY (d.status='PENDING') DESC,d.created_at DESC,d.id LIMIT 25 OFFSET ${offset}`,
     );
-    return { items, total: items[0]?.total || 0, currentTerm: term };
+    const [{ total }] = await db.execute<{ total: number }>(
+      sql`SELECT count(*)::int AS total FROM fee_deferrals`,
+    );
+    return { items, total: total ?? 0, currentTerm: term };
   }
 
   static async incoming(
@@ -218,22 +221,22 @@ export class FeeDeferralsService {
     offset: number,
     reader: Pick<typeof db, "execute"> = db,
   ) {
-    if (term.termNumber !== 2 && term.termNumber !== 3)
-      return { items: [], total: 0 };
-
+    const termOrder = term.year * 3 + term.termNumber;
     const [result] = await reader.execute(sql`WITH approvals AS (
-      SELECT d.student_id, d.term_id, max(d.approved_amount) AS approved
+      SELECT d.student_id, d.term_id, max(d.approved_amount) AS approved,
+        min(source.year) AS "sourceYear", min(source.term_number) AS "sourceTerm"
       FROM fee_deferrals d JOIN academic_terms source ON source.id=d.term_id
       JOIN students s ON s.id=d.student_id JOIN classes c ON c.id=s.class_id
       WHERE d.status='APPROVED' AND d.approved_amount>0 AND ${activeFeeLearner()}
         AND d.until_year=${term.year} AND d.until_term=${term.termNumber}
-        AND source.year=${term.year} AND source.term_number=${term.termNumber - 1}
+        AND source.year*3+source.term_number<${termOrder}
         AND source.deleted_at IS NULL
       GROUP BY d.student_id, d.term_id
     ), ${billDebtCtes(term, sql`AND b.student_id IN (SELECT student_id FROM approvals)`)},
     remaining AS (
       SELECT s.id, c.name AS "className", c.numeric_order AS "classOrder",
         concat_ws(' ',s.first_name,nullif(trim(s.middle_name),''),s.last_name) AS "learnerName",
+        a."sourceYear", a."sourceTerm",
         a.approved AS "approvedAmount", least(a.approved,debt.due) AS "remainingAmount"
       FROM approvals a JOIN debt USING (student_id, term_id)
       JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=s.class_id
@@ -242,7 +245,7 @@ export class FeeDeferralsService {
     SELECT (SELECT count(*)::int FROM remaining) AS total,
       coalesce(jsonb_agg(to_jsonb(page) - 'classOrder' ORDER BY page."classOrder",page."learnerName",page.id),'[]'::jsonb) AS items
     FROM (
-      SELECT id, "className", "classOrder", "learnerName",
+      SELECT id, "className", "classOrder", "learnerName", "sourceYear", "sourceTerm",
         "approvedAmount"::text, "remainingAmount"::text
       FROM remaining ORDER BY "classOrder","learnerName",id LIMIT ${limit} OFFSET ${offset}
     ) page`);
@@ -376,6 +379,16 @@ export class FeeDeferralsService {
         throw new FinanceValidationError(
           "This request has already been decided or is unavailable.",
         );
+      if (approve) {
+        const [activeLearner] = await tx.execute(
+          sql`SELECT s.id FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id=${row.student_id}::uuid AND ${activeFeeLearner()}`,
+        );
+        if (!activeLearner) {
+          throw new FinanceValidationError(
+            "Cannot approve carry-forward for an exited or inactive learner.",
+          );
+        }
+      }
       const bill = (await this.debts(tx, String(row.student_id), current)).find(
         (b) => b.termId === row.term_id,
       );

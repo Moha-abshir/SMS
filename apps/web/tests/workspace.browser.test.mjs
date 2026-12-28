@@ -1784,7 +1784,8 @@ test('head teacher saves fees without approval and bursar remains read-only', as
       } else {
         await page.getByLabel('Pre-Primary Term 1 fee',{exact:true}).fill('6200');
         await page.getByRole('button',{name:'Save fee changes',exact:true}).click();
-        await page.getByText('Fee changes saved. Current term fees updated automatically.',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Confirm & save fees',exact:true}).click();
+        await page.getByText('Fee changes saved. Current term balances updated automatically.',{exact:true}).waitFor();
         assert.deepEqual(writes,[{updates:[{id:'rate-one',totalAmount:'6200'}]}]);
         assert.equal(await approve.count(), 0);
 
@@ -2588,7 +2589,7 @@ for (const [width, theme] of [[390, 'dark'], [768, 'light'], [1366, 'dark']]) {
       await open.waitFor();
       assert.deepEqual(requests, []);
       await page.getByText('KES 900.00', { exact: true }).waitFor();
-      assert.equal(await page.getByRole('heading', { name: 'Previous-term carry-forwards' }).count(), 0);
+      assert.equal(await page.getByRole('heading', { name: 'Previous-term carry-forwards' }).count(), 1);
       assert.equal(await page.getByText('Aisha Unpaid', { exact: true }).count(), 0);
       await page.getByText('66.7%', { exact: true }).waitFor();
       const summary = page.getByRole('list', { name: 'Class fee summaries' });
@@ -2650,13 +2651,13 @@ for (const [termNumber, width] of [[2, 390], [3, 1366]]) {
       await page.getByText(termNumber === 2 ? 'KES 1,200,000.00' : 'KES 1,800,000.00', { exact: true }).waitFor();
       await open.click();
       const drawer = page.getByRole('dialog', { name: 'Previous-term carry-forwards' });
-      await drawer.getByText(`Term ${termNumber - 1} to Term ${termNumber} · 2026`, { exact: true }).waitFor();
+      await drawer.getByText(`Approved balances due in Term ${termNumber} · 2026`, { exact: true }).waitFor();
       if (termNumber === 2) {
         await drawer.getByRole('heading', { name: 'Aisha Carry' }).waitFor();
         await drawer.getByText('KES 3,500.00', { exact: true }).waitFor();
         await drawer.getByText('KES 750.00', { exact: true }).waitFor();
       } else {
-        await drawer.getByText('No unpaid balances were carried forward from Term 2.').waitFor();
+        await drawer.getByText(`No unpaid balances were carried forward into Term ${termNumber}, 2026.`).waitFor();
       }
       assert.deepEqual(requests, [period.id]);
       assert.ok(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
@@ -3295,7 +3296,7 @@ for (const width of [390, 768, 1366])
         );
         assert.equal(
           await page
-            .getByRole("button", { name: /Export|Print this page|^Refresh/ })
+            .getByRole("button", { name: /Print this page|^Refresh/ })
             .count(),
           0,
         );
@@ -3722,7 +3723,7 @@ for (const width of [390, 768, 1366])
           exact: true,
         });
         await a.fill('10000.01');
-        await dialog.getByText(/This exceeds the learner/).waitFor();
+        await dialog.getByText(/overpayment credit carried forward to next term/).waitFor();
         assert.equal(
           await dialog
             .getByRole('button', {
@@ -3730,7 +3731,7 @@ for (const width of [390, 768, 1366])
               exact: true,
             })
             .isDisabled(),
-          true,
+          false,
         );
         await a.fill('4000.00');
         await dialog
@@ -4358,13 +4359,13 @@ for (const mode of ['parent', 'student'])
         exact: true,
       });
       await input.fill('Pa');
-      await page.clock.runFor(600);
+      await page.clock.runFor(150);
       assert.deepEqual(requests, []);
       await input.fill('Pare');
-      await page.clock.runFor(600);
+      await page.clock.runFor(150);
       assert.deepEqual(requests, []);
       await input.fill('Parent');
-      await page.clock.runFor(999);
+      await page.clock.runFor(299);
       assert.deepEqual(requests, []);
       await page.clock.runFor(1);
       await page
@@ -4374,9 +4375,9 @@ for (const mode of ['parent', 'student'])
         .waitFor();
       assert.deepEqual(requests, ['Parent']);
       await input.fill('Parent X');
-      await page.clock.runFor(600);
+      await page.clock.runFor(150);
       await input.fill('');
-      await page.clock.runFor(1500);
+      await page.clock.runFor(500);
       assert.deepEqual(requests, ['Parent']);
     } finally {
       await context.close();
@@ -4669,11 +4670,15 @@ test('a partial payment offers carry-forward without leaving the receipts page',
     const prompt = page.getByRole('dialog', {
       name: 'Request carry-forward for remaining fees?',
     });
+    assert.equal(await prompt.count(), 0);
+    assert.equal(requests.length, 0);
+    await page
+      .getByRole('button', { name: 'Request carry-forward', exact: true })
+      .click();
     await prompt.waitFor();
     if (process.env.UI_REVIEW_DIR) {
       await page.screenshot({ path: `${process.env.UI_REVIEW_DIR}/post-payment-carry-forward.png` });
     }
-    assert.equal(requests.length, 0);
     await prompt.getByRole('button', { name: 'Not now' }).click();
     await page
       .getByRole('button', { name: 'Request carry-forward', exact: true })
@@ -5172,7 +5177,7 @@ test('fee intake requires bursar verification before posting', async () => {
     assert.equal(await post.isDisabled(), true);
     await page.getByRole('checkbox', { name: /I verified the payment/ }).check();
     await post.click();
-    await page.getByText('Payment posted. The official receipt is available under Posted.').waitFor();
+    await page.getByText('Payment posted. Official receipt is ready.').waitFor();
     assert.deepEqual(decision, { decision: 'POST', verified: true });
     await page.getByLabel('Filter intake status').selectOption('POSTED');
     await page.getByRole('button', { name: 'Open official receipt' }).waitFor();

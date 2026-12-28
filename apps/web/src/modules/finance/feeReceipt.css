@@ -6,6 +6,7 @@
   border: 1px solid #cbd5e1;
   color: #111827;
   background: #fff;
+  color-scheme: only light;
   font:
     0.8rem/1.35 Arial,
     sans-serif;
@@ -153,7 +154,7 @@
 }
 
 .fee-receipt-footer {
-  max-width: 26rem;
+  max-width: 100%;
 }
 
 @media (max-width: 380px) {

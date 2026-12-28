@@ -48,6 +48,11 @@ export function FinanceQuickActions() {
   ];
   const secondary = [
     {
+      path: "/fee-intake-review",
+      title: "Fee intake review",
+      description: "Verify office payment handovers",
+    },
+    {
       path: "/outstanding-fees",
       title: "Outstanding fees",
       description: "Find learners with unpaid fees",
@@ -61,11 +66,6 @@ export function FinanceQuickActions() {
       path: "/fee-structures",
       title: "Fee structures",
       description: "View the school’s saved fee rates",
-    },
-    {
-      path: "/finance-audit",
-      title: "Finance audit",
-      description: "Review transactions & corrections",
     },
   ];
   return (

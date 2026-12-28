@@ -3,12 +3,15 @@ import { useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   ChevronDown,
+  Download,
   FileText,
   Forward,
   Search,
   SlidersHorizontal,
   Users,
 } from "lucide-react";
+import { toast } from "react-toastify";
+import { apiClient } from "../../lib/apiClient";
 import { useApiResource } from "../../hooks/useApiResource";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { RequestError } from "../../components/RequestError";
@@ -16,7 +19,9 @@ import {
   Field,
   State,
   Pager,
+  csv,
   fmt,
+  readAuthUser,
   type Options,
 } from "./FinanceWorkspaceParts";
 import { Statement, StatementHistoryPanel } from "./StatementHistoryPanel";
@@ -36,29 +41,49 @@ export function Balances({
     (v) =>
       typeof (v as any)?.id === "string" && Number.isInteger((v as any)?.year),
   );
-  const [paramsFromLink] = useSearchParams();
+  const auth = readAuthUser();
+  const role = auth.roleName || auth.role;
+  const canRecordPayment =
+    isHeadTeacher ||
+    role === "BURSAR" ||
+    Boolean(auth.delegatedPermissions?.includes("finance:record_payment")) ||
+    Boolean(auth.permissions?.includes("finance:record_payment"));
+  const [paramsFromLink, setSearchParams] = useSearchParams();
   const [classId, setClassId] = useState(
     () =>
-      options.classes.find((c) => c.id === paramsFromLink.get("classId"))?.id ||
-      options.classes.find((c) => /^PP\s*1$/i.test(c.name))?.id ||
-      options.classes[0]?.id ||
-      "",
+      paramsFromLink.get("classId") === "all"
+        ? ""
+        : options.classes.find((c) => c.id === paramsFromLink.get("classId"))?.id ||
+          options.classes.find((c) => /^PP\s*1$/i.test(c.name))?.id ||
+          options.classes[0]?.id ||
+          "",
   );
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
     [min, setMin] = useState(""),
     [max, setMax] = useState(""),
+    [debouncedMin, setDebouncedMin] = useState(""),
+    [debouncedMax, setDebouncedMax] = useState(""),
+    [exporting, setExporting] = useState(false),
     [expanded, setExpanded] = useState(false),
-    [section, setSection] = useState<"accounts" | "carry" | "history">(paramsFromLink.get("tab") === "carry" ? "carry" : "accounts"),
+    [section, setSection] = useState<"accounts" | "carry" | "history">(
+      paramsFromLink.get("tab") === "carry"
+        ? "carry"
+        : paramsFromLink.get("tab") === "history"
+          ? "history"
+          : "accounts",
+    ),
     [student, setStudent] = useState<string | null>(null),
     [carry, setCarry] = useState<any>(null),
     [revision, setRevision] = useState(0);
   useEffect(() => {
-    if (paramsFromLink.get("tab") === "carry") {
-      setSection("carry");
-    }
-  }, [paramsFromLink]);
+    const tab = paramsFromLink.get("tab");
+    setSection(tab === "carry" ? "carry" : tab === "history" ? "history" : "accounts");
+    const cid = paramsFromLink.get("classId");
+    if (cid === "all") setClassId("");
+    else if (cid && options.classes.some((c) => c.id === cid)) setClassId(cid);
+  }, [paramsFromLink, options.classes]);
   useEffect(() => {
     const timer = setTimeout(() => {
       setQuery(search.trim());
@@ -67,27 +92,71 @@ export function Balances({
     return () => clearTimeout(timer);
   }, [search]);
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedMin(min.trim());
+      setDebouncedMax(max.trim());
+      setPage(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [min, max]);
+  useEffect(() => {
     setPage(0);
     setStudent(null);
-  }, [classId, current.data?.id, min, max]);
+  }, [classId, current.data?.id]);
+  const validAmount = (v: string) => !v || /^\d+(\.\d{1,2})?$/.test(v);
+  const amountError =
+    !validAmount(debouncedMin) || !validAmount(debouncedMax)
+      ? "Enter valid amounts with at most two decimal places."
+      : debouncedMin && debouncedMax && Number(debouncedMin) > Number(debouncedMax)
+        ? "Minimum outstanding cannot exceed maximum outstanding."
+        : "";
   const params = new URLSearchParams({
-    classId,
+    ...(classId ? { classId } : {}),
     search: query,
     limit: "25",
     offset: String(page * 25),
     ...(current.data ? { currentTermId: current.data.id } : {}),
-    ...(min ? { minBalance: min } : {}),
-    ...(max ? { maxBalance: max } : {}),
+    ...(debouncedMin && !amountError ? { minBalance: debouncedMin } : {}),
+    ...(debouncedMax && !amountError ? { maxBalance: debouncedMax } : {}),
   });
   const resource = useApiResource<any>(
-    section === "accounts" && classId && current.data
+    section === "accounts" && current.data && !amountError
       ? `/api/bursar/balances?${params}&revision=${revision}`
       : null,
     (v) =>
       Array.isArray((v as any)?.items) &&
       (v as any)?.period?.id === current.data?.id &&
-      (v as any).items.every((r: any) => r.classId === classId),
+      (!classId || (v as any).items.every((r: any) => r.classId === classId)),
   );
+  const exportBalances = async () => {
+    if (!current.data || exporting || amountError) return;
+    setExporting(true);
+    try {
+      const exportParams = new URLSearchParams({
+        ...(classId ? { classId } : {}),
+        search: query,
+        currentTermId: current.data.id,
+        ...(debouncedMin ? { minBalance: debouncedMin } : {}),
+        ...(debouncedMax ? { maxBalance: debouncedMax } : {}),
+      });
+      const res = await apiClient.get(`/api/bursar/balances/export?${exportParams}`);
+      const rows = (res.data?.data?.items || []).map((row: any) => ({
+        Learner: row.learnerName,
+        Class: row.className,
+        "KNEC Number": row.assessmentNumber || "",
+        Guardian: row.guardianName || "",
+        Phone: row.guardianPhone || "",
+        "Current Term Fee (KES)": row.expected ?? "",
+        "Payments This Term (KES)": row.paid ?? "0.00",
+        "Total Outstanding (KES)": row.outstanding ?? "0.00",
+      }));
+      csv(rows, `learner-balances-term-${current.data.termNumber}-${current.data.year}.csv`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Could not export balances.");
+    } finally {
+      setExporting(false);
+    }
+  };
   const refresh = () => {
     setRevision((n) => n + 1);
   };
@@ -108,13 +177,13 @@ export function Balances({
     value === null || value === undefined ? "—" : fmt(value);
   const status = (row: any) =>
     row.recordsConsistent === false
-      ? "Reconciliation needed"
+      ? { label: "Reconciliation needed", tone: "text-amber-700 dark:text-amber-300" }
       : !row.balanceComplete
-        ? "Fee rate not configured"
+        ? { label: "Fee rate not configured", tone: "text-amber-700 dark:text-amber-300" }
         : Number(row.outstanding) === 0
-          ? "Paid"
+          ? { label: "Paid", tone: "text-emerald-700 dark:text-emerald-300" }
           : row.carryApproved
-            ? "Carry-forward approved"
+            ? { label: "Carry-forward approved", tone: "text-sky-700 dark:text-sky-300" }
             : null;
   return (
     <div className="space-y-3">
@@ -146,7 +215,10 @@ export function Balances({
                 type="button"
                 key={value}
                 aria-pressed={section === value}
-                onClick={() => setSection(value)}
+                onClick={() => {
+                  setSection(value);
+                  setSearchParams(value === "accounts" ? (classId ? { classId } : {}) : { tab: value });
+                }}
                 className={`flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold ${
                   section === value
                     ? "bg-white text-sky-700 shadow-sm dark:bg-[#162946] dark:text-sky-200"
@@ -174,14 +246,25 @@ export function Balances({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2 pt-3 sm:px-4 sm:pt-4">
             <h2 id="balance-list" className="text-sm font-semibold">
-              {grade?.name || "Learner accounts"}
+              {grade?.name || "All classes"}
             </h2>
-            {resource.data && (
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                {resource.data.total}{" "}
-                {resource.data.total === 1 ? "learner" : "learners"}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {resource.data && (
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  {resource.data.total}{" "}
+                  {resource.data.total === 1 ? "learner" : "learners"}
+                </span>
+              )}
+              <button
+                type="button"
+                className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
+                disabled={exporting || !current.data || Boolean(amountError)}
+                onClick={exportBalances}
+              >
+                <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                {exporting ? "Exporting…" : "Export CSV"}
+              </button>
+            </div>
           </div>
           <div className="grid items-end gap-2.5 px-3 pb-3 md:grid-cols-[11rem_minmax(0,1fr)_auto] sm:px-4">
             <Field title="Grade">
@@ -191,6 +274,7 @@ export function Balances({
                 value={classId}
                 onChange={(e) => setClassId(e.target.value)}
               >
+                <option value="">All classes</option>
                 {options.classes.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -274,9 +358,9 @@ export function Balances({
             </div>
           </div>
           <div className="border-t border-slate-200 dark:border-slate-800">
-            {!classId ? (
-              <p className="p-4 text-sm text-slate-500">
-                No grades are available.
+            {amountError ? (
+              <p role="alert" className="p-4 text-sm text-rose-700 dark:text-rose-300">
+                {amountError}
               </p>
             ) : resource.error ? (
               <div className="p-3">
@@ -311,11 +395,14 @@ export function Balances({
                             <p className="text-[10px] text-slate-500">
                               {row.assessmentNumber || "KNEC not assigned"}
                             </p>
-                            {status(row) && (
-                              <p className="mt-1 text-[10px] text-amber-600 dark:text-amber-400">
-                                {status(row)}
-                              </p>
-                            )}
+                            {(() => {
+                              const badge = status(row);
+                              return badge ? (
+                                <p className={`mt-1 text-[10px] font-semibold ${badge.tone}`}>
+                                  {badge.label}
+                                </p>
+                              ) : null;
+                            })()}
                           </td>
                           {fields.map(([, key]) => (
                             <td
@@ -337,7 +424,7 @@ export function Balances({
                                 />
                                 Statement
                               </button>
-                              {Number(row.outstanding) > 0 && (
+                              {canRecordPayment && Number(row.outstanding) > 0 && (
                                 <button
                                   className="workspace-button-secondary !min-h-8 !px-2 !py-1"
                                   onClick={() =>
@@ -368,7 +455,7 @@ export function Balances({
                       </h3>
                       <p className="text-[10px] text-slate-500">
                         {row.assessmentNumber || "KNEC not assigned"}
-                        {status(row) ? ` · ${status(row)}` : ""}
+                        {status(row)?.label ? ` · ${status(row)?.label}` : ""}
                       </p>
                       <dl className="grid grid-cols-2 gap-3">
                         {fields.map(([label, key]) => (
@@ -390,7 +477,7 @@ export function Balances({
                         >
                           Statement
                         </button>
-                        {Number(row.outstanding) > 0 && (
+                        {canRecordPayment && Number(row.outstanding) > 0 && (
                           <button
                             className="workspace-button-secondary"
                             onClick={() =>

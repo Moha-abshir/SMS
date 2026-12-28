@@ -53,9 +53,9 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
     reader.execute(sql`SELECT 1 FROM student_bills b JOIN academic_terms t ON t.id=b.term_id
       WHERE b.deleted_at IS NULL AND t.year=${toYear} LIMIT 1`),
     reader.execute(sql`SELECT 1 FROM fee_deferrals d JOIN academic_terms t ON t.id=d.term_id
-      WHERE d.status='PENDING' AND t.deleted_at IS NULL AND t.year=${fromYear} LIMIT 1`),
+      WHERE d.status='PENDING' AND t.deleted_at IS NULL AND t.year<=${fromYear} LIMIT 1`),
     reader.execute(sql`SELECT 1 FROM fee_payment_intakes i JOIN academic_terms t ON t.id=i.term_id
-      WHERE i.status='PENDING' AND t.deleted_at IS NULL AND t.year=${fromYear} LIMIT 1`),
+      WHERE i.status='PENDING' AND t.deleted_at IS NULL AND t.year<=${fromYear} LIMIT 1`),
   ]);
   const end = outgoing[0];
   const next = incoming[0];
@@ -106,15 +106,25 @@ async function prepare(reader: Pick<typeof db, 'select' | 'execute'>) {
   // Evaluate Grade 9 fee clearance: cleared learners graduate, unpaid go to PENDING_GRADUATION.
   const grade9Ids = groups.filter(group => group.leavingSchool).flatMap(group => group.learnerIds);
   const balanceByStudent = new Map<string, number>();
+  let hasIncompleteGrade9 = false;
+  let hasInconsistentGrade9 = false;
   if (grade9Ids.length && end) {
     const { base } = await feeAccountProjection({ academicYear: fromYear, termNumber: 3 }, reader);
-    const rows = await reader.execute<{ id: string; outstanding: string }>(sql`
+    const rows = await reader.execute<{ id: string; outstanding: string; balanceComplete: boolean; recordsConsistent: boolean }>(sql`
       ${base}
-      SELECT id, outstanding::text FROM accounts
+      SELECT id, outstanding::text, "balanceComplete", "recordsConsistent" FROM accounts
       WHERE id IN (${sql.join(grade9Ids.map(id => sql`${id}::uuid`), sql`,`)})
     `);
     for (const row of rows) {
+      if (!row.balanceComplete) hasIncompleteGrade9 = true;
+      if (!row.recordsConsistent) hasInconsistentGrade9 = true;
       balanceByStudent.set(row.id, outstandingCents(row.outstanding));
+    }
+    if (hasIncompleteGrade9) {
+      blockers.push('Configure Term 3 fees for Grade 9 before running year-end promotion.');
+    }
+    if (hasInconsistentGrade9) {
+      blockers.push('Reconcile Grade 9 learner fee accounts before running year-end promotion.');
     }
   }
 

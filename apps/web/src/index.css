@@ -288,29 +288,48 @@ html.dark .shadow-glass-hover {
 #official-letter-paper,
 #leave-slip-printable,
 #timetable-print-sheet,
+.fee-receipt,
 .physical-paper-document {
   background-color: #ffffff !important;
   color: #000000 !important;
-  color-scheme: light !important;
+  color-scheme: only light !important;
 }
 
 #contract-document *,
 #official-letter-paper *,
 #leave-slip-printable *,
 #timetable-print-sheet *,
+.fee-receipt *,
 .physical-paper-document * {
-  color-scheme: light !important;
+  color-scheme: only light !important;
 }
 
 html.dark #contract-document,
 html.dark #official-letter-paper,
 html.dark #leave-slip-printable,
 html.dark #timetable-print-sheet,
+html.dark .fee-receipt,
 html.dark .physical-paper-document {
   background-color: #ffffff !important;
-  color: #000000 !important;
+  color: #111827 !important;
   border-color: #cbd5e1 !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.2) !important;
+}
+
+html.dark :is(.fee-receipt, .physical-paper-document) table thead,
+html.dark :is(.fee-receipt, .physical-paper-document) table th {
+  background-color: #f8fafc !important;
+  color: #111827 !important;
+  border-color: #555555 !important;
+}
+
+html.dark :is(.fee-receipt, .physical-paper-document) table tbody tr:hover {
+  background-color: transparent !important;
+}
+
+html.dark :is(.fee-receipt, .physical-paper-document) table td {
+  color: #111827 !important;
+  border-color: #555555 !important;
 }
 
 html.dark #timetable-print-sheet * {

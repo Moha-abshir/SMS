@@ -120,10 +120,19 @@ export function TermTransitionDialog({ termId, onClose, onConfirmed }: {
               <div className="space-y-1 py-3">
                 <h4 className="text-sm font-semibold">Fee carry-forwards</h4>
                 {review.pendingCarryForwards === 0
-                  ? <p className="text-xs text-slate-600">No requests awaiting a decision.</p>
-                  : <Link className="text-sm text-sky-700 underline" to="/learner-balances?tab=carry">
+                  ? <p className="text-xs text-slate-600 dark:text-slate-400">No requests awaiting a decision.</p>
+                  : <Link className="text-sm text-sky-700 underline dark:text-sky-300" to="/learner-balances?tab=carry">
                       Review {review.pendingCarryForwards} pending {review.pendingCarryForwards === 1 ? 'request' : 'requests'}
                     </Link>}
+              </div>
+
+              <div className="space-y-1 py-3">
+                <h4 className="text-sm font-semibold">Pending fee payment intakes</h4>
+                {!review.pendingIntakes
+                  ? <p className="text-xs text-slate-600 dark:text-slate-400">No office payment submissions awaiting bursar review.</p>
+                  : <p className="text-sm text-amber-800 dark:text-amber-200">
+                      {review.pendingIntakes} pending {review.pendingIntakes === 1 ? 'submission' : 'submissions'} in the bursar intake queue.
+                    </p>}
               </div>
             </div>
           )}
