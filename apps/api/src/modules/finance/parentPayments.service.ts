@@ -1,4 +1,5 @@
 import { FeeDeferralsService } from "./feeDeferrals.service.js";
+import { FeeSmsService } from "./feeSms.service.js";
 import { financeLearnerEligibility } from "./learnerEligibility.js";
 import { CurrentFeesService } from "./currentFees.service.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -88,6 +89,20 @@ export class ParentPaymentsService {
     const bills = await db.execute(
       sql`SELECT b.id,b.student_id AS "studentId",t.id AS "termId",t.year,t.term_number AS "termNumber",b.balance::text,b.net_amount::text AS fees,coalesce((SELECT max(d.approved_amount) FROM fee_deferrals d WHERE d.student_id=b.student_id AND d.term_id=b.term_id AND d.status='APPROVED' AND d.until_year*3+d.until_term>=${term.year * 3 + term.termNumber}),0)::text AS "approvedCarry" FROM student_bills b JOIN academic_terms t ON t.id=b.term_id JOIN students s ON s.id=b.student_id WHERE s.primary_guardian_id=${parentId}::uuid AND b.deleted_at IS NULL AND t.year*3+t.term_number<=${term.year * 3 + term.termNumber} ORDER BY t.year,t.term_number,b.id`,
     );
+    const futureRates = await db.execute<{
+      classId: string | null;
+      levelCategory: string;
+      termNumber: number;
+      amount: string;
+    }>(sql`
+      SELECT f.class_id AS "classId", f.level_category::text AS "levelCategory", t.term_number AS "termNumber", f.total_amount::text AS amount
+      FROM fee_structures f
+      JOIN academic_terms t ON t.id = f.term_id
+      WHERE f.deleted_at IS NULL AND t.deleted_at IS NULL
+        AND t.year = ${term.year} AND t.term_number > ${term.termNumber}
+      ORDER BY t.term_number
+    `);
+    const futureTermsByNumber = [...new Set(futureRates.map((r) => Number(r.termNumber)))];
     const byStudent = new Map<string, any[]>();
     for (const b of bills) {
       const rows = byStudent.get(String(b.studentId)) || [];
@@ -102,16 +117,39 @@ export class ParentPaymentsService {
         const openingMinor = signedCents(child.openingBalance);
         const paidMinor = cents(child.paidAmount, true);
         const outstandingMinor = cents(child.outstanding, true);
+        const closingMinor = signedCents(child.closingBalance);
         const previousMinor = Math.max(
           0,
           openingMinor - Math.min(Math.max(openingMinor, 0), paidMinor),
         );
+        let remainingYearMinor = 0;
+        let remainingYearTermsCount = 0;
+        for (const tn of futureTermsByNumber) {
+          const classRate = futureRates.find(
+            (r) => Number(r.termNumber) === tn && r.classId === child.classId,
+          );
+          const levelRate = futureRates.find(
+            (r) => Number(r.termNumber) === tn && !r.classId && r.levelCategory === child.levelCategory,
+          );
+          const chosen = classRate || levelRate;
+          if (chosen) {
+            remainingYearMinor += cents(chosen.amount, true);
+            remainingYearTermsCount++;
+          }
+        }
+        const remainingYearEstimate = remainingYearTermsCount > 0 ? money(remainingYearMinor) : null;
+        const fullYearPayable = remainingYearTermsCount > 0
+          ? money(Math.max(0, closingMinor + remainingYearMinor))
+          : null;
         return {
           ...child,
           bills: own,
           previousBalance: money(previousMinor),
           currentBalance: money(Math.max(0, outstandingMinor - previousMinor)),
           maxPayable: money(Math.max(0, outstandingMinor)),
+          remainingYearEstimate,
+          remainingYearTermsCount,
+          fullYearPayable,
         };
       }),
     };
@@ -479,7 +517,12 @@ export class ParentPaymentsService {
       );
       return this.result(tx, String(group.id), false);
     };
-    return intakeTransaction ? postPayment(intakeTransaction) : db.transaction(postPayment);
+    if (intakeTransaction) return postPayment(intakeTransaction);
+    const saved = await db.transaction(postPayment);
+    if (!saved.alreadyRecorded) {
+      void FeeSmsService.sendPaymentReceiptsAsync({ parentId: input.parentId, receipts: saved.receipts }, actorId).catch(() => {});
+    }
+    return saved;
   }
 }
 

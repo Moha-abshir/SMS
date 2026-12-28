@@ -5,7 +5,7 @@ import type { auditFilters } from "./bursar.rules.js";
 
 const area = sql`CASE
   WHEN a.entity_name IN ('fee_payments', 'parent_fee_payments', 'fee_payment_intakes') THEN 'payments'
-  WHEN a.entity_name IN ('student_bills', 'fee_structures', 'fee_deferrals') THEN 'fees'
+  WHEN a.entity_name IN ('student_bills', 'fee_structures', 'fee_deferrals', 'fee_waivers') THEN 'fees'
   WHEN a.entity_name IN ('expenses', 'expense_categories') THEN 'expenses'
   WHEN a.entity_name = 'other_income' THEN 'income'
   ELSE 'periods' END`;
@@ -52,7 +52,13 @@ const actionLabels: Record<string, string> = {
   FEE_CARRY_RECORDED: "Recorded a fee carry-forward",
   FEE_CARRY_APPROVED: "Approved a fee carry-forward",
   FEE_CARRY_REJECTED: "Rejected a fee carry-forward",
+  FEE_WAIVER_REQUESTED: "Requested a fee waiver",
+  FEE_WAIVER_APPROVED: "Approved a fee waiver",
+  FEE_WAIVER_REJECTED: "Declined a fee waiver",
   EXPENSE_RECORDED: "Recorded an expense",
+  EXPENSE_SUBMITTED_FOR_APPROVAL: "Submitted an expense for approval",
+  EXPENSE_APPROVED: "Approved an expense voucher",
+  EXPENSE_DECLINED: "Declined an expense voucher",
   OTHER_INCOME_RECORDED: "Recorded non-fee income",
   EXPENSE_CATEGORY_CREATED: "Added an expense category",
   EXPENSE_CATEGORY_UPDATED: "Updated an expense category",
@@ -64,6 +70,8 @@ const actionLabels: Record<string, string> = {
   FEE_INTAKE_CANCELLED: "Cancelled a payment intake",
   ACADEMIC_TERM_CHANGED: "Updated an academic term",
   FINANCE_YEAR_CHANGED: "Changed the school’s academic year",
+  FINANCE_SETTINGS_CHANGED: "Updated finance settings",
+  FEE_REMINDER_CAMPAIGN_SENT: "Sent fee reminder SMS campaign",
 };
 const entityLabels: Record<string, string> = {
   fee_payments: "Fee payment",
@@ -72,11 +80,13 @@ const entityLabels: Record<string, string> = {
   student_bills: "Learner bill",
   fee_structures: "Fee structure",
   fee_deferrals: "Fee carry-forward",
+  fee_waivers: "Fee waiver",
   expenses: "Expense",
   other_income: "Non-fee income",
   expense_categories: "Expense category",
   academic_terms: "Academic term",
   system_settings: "Academic year",
+  parent_sms_messages: "Fee reminder SMS",
 };
 const methodLabels: Record<string, string> = {
   CASH: "Cash",

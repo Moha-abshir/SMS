@@ -197,6 +197,41 @@ export const feeDeferrals = pgTable(
   ],
 );
 
+export const feeWaivers = pgTable(
+  'fee_waivers',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    studentId: uuid('student_id')
+      .notNull()
+      .references(() => students.id),
+    termId: uuid('term_id')
+      .notNull()
+      .references(() => academicTerms.id),
+    billId: uuid('bill_id').references(() => studentBills.id),
+    category: varchar('category', { length: 40 }).notNull(),
+    amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+    approvedAmount: decimal('approved_amount', { precision: 10, scale: 2 }),
+    status: varchar('status', { length: 20 }).default('PENDING').notNull(),
+    reason: text('reason').notNull(),
+    decisionReason: text('decision_reason'),
+    requestedById: uuid('requested_by_id')
+      .notNull()
+      .references(() => users.id),
+    decidedById: uuid('decided_by_id').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'date' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex('fee_waivers_pending_uq')
+      .on(t.studentId, t.termId)
+      .where(sql`${t.status}='PENDING'`),
+    index('fee_waivers_student_id_idx').on(t.studentId),
+    index('fee_waivers_status_idx').on(t.status),
+  ],
+);
+
 export const paymentRequestKeys = pgTable('payment_request_keys', {
   requestKey: uuid('request_key').primaryKey(),
   paymentId: uuid('payment_id').notNull().references(() => feePayments.id),
@@ -216,6 +251,11 @@ export const expenses = pgTable('expenses', {
   receiptUrl: text('receipt_url'),
   attachmentUrl: text('attachment_url'),
   approvedById: uuid('approved_by_id').references(() => users.id),
+  approvalStatus: varchar('approval_status', { length: 20 }).default('APPROVED').notNull(),
+  approvedAt: timestamp('approved_at', { withTimezone: true, mode: 'date' }),
+  declinedById: uuid('declined_by_id').references(() => users.id),
+  declinedAt: timestamp('declined_at', { withTimezone: true, mode: 'date' }),
+  declineReason: text('decline_reason'),
   recordedById: uuid('recorded_by_id').notNull().references(() => users.id),
   paymentMethod: paymentMethodEnum('payment_method'),
   reference: varchar('reference', { length: 100 }),

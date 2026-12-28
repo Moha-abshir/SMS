@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, jsonb, integer, index } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, jsonb, integer, decimal, boolean, index } from 'drizzle-orm/pg-core';
 import { users } from './users.js';
 
 export const auditLogs = pgTable('audit_logs', {
@@ -30,6 +30,8 @@ export const systemSettings = pgTable('system_settings', {
   county: varchar('county', { length: 100 }).default('Uasin Gishu'),
   logoUrl: text('logo_url'),
   absenceSmsThreshold: integer('absence_sms_threshold').default(3).notNull(),
+  expenseApprovalThreshold: decimal('expense_approval_threshold', { precision: 10, scale: 2 }),
+  autoFeeReceiptSms: boolean('auto_fee_receipt_sms').default(false).notNull(),
   currentAcademicYear: integer('current_academic_year').default(2026).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).defaultNow().$onUpdateFn(() => new Date()).notNull(),

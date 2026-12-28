@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Printer } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, MessageSquare, Printer } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
@@ -8,6 +8,7 @@ import { useApiResource } from "../../hooks/useApiResource";
 import { printElement } from "../../lib/printElement";
 import { Field, fmt, Pager, readAuthUser, State } from "./FinanceWorkspaceParts";
 import { Statement } from "./StatementHistoryPanel";
+import { FeeReminderDialog } from "./FeeReminderDialog";
 
 const outstandingFeesApi = "/api/bursar/outstanding-fees";
 const endpoint = `${outstandingFeesApi}/classes`;
@@ -89,12 +90,19 @@ type CarriedLearnerPage = {
 };
 
 export function OutstandingFeesPanel() {
+  const auth = readAuthUser();
+  const role = auth.roleName || auth.role;
+  const canSendReminders =
+    role === "BURSAR" ||
+    role === "HEAD_TEACHER" ||
+    Boolean(auth.delegatedPermissions?.includes("parent_sms:send"));
   const resource = useApiResource<Summary>(endpoint, (value) => {
     const summary = value as Summary;
     return Array.isArray(summary?.classes) && typeof summary.period?.id === "string" &&
       typeof summary.expected === "string" && Number.isInteger(summary.missingRates);
   });
   const [selected, setSelected] = useState<ClassFees | "carry-forward" | null>(null);
+  const [showReminders, setShowReminders] = useState(false);
   const refreshSummary = () => {
     setSelected(null);
     resource.refresh();
@@ -113,12 +121,24 @@ export function OutstandingFeesPanel() {
     <State resource={resource} skeleton={<ContentSkeleton stats={4} />}>
       {summary && totals && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">Class collections</h2>
-            <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${muted}`}>
-              <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-              Term {summary.period.termNumber} · {summary.period.year}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {canSendReminders && (
+                <button
+                  type="button"
+                  className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
+                  onClick={() => setShowReminders(true)}
+                >
+                  <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
+                  Send fee reminders
+                </button>
+              )}
+              <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${muted}`}>
+                <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                Term {summary.period.termNumber} · {summary.period.year}
+              </span>
+            </div>
           </div>
           <dl className="workspace-panel grid grid-cols-2 gap-3 !p-3 sm:grid-cols-4 sm:!px-4">
             <div className="min-w-0">
@@ -222,6 +242,12 @@ export function OutstandingFeesPanel() {
               />
             )}
           </Modal>
+          {showReminders && (
+            <FeeReminderDialog
+              classes={summary.classes}
+              onClose={() => setShowReminders(false)}
+            />
+          )}
         </div>
       )}
     </State>

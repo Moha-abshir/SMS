@@ -13,6 +13,8 @@ const DEFAULT_SYSTEM_SETTINGS = {
   county: 'Eldoret, Uasin Gishu',
   currentAcademicYear: 2026,
   absenceSmsThreshold: 3,
+  expenseApprovalThreshold: null as string | null,
+  autoFeeReceiptSms: false,
   logoUrl: null,
 };
 
@@ -75,6 +77,8 @@ export class SettingsService {
       county?: string;
       logoUrl?: string;
       absenceSmsThreshold?: number;
+      expenseApprovalThreshold?: number | null;
+      autoFeeReceiptSms?: boolean;
       currentAcademicYear?: number;
     },
     actorId?: string,
@@ -82,8 +86,12 @@ export class SettingsService {
     const current = await this.getSettings();
     const updated = await db.transaction(async (tx) => {
       await CurrentFeesService.lock(tx);
-      const [before] = data.currentAcademicYear === undefined ? [] : await tx
-        .select({ currentAcademicYear: systemSettings.currentAcademicYear })
+      const [before] = await tx
+        .select({
+          currentAcademicYear: systemSettings.currentAcademicYear,
+          expenseApprovalThreshold: systemSettings.expenseApprovalThreshold,
+          autoFeeReceiptSms: systemSettings.autoFeeReceiptSms,
+        })
         .from(systemSettings)
         .where(eq(systemSettings.id, current.id))
         .for('update');
@@ -99,6 +107,13 @@ export class SettingsService {
       if (data.county !== undefined) patch.county = data.county;
       if (data.logoUrl !== undefined) patch.logoUrl = data.logoUrl;
       if (data.absenceSmsThreshold !== undefined) patch.absenceSmsThreshold = data.absenceSmsThreshold;
+      if (data.expenseApprovalThreshold !== undefined) {
+        patch.expenseApprovalThreshold =
+          data.expenseApprovalThreshold === null || data.expenseApprovalThreshold <= 0
+            ? null
+            : data.expenseApprovalThreshold.toFixed(2);
+      }
+      if (data.autoFeeReceiptSms !== undefined) patch.autoFeeReceiptSms = data.autoFeeReceiptSms;
       if (data.currentAcademicYear !== undefined) patch.currentAcademicYear = data.currentAcademicYear;
       const [saved] = await tx
         .update(systemSettings)
@@ -114,8 +129,30 @@ export class SettingsService {
           action: 'FINANCE_YEAR_CHANGED',
           entityName: 'system_settings',
           entityId: saved.id,
-          oldValues: before,
+          oldValues: { currentAcademicYear: before.currentAcademicYear },
           newValues: { currentAcademicYear: saved.currentAcademicYear },
+        });
+      }
+      if (
+        before &&
+        saved &&
+        (data.expenseApprovalThreshold !== undefined && before.expenseApprovalThreshold !== saved.expenseApprovalThreshold ||
+          data.autoFeeReceiptSms !== undefined && before.autoFeeReceiptSms !== saved.autoFeeReceiptSms)
+      ) {
+        await tx.insert(auditLogs).values({
+          actorId: actorId || null,
+          userIdentifier: actorId || 'SYSTEM_SETTINGS',
+          action: 'FINANCE_SETTINGS_CHANGED',
+          entityName: 'system_settings',
+          entityId: saved.id,
+          oldValues: {
+            expenseApprovalThreshold: before.expenseApprovalThreshold,
+            autoFeeReceiptSms: before.autoFeeReceiptSms,
+          },
+          newValues: {
+            expenseApprovalThreshold: saved.expenseApprovalThreshold,
+            autoFeeReceiptSms: saved.autoFeeReceiptSms,
+          },
         });
       }
       return saved;

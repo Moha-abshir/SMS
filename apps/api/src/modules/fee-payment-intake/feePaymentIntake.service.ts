@@ -6,6 +6,7 @@ import { feeAccountProjection } from '../finance/feeAccounts.js';
 import { cents, currentFinanceTerm, financeAudit, money } from '../finance/financeRules.js';
 import { activeFeeLearner } from '../finance/learnerEligibility.js';
 import { ParentPaymentsService } from '../finance/parentPayments.service.js';
+import { FeeSmsService } from '../finance/feeSms.service.js';
 
 export class FeeIntakeError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -181,7 +182,8 @@ export class FeePaymentIntakeService {
   }
 
   static async decide(id: string, actorId: string, decision: 'POST' | 'DECLINE', reason?: string) {
-    return db.transaction(async (tx) => {
+    let newlyPostedReceiptId: string | null = null;
+    const result = await db.transaction(async (tx) => {
       const [row] = await tx.select().from(intakes).where(eq(intakes.id, id)).for('update');
       if (!row) throw new FeeIntakeError('Intake submission not found.', 404);
       const status = decision === 'POST' ? 'POSTED' : 'DECLINED';
@@ -218,7 +220,12 @@ export class FeePaymentIntakeService {
       }).where(eq(intakes.id, id));
       await financeAudit(tx, actorId, `FEE_INTAKE_${status}`, 'fee_payment_intakes', id,
         { status: row.status }, { status, receiptId, reason: reason || null, reference: row.reference });
+      if (decision === 'POST' && receiptId) newlyPostedReceiptId = receiptId;
       return { id, status, receiptId };
     });
+    if (newlyPostedReceiptId) {
+      void FeeSmsService.sendPaymentReceiptByIdAsync(newlyPostedReceiptId, actorId).catch(() => {});
+    }
+    return result;
   }
 }

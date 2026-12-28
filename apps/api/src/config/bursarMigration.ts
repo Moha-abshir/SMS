@@ -18,7 +18,20 @@ export async function initializeBursarSchema() {
       ADD COLUMN IF NOT EXISTS attachment_name varchar(150),
       ADD COLUMN IF NOT EXISTS voided_at timestamptz,
       ADD COLUMN IF NOT EXISTS voided_by_id uuid REFERENCES users(id),
-      ADD COLUMN IF NOT EXISTS void_reason text`);
+      ADD COLUMN IF NOT EXISTS void_reason text,
+      ADD COLUMN IF NOT EXISTS approval_status varchar(20) NOT NULL DEFAULT 'APPROVED',
+      ADD COLUMN IF NOT EXISTS approved_at timestamptz,
+      ADD COLUMN IF NOT EXISTS declined_by_id uuid REFERENCES users(id),
+      ADD COLUMN IF NOT EXISTS declined_at timestamptz,
+      ADD COLUMN IF NOT EXISTS decline_reason text`);
+    await tx.execute(sql`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'expenses_approval_status_chk') THEN
+          ALTER TABLE expenses ADD CONSTRAINT expenses_approval_status_chk CHECK (approval_status IN ('PENDING_APPROVAL','APPROVED','DECLINED')) NOT VALID;
+        END IF;
+      END $$
+    `);
     await tx.execute(
       sql`CREATE UNIQUE INDEX IF NOT EXISTS expenses_request_key_uq ON expenses(request_key)`,
     );

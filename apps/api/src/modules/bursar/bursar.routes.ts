@@ -95,6 +95,17 @@ router.get("/expenses", requireReportsRead, C.entries("expense"));
 router.get("/expenses/:id/attachment", requireReportsRead, C.attachment("expense"));
 router.get("/income", requireReportsRead, C.entries("income"));
 router.get("/income/:id/attachment", requireReportsRead, C.attachment("income"));
+router.put(
+  "/expenses/:id/decision",
+  (req: Request, res: Response, next: NextFunction) => {
+    if (req.user?.roleName === "HEAD_TEACHER") return next();
+    return res.status(403).json({
+      success: false,
+      message: "Only the Head Teacher can approve or decline expense vouchers.",
+    });
+  },
+  C.decideExpense,
+);
 
 router.use(bursarWriteAccess);
 router.post("/categories", C.category);

@@ -610,7 +610,7 @@ function ParentPaymentModal({
             </legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Enter an amount for each learner. Extra paid carries forward as credit.
+                Enter an amount for each learner. You can also pay in advance even when the current term balance is KES 0.00.
               </p>
               {payableChildren.length > 1 && (
                 <button
@@ -648,21 +648,44 @@ function ParentPaymentModal({
                         {child.assessmentNumber || "Not assigned"}
                       </p>
                     </div>
-                    {Number(child.maxPayable) > 0 && child.recordsConsistent !== false && (
-                      <button
-                        type="button"
-                        className="workspace-button-secondary !min-h-7 !px-2 !py-0.5 !text-[11px]"
-                        onClick={() =>
-                          setAmounts((current) => ({
-                            ...current,
-                            [child.id]: child.maxPayable,
-                          }))
-                        }
-                      >
-                        Pay full
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-1.5">
+                      {Number(child.maxPayable) > 0 && child.recordsConsistent !== false && (
+                        <button
+                          type="button"
+                          className="workspace-button-secondary !min-h-7 !px-2 !py-0.5 !text-[11px]"
+                          onClick={() =>
+                            setAmounts((current) => ({
+                              ...current,
+                              [child.id]: child.maxPayable,
+                            }))
+                          }
+                        >
+                          Pay full
+                        </button>
+                      )}
+                      {child.fullYearPayable &&
+                        Number(child.fullYearPayable) > Number(child.maxPayable) &&
+                        child.recordsConsistent !== false && (
+                          <button
+                            type="button"
+                            className="workspace-button-secondary !min-h-7 !px-2 !py-0.5 !text-[11px]"
+                            onClick={() =>
+                              setAmounts((current) => ({
+                                ...current,
+                                [child.id]: child.fullYearPayable,
+                              }))
+                            }
+                          >
+                            Pay full year ({fmt(child.fullYearPayable)})
+                          </button>
+                        )}
+                    </div>
                   </div>
+                  {Number(child.advanceForNextTerm) > 0 && (
+                    <p className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/45 dark:text-emerald-300">
+                      Advance credit available: {fmt(child.advanceForNextTerm)}
+                    </p>
+                  )}
                   <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {[
                       ["Previous term fees remaining", child.previousBalance],
@@ -702,7 +725,9 @@ function ParentPaymentModal({
                   </Field>
                   {creditExtra > 0 && (
                     <p role="status" className="rounded-md bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/45 dark:text-emerald-300">
-                      Includes {fmt(creditExtra / 100)} overpayment credit carried forward to next term.
+                      {maxPay === 0
+                        ? `Advance payment of ${fmt(creditExtra / 100)} will be credited toward upcoming terms.`
+                        : `Includes ${fmt(creditExtra / 100)} overpayment credit carried forward to next term.`}
                     </p>
                   )}
                   {entered > 0 && (

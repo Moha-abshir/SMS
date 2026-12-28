@@ -125,6 +125,32 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
   `);
 
   await tx.execute(sql`
+    CREATE OR REPLACE FUNCTION notify_fee_waiver_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    DECLARE
+      learner_name text;
+      amount_label text;
+    BEGIN
+      SELECT btrim(concat_ws(' ', s.first_name, s.last_name)) INTO learner_name FROM students s WHERE s.id = NEW.student_id;
+      amount_label := 'KES ' || to_char(coalesce(NEW.approved_amount, NEW.amount), 'FM999,999,990.00');
+      IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
+        PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'fee-waiver:' || NEW.id || ':pending',
+          'finance', 'Fee waiver awaiting approval',
+          format('A %s fee waiver request for %s is ready for review.', amount_label, coalesce(learner_name, 'a learner')),
+          '/learner-balances?tab=waivers', 'Review & approve');
+      ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED', 'REJECTED') THEN
+        PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'fee-waiver:' || NEW.id || ':' || NEW.status, 'finance',
+          CASE WHEN NEW.status = 'APPROVED' THEN 'Fee waiver approved' ELSE 'Fee waiver declined' END,
+          format('The Head Teacher %s the %s fee waiver for %s.',
+            CASE WHEN NEW.status = 'APPROVED' THEN 'approved' ELSE 'declined' END,
+            amount_label, coalesce(learner_name, 'the learner')),
+          '/learner-balances?tab=waivers', 'View status');
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+  `);
+
+  await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_transfer_request_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
     DECLARE learner_name text; cohort text;
     BEGIN
@@ -155,6 +181,7 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
   await installNotificationTrigger(tx, 'student_transfer_requests', 'INSERT OR UPDATE OF status', 'notify_transfer_request_change');
   await installNotificationTrigger(tx, 'fee_payment_intakes', 'INSERT OR UPDATE OF status', 'notify_fee_intake_change');
   await installNotificationTrigger(tx, 'fee_deferrals', 'INSERT OR UPDATE OF status', 'notify_carry_forward_change');
+  await installNotificationTrigger(tx, 'fee_waivers', 'INSERT OR UPDATE OF status', 'notify_fee_waiver_change');
   await installNotificationTrigger(tx, 'academic_terms', 'UPDATE OF is_current, start_date, end_date', 'notify_academic_period_change');
   await installNotificationTrigger(tx, 'system_settings', 'UPDATE OF current_academic_year', 'notify_academic_period_change');
   await installNotificationTrigger(tx, 'fee_structures', 'INSERT OR UPDATE', 'notify_fee_structure_change');

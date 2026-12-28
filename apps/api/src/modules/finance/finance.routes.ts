@@ -4,10 +4,12 @@ import {
   parentPaymentInput,
 } from './parentPayments.service.js';
 import { FeeDeferralsService } from './feeDeferrals.service.js';
+import { FeeWaiversService, WAIVER_CATEGORIES } from './feeWaivers.service.js';
+import { FeeSmsService } from './feeSms.service.js';
 import { currentFinanceTerm, FinanceValidationError } from './financeRules.js';
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Router } from 'express';
-import { authenticate, authorizePermission } from '../../middleware/auth.js';
+import { authenticate, authorizePermission, hasDelegatedPermission } from '../../middleware/auth.js';
 import { FinanceController } from './finance.controller.js';
 
 const router = Router();
@@ -22,6 +24,18 @@ const rejectSecretary = (req: any, res: any, next: any) => {
     });
   }
   return next();
+};
+const requireFeeReminderAccess = (req: any, res: any, next: any) => {
+  if (
+    ['BURSAR', 'HEAD_TEACHER'].includes(req.user?.roleName) ||
+    hasDelegatedPermission(req, 'parent_sms:send')
+  ) {
+    return next();
+  }
+  return res.status(403).json({
+    success: false,
+    message: 'Fee reminder SMS access is restricted to the Bursar and Head Teacher.',
+  });
 };
 
 const respond =
@@ -201,6 +215,93 @@ router.put(
       req.user.roleName,
       body.currentTermId,
     );
+  }, true),
+);
+
+// Fee waivers (F2: Bursar-requested -> Head-Teacher-approved)
+router.get(
+  '/waivers',
+  authorizePermission('finance:view'),
+  respond((req: any) => {
+    const query = z
+      .object({
+        offset: z.coerce.number().int().min(0).max(100000).default(0),
+        status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
+      })
+      .parse(req.query);
+    return FeeWaiversService.list(query.offset, query.status);
+  }),
+);
+router.get(
+  '/students/:studentId/waiver-options',
+  authorizePermission('finance:view'),
+  respond((req: any) =>
+    FeeWaiversService.options(z.uuid().parse(req.params.studentId)),
+  ),
+);
+router.post(
+  '/waivers',
+  authorizePermission('finance:record_payment'),
+  rejectSecretary,
+  respond((req: any) => {
+    const body = z
+      .object({
+        studentId: z.uuid(),
+        termId: z.uuid(),
+        category: z.enum(WAIVER_CATEGORIES),
+        amount: z.union([z.string().min(1).max(20), z.number().positive()]),
+        reason: z.string().trim().min(5).max(1000),
+      })
+      .parse(req.body);
+    return FeeWaiversService.request(body, req.user.id);
+  }, true),
+);
+router.put(
+  '/waivers/:id/decision',
+  authorizePermission('finance:view'),
+  respond((req: any) => {
+    if (req.user.roleName !== 'HEAD_TEACHER') {
+      throw Object.assign(
+        new Error('Only the Head Teacher can approve or decline fee waivers.'),
+        { status: 403 },
+      );
+    }
+    const body = z
+      .object({
+        approve: z.boolean(),
+        approvedAmount: z.union([z.string().min(1).max(20), z.number().positive()]).optional(),
+        reason: z.string().trim().max(1000).optional(),
+      })
+      .parse(req.body);
+    return FeeWaiversService.decide(
+      z.uuid().parse(req.params.id),
+      body,
+      req.user.id,
+      req.user.roleName,
+    );
+  }, true),
+);
+
+// Bulk fee reminder SMS campaigns (F7)
+const reminderFilterSchema = z.object({
+  classId: z.uuid().optional(),
+  minBalance: z.string().trim().max(20).optional(),
+  excludeCarryApproved: z.union([z.boolean(), z.enum(['true', 'false'])]).optional().transform((v) => v === true || v === 'true'),
+  customNote: z.string().trim().max(160).optional(),
+});
+router.get(
+  '/fee-reminders/preview',
+  requireFeeReminderAccess,
+  respond((req: any) => FeeSmsService.previewReminders(reminderFilterSchema.parse(req.query))),
+);
+router.post(
+  '/fee-reminders/send',
+  requireFeeReminderAccess,
+  respond((req: any) => {
+    const body = reminderFilterSchema
+      .extend({ requestId: z.uuid() })
+      .parse(req.body);
+    return FeeSmsService.sendReminders(body, req.user.id);
   }, true),
 );
 

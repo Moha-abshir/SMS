@@ -303,9 +303,16 @@ function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalan
             This account needs reconciliation before submitting payments.
           </p>
         )}
+        {balance.balanceComplete && Number(balance.advanceForNextTerm) > 0 && (
+          <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
+            Advance credit already on account: <strong>{formatMoney(balance.advanceForNextTerm ?? '0')}</strong>.
+          </p>
+        )}
         {balance.balanceComplete && Number(amount) > Number(balance.outstanding) && Number(amount) > 0 && (
           <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-            Exceeds current balance by {formatMoney(String(Number(amount) - Number(balance.outstanding)))}. Extra paid will carry forward as credit to next term.
+            {Number(balance.outstanding) === 0
+              ? `Advance payment of ${formatMoney(amount)} will be credited toward upcoming terms.`
+              : `Exceeds current balance by ${formatMoney(String(Number(amount) - Number(balance.outstanding)))}. Extra paid will carry forward as credit to next term.`}
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">

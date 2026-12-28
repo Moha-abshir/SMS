@@ -14,6 +14,8 @@ const updateSettingsSchema = z.object({
   county: z.string().trim().max(100).optional(),
   logoUrl: z.string().trim().max(500).optional(),
   absenceSmsThreshold: z.coerce.number().int().min(1).max(30).optional(),
+  expenseApprovalThreshold: z.union([z.null(), z.coerce.number().min(0).max(99999999.99)]).optional(),
+  autoFeeReceiptSms: z.boolean().optional(),
   currentAcademicYear: z.coerce.number().int().min(2000).max(2100).optional(),
 });
 

@@ -7,6 +7,7 @@ import {
   Tags,
 } from "lucide-react";
 import React, { useEffect, useId, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
 import { apiClient } from "../../lib/apiClient";
 import { useApiResource } from "../../hooks/useApiResource";
@@ -26,6 +27,7 @@ import {
   State,
   Pager,
   SchoolHeader,
+  readAuthUser,
   type Options,
 } from "./FinanceWorkspaceParts";
 
@@ -44,6 +46,13 @@ type EntriesProps = {
 };
 
 export function Entries({ kind, options, canWrite }: EntriesProps) {
+  const [searchParams] = useSearchParams();
+  const auth = readAuthUser();
+  const isHeadTeacher = (auth.roleName || auth.role) === "HEAD_TEACHER";
+  const initialStatus = (() => {
+    const raw = searchParams.get("status");
+    return raw === "PENDING_APPROVAL" || raw === "APPROVED" || raw === "DECLINED" ? raw : "";
+  })();
   const [search, setSearch] = useState(""),
     [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
@@ -55,7 +64,10 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
     [voucher, setVoucher] = useState<any>(null),
     [browsePast, setBrowsePast] = useState(false),
     [pastYear, setPastYear] = useState<number>(new Date().getFullYear()),
-    [pastTerm, setPastTerm] = useState<string>("");
+    [pastTerm, setPastTerm] = useState<string>(""),
+    [approvalFilter, setApprovalFilter] = useState<"" | "PENDING_APPROVAL" | "APPROVED" | "DECLINED">(initialStatus),
+    [decisionState, setDecisionState] = useState<{ row: any; decision: "APPROVE" | "DECLINE" } | null>(null),
+    [decisionReason, setDecisionReason] = useState("");
   const voucherPrintId = useId();
   const isExpense = kind === "expense";
   const endpoint = isExpense ? "expenses" : "income";
@@ -75,8 +87,9 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
   const historicalQuery = browsePast
     ? `&historical=true&academicYear=${pastYear}${pastTerm ? `&termNumber=${pastTerm}` : ""}`
     : "";
+  const approvalQuery = isExpense && approvalFilter ? `&approvalStatus=${approvalFilter}` : "";
   const r = useApiResource<any>(
-    `/api/bursar/${endpoint}?limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}${historicalQuery}`,
+    `/api/bursar/${endpoint}?limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}${historicalQuery}${approvalQuery}`,
     (v) => Array.isArray((v as any)?.items) && Boolean((v as any).period?.id),
   );
   const isHistorical = Boolean(r.data?.historical);
@@ -107,6 +120,30 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
       toast.error("Could not download attachment. Please retry.");
     } finally {
       setDownloadingId(null);
+    }
+  }
+  async function decideExpense(e: React.FormEvent) {
+    e.preventDefault();
+    if (!decisionState || busy) return;
+    if (decisionState.decision === "DECLINE" && decisionReason.trim().length < 5) return;
+    setBusy(true);
+    try {
+      await apiClient.put(`/api/bursar/expenses/${decisionState.row.id}/decision`, {
+        decision: decisionState.decision,
+        reason: decisionState.decision === "DECLINE" ? decisionReason.trim() : undefined,
+      });
+      toast.success(
+        decisionState.decision === "APPROVE"
+          ? `${decisionState.row.number} approved and included in reports.`
+          : `${decisionState.row.number} declined.`,
+      );
+      setDecisionState(null);
+      setDecisionReason("");
+      r.refresh();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Could not record expense decision.");
+    } finally {
+      setBusy(false);
     }
   }
   async function voidEntry(e: React.FormEvent) {
@@ -270,6 +307,36 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             </Field>
           </div>
         )}
+        {isExpense && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 px-3 py-2 sm:px-4 dark:border-slate-800">
+            <span className="mr-1 text-[11px] font-semibold text-slate-500">Status:</span>
+            {(
+              [
+                ["", "All"],
+                ["PENDING_APPROVAL", "Pending approval"],
+                ["APPROVED", "Approved"],
+                ["DECLINED", "Declined"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val || "all"}
+                type="button"
+                aria-pressed={approvalFilter === val}
+                onClick={() => {
+                  setApprovalFilter(val);
+                  setPage(0);
+                }}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                  approvalFilter === val
+                    ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-[#10213b]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="p-3 sm:px-4">
           <State resource={r} skeleton={<ContentSkeleton layout="cards" />}>
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -301,6 +368,16 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                       {row.notes}
                     </p>
                   )}
+                  {isExpense && row.approvalStatus === "PENDING_APPROVAL" && (
+                    <p className="mt-2 inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      Awaiting Head Teacher approval
+                    </p>
+                  )}
+                  {isExpense && row.approvalStatus === "DECLINED" && (
+                    <p className="mt-2 rounded bg-rose-50 p-2 text-xs text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+                      Declined: {row.declineReason || "No reason recorded"}
+                    </p>
+                  )}
                   {row.voidedAt && (
                     <p className="mt-3 rounded bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
                       Voided: {row.voidReason}
@@ -323,7 +400,31 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                         {downloadingId === row.id ? "Downloading…" : "Download attachment"}
                       </button>
                     )}
-                    {effectiveCanWrite && !row.voidedAt && (
+                    {isExpense && isHeadTeacher && !isHistorical && !row.voidedAt && row.approvalStatus === "PENDING_APPROVAL" && (
+                      <>
+                        <button
+                          type="button"
+                          className="workspace-button-primary !min-h-8"
+                          onClick={() => {
+                            setDecisionState({ row, decision: "APPROVE" });
+                            setDecisionReason("");
+                          }}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className={rowButton}
+                          onClick={() => {
+                            setDecisionState({ row, decision: "DECLINE" });
+                            setDecisionReason("");
+                          }}
+                        >
+                          Decline
+                        </button>
+                      </>
+                    )}
+                    {effectiveCanWrite && !row.voidedAt && row.approvalStatus !== "DECLINED" && (
                       <button
                         className={rowButton}
                         onClick={() => {
@@ -405,6 +506,50 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                 className="inline-flex min-h-10 items-center justify-center rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? "Voiding…" : "Confirm void"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {decisionState && (
+        <Modal
+          isOpen
+          preventClose={busy}
+          onClose={() => !busy && setDecisionState(null)}
+          title={decisionState.decision === "APPROVE" ? "Approve expense voucher" : "Decline expense voucher"}
+          maxWidth="max-w-md"
+        >
+          <form className="space-y-4" onSubmit={decideExpense}>
+            <p className="text-sm text-slate-700 dark:text-slate-300">
+              <strong>{decisionState.row.number}</strong> · {decisionState.row.title} · {fmt(decisionState.row.amount)}
+            </p>
+            {decisionState.decision === "DECLINE" && (
+              <Field title="Reason for declining (at least 5 characters)">
+                <textarea
+                  required
+                  minLength={5}
+                  maxLength={1000}
+                  disabled={busy}
+                  className={input}
+                  value={decisionReason}
+                  onChange={(e) => setDecisionReason(e.target.value)}
+                />
+              </Field>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className={button} disabled={busy} onClick={() => setDecisionState(null)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy || (decisionState.decision === "DECLINE" && decisionReason.trim().length < 5)}
+                className="workspace-button-primary"
+              >
+                {busy
+                  ? "Saving…"
+                  : decisionState.decision === "APPROVE"
+                    ? "Confirm approval"
+                    : "Confirm decline"}
               </button>
             </div>
           </form>
@@ -561,7 +706,11 @@ function EntryForm({
         throw new Error("Could not verify the transaction response.");
       delete journal[fingerprint];
       sessionStorage.setItem(storageKey, JSON.stringify(journal));
-      toast.success(`Recorded ${res.data.data.number}`);
+      toast.success(
+        res.data.data.approvalStatus === "PENDING_APPROVAL"
+          ? `Submitted ${res.data.data.number} for Head Teacher approval`
+          : `Recorded ${res.data.data.number}`,
+      );
       saved();
     } catch (e: any) {
       const message =
@@ -590,6 +739,17 @@ function EntryForm({
     >
       <form onSubmit={submit} className="space-y-4">
         <EntryTerm period={currentPeriod} />
+        {kind === "expense" &&
+          options.school?.expenseApprovalThreshold &&
+          Number(options.school.expenseApprovalThreshold) > 0 &&
+          Number(form.amount) > Number(options.school.expenseApprovalThreshold) && (
+            <p
+              role="status"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200"
+            >
+              This amount exceeds the approval threshold ({fmt(options.school.expenseApprovalThreshold)}). It will be saved as awaiting Head Teacher approval before counting in expense reports.
+            </p>
+          )}
         {error && (
           <div
             role="alert"

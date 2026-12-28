@@ -1101,6 +1101,80 @@ test(
             if (createdRoleId) await client`DELETE FROM roles WHERE id=${createdRoleId}`;
           }
 
+          // F5: expense approval threshold workflow
+          await client`UPDATE system_settings SET expense_approval_threshold = 50.00 WHERE deleted_at IS NULL`;
+          try {
+            const baselineReport = await S.report({ academicYear: year, termNumber: 2 });
+            const baselineCents = Math.round(Number(baselineReport.totalExpenses) * 100);
+            const [term2Row] = await client`SELECT id FROM academic_terms WHERE year=${year} AND term_number=2 LIMIT 1`;
+            const belowRes = await postExpense({
+              requestKey: randomUUID(),
+              title: "Below threshold expense",
+              amount: "30.00",
+              paymentMethod: "CASH",
+              entryDate: "2026-01-15",
+              currentTermId: term2Row.id,
+              categoryId: miscellaneous.id,
+            });
+            assert.equal(belowRes.status, 201);
+            const belowData = (await belowRes.json() as any).data;
+            assert.equal(belowData.approvalStatus, "APPROVED");
+
+            const aboveRes = await postExpense({
+              requestKey: randomUUID(),
+              title: "Above threshold expense",
+              amount: "100.00",
+              paymentMethod: "CASH",
+              entryDate: "2026-01-15",
+              currentTermId: term2Row.id,
+              categoryId: miscellaneous.id,
+            });
+            assert.equal(aboveRes.status, 201);
+            const aboveData = (await aboveRes.json() as any).data;
+            assert.equal(aboveData.approvalStatus, "PENDING_APPROVAL");
+
+            const reportBefore = await S.report({ academicYear: year, termNumber: 2 });
+            assert.equal(Math.round(Number(reportBefore.totalExpenses) * 100) - baselineCents, 3000);
+
+            const bursarDecideRes = await fetch(`${expenseUrl}/${aboveData.id}/decision`, {
+              method: "PUT",
+              headers: { ...bursarHeaders, "Content-Type": "application/json" },
+              body: JSON.stringify({ decision: "APPROVE" }),
+            });
+            assert.equal(bursarDecideRes.status, 403);
+
+            const headApproveRes = await fetch(`${expenseUrl}/${aboveData.id}/decision`, {
+              method: "PUT",
+              headers: { ...headTeacherHeaders, "Content-Type": "application/json" },
+              body: JSON.stringify({ decision: "APPROVE" }),
+            });
+            assert.equal(headApproveRes.status, 200);
+            const reportAfter = await S.report({ academicYear: year, termNumber: 2 });
+            assert.equal(Math.round(Number(reportAfter.totalExpenses) * 100) - baselineCents, 13000);
+
+            const declineTargetRes = await postExpense({
+              requestKey: randomUUID(),
+              title: "Declined expense",
+              amount: "120.00",
+              paymentMethod: "CASH",
+              entryDate: "2026-01-15",
+              currentTermId: term2Row.id,
+              categoryId: miscellaneous.id,
+            });
+            assert.equal(declineTargetRes.status, 201);
+            const declineTarget = (await declineTargetRes.json() as any).data;
+            const headDeclineRes = await fetch(`${expenseUrl}/${declineTarget.id}/decision`, {
+              method: "PUT",
+              headers: { ...headTeacherHeaders, "Content-Type": "application/json" },
+              body: JSON.stringify({ decision: "DECLINE", reason: "Not budgeted this term" }),
+            });
+            assert.equal(headDeclineRes.status, 200);
+            const reportFinal = await S.report({ academicYear: year, termNumber: 2 });
+            assert.equal(Math.round(Number(reportFinal.totalExpenses) * 100) - baselineCents, 13000);
+          } finally {
+            await client`UPDATE system_settings SET expense_approval_threshold = NULL WHERE deleted_at IS NULL`;
+          }
+
           await SettingsService.updateSettings({ currentAcademicYear: year + 1 }, user.id);
           const auditUrl = `http://127.0.0.1:${port}/api/bursar/audit?academicYear=${auditYear}&area=periods`;
           res = await fetch(auditUrl, { headers: bursarHeaders });

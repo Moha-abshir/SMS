@@ -132,6 +132,10 @@ export class BursarController {
   static entries(kind: "expense" | "income") {
     return bursarRead((req) => {
       const pagination = pageFilters.parse(req.query);
+      const approvalStatus =
+        kind === "expense" && req.query.approvalStatus
+          ? z.enum(["PENDING_APPROVAL", "APPROVED", "DECLINED"]).parse(req.query.approvalStatus)
+          : undefined;
       if (req.query.historical === "true") {
         const period = periodFilters.parse(req.query);
         return db.transaction(async (reader) => {
@@ -142,6 +146,7 @@ export class BursarController {
               ...pagination,
               academicYear: period.academicYear,
               termNumber: period.termNumber,
+              approvalStatus,
             },
             reader,
           );
@@ -167,6 +172,7 @@ export class BursarController {
             ...pagination,
             academicYear: period.year,
             termNumber: period.termNumber,
+            approvalStatus,
           },
           reader,
         ),
@@ -181,6 +187,7 @@ export class BursarController {
           (kind === "expense" ? expenseInput : entryInput).parse(req.body),
           req.user!.id,
           validateAttachment(req.file),
+          req.user!.roleName,
         );
         res
           .status(result.alreadyRecorded ? 200 : 201)
@@ -190,6 +197,20 @@ export class BursarController {
       }
     };
   }
+  static decideExpense = bursarRead((req) => {
+    const body = z
+      .object({
+        decision: z.enum(["APPROVE", "DECLINE"]),
+        reason: z.string().trim().max(1000).optional(),
+      })
+      .parse(req.body);
+    return BursarService.decideExpense(
+      z.uuid().parse(req.params.id),
+      body.decision,
+      body.reason,
+      req.user!.id,
+    );
+  });
   static voidEntry(kind: "expense" | "income") {
     return bursarRead((req) =>
       BursarService.voidEntry(

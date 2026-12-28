@@ -6,6 +6,8 @@ import {
   Download,
   FileText,
   Forward,
+  HandCoins,
+  MessageSquare,
   Search,
   SlidersHorizontal,
   Users,
@@ -29,6 +31,8 @@ import {
   CarryForwardDialog,
   FeeCarryForwardPanel,
 } from "./FeeCarryForwardPanel";
+import { FeeWaiverDialog, FeeWaiversPanel } from "./FeeWaiversPanel";
+import { FeeReminderDialog } from "./FeeReminderDialog";
 export function Balances({
   options,
   isHeadTeacher,
@@ -48,6 +52,10 @@ export function Balances({
     role === "BURSAR" ||
     Boolean(auth.delegatedPermissions?.includes("finance:record_payment")) ||
     Boolean(auth.permissions?.includes("finance:record_payment"));
+  const canSendReminders =
+    isHeadTeacher ||
+    role === "BURSAR" ||
+    Boolean(auth.delegatedPermissions?.includes("parent_sms:send"));
   const [paramsFromLink, setSearchParams] = useSearchParams();
   const [classId, setClassId] = useState(
     () =>
@@ -68,19 +76,31 @@ export function Balances({
     [exporting, setExporting] = useState(false),
     [expanded, setExpanded] = useState(false),
     [onlyOutstanding, setOnlyOutstanding] = useState(false),
-    [section, setSection] = useState<"accounts" | "carry" | "history">(
+    [section, setSection] = useState<"accounts" | "carry" | "waivers" | "history">(
       paramsFromLink.get("tab") === "carry"
         ? "carry"
-        : paramsFromLink.get("tab") === "history"
-          ? "history"
-          : "accounts",
+        : paramsFromLink.get("tab") === "waivers"
+          ? "waivers"
+          : paramsFromLink.get("tab") === "history"
+            ? "history"
+            : "accounts",
     ),
     [student, setStudent] = useState<string | null>(null),
     [carry, setCarry] = useState<any>(null),
+    [waiverStudent, setWaiverStudent] = useState<{ id: string; name: string } | null>(null),
+    [showReminders, setShowReminders] = useState(false),
     [revision, setRevision] = useState(0);
   useEffect(() => {
     const tab = paramsFromLink.get("tab");
-    setSection(tab === "carry" ? "carry" : tab === "history" ? "history" : "accounts");
+    setSection(
+      tab === "carry"
+        ? "carry"
+        : tab === "waivers"
+          ? "waivers"
+          : tab === "history"
+            ? "history"
+            : "accounts",
+    );
     const cid = paramsFromLink.get("classId");
     if (cid === "all") setClassId("");
     else if (cid && options.classes.some((c) => c.id === cid)) setClassId(cid);
@@ -211,6 +231,11 @@ export function Balances({
                     : "Carry-forward requests",
                   Forward,
                 ],
+                [
+                  "waivers",
+                  isHeadTeacher ? "Waiver approvals" : "Fee waivers",
+                  HandCoins,
+                ],
                 ["history", "Statement history", FileText],
               ] as const
             ).map(([value, label, Icon]) => (
@@ -264,6 +289,16 @@ export function Balances({
               >
                 Outstanding fees
               </Link>
+              {canSendReminders && (
+                <button
+                  type="button"
+                  className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
+                  onClick={() => setShowReminders(true)}
+                >
+                  <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
+                  Send fee reminders
+                </button>
+              )}
               <button
                 type="button"
                 className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
@@ -460,6 +495,19 @@ export function Balances({
                                   Carry-forward
                                 </button>
                               )}
+                              {canRecordPayment && (
+                                <button
+                                  className="workspace-button-secondary !min-h-8 !px-2 !py-1"
+                                  onClick={() =>
+                                    setWaiverStudent({
+                                      id: row.id,
+                                      name: row.learnerName,
+                                    })
+                                  }
+                                >
+                                  Waiver
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -508,6 +556,16 @@ export function Balances({
                             }
                           >
                             Carry-forward
+                          </button>
+                        )}
+                        {canRecordPayment && (
+                          <button
+                            className="workspace-button-secondary"
+                            onClick={() =>
+                              setWaiverStudent({ id: row.id, name: row.learnerName })
+                            }
+                          >
+                            Waiver
                           </button>
                         )}
                       </div>
@@ -560,6 +618,27 @@ export function Balances({
           revision={revision}
           changed={refresh}
           isHeadTeacher={isHeadTeacher}
+        />
+      )}
+      {current.data && section === "waivers" && (
+        <FeeWaiversPanel
+          revision={revision}
+          changed={refresh}
+          isHeadTeacher={isHeadTeacher}
+        />
+      )}
+      {waiverStudent && (
+        <FeeWaiverDialog
+          student={waiverStudent}
+          close={() => setWaiverStudent(null)}
+          changed={refresh}
+        />
+      )}
+      {showReminders && (
+        <FeeReminderDialog
+          classes={options.classes}
+          initialClassId={classId}
+          onClose={() => setShowReminders(false)}
         />
       )}
     </div>

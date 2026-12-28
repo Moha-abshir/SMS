@@ -1063,6 +1063,142 @@ test(
           );
         },
       );
+      await t.test("F2 fee waivers, F3 advance payments on zero balance, and F7 fee SMS formatting/preview", async () => {
+        const { FeeWaiversService } = await import("../src/modules/finance/feeWaivers.service.js");
+        const { FeeSmsService } = await import("../src/modules/finance/feeSms.service.js");
+        const [activeTerm] = await db.select().from(s.academicTerms).where(s.eq(s.academicTerms.isCurrent, true)).limit(1);
+        const [waiverParent] = await db.insert(s.guardians).values({
+          fullName: "Waiver Advance Parent",
+          phoneNumber: "0712345678",
+          idNumber: `WP-${randomUUID().slice(0, 8)}`,
+        }).returning();
+        const [waiverLearner] = await db.insert(s.students).values({
+          firstName: "Waiver",
+          lastName: "Advance",
+          gender: "FEMALE",
+          classId: cls.id,
+          primaryGuardianId: waiverParent.id,
+          admissionDate: `${activeTerm.year}-01-01`,
+          status: "ACTIVE",
+        }).returning();
+        await db.insert(s.studentBills).values({
+          studentId: waiverLearner.id,
+          termId: activeTerm.id,
+          title: `Term ${activeTerm.termNumber} fees`,
+          billedAmount: "5000.00",
+          netAmount: "5000.00",
+          balance: "5000.00",
+        });
+
+        // F2: exceed billedAmount rejected
+        await assert.rejects(
+          () => FeeWaiversService.request({
+            studentId: waiverLearner.id,
+            termId: activeTerm.id,
+            category: "ORPHAN_NEEDY",
+            amount: "6000.00",
+            reason: "Exceeds fee bill",
+          }, bursar.id),
+          /exceeds/i,
+        );
+        // F2: Bursar requests waiver, cannot self-approve, Head Teacher approves
+        const reqWaiver = await FeeWaiversService.request({
+          studentId: waiverLearner.id,
+          termId: activeTerm.id,
+          category: "SIBLING_DISCOUNT",
+          amount: "1000.00",
+          reason: "Third sibling attending the school",
+        }, bursar.id);
+        await assert.rejects(
+          () => FeeWaiversService.decide(reqWaiver.id, { approve: true }, bursar.id, "BURSAR"),
+          (err: any) => err?.status === 403,
+        );
+        const approved = await FeeWaiversService.decide(reqWaiver.id, { approve: true }, head.id, "HEAD_TEACHER");
+        assert.equal(approved.status, "APPROVED");
+        assert.equal(approved.newBalance, "4000.00");
+        const [updatedBill] = await db.select().from(s.studentBills).where(s.and(
+          s.eq(s.studentBills.studentId, waiverLearner.id),
+          s.eq(s.studentBills.termId, activeTerm.id),
+        ));
+        assert.equal(updatedBill.waiverAmount, "1000.00");
+        assert.equal(updatedBill.netAmount, "4000.00");
+        assert.equal(updatedBill.balance, "4000.00");
+
+        // F3: settle balance to 0.00 then record advance payment on 0.00 balance
+        const nairobiToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date());
+        await P.record({
+          requestKey: randomUUID(),
+          parentId: waiverParent.id,
+          currentTermId: activeTerm.id,
+          paymentMethod: "CASH",
+          paymentDate: `${nairobiToday}T10:00:00+03:00`,
+          entries: [{ studentId: waiverLearner.id, amountPaid: "4000.00" }],
+        }, bursar.id);
+        const zeroCtx = await P.context(waiverParent.id);
+        assert.equal(zeroCtx.children.find((c: any) => c.id === waiverLearner.id)?.outstanding, "0.00");
+        // Seed Term 2 fee structure for activeTerm.year so fullYearPayable is returned
+        const [futureTerm] = await db.insert(s.academicTerms).values({
+          year: activeTerm.year,
+          termNumber: 2,
+          startDate: `${activeTerm.year}-05-01`,
+          endDate: `${activeTerm.year}-08-01`,
+          isCurrent: false,
+        }).onConflictDoNothing().returning();
+        const futureTermRow = futureTerm || (await db.select().from(s.academicTerms).where(
+          s.and(s.eq(s.academicTerms.year, activeTerm.year), s.eq(s.academicTerms.termNumber, 2)),
+        ))[0];
+        await db.insert(s.feeStructures).values({
+          termId: futureTermRow.id,
+          levelCategory: cls.levelCategory,
+          totalAmount: "5000.00",
+        }).onConflictDoNothing();
+        const yearCtx = await P.context(waiverParent.id);
+        const yearChild = yearCtx.children.find((c: any) => c.id === waiverLearner.id);
+        assert.equal(yearChild?.remainingYearEstimate, "5000.00");
+        assert.equal(yearChild?.fullYearPayable, "5000.00");
+
+        const adv = await P.record({
+          requestKey: randomUUID(),
+          parentId: waiverParent.id,
+          currentTermId: activeTerm.id,
+          paymentMethod: "CASH",
+          paymentDate: `${nairobiToday}T11:00:00+03:00`,
+          entries: [{ studentId: waiverLearner.id, amountPaid: "500.00" }],
+        }, bursar.id);
+        assert.equal(adv.receipts.length, 1);
+        const [creditBill] = await db.select().from(s.studentBills).where(s.and(
+          s.eq(s.studentBills.studentId, waiverLearner.id),
+          s.eq(s.studentBills.termId, activeTerm.id),
+        ));
+        assert.equal(creditBill.balance, "-500.00");
+
+        // F7: SMS formatting and preview
+        const receiptMsg = FeeSmsService.formatFeeReceiptSms({
+          schoolName: "Eldoret Muslim Academy",
+          receiptNumber: "REC-2026-0001",
+          learnerName: "Waiver Advance",
+          amountPaid: "500.00",
+          balanceAfterPayment: "-500.00",
+        });
+        assert.ok(receiptMsg.length <= 160);
+        assert.match(receiptMsg, /REC-2026-0001/);
+        assert.match(receiptMsg, /Credit: KES 500\.00/);
+        const reminderMsg = FeeSmsService.formatFeeReminderSms({
+          schoolName: "Eldoret Muslim Academy",
+          learnerName: "Test Learner",
+          className: "Grade 4",
+          outstanding: "1200.00",
+          termNumber: 1,
+          year: 2026,
+        });
+        assert.match(reminderMsg, /Due: KES 1,200\.00/);
+        const preview = await FeeSmsService.previewReminders({
+          classId: cls.id,
+          excludeCarryApproved: true,
+        });
+        assert.equal(typeof preview.eligibleCount, "number");
+        assert.equal(typeof preview.totalSegments, "number");
+      });
     } finally {
       for (const k of methods) (db as any)[k] = originals.get(k);
       await client.end({ timeout: 2 });

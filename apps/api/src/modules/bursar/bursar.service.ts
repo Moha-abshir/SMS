@@ -29,7 +29,7 @@ function reportPayments(f: Period) {
   return sql`p.deleted_at IS NULL AND NOT p.is_reversed AND ${scope(sql`p.academic_year`, sql`p.term_number`, f)} ${range(day, f)}`;
 }
 function reportExpenses(f: Period) {
-  return sql`e.deleted_at IS NULL AND e.voided_at IS NULL
+  return sql`e.deleted_at IS NULL AND e.voided_at IS NULL AND e.approval_status = 'APPROVED'
     AND (e.academic_year=${f.academicYear} OR (e.academic_year IS NULL AND extract(year FROM e.expense_date)=${f.academicYear}))
     ${f.termNumber ? sql`AND e.term_number=${f.termNumber}` : sql``} ${range(sql`e.expense_date`, f)}`;
 }
@@ -63,7 +63,7 @@ export class BursarService {
         sql`SELECT id,year,term_number AS "termNumber",start_date AS "startDate",end_date AS "endDate",is_current AS "isCurrent" FROM academic_terms WHERE deleted_at IS NULL ORDER BY year DESC,term_number`,
       ),
       db.execute(
-        sql`SELECT school_name AS "schoolName",logo_url AS "logoUrl",address,contact_phone AS "contactPhone",contact_email AS "contactEmail",current_academic_year AS "currentAcademicYear" FROM system_settings LIMIT 1`,
+        sql`SELECT school_name AS "schoolName",logo_url AS "logoUrl",address,contact_phone AS "contactPhone",contact_email AS "contactEmail",current_academic_year AS "currentAcademicYear",expense_approval_threshold::text AS "expenseApprovalThreshold",auto_fee_receipt_sms AS "autoFeeReceiptSms" FROM system_settings LIMIT 1`,
       ),
       isBursarUnavailableOnLeave(),
     ]);
@@ -173,7 +173,12 @@ export class BursarService {
   }
   static async entries(
     kind: "expense" | "income",
-    f: Period & { search: string; limit: number; offset: number },
+    f: Period & {
+      search: string;
+      limit: number;
+      offset: number;
+      approvalStatus?: "PENDING_APPROVAL" | "APPROVED" | "DECLINED";
+    },
     reader: Pick<typeof db, "execute"> = db,
   ) {
     const table = kind === "expense" ? sql`expenses e` : sql`other_income e`;
@@ -184,15 +189,15 @@ export class BursarService {
     const pattern = `%${f.search.replace(/[\\%_]/g, "\\$&")}%`;
     // Historical expense rows without term metadata remain visible by calendar date;
     // do not guess an accounting term for them.
-    const where = sql`WHERE ${kind === "expense" ? sql`e.deleted_at IS NULL AND (e.academic_year=${f.academicYear} OR (e.academic_year IS NULL AND extract(year FROM e.expense_date)=${f.academicYear})) ${f.termNumber ? sql`AND e.term_number=${f.termNumber}` : sql``}` : scope(sql`e.academic_year`, sql`e.term_number`, f)} ${range(date, f)}
+    const where = sql`WHERE ${kind === "expense" ? sql`e.deleted_at IS NULL AND (e.academic_year=${f.academicYear} OR (e.academic_year IS NULL AND extract(year FROM e.expense_date)=${f.academicYear})) ${f.termNumber ? sql`AND e.term_number=${f.termNumber}` : sql``} ${f.approvalStatus ? sql`AND e.approval_status=${f.approvalStatus}` : sql``}` : scope(sql`e.academic_year`, sql`e.term_number`, f)} ${range(date, f)}
       ${f.search ? sql`AND (e.title ILIKE ${pattern} OR ${party} ILIKE ${pattern} OR ${code} ILIKE ${pattern} OR e.reference ILIKE ${pattern})` : sql``}`;
     const [items, total] = await Promise.all([
       reader.execute(sql`SELECT e.id,${code} AS number,e.title,e.amount::text,${party} AS party,${date}::text AS date,
         e.payment_method AS "paymentMethod",e.reference,e.academic_year AS "academicYear",e.term_number AS "termNumber",
         e.voided_at AS "voidedAt",e.void_reason AS "voidReason",concat_ws(' ',u.first_name,u.last_name) AS "recordedBy",
-        ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId"` : sql`e.notes,NULL::text AS category`},
+        ${kind === "expense" ? sql`e.description AS notes,c.name AS category,e.category_id AS "categoryId",e.approval_status AS "approvalStatus",e.approved_at AS "approvedAt",e.declined_at AS "declinedAt",e.decline_reason AS "declineReason",concat_ws(' ',au.first_name,au.last_name) AS "approvedBy"` : sql`e.notes,NULL::text AS category`},
         (e.attachment_object_key IS NOT NULL ${kind === "expense" ? sql`OR e.attachment_data IS NOT NULL` : sql``}) AS "hasAttachment"
-        FROM ${table} JOIN users u ON u.id=e.recorded_by_id ${kind === "expense" ? sql`JOIN expense_categories c ON c.id=e.category_id` : sql``}
+        FROM ${table} JOIN users u ON u.id=e.recorded_by_id ${kind === "expense" ? sql`JOIN expense_categories c ON c.id=e.category_id LEFT JOIN users au ON au.id=e.approved_by_id` : sql``}
         ${where} ORDER BY ${date} DESC,e.created_at DESC,e.id LIMIT ${f.limit} OFFSET ${f.offset}`),
       reader.execute(sql`SELECT count(*)::int total FROM ${table} ${where}`),
     ]);
@@ -203,6 +208,7 @@ export class BursarService {
     input: Entry,
     actor: string,
     attachment: ReturnType<typeof validateAttachment>,
+    actorRole?: string,
   ) {
     const fingerprint = createHash("sha256")
       .update(JSON.stringify({ kind, input, attachment, actor }))
@@ -316,13 +322,22 @@ export class BursarService {
         attachmentType: attachment?.type,
         attachmentName: attachment?.name,
       };
+      let approvalStatus: "PENDING_APPROVAL" | "APPROVED" = "APPROVED";
       if (kind === "expense") {
+        const [settings] = await tx.execute<{ threshold: string | null }>(
+          sql`SELECT expense_approval_threshold::text AS threshold FROM system_settings WHERE deleted_at IS NULL LIMIT 1`,
+        );
+        const thresholdMinor = settings?.threshold ? cents(settings.threshold, true) : 0;
+        const amountMinor = cents(input.amount);
+        const needsApproval =
+          actorRole !== "HEAD_TEACHER" && thresholdMinor > 0 && amountMinor > thresholdMinor;
+        approvalStatus = needsApproval ? "PENDING_APPROVAL" : "APPROVED";
         await tx.insert(expenses).values({
           id,
           voucherNumber: number,
           categoryId: categoryId!,
           title: input.title,
-          amount: money(cents(input.amount)),
+          amount: money(amountMinor),
           paymentMethod: input.paymentMethod,
           reference: normalizedReference || null,
           vendorName: input.party || null,
@@ -331,10 +346,35 @@ export class BursarService {
           academicYear: period.year,
           termNumber: period.termNumber,
           recordedById: actor,
+          approvalStatus,
+          approvedById: !needsApproval && actorRole === "HEAD_TEACHER" ? actor : null,
+          approvedAt: !needsApproval && actorRole === "HEAD_TEACHER" ? new Date() : null,
           requestKey: input.requestKey,
           requestFingerprint: fingerprint,
           ...attachmentFields,
         });
+        if (needsApproval) {
+          const [hasNotify] = await tx.execute(
+            sql`SELECT 1 FROM pg_proc WHERE proname = 'notify_staff' LIMIT 1`,
+          );
+          if (hasNotify) {
+            const amountLabel = Number(money(amountMinor)).toLocaleString("en-KE", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            });
+            await tx.execute(sql`
+              SELECT notify_staff(
+                notification_role_users('HEAD_TEACHER'),
+                ${`expense-approval:${id}`},
+                'finance',
+                'Expense voucher awaiting approval',
+                ${`${number} (${input.title}, KES ${amountLabel}) exceeds the approval threshold and awaits review.`},
+                '/expenses?status=PENDING_APPROVAL',
+                'Review expense'
+              )
+            `);
+          }
+        }
       } else
         await tx.insert(otherIncome).values({
           id,
@@ -356,7 +396,11 @@ export class BursarService {
       await financeAudit(
         tx,
         actor,
-        kind === "expense" ? "EXPENSE_RECORDED" : "OTHER_INCOME_RECORDED",
+        kind === "expense"
+          ? approvalStatus === "PENDING_APPROVAL"
+            ? "EXPENSE_SUBMITTED_FOR_APPROVAL"
+            : "EXPENSE_RECORDED"
+          : "OTHER_INCOME_RECORDED",
         kind === "expense" ? "expenses" : "other_income",
         id,
         null,
@@ -367,10 +411,11 @@ export class BursarService {
           termNumber: period.termNumber,
           amount: money(cents(input.amount)),
           number,
+          approvalStatus: kind === "expense" ? approvalStatus : undefined,
           attachment: attachment?.name,
         },
       );
-      return { id, number, alreadyRecorded: false };
+      return { id, number, alreadyRecorded: false, approvalStatus };
     });
     return recording.catch(async (error) => {
       const key = attemptedObjectKey;
@@ -390,6 +435,98 @@ export class BursarService {
         }
       }
       throw error;
+    });
+  }
+  static async decideExpense(
+    id: string,
+    decision: "APPROVE" | "DECLINE",
+    reason: string | undefined,
+    actorId: string,
+  ) {
+    const trimmedReason = reason?.trim() || "";
+    if (decision === "DECLINE" && trimmedReason.length < 5) {
+      throw new FinanceValidationError("Enter a reason (at least 5 characters) when declining an expense voucher.");
+    }
+    return db.transaction(async (tx) => {
+      await CurrentFeesService.lock(tx);
+      const period = await currentFinanceTerm(tx, true);
+      const [row] = await tx.execute<{
+        id: string;
+        number: string;
+        title: string;
+        amount: string;
+        recordedById: string;
+        academicYear: number;
+        termNumber: number;
+        approvalStatus: string;
+        voidedAt: string | null;
+      }>(sql`
+        SELECT id, voucher_number AS number, title, amount::text, recorded_by_id AS "recordedById",
+          academic_year AS "academicYear", term_number AS "termNumber",
+          approval_status AS "approvalStatus", voided_at AS "voidedAt"
+        FROM expenses
+        WHERE id = ${id}::uuid AND deleted_at IS NULL
+        FOR UPDATE
+      `);
+      if (!row || row.voidedAt) {
+        throw new FinanceValidationError("Expense voucher is missing or voided.");
+      }
+      if (row.approvalStatus !== "PENDING_APPROVAL") {
+        throw new FinanceValidationError("This expense voucher has already been reviewed.");
+      }
+      if (decision === "APPROVE") {
+        if (Number(row.academicYear) !== period.year || Number(row.termNumber) !== period.termNumber) {
+          throw new FinanceValidationError("Only current-term expense vouchers can be approved.");
+        }
+        await tx.execute(sql`
+          UPDATE expenses
+          SET approval_status = 'APPROVED', approved_by_id = ${actorId}::uuid, approved_at = now(), updated_at = now()
+          WHERE id = ${id}::uuid
+        `);
+        await financeAudit(tx, actorId, "EXPENSE_APPROVED", "expenses", id, row, {
+          approvalStatus: "APPROVED",
+          number: row.number,
+          amount: row.amount,
+        });
+      } else {
+        await tx.execute(sql`
+          UPDATE expenses
+          SET approval_status = 'DECLINED', declined_by_id = ${actorId}::uuid, declined_at = now(),
+              decline_reason = ${trimmedReason}, updated_at = now()
+          WHERE id = ${id}::uuid
+        `);
+        await financeAudit(tx, actorId, "EXPENSE_DECLINED", "expenses", id, row, {
+          approvalStatus: "DECLINED",
+          number: row.number,
+          amount: row.amount,
+          reason: trimmedReason,
+        });
+      }
+
+      const [hasNotify] = await tx.execute(
+        sql`SELECT 1 FROM pg_proc WHERE proname = 'notify_staff' LIMIT 1`,
+      );
+      if (hasNotify) {
+        const amountLabel = Number(row.amount || 0).toLocaleString("en-KE", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        await tx.execute(sql`
+          SELECT notify_staff(
+            ARRAY[${row.recordedById}::uuid],
+            ${`expense-decision:${id}:${decision}`},
+            'finance',
+            ${decision === "APPROVE" ? "Expense voucher approved" : "Expense voucher declined"},
+            ${decision === "APPROVE"
+              ? `${row.number} (KES ${amountLabel}) was approved by the Head Teacher.`
+              : `${row.number} (KES ${amountLabel}) was declined: ${trimmedReason}`},
+            '/expenses',
+            'View expenses'
+          )
+        `);
+      }
+
+      return { id, approvalStatus: decision === "APPROVE" ? "APPROVED" : "DECLINED" };
     });
   }
   static async voidEntry(
@@ -657,10 +794,14 @@ export class BursarService {
             sql`SELECT count(*)::int AS count FROM fee_payment_intakes WHERE status='PENDING'`,
           ))[0]?.count ?? 0)
         : 0;
+      const [pendingExpenseRow] = await reader.execute<{ count: number }>(
+        sql`SELECT count(*)::int AS count FROM expenses WHERE approval_status='PENDING_APPROVAL' AND voided_at IS NULL AND deleted_at IS NULL`,
+      );
       return {
         ...report,
         ...collections[0],
         pendingIntakes,
+        pendingExpenses: Number(pendingExpenseRow?.count ?? 0),
         recentPayments: payments,
         recentExpenses: expensesPage.items,
       };

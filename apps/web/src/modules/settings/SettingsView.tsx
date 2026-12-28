@@ -37,6 +37,8 @@ export const SettingsView: React.FC = () => {
     county: 'Uasin Gishu',
     logoUrl: '',
     absenceSmsThreshold: 3,
+    expenseApprovalThreshold: '',
+    autoFeeReceiptSms: false,
     currentAcademicYear: 2026,
   });
 
@@ -58,6 +60,12 @@ export const SettingsView: React.FC = () => {
           county: settingsRes.data.data.county || 'Uasin Gishu',
           logoUrl: settingsRes.data.data.logoUrl || '',
           absenceSmsThreshold: settingsRes.data.data.absenceSmsThreshold || 3,
+          expenseApprovalThreshold:
+            settingsRes.data.data.expenseApprovalThreshold &&
+            Number(settingsRes.data.data.expenseApprovalThreshold) > 0
+              ? String(Number(settingsRes.data.data.expenseApprovalThreshold))
+              : '',
+          autoFeeReceiptSms: Boolean(settingsRes.data.data.autoFeeReceiptSms),
           currentAcademicYear: targetYear,
         });
       }
@@ -85,7 +93,19 @@ export const SettingsView: React.FC = () => {
     if (submitting) return;
     try {
       setSubmitting(true);
-      const { currentAcademicYear: _managedViaPromotion, ...settingsPayload } = form;
+      const {
+        currentAcademicYear: _managedViaPromotion,
+        expenseApprovalThreshold,
+        ...rest
+      } = form;
+      const trimmedThreshold = expenseApprovalThreshold.trim();
+      const settingsPayload = {
+        ...rest,
+        expenseApprovalThreshold:
+          trimmedThreshold === '' || Number(trimmedThreshold) <= 0
+            ? null
+            : Number(trimmedThreshold),
+      };
       await apiClient.put('/api/settings', settingsPayload);
       toast.success('School settings updated successfully');
       fetchData();
@@ -358,6 +378,42 @@ export const SettingsView: React.FC = () => {
                 onChange={(e) => setForm({ ...form, absenceSmsThreshold: parseInt(e.target.value) || 3 })}
                 className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
               />
+            </div>
+
+            <div>
+              <label htmlFor="expense-approval-threshold" className="block text-xs font-semibold text-slate-700 mb-1">
+                Expense Approval Threshold (KES)
+              </label>
+              <input
+                id="expense-approval-threshold"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0 or blank to disable"
+                value={form.expenseApprovalThreshold}
+                onChange={(e) => setForm({ ...form, expenseApprovalThreshold: e.target.value })}
+                className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-800 outline-none focus:border-sky-500 transition-colors"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Vouchers above this amount require Head Teacher approval before counting in totals. Leave blank or 0 to post immediately.
+              </p>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={form.autoFeeReceiptSms}
+                  onChange={(e) => setForm({ ...form, autoFeeReceiptSms: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                />
+                <span>
+                  <span className="block font-semibold text-slate-800">Automatic fee payment receipt SMS</span>
+                  <span className="mt-0.5 block text-[11px] text-slate-500">
+                    Automatically send an SMS confirmation with the receipt number and remaining balance to the primary guardian whenever a fee payment is posted (requires HostPinnacle SMS credentials).
+                  </span>
+                </span>
+              </label>
             </div>
           </div>
         </div>

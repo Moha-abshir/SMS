@@ -48,6 +48,38 @@ export async function initializeFinanceSchema() {
   await db.execute(
     sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_structures_active_class_uq ON fee_structures(term_id,class_id) WHERE deleted_at IS NULL AND class_id IS NOT NULL`,
   );
+  await db.execute(
+    sql`CREATE TABLE IF NOT EXISTS fee_waivers(
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      student_id uuid NOT NULL REFERENCES students(id),
+      term_id uuid NOT NULL REFERENCES academic_terms(id),
+      bill_id uuid REFERENCES student_bills(id),
+      category varchar(40) NOT NULL CHECK(category IN ('ORPHAN_NEEDY','STAFF_CHILD','SIBLING_DISCOUNT','SCHOLARSHIP','OTHER')),
+      amount numeric(10,2) NOT NULL CHECK(amount > 0),
+      approved_amount numeric(10,2),
+      status varchar(20) NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED')),
+      reason text NOT NULL,
+      decision_reason text,
+      requested_by_id uuid NOT NULL REFERENCES users(id),
+      decided_by_id uuid REFERENCES users(id),
+      decided_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
+  );
+  await db.execute(
+    sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_waivers_pending_uq ON fee_waivers(student_id,term_id) WHERE status='PENDING'`,
+  );
+  await db.execute(
+    sql`CREATE INDEX IF NOT EXISTS fee_waivers_student_id_idx ON fee_waivers(student_id)`,
+  );
+  await db.execute(
+    sql`CREATE INDEX IF NOT EXISTS fee_waivers_status_idx ON fee_waivers(status)`,
+  );
+  await db.execute(
+    sql`ALTER TABLE system_settings
+      ADD COLUMN IF NOT EXISTS expense_approval_threshold numeric(10,2),
+      ADD COLUMN IF NOT EXISTS auto_fee_receipt_sms boolean NOT NULL DEFAULT false`,
+  );
   // Idempotent NOT VALID CHECK constraints protect future writes without rejecting legacy rows.
   await db.execute(sql`
     DO $$
