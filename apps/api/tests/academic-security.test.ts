@@ -5,6 +5,7 @@ import { ExamsService } from '../src/modules/exams/exams.service.js';
 import { AdmissionsService } from '../src/modules/admissions/admissions.service.js';
 import { StaffService } from '../src/modules/staff/staff.service.js';
 import { TeacherService } from '../src/modules/teacher/teacher.service.js';
+import { PermissionsService } from '../src/modules/permissions/permissions.service.js';
 import app from '../src/app.js';
 import jwt from 'jsonwebtoken';
 import { env } from '../src/config/env.js';
@@ -221,6 +222,64 @@ test('CAT object scopes, learner membership, marks locks and concurrent transiti
         method: 'POST', headers: { authorization: `Bearer ${secretaryToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ roleId: role.id }),
       });
       assert.equal(privilegedInvitation.status, 403);
+
+      // S1: SECRETARY cannot settle a learner balance during exit even if calling expel directly
+      const secretaryExitSettlement = await fetch(`http://127.0.0.1:${port}/api/admissions/students/${learner.id}/expel`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${secretaryToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ reason: 'Unauthorized settlement test', settlement: { settleBalance: true, amountPaid: '100', paymentMethod: 'CASH' } }),
+      });
+      assert.equal(secretaryExitSettlement.status, 403);
+
+      // S3: cannot delegate finance:record_payment to SECRETARY
+      const [secRole] = await db.insert(schema.roles).values({ name: 'SECRETARY' }).onConflictDoNothing().returning();
+      const [secRoleRow] = secRole ? [secRole] : await db.select().from(schema.roles).where(schema.eq(schema.roles.name, 'SECRETARY'));
+      const [secUser] = await db.insert(schema.users).values({
+        email: `sec-perm-${suffix}@example.test`,
+        passwordHash: 'test-only',
+        firstName: 'Sec',
+        lastName: 'Perm',
+        nationalId: `SP${suffix}`,
+        phoneNumber: `071${suffix.slice(0, 7)}`,
+        roleId: secRoleRow.id,
+        isActive: true,
+      }).returning();
+      try {
+        await assert.rejects(
+          () => PermissionsService.updateStaffPermissions(secUser.id, ['finance:record_payment'], outsider.id, outsider.email),
+          /cannot be delegated to the Secretary/i,
+        );
+      } finally {
+        await db.delete(schema.users).where(schema.eq(schema.users.id, secUser.id));
+        if (secRole) await db.delete(schema.roles).where(schema.eq(schema.roles.id, secRole.id));
+      }
+
+      // S5: settings strips/ignores unknown deletedAt; invalid year on academic-terms returns 400 without inserting
+      const htToken = jwt.sign({ ...other, roleName: 'HEAD_TEACHER', email: outsider.email, tokenVersion: 1, permissions: ['*'] }, env.JWT_SECRET, { expiresIn: '5m' });
+      const settingsRes = await fetch(`http://127.0.0.1:${port}/api/settings`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${htToken}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ schoolMotto: 'Verified Motto', deletedAt: new Date().toISOString() }),
+      });
+      assert.equal(settingsRes.status, 200);
+      const [settingsAfter] = await db.select().from(schema.systemSettings).limit(1);
+      assert.equal(settingsAfter.deletedAt, null);
+      const badYearRes = await fetch(`http://127.0.0.1:${port}/api/academic-terms?year=99999`, {
+        headers: { authorization: `Bearer ${htToken}` },
+      });
+      assert.equal(badYearRes.status, 400);
+      assert.equal((await db.select().from(schema.academicTerms).where(schema.eq(schema.academicTerms.year, 99999))).length, 0);
+
+      // S6: stale JWT permissions: ['*'] on TEACHER is ignored; invalid UUID statement returns 400
+      const staleTeacherToken = jwt.sign({ ...other, roleName: 'TEACHER', email: outsider.email, tokenVersion: 1, permissions: ['*'] }, env.JWT_SECRET, { expiresIn: '5m' });
+      const staleFinanceRes = await fetch(`http://127.0.0.1:${port}/api/finance/summary?academicYear=${term.year}`, {
+        headers: { authorization: `Bearer ${staleTeacherToken}` },
+      });
+      assert.equal(staleFinanceRes.status, 403);
+      const badUuidStmt = await fetch(`http://127.0.0.1:${port}/api/finance/students/not-a-uuid/statement?academicYear=${term.year}`, {
+        headers: { authorization: `Bearer ${htToken}` },
+      });
+      assert.equal(badUuidStmt.status, 400);
       await secretaryAccessChecks({
         port, suffix, headId: outsider.id, classId: cls.id, guardianId: guardian.id, academicYear: term.year,
       });

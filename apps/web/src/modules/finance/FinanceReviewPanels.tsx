@@ -14,7 +14,10 @@ export function ReconciliationPanel({ period }: { period: string }) {
       Array.isArray(v?.items),
   );
   const hasIssues = Boolean(
-    report.data && (report.data.mismatchCount > 0 || report.data.unlinkedPayments > 0),
+    report.data &&
+      (report.data.mismatchCount > 0 ||
+        report.data.unlinkedPayments > 0 ||
+        (report.data.parentGroupMismatches ?? 0) > 0),
   );
   return (
     <section className="workspace-panel space-y-3">
@@ -59,7 +62,7 @@ export function ReconciliationPanel({ period }: { period: string }) {
               <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
             )}
             <span>
-              {report.data.mismatchCount} bill mismatch(es) · {report.data.unlinkedPayments} payment(s) with missing or inconsistent bill links.
+              {report.data.mismatchCount} bill mismatch(es) · {report.data.unlinkedPayments} payment(s) with missing or inconsistent bill links · {report.data.parentGroupMismatches ?? 0} parent receipt mismatch(es).
             </span>
           </div>
 

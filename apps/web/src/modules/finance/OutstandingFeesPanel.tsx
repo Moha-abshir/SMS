@@ -6,7 +6,8 @@ import { Modal } from "../../components/Modal";
 import { RequestError } from "../../components/RequestError";
 import { useApiResource } from "../../hooks/useApiResource";
 import { printElement } from "../../lib/printElement";
-import { Field, fmt, Pager, State } from "./FinanceWorkspaceParts";
+import { Field, fmt, Pager, readAuthUser, State } from "./FinanceWorkspaceParts";
+import { Statement } from "./StatementHistoryPanel";
 
 const outstandingFeesApi = "/api/bursar/outstanding-fees";
 const endpoint = `${outstandingFeesApi}/classes`;
@@ -287,9 +288,20 @@ function ClassLearners({ grade, period, refreshSummary }: {
   period: Period;
   refreshSummary: () => void;
 }) {
+  const auth = readAuthUser();
+  const role = auth.roleName || auth.role;
+  const canViewFinance =
+    role === "BURSAR" ||
+    role === "HEAD_TEACHER" ||
+    Boolean(auth.delegatedPermissions?.includes("finance:view"));
+  const canRecordPayment =
+    role === "BURSAR" ||
+    role === "HEAD_TEACHER" ||
+    Boolean(auth.delegatedPermissions?.includes("finance:record_payment"));
   const [filter, setFilter] = useState<LearnerFilter>("all");
   const [page, setPage] = useState(0);
   const [preview, setPreview] = useState(false);
+  const [statementStudentId, setStatementStudentId] = useState<string | null>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   const params = new URLSearchParams({
     currentTermId: period.id,
@@ -337,9 +349,11 @@ function ClassLearners({ grade, period, refreshSummary }: {
           </select>
         </Field>
         <div className="flex flex-wrap gap-2">
-          <Link className="workspace-button-secondary !min-h-9" to={`/learner-balances?${new URLSearchParams({ classId: grade.id })}`}>
-            Open learner balances
-          </Link>
+          {canViewFinance && (
+            <Link className="workspace-button-secondary !min-h-9" to={`/learner-balances?${new URLSearchParams({ classId: grade.id })}`}>
+              Open learner balances
+            </Link>
+          )}
           <button
             ref={previewButton}
             type="button"
@@ -387,6 +401,23 @@ function ClassLearners({ grade, period, refreshSummary }: {
                     <dd className="break-words text-xs font-semibold tabular-nums">{fmt(row.outstanding)}</dd>
                   </div>
                 </dl>
+                <div className="flex flex-wrap gap-1.5 sm:col-span-2">
+                  <button
+                    type="button"
+                    className="workspace-button-secondary !min-h-8 !px-2.5 !py-1 !text-xs"
+                    onClick={() => setStatementStudentId(row.id)}
+                  >
+                    Statement
+                  </button>
+                  {canRecordPayment && Number(row.outstanding) > 0 && (
+                    <Link
+                      to="/fee-payments"
+                      className="workspace-button-secondary !min-h-8 !px-2.5 !py-1 !text-xs"
+                    >
+                      Pay
+                    </Link>
+                  )}
+                </div>
               </li>
             ))}
             {!resource.data?.items.length && <li className={`p-4 text-sm ${muted}`}>No learners match this payment status.</li>}
@@ -395,6 +426,14 @@ function ClassLearners({ grade, period, refreshSummary }: {
             <Pager resource={resource} page={page} setPage={setPage} />
           )}
         </State>
+      )}
+      {statementStudentId && (
+        <Statement
+          student={statementStudentId}
+          period={`academicYear=${period.year}&termNumber=${period.termNumber}`}
+          school={{ schoolName: period.schoolName }}
+          close={() => setStatementStudentId(null)}
+        />
       )}
     </div>
   );

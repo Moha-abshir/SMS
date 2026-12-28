@@ -5,8 +5,14 @@ import { TermTransitionError } from './termTransition.js';
 export class AcademicTermsController {
   static async getAllTerms(req: Request, res: Response) {
     try {
-      const parsedYear = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
-      const year = parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined;
+      let year: number | undefined;
+      if (req.query.year !== undefined && req.query.year !== '') {
+        const parsedYear = Number(req.query.year);
+        if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > 2100) {
+          return res.status(400).json({ success: false, message: 'Academic year must be between 2000 and 2100.' });
+        }
+        year = parsedYear;
+      }
       const termsList = await AcademicTermsService.getAllTerms(year);
       res.json({ success: true, data: termsList });
     } catch (error: any) {
@@ -16,8 +22,14 @@ export class AcademicTermsController {
 
   static async getCurrentTerm(req: Request, res: Response) {
     try {
-      const parsedYear = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
-      const year = parsedYear && Number.isInteger(parsedYear) ? parsedYear : undefined;
+      let year: number | undefined;
+      if (req.query.year !== undefined && req.query.year !== '') {
+        const parsedYear = Number(req.query.year);
+        if (!Number.isInteger(parsedYear) || parsedYear < 2000 || parsedYear > 2100) {
+          return res.status(400).json({ success: false, message: 'Academic year must be between 2000 and 2100.' });
+        }
+        year = parsedYear;
+      }
       const currentTerm = await AcademicTermsService.getCurrentTerm(year);
       res.json({ success: true, data: currentTerm });
     } catch (error: any) {

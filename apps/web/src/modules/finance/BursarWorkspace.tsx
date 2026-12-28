@@ -50,7 +50,8 @@ export function BursarWorkspace({ page }: { page: Page }) {
   const [year, setYear] = useState(new Date().getFullYear()),
     [term, setTerm] = useState(""),
     [ready, setReady] = useState(false),
-    [refreshTick, setRefreshTick] = useState(0);
+    [refreshTick, setRefreshTick] = useState(0),
+    [pendingIntakes, setPendingIntakes] = useState(0);
   useEffect(() => {
     if (options.data && !ready) {
       const targetYear = options.data.school?.currentAcademicYear;
@@ -72,19 +73,32 @@ export function BursarWorkspace({ page }: { page: Page }) {
   const authUser = readAuthUser();
   const role = authUser.roleName || authUser.role;
   const bursar = role === "BURSAR";
+  const isHeadTeacher = role === "HEAD_TEACHER";
+  const bursarOnLeave = Boolean(options.data?.bursarOnLeave);
+  const canWrite = bursar || (isHeadTeacher && bursarOnLeave);
   const canRecordPayment =
     bursar ||
-    role === "HEAD_TEACHER" ||
+    isHeadTeacher ||
     Boolean(authUser.delegatedPermissions?.includes("finance:record_payment")) ||
     Boolean(authUser.permissions?.includes("finance:record_payment"));
   if (page === "expenses" || page === "income") {
     return (
-      <Entries
-        key={page}
-        kind={page === "expenses" ? "expense" : "income"}
-        options={options}
-        canWrite={bursar}
-      />
+      <>
+        {isHeadTeacher && bursarOnLeave && (
+          <div
+            role="status"
+            className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200"
+          >
+            Bursar on leave — Head Teacher continuity active. You may record or void current-term entries.
+          </div>
+        )}
+        <Entries
+          key={page}
+          kind={page === "expenses" ? "expense" : "income"}
+          options={options}
+          canWrite={canWrite}
+        />
+      </>
     );
   }
   if (page === "reports") {
@@ -157,7 +171,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
             </div>
           </header>
           <RoleGuideBanner roleName="BURSAR" />
-          <FinanceQuickActions />
+          <FinanceQuickActions pendingIntakes={pendingIntakes} />
         </>
       ) : (
         <WorkspaceHeader
@@ -253,7 +267,12 @@ export function BursarWorkspace({ page }: { page: Page }) {
         )}
         {ready && options.data && (
           <React.Fragment key={page}>
-            {page === "dashboard" && <Dashboard period={`${period}&r=${refreshTick}`} />}
+            {page === "dashboard" && (
+              <Dashboard
+                period={`${period}&r=${refreshTick}`}
+                onPendingIntakes={setPendingIntakes}
+              />
+            )}
             {page === "balances" && (
               <Balances
                 isHeadTeacher={role === "HEAD_TEACHER"}

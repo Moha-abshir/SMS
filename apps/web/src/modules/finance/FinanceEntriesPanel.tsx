@@ -52,7 +52,10 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
     [busy, setBusy] = useState(false),
     [downloadingId, setDownloadingId] = useState<string | null>(null),
     [category, setCategory] = useState(false),
-    [voucher, setVoucher] = useState<any>(null);
+    [voucher, setVoucher] = useState<any>(null),
+    [browsePast, setBrowsePast] = useState(false),
+    [pastYear, setPastYear] = useState<number>(new Date().getFullYear()),
+    [pastTerm, setPastTerm] = useState<string>("");
   const voucherPrintId = useId();
   const isExpense = kind === "expense";
   const endpoint = isExpense ? "expenses" : "income";
@@ -66,10 +69,18 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
     }, 300);
     return () => clearTimeout(t);
   }, [search]);
+  const pastYears = Array.from(
+    new Set((options.data?.terms || []).map((t: any) => Number(t.year))),
+  ).sort((a, b) => b - a);
+  const historicalQuery = browsePast
+    ? `&historical=true&academicYear=${pastYear}${pastTerm ? `&termNumber=${pastTerm}` : ""}`
+    : "";
   const r = useApiResource<any>(
-    `/api/bursar/${endpoint}?limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}`,
+    `/api/bursar/${endpoint}?limit=25&offset=${page * 25}&search=${encodeURIComponent(query)}${historicalQuery}`,
     (v) => Array.isArray((v as any)?.items) && Boolean((v as any).period?.id),
   );
+  const isHistorical = Boolean(r.data?.historical);
+  const effectiveCanWrite = canWrite && !isHistorical;
   const currentPeriod: EntryPeriod | undefined = r.data?.period;
   const [formPeriod, setFormPeriod] = useState<EntryPeriod>();
   const rowButton = "workspace-button-secondary !min-h-8";
@@ -132,7 +143,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             : "Record money the school receives outside school fees."
         }
       >
-        {canWrite && (
+        {effectiveCanWrite && (
           <>
             {isExpense && (
               <button
@@ -158,6 +169,14 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
         )}
       </WorkspaceHeader>
       {canWrite && options.error && <State resource={options}>{null}</State>}
+      {isHistorical && currentPeriod && (
+        <div
+          role="status"
+          className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200"
+        >
+          Viewing historical records for {currentPeriod.termNumber ? `Term ${currentPeriod.termNumber}, ` : ""}{currentPeriod.year} (read-only). Recording and voiding are disabled for past terms.
+        </div>
+      )}
       <section className="workspace-panel !p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-3 sm:px-4 dark:border-slate-800">
           <div className="min-w-0">
@@ -166,7 +185,23 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             </h2>
             {currentPeriod && <EntryTerm period={currentPeriod} />}
           </div>
-          <div className="flex w-full min-w-0 gap-2 sm:w-auto">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
+            <button
+              type="button"
+              aria-pressed={browsePast}
+              className="workspace-button-secondary shrink-0"
+              onClick={() => {
+                if (!browsePast) {
+                  const defaultYear = pastYears[0] ?? currentPeriod?.year ?? new Date().getFullYear();
+                  setPastYear(defaultYear);
+                  setPastTerm("");
+                }
+                setBrowsePast((v) => !v);
+                setPage(0);
+              }}
+            >
+              {browsePast ? "Back to current term" : "Browse past terms"}
+            </button>
             <div className="relative min-w-0 flex-1 sm:w-72">
               <Search
                 aria-hidden="true"
@@ -198,6 +233,43 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             </button>
           </div>
         </div>
+        {browsePast && (
+          <div className="grid gap-3 border-b border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-2 sm:px-4 dark:border-slate-800 dark:bg-[#091326]">
+            <Field title="Historical year">
+              <select
+                aria-label="Historical year"
+                className="workspace-input w-full"
+                value={pastYear}
+                onChange={(e) => {
+                  setPastYear(Number(e.target.value));
+                  setPage(0);
+                }}
+              >
+                {(pastYears.length ? pastYears : [pastYear]).map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field title="Historical term">
+              <select
+                aria-label="Historical term"
+                className="workspace-input w-full"
+                value={pastTerm}
+                onChange={(e) => {
+                  setPastTerm(e.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="">All terms</option>
+                <option value="1">Term 1</option>
+                <option value="2">Term 2</option>
+                <option value="3">Term 3</option>
+              </select>
+            </Field>
+          </div>
+        )}
         <div className="p-3 sm:px-4">
           <State resource={r} skeleton={<ContentSkeleton layout="cards" />}>
             <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -251,7 +323,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
                         {downloadingId === row.id ? "Downloading…" : "Download attachment"}
                       </button>
                     )}
-                    {canWrite && !row.voidedAt && (
+                    {effectiveCanWrite && !row.voidedAt && (
                       <button
                         className={rowButton}
                         onClick={() => {
@@ -401,7 +473,7 @@ function EntryTerm({ period }: { period: EntryPeriod }) {
         aria-hidden="true"
         className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400"
       />
-      Term {period.termNumber} · {period.year}
+      {period.termNumber ? `Term ${period.termNumber}` : "All terms"} · {period.year}
     </span>
   );
 }

@@ -5,14 +5,37 @@ import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { FinanceService } from './finance.service.js';
 
+const recordPaymentSchema = z.object({
+  studentId: z.uuid(),
+  requestKey: z.uuid(),
+  amountPaid: z.union([z.string(), z.number()]),
+  paymentMethod: z.enum(['CASH', 'MANUAL_MPESA', 'MPESA_STK_PUSH', 'BANK_DEPOSIT', 'CHEQUE', 'OTHER']),
+  mpesaRefCode: z.string().trim().max(50).optional(),
+  bankRefNumber: z.string().trim().max(100).optional(),
+  paidBy: z.string().trim().max(200).optional(),
+  academicYear: z.coerce.number().int().min(2000).max(2200),
+  termNumber: z.coerce.number().int().min(1).max(3),
+  notes: z.string().trim().max(2000).optional(),
+  paymentDate: z.union([z.string().min(1), z.date()]),
+  billId: z.uuid().optional(),
+});
+const periodQuerySchema = z.object({
+  academicYear: z.coerce.number().int().min(2000).max(2200),
+  termNumber: z.coerce.number().int().min(1).max(3).optional(),
+});
+const requiredPeriodSchema = z.object({
+  academicYear: z.coerce.number().int().min(2000).max(2200),
+  termNumber: z.coerce.number().int().min(1).max(3),
+});
+
 export class FinanceController {
   static async recordPayment(req: Request, res: Response) {
     try {
+      const parsed = recordPaymentSchema.parse(req.body);
       const payment = await FinanceService.recordPayment(
         {
-          ...req.body,
-          requestKey: z.uuid().parse(req.body.requestKey),
-          studentId: z.uuid().parse(req.body.studentId),
+          ...parsed,
+          paidBy: parsed.paidBy ?? '',
         },
         req.user!.id,
       );
@@ -67,10 +90,7 @@ export class FinanceController {
 
   static async getFinancialSummary(req: Request, res: Response) {
     try {
-      const academicYear = Number(req.query.academicYear);
-      const termNumber = req.query.termNumber
-        ? Number(req.query.termNumber)
-        : undefined;
+      const { academicYear, termNumber } = periodQuerySchema.parse(req.query);
 
       const summary = await FinanceService.getFinancialSummary(
         academicYear,
@@ -78,6 +98,12 @@ export class FinanceController {
       );
       return res.status(200).json({ success: true, data: summary });
     } catch (error: any) {
+      if (error instanceof z.ZodError || error instanceof FinanceValidationError) {
+        return res.status(400).json({
+          success: false,
+          message: error instanceof z.ZodError ? 'Invalid academic year or term.' : publicErrorMessage(error, 'Invalid academic year or term.'),
+        });
+      }
       return res.status(500).json({
         success: false,
         message: publicErrorMessage(error, 'Failed to fetch financial summary'),
@@ -87,76 +113,80 @@ export class FinanceController {
 
   static async reconciliation(req: Request, res: Response) {
     try {
+      const { academicYear, termNumber } = periodQuerySchema.parse(req.query);
       return res.json({
         success: true,
-        data: await FinanceService.reconciliation(
-          Number(req.query.academicYear),
-          req.query.termNumber ? Number(req.query.termNumber) : undefined,
-        ),
+        data: await FinanceService.reconciliation(academicYear, termNumber),
       });
     } catch (error) {
       return res.status(400).json({
         success: false,
-        message: publicErrorMessage(
-          error,
-          'Could not reconcile financial records.',
-        ),
+        message: error instanceof z.ZodError
+          ? 'Invalid academic year or term.'
+          : publicErrorMessage(
+              error,
+              'Could not reconcile financial records.',
+            ),
       });
     }
   }
   static async previewBilling(req: Request, res: Response) {
     try {
+      const { academicYear, termNumber } = requiredPeriodSchema.parse(req.query);
       return res.json({
         success: true,
-        data: await FinanceService.previewBilling(
-          Number(req.query.academicYear),
-          Number(req.query.termNumber),
-        ),
+        data: await FinanceService.previewBilling(academicYear, termNumber),
       });
     } catch (error) {
       return res.status(400).json({
         success: false,
-        message: publicErrorMessage(error, 'Could not preview term bills.'),
+        message: error instanceof z.ZodError
+          ? 'Invalid academic year or term.'
+          : publicErrorMessage(error, 'Could not preview term bills.'),
       });
     }
   }
   static async generateBills(req: Request, res: Response) {
     try {
+      const { academicYear, termNumber } = requiredPeriodSchema.parse(req.body);
       return res.json({
         success: true,
         data: await FinanceService.generateBills(
-          req.body.academicYear,
-          req.body.termNumber,
+          academicYear,
+          termNumber,
           req.user!.id,
         ),
       });
     } catch (error) {
       return res.status(400).json({
         success: false,
-        message: publicErrorMessage(error, 'Could not generate term bills.'),
+        message: error instanceof z.ZodError
+          ? 'Invalid academic year or term.'
+          : publicErrorMessage(error, 'Could not generate term bills.'),
       });
     }
   }
 
   static async getStudentStatement(req: Request, res: Response) {
     try {
-      const { studentId } = req.params;
+      const studentId = z.uuid().parse(req.params.studentId);
+      const { academicYear, termNumber } = periodQuerySchema.parse(req.query);
       const statement = await FinanceService.getStudentStatement(studentId, {
-        academicYear: z.coerce
-          .number()
-          .int()
-          .min(2000)
-          .max(2200)
-          .parse(req.query.academicYear),
-        termNumber: req.query.termNumber
-          ? z.coerce.number().int().min(1).max(3).parse(req.query.termNumber)
-          : undefined,
+        academicYear,
+        termNumber,
       });
       return res.status(200).json({ success: true, data: statement });
     } catch (error: any) {
-      return res.status(error instanceof FinanceValidationError ? error.status : 500).json({
+      const status = error instanceof z.ZodError
+        ? 400
+        : error instanceof FinanceValidationError
+          ? error.status
+          : 500;
+      return res.status(status).json({
         success: false,
-        message: publicErrorMessage(error, 'Failed to fetch student statement'),
+        message: error instanceof z.ZodError
+          ? 'Invalid learner identifier or period.'
+          : publicErrorMessage(error, 'Failed to fetch student statement'),
       });
     }
   }

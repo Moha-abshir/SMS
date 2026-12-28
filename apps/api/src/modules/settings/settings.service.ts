@@ -89,12 +89,20 @@ export class SettingsService {
         .for('update');
       if (data.currentAcademicYear !== undefined)
         await CurrentFeesService.apply(tx, actorId);
+      const patch: Record<string, unknown> = { updatedAt: new Date() };
+      if (data.schoolName !== undefined) patch.schoolName = data.schoolName;
+      if (data.schoolMotto !== undefined) patch.schoolMotto = data.schoolMotto;
+      if (data.contactPhone !== undefined) patch.contactPhone = data.contactPhone;
+      if (data.contactEmail !== undefined) patch.contactEmail = data.contactEmail;
+      if (data.address !== undefined) patch.address = data.address;
+      if (data.poBox !== undefined) patch.poBox = data.poBox;
+      if (data.county !== undefined) patch.county = data.county;
+      if (data.logoUrl !== undefined) patch.logoUrl = data.logoUrl;
+      if (data.absenceSmsThreshold !== undefined) patch.absenceSmsThreshold = data.absenceSmsThreshold;
+      if (data.currentAcademicYear !== undefined) patch.currentAcademicYear = data.currentAcademicYear;
       const [saved] = await tx
         .update(systemSettings)
-        .set({
-          ...data,
-          updatedAt: new Date(),
-        })
+        .set(patch)
         .where(eq(systemSettings.id, current.id))
         .returning();
       if (data.currentAcademicYear !== undefined)

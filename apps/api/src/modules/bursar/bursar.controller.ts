@@ -119,7 +119,7 @@ export class BursarController {
   );
   static reportTransactions = bursarRead((req) =>
     BursarService.reportTransactions(
-      z.enum(["collections", "expenses"]).parse(req.params.kind),
+      z.enum(["collections", "expenses", "income"]).parse(req.params.kind),
       periodFilters.parse(req.query),
     ),
   );
@@ -132,6 +132,34 @@ export class BursarController {
   static entries(kind: "expense" | "income") {
     return bursarRead((req) => {
       const pagination = pageFilters.parse(req.query);
+      if (req.query.historical === "true") {
+        const period = periodFilters.parse(req.query);
+        return db.transaction(async (reader) => {
+          const current = await currentFinanceTerm(reader);
+          const data = await BursarService.entries(
+            kind,
+            {
+              ...pagination,
+              academicYear: period.academicYear,
+              termNumber: period.termNumber,
+            },
+            reader,
+          );
+          const isCurrent =
+            period.academicYear === current.year &&
+            period.termNumber === current.termNumber;
+          return {
+            ...data,
+            historical: !isCurrent,
+            period: {
+              id: isCurrent ? current.id : `historical-${period.academicYear}-${period.termNumber ?? "all"}`,
+              year: period.academicYear,
+              termNumber: period.termNumber ?? 0,
+              schoolName: current.schoolName,
+            },
+          };
+        }, { isolationLevel: "repeatable read", accessMode: "read only" });
+      }
       return readCurrentPeriod(req, (period, reader) =>
         BursarService.entries(
           kind,

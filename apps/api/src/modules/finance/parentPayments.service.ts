@@ -65,11 +65,11 @@ export class ParentPaymentsService {
   static async searchLearners(search: string) {
     const term = await currentFinanceTerm();
     const pattern = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
-    return db.execute(sql`SELECT json_build_object('id',s.id,'firstName',s.first_name,'middleName',s.middle_name,'lastName',s.last_name,'assessmentNumber',s.assessment_number,'status',s.status) student,
+    return db.execute(sql`SELECT json_build_object('id',s.id,'firstName',s.first_name,'middleName',s.middle_name,'lastName',s.last_name,'admissionNumber',s.admission_number,'assessmentNumber',s.assessment_number,'status',s.status) student,
       json_build_object('id',g.id,'fullName',g.full_name,'phone',g.phone_number) guardian,json_build_object('name',c.name) class
       FROM students s JOIN guardians g ON g.id=s.primary_guardian_id JOIN classes c ON c.id=s.class_id
       WHERE g.deleted_at IS NULL AND ${financeLearnerEligibility(term.year * 3 + term.termNumber)}
-      AND (concat_ws(' ',s.first_name,s.middle_name,s.last_name) ILIKE ${pattern} OR s.assessment_number ILIKE ${pattern})
+      AND (concat_ws(' ',s.first_name,s.middle_name,s.last_name) ILIKE ${pattern} OR s.assessment_number ILIKE ${pattern} OR s.admission_number ILIKE ${pattern})
       ORDER BY s.first_name,s.last_name,s.id LIMIT 25`);
   }
   static async context(parentId: string) {

@@ -4,6 +4,7 @@ import {
   and,
   asc,
   eq,
+  isDelegablePermissionRestrictedForRole,
   isNull,
   normalizeDelegatedPermissions,
   roleHasDefaultDelegablePermission,
@@ -111,6 +112,15 @@ export class PermissionsService {
     }
     if (!target.isActive) {
       throw new PermissionsError('Cannot modify permissions for a deactivated staff member.', 400);
+    }
+
+    for (const code of normalized) {
+      if (isDelegablePermissionRestrictedForRole(target.roleName, code)) {
+        throw new PermissionsError(
+          'Direct fee payment recording cannot be delegated to the Secretary. Office payments must go through the Fee Intake Queue for Bursar verification.',
+          400,
+        );
+      }
     }
 
     // Store only genuinely extra permissions beyond the user's role defaults.

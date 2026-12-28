@@ -781,7 +781,7 @@ test(
             const allowed = await fetch(baseUrl + endpoint, { headers: bursarHeaders });
             assert.equal(allowed.status, 200, endpoint);
           }
-          assert.equal((await fetch(baseUrl + `/dashboard?${periodQuery}`, { headers: headTeacherHeaders })).status, 403);
+          assert.equal((await fetch(baseUrl + `/dashboard?${periodQuery}`, { headers: headTeacherHeaders })).status, 200);
           assert.equal((await fetch(baseUrl + `/dashboard?${periodQuery}`, { headers: bursarHeaders })).status, 200);
           let res = await fetch(baseUrl + "/options", { headers: headTeacherHeaders });
           assert.equal(res.status, 200);
@@ -1045,6 +1045,73 @@ test(
           }]);
           res = await fetch(auditUrl, { headers: { Authorization: `Bearer ${token("TEACHER")}` } });
           assert.equal(res.status, 403);
+
+          // S2: finance:reports_read alone cannot read learner balances or outstanding fees
+          setUserSessionCache(user.id, {
+            tokenVersion: user.tokenVersion,
+            isActive: true,
+            delegatedPermissions: ["finance:reports_read"],
+          });
+          const reportsOnlyHeaders = { Authorization: `Bearer ${token("TEACHER")}` };
+          assert.equal((await fetch(`${baseUrl}/balances`, { headers: reportsOnlyHeaders })).status, 403);
+          assert.equal((await fetch(`${baseUrl}/balances/export`, { headers: reportsOnlyHeaders })).status, 403);
+          assert.equal((await fetch(`${baseUrl}/outstanding-fees/classes`, { headers: reportsOnlyHeaders })).status, 403);
+          assert.equal((await fetch(`${baseUrl}/reports?${periodQuery}`, { headers: reportsOnlyHeaders })).status, 200);
+          setUserSessionCache(user.id, { tokenVersion: user.tokenVersion, isActive: true });
+
+          // U3: sequential voucher/receipt numbering, /reports/income, and historical=true browse
+          assert.match(String(voucher.number), new RegExp(`^VCH-${year}-\\d{4}$`));
+          assert.match(String(receipt.number), new RegExp(`^INC-${year}-\\d{4}$`));
+          const incomeReportRes = await fetch(`${baseUrl}/reports/income?academicYear=${year}&termNumber=3`, { headers: bursarHeaders });
+          assert.equal(incomeReportRes.status, 200);
+          const incomeReportJson = await incomeReportRes.json() as any;
+          assert.ok(Array.isArray(incomeReportJson.data.items));
+          assert.ok(incomeReportJson.data.items.some((r: any) => r.number === receipt.number));
+          const histExpensesRes = await fetch(`${expenseUrl}?historical=true&academicYear=${year}&termNumber=3`, { headers: bursarHeaders });
+          assert.equal(histExpensesRes.status, 200);
+          const histExpensesJson = await histExpensesRes.json() as any;
+          assert.equal(histExpensesJson.data.historical, true);
+          assert.equal(histExpensesJson.data.items.some((r: any) => r.id === voucher.id), true);
+
+          // S4: Bursar on approved unreturned leave enables Head Teacher continuity writes
+          const [bursarRole] = await client`SELECT id FROM roles WHERE name='BURSAR' LIMIT 1`;
+          const createdRoleId = bursarRole ? null : (await client`INSERT INTO roles(name) VALUES ('BURSAR') RETURNING id`)[0].id;
+          const activeBursarRoleId = bursarRole?.id || createdRoleId;
+          const tempBursarEmail = `temp-bursar-${suffix}@example.test`;
+          const [tempBursar] = await client`
+            INSERT INTO users(email, password_hash, first_name, last_name, national_id, phone_number, role_id, is_active)
+            VALUES (${tempBursarEmail}, 'x', 'Temp', 'Bursar', ${`TB${suffix}`}, ${`070${suffix.slice(0, 7)}`}, ${activeBursarRoleId}, true)
+            RETURNING id
+          `;
+          const [tempLeave] = await client`
+            INSERT INTO teacher_leave_requests(teacher_id, leave_type, start_date, end_date, reason, status, notes)
+            VALUES (${tempBursar.id}, 'PERSONAL', '2020-01-01', '2099-12-31', 'Leave continuity test', 'APPROVED', '{}')
+            RETURNING id
+          `;
+          try {
+            const optsLeaveRes = await fetch(`${baseUrl}/options`, { headers: headTeacherHeaders });
+            assert.equal(optsLeaveRes.status, 200);
+            assert.equal((await optsLeaveRes.json() as any).data.bursarOnLeave, true);
+            const [term2Row] = await client`SELECT id FROM academic_terms WHERE year=${year} AND term_number=2 LIMIT 1`;
+            const headWriteRes = await fetch(expenseUrl, {
+              method: "POST",
+              headers: headTeacherHeaders,
+              body: attachmentForm({
+                requestKey: randomUUID(),
+                title: "Continuity expense",
+                amount: "15.00",
+                paymentMethod: "CASH",
+                entryDate: "2026-01-15",
+                currentTermId: term2Row.id,
+                categoryId: miscellaneous.id,
+              }),
+            });
+            assert.equal(headWriteRes.status, 201);
+          } finally {
+            await client`DELETE FROM teacher_leave_requests WHERE id=${tempLeave.id}`;
+            await client`DELETE FROM users WHERE id=${tempBursar.id}`;
+            if (createdRoleId) await client`DELETE FROM roles WHERE id=${createdRoleId}`;
+          }
         },
       );
     } finally {

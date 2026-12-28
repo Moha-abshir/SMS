@@ -437,7 +437,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ user, onLogout, hasPublishedEx
       path: '/fee-intake-review',
       label: 'Fee Intake Review',
       group: 'Fees & Payments',
-      roles: ['BURSAR'],
+      roles: ['BURSAR', 'HEAD_TEACHER'],
     },
     {
       path: '/fee-payments',

@@ -19,7 +19,7 @@ const surface =
   "rounded-xl border border-slate-200 bg-white p-3 shadow-xs dark:border-slate-800 dark:bg-[#0c1830]";
 
 /** Navigation remains available while the financial records are being fetched. */
-export function FinanceQuickActions() {
+export function FinanceQuickActions({ pendingIntakes = 0 }: { pendingIntakes?: number }) {
   const primary = [
     {
       path: "/fee-payments",
@@ -121,8 +121,16 @@ export function FinanceQuickActions() {
             className="group min-w-0 rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-sky-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800 dark:bg-[#0c1830] dark:hover:border-sky-700"
           >
             <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                {title}
+              <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                <span className="truncate">{title}</span>
+                {path === "/fee-intake-review" && pendingIntakes > 0 && (
+                  <span
+                    aria-label={`${pendingIntakes} pending`}
+                    className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                  >
+                    {pendingIntakes}
+                  </span>
+                )}
               </span>
               <ArrowRight className="h-3 w-3 shrink-0 text-slate-400 group-hover:text-sky-500" />
             </div>
@@ -192,7 +200,13 @@ export function FinanceDashboardSkeleton({
   );
 }
 
-export function Dashboard({ period }: { period: string }) {
+export function Dashboard({
+  period,
+  onPendingIntakes,
+}: {
+  period: string;
+  onPendingIntakes?: (count: number) => void;
+}) {
   const r = useApiResource<any>(
     `/api/bursar/dashboard?${period}`,
     (v) =>
@@ -200,6 +214,11 @@ export function Dashboard({ period }: { period: string }) {
       Array.isArray((v as any)?.recentExpenses),
   );
   const d = r.data;
+  React.useEffect(() => {
+    if (typeof d?.pendingIntakes === "number" && onPendingIntakes) {
+      onPendingIntakes(d.pendingIntakes);
+    }
+  }, [d?.pendingIntakes, onPendingIntakes]);
   const metrics = d
     ? [
         {

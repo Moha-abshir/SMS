@@ -36,17 +36,27 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
   `);
   await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_fee_intake_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
-    DECLARE receipt text;
+    DECLARE
+      receipt text;
+      learner_name text;
+      method_label text;
+      amount_label text;
     BEGIN
+      SELECT btrim(concat_ws(' ', s.first_name, s.last_name)) INTO learner_name FROM students s WHERE s.id = NEW.student_id;
+      method_label := CASE WHEN NEW.payment_method::text = 'MANUAL_MPESA' THEN 'M-Pesa' ELSE 'Cash' END;
+      amount_label := 'KES ' || to_char(NEW.amount, 'FM999,999,990.00');
       IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
         PERFORM notify_staff(notification_role_users('BURSAR'), 'fee-intake:' || NEW.id || ':pending',
-          'finance', 'Payment intake awaiting review', 'The secretary submitted payment details for verification.', '/fee-intake-review', 'Verify payment');
+          'finance', 'Payment intake awaiting review',
+          format('The secretary submitted %s (%s) for %s.', amount_label, method_label, coalesce(learner_name, 'a learner')),
+          '/fee-intake-review', 'Verify payment');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('POSTED','DECLINED') THEN
         SELECT p.receipt_number INTO receipt FROM fee_payments p WHERE p.id = NEW.receipt_id;
         PERFORM notify_staff(ARRAY[NEW.submitted_by], 'fee-intake:' || NEW.id || ':' || NEW.status, 'finance',
           CASE WHEN NEW.status = 'POSTED' THEN 'Payment posted' ELSE 'Payment intake declined' END,
-          CASE WHEN NEW.status = 'POSTED' THEN format('The bursar posted your submission%s.', coalesce(' as receipt ' || receipt, ''))
-            ELSE 'The bursar declined your submission. Open My Submissions to see the reason.' END, '/fee-intake?tab=submissions', 'View submissions');
+          CASE WHEN NEW.status = 'POSTED' THEN format('The bursar posted %s for %s%s.', amount_label, coalesce(learner_name, 'the learner'), coalesce(' as receipt ' || receipt, ''))
+            ELSE format('The bursar declined %s for %s. Open My Submissions to see the reason.', amount_label, coalesce(learner_name, 'the learner')) END,
+          '/fee-intake?tab=submissions', 'View submissions');
       END IF;
       RETURN NEW;
     END
@@ -54,14 +64,25 @@ export async function installOfficeNotifications(tx: FinanceTransaction) {
   `);
   await tx.execute(sql`
     CREATE OR REPLACE FUNCTION notify_carry_forward_change() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    DECLARE
+      learner_name text;
     BEGIN
+      SELECT btrim(concat_ws(' ', s.first_name, s.last_name)) INTO learner_name FROM students s WHERE s.id = NEW.student_id;
       IF TG_OP = 'INSERT' AND NEW.status = 'PENDING' THEN
         PERFORM notify_staff(notification_role_users('HEAD_TEACHER'), 'carry-forward:' || NEW.id || ':pending',
-          'finance', 'Fee carry-forward awaiting approval', 'A fee carry-forward request is ready for review.', '/learner-balances?tab=carry', 'Review & approve');
+          'finance', 'Fee carry-forward awaiting approval',
+          format('A fee carry-forward request for %s is ready for review.', coalesce(learner_name, 'a learner')),
+          '/learner-balances?tab=carry', 'Review & approve');
+      ELSIF TG_OP = 'INSERT' AND NEW.status = 'APPROVED' THEN
+        PERFORM notify_staff(notification_role_users('BURSAR'), 'carry-forward:' || NEW.id || ':approved-direct',
+          'finance', 'Fee carry-forward approved',
+          format('The Head Teacher approved a carry-forward for %s.', coalesce(learner_name, 'a learner')),
+          '/learner-balances?tab=carry', 'View status');
       ELSIF TG_OP = 'UPDATE' AND OLD.status = 'PENDING' AND NEW.status IN ('APPROVED','REJECTED') THEN
         PERFORM notify_staff(ARRAY[NEW.requested_by_id], 'carry-forward:' || NEW.id || ':' || NEW.status, 'finance',
           CASE WHEN NEW.status = 'APPROVED' THEN 'Fee carry-forward approved' ELSE 'Fee carry-forward declined' END,
-          'The Head Teacher reviewed your carry-forward request.', '/learner-balances?tab=carry', 'View status');
+          format('The Head Teacher reviewed the carry-forward request for %s.', coalesce(learner_name, 'the learner')),
+          '/learner-balances?tab=carry', 'View status');
       END IF;
       RETURN NEW;
     END

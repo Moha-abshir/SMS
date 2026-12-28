@@ -9,6 +9,8 @@ import {
   runYearEndPromotion,
 } from './yearEndPromotion.js';
 import { TermTransitionError } from './termTransition.js';
+import { FinanceValidationError } from '../finance/financeRules.js';
+import { logServerError, publicErrorMessage } from '../../utils/publicError.js';
 
 const router = Router();
 
@@ -71,8 +73,14 @@ router.post('/pending-graduations/:studentId/graduate', authorizePermission('set
         : 'Learner graduated successfully.',
     });
   } catch (error: any) {
-    const status = error instanceof TermTransitionError ? error.status : 400;
-    return res.status(status).json({ success: false, message: error?.message || 'Could not graduate learner.' });
+    if (error instanceof TermTransitionError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    if (error instanceof FinanceValidationError || error instanceof z.ZodError) {
+      return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Could not graduate learner.') });
+    }
+    logServerError('Pending graduation failed', error);
+    return res.status(500).json({ success: false, message: 'Could not graduate learner.' });
   }
 });
 router.get('/:id/transition-review', authorizePermission('settings:manage'), AcademicTermsController.getTransitionReview);

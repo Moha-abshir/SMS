@@ -77,5 +77,13 @@ export async function initializeBursarSchema() {
         SELECT 1 FROM expense_categories WHERE lower(name)=lower(${miscellaneousCategoryName})
       ) ON CONFLICT(name) DO NOTHING
     `);
+    await tx.execute(sql`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'expenses_amount_pos_chk') THEN
+          ALTER TABLE expenses ADD CONSTRAINT expenses_amount_pos_chk CHECK (amount > 0) NOT VALID;
+        END IF;
+      END $$
+    `);
   });
 }

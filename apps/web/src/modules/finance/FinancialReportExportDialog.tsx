@@ -6,7 +6,7 @@ import { useApiResource } from "../../hooks/useApiResource";
 import { printElement } from "../../lib/printElement";
 import { State, csv, fmt, formatMethod } from "./FinanceWorkspaceParts";
 
-export type ReportExportKind = "collections" | "expenses";
+export type ReportExportKind = "collections" | "expenses" | "income";
 type ReportTransaction = {
   date: string;
   amount: string;
@@ -15,10 +15,14 @@ type ReportTransaction = {
   method?: string;
   category?: string;
   description?: string;
+  party?: string;
+  reference?: string | null;
+  number?: string;
 };
-const columns = {
+const columns: Record<ReportExportKind, string[]> = {
   collections: ["Date", "Paid by", "Learner", "Method", "Amount (KES)"],
   expenses: ["Date", "Category", "Description", "Amount (KES)"],
+  income: ["Date", "Number", "Received from", "Description", "Method", "Reference", "Amount (KES)"],
 };
 
 export function FinancialReportExportDialog({
@@ -37,7 +41,12 @@ export function FinancialReportExportDialog({
   onClose: () => void;
 }) {
   const id = useId();
-  const title = kind === "collections" ? "Fee collections" : "Expenses";
+  const title =
+    kind === "collections"
+      ? "Fee collections"
+      : kind === "expenses"
+        ? "Expenses"
+        : "Non-fee income";
   const heading = columns[kind];
   const report = useApiResource<{ items: ReportTransaction[] }>(
     `/api/bursar/reports/${kind}?${query}`,
@@ -52,7 +61,17 @@ export function FinancialReportExportDialog({
           formatMethod(row.method),
           row.amount,
         ]
-      : [row.date, row.category ?? "", row.description ?? "", row.amount],
+      : kind === "expenses"
+        ? [row.date, row.category ?? "", row.description ?? "", row.amount]
+        : [
+            row.date,
+            row.number ?? "",
+            row.party ?? "",
+            row.description ?? "",
+            formatMethod(row.method),
+            row.reference ?? "",
+            row.amount,
+          ],
   );
   const context = [periodLabel, dateLabel].filter(Boolean).join(" · ");
   const filename = `${kind}-${periodLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.csv`;
@@ -94,7 +113,7 @@ export function FinancialReportExportDialog({
                   onClick={() =>
                     printElement(id, `${title} · ${periodLabel}`, {
                       table: true,
-                      landscape: kind === "collections",
+                      landscape: kind !== "expenses",
                       heading: title,
                       details: [school?.schoolName, context]
                         .filter(Boolean)
@@ -158,6 +177,18 @@ export function FinancialReportExportDialog({
                     </tr>
                   </tfoot>
                 </table>
+                <div className="mt-8 grid grid-cols-2 gap-8 border-t border-slate-200 pt-6 text-xs text-slate-700">
+                  <div>
+                    <p className="font-semibold">Prepared By</p>
+                    <p className="mt-6 border-b border-slate-400" />
+                    <p className="mt-1 text-[11px] text-slate-500">Name, Signature &amp; Date</p>
+                  </div>
+                  <div>
+                    <p className="font-semibold">Verified By</p>
+                    <p className="mt-6 border-b border-slate-400" />
+                    <p className="mt-1 text-[11px] text-slate-500">Name, Signature &amp; Date</p>
+                  </div>
+                </div>
               </div>
             </div>
           </>

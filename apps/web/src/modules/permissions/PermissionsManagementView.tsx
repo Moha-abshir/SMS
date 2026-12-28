@@ -10,10 +10,11 @@ import {
   Users,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
-import type {
-  DelegablePermissionCategory,
-  DelegablePermissionCode,
-  DelegablePermissionDefinition,
+import {
+  isDelegablePermissionRestrictedForRole,
+  type DelegablePermissionCategory,
+  type DelegablePermissionCode,
+  type DelegablePermissionDefinition,
 } from '@school/shared/types';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
@@ -107,6 +108,7 @@ export const PermissionsManagementView: React.FC = () => {
   const togglePermission = (code: DelegablePermissionCode) => {
     if (!selectedMember) return;
     if (selectedMember.defaultPermissions.includes(code)) return;
+    if (isDelegablePermissionRestrictedForRole(selectedMember.roleName, code)) return;
 
     const existing = draftByUser[selectedMember.id] ?? selectedMember.delegatedPermissions;
     const next = existing.includes(code)
@@ -319,13 +321,16 @@ export const PermissionsManagementView: React.FC = () => {
                       <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                         {items.map((perm) => {
                           const includedByRole = selectedMember.defaultPermissions.includes(perm.code);
-                          const isGranted = includedByRole || currentDraft.includes(perm.code);
+                          const restricted =
+                            !includedByRole &&
+                            isDelegablePermissionRestrictedForRole(selectedMember.roleName, perm.code);
+                          const isGranted = includedByRole || (!restricted && currentDraft.includes(perm.code));
 
                           return (
                             <label
                               key={perm.code}
                               className={`flex items-start gap-3 p-3 transition-colors ${
-                                includedByRole
+                                includedByRole || restricted
                                   ? 'cursor-default bg-slate-50/70 dark:bg-slate-900/40'
                                   : 'cursor-pointer hover:bg-sky-50/40 dark:hover:bg-slate-800/30'
                               }`}
@@ -333,7 +338,7 @@ export const PermissionsManagementView: React.FC = () => {
                               <input
                                 type="checkbox"
                                 checked={isGranted}
-                                disabled={includedByRole || saving}
+                                disabled={includedByRole || restricted || saving}
                                 onChange={() => togglePermission(perm.code)}
                                 className="mt-0.5 size-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 disabled:opacity-60"
                               />
@@ -346,6 +351,11 @@ export const PermissionsManagementView: React.FC = () => {
                                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                                       <Check className="size-2.5" aria-hidden="true" />
                                       Included by role
+                                    </span>
+                                  ) : restricted ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                      <Lock className="size-2.5" aria-hidden="true" />
+                                      Blocked · use Fee Intake
                                     </span>
                                   ) : isGranted ? (
                                     <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">

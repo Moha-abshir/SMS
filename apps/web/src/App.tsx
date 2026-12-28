@@ -445,7 +445,7 @@ const AppContent: React.FC = () => {
             }
           />
           <Route path="/fee-intake" element={<RoleGuard allowedRoles={['SECRETARY']} user={currentUser}><FeePaymentIntakeView /></RoleGuard>} />
-          <Route path="/fee-intake-review" element={<RoleGuard allowedRoles={['BURSAR']} user={currentUser}><FeeIntakeReviewView /></RoleGuard>} />
+          <Route path="/fee-intake-review" element={<RoleGuard allowedRoles={['BURSAR', 'HEAD_TEACHER']} user={currentUser}><FeeIntakeReviewView /></RoleGuard>} />
           <Route path="/fee-payments" element={<RoleGuard allowedRoles={['HEAD_TEACHER','BURSAR']} requiredPermission="finance:record_payment" user={currentUser}><FeePaymentView/></RoleGuard>}/>
           <Route
             path="/finance"

@@ -150,7 +150,7 @@ export function FeePaymentView() {
                   placeholder={
                     mode === "parent"
                       ? "Enter a parent name or phone number"
-                      : "Enter a student name or KNEC number"
+                      : "Enter a student name, admission or KNEC number"
                   }
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}

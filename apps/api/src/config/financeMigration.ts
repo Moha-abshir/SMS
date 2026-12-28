@@ -48,4 +48,25 @@ export async function initializeFinanceSchema() {
   await db.execute(
     sql`CREATE UNIQUE INDEX IF NOT EXISTS fee_structures_active_class_uq ON fee_structures(term_id,class_id) WHERE deleted_at IS NULL AND class_id IS NOT NULL`,
   );
+  // Idempotent NOT VALID CHECK constraints protect future writes without rejecting legacy rows.
+  await db.execute(sql`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fee_payments_amount_paid_pos_chk') THEN
+        ALTER TABLE fee_payments ADD CONSTRAINT fee_payments_amount_paid_pos_chk CHECK (amount_paid > 0) NOT VALID;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'parent_fee_payments_amount_pos_chk') THEN
+        ALTER TABLE parent_fee_payments ADD CONSTRAINT parent_fee_payments_amount_pos_chk CHECK (amount > 0) NOT VALID;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'student_bills_billed_nonneg_chk') THEN
+        ALTER TABLE student_bills ADD CONSTRAINT student_bills_billed_nonneg_chk CHECK (billed_amount >= 0) NOT VALID;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fee_structures_total_nonneg_chk') THEN
+        ALTER TABLE fee_structures ADD CONSTRAINT fee_structures_total_nonneg_chk CHECK (total_amount >= 0) NOT VALID;
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fee_deferrals_amount_pos_chk') THEN
+        ALTER TABLE fee_deferrals ADD CONSTRAINT fee_deferrals_amount_pos_chk CHECK (amount > 0) NOT VALID;
+      END IF;
+    END $$
+  `);
 }

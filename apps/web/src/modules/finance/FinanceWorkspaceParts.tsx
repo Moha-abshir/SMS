@@ -69,6 +69,7 @@ export type Options = {
   categories: any[];
   terms: any[];
   school: any;
+  bursarOnLeave?: boolean;
 };
 export function Field({
   title,

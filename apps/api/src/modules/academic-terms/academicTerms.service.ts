@@ -82,9 +82,13 @@ export class AcademicTermsService {
   }
 
   static async getAllTerms(year?: number) {
-    const targetYear = await this.resolveDefaultYear(year);
-    // Automatically ensure all 3 terms exist for the specified academic year
-    await this.ensureThreeTerms(targetYear);
+    const settings = await SettingsService.getSettings();
+    const configuredYear = settings?.currentAcademicYear || new Date().getFullYear();
+    const targetYear = typeof year === 'number' && Number.isInteger(year) ? year : configuredYear;
+    // Automatically ensure all 3 terms exist only for the configured current academic year.
+    if (targetYear === configuredYear) {
+      await this.ensureThreeTerms(targetYear);
+    }
 
     return await db
       .select()
@@ -94,8 +98,12 @@ export class AcademicTermsService {
   }
 
   static async getCurrentTerm(year?: number) {
-    const targetYear = await this.resolveDefaultYear(year);
-    await this.ensureThreeTerms(targetYear);
+    const settings = await SettingsService.getSettings();
+    const configuredYear = settings?.currentAcademicYear || new Date().getFullYear();
+    const targetYear = typeof year === 'number' && Number.isInteger(year) ? year : configuredYear;
+    if (targetYear === configuredYear) {
+      await this.ensureThreeTerms(targetYear);
+    }
     const [current] = await db
       .select()
       .from(academicTerms)

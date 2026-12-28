@@ -16,6 +16,7 @@ import {
   date,
   fmt,
   formatMethod,
+  readAuthUser,
   today,
   type Options,
 } from "./FinanceWorkspaceParts";
@@ -322,6 +323,12 @@ function ReportSummary({
   onExport: (kind: ReportExportKind) => void;
 }) {
   const monthly = grouping === "monthly";
+  const auth = readAuthUser();
+  const role = auth.roleName || auth.role;
+  const canViewFinance =
+    role === "BURSAR" ||
+    role === "HEAD_TEACHER" ||
+    Boolean(auth.delegatedPermissions?.includes("finance:view"));
   return (
     <>
       <section aria-labelledby="report-summary-heading" className="space-y-2.5">
@@ -383,10 +390,12 @@ function ReportSummary({
           )}
           onExport={() => onExport("collections")}
           links={
-            <>
-              <Link to="/finance">Payment history</Link>
-              <Link to="/outstanding-fees">Outstanding fees</Link>
-            </>
+            canViewFinance ? (
+              <>
+                <Link to="/finance">Payment history</Link>
+                <Link to="/outstanding-fees">Outstanding fees</Link>
+              </>
+            ) : undefined
           }
         />
         <ReportBreakdown
@@ -399,6 +408,20 @@ function ReportSummary({
           }))}
           onExport={() => onExport("expenses")}
         />
+      </div>
+      <div className="workspace-panel flex flex-wrap items-center justify-between gap-2 !py-2.5">
+        <div className="min-w-0 text-xs">
+          <span className="font-semibold text-slate-800 dark:text-slate-100">Non-fee income: </span>
+          <span className="font-semibold tabular-nums">{fmt(report.otherIncome)}</span>
+        </div>
+        <button
+          type="button"
+          className={filterButton}
+          disabled={Number(report.otherIncome) <= 0}
+          onClick={() => onExport("income")}
+        >
+          <Download aria-hidden className="h-4 w-4" /> Export non-fee income
+        </button>
       </div>
     </>
   );

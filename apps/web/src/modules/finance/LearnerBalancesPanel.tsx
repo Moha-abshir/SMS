@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   CalendarDays,
   ChevronDown,
@@ -67,6 +67,7 @@ export function Balances({
     [debouncedMax, setDebouncedMax] = useState(""),
     [exporting, setExporting] = useState(false),
     [expanded, setExpanded] = useState(false),
+    [onlyOutstanding, setOnlyOutstanding] = useState(false),
     [section, setSection] = useState<"accounts" | "carry" | "history">(
       paramsFromLink.get("tab") === "carry"
         ? "carry"
@@ -118,6 +119,7 @@ export function Balances({
     ...(current.data ? { currentTermId: current.data.id } : {}),
     ...(debouncedMin && !amountError ? { minBalance: debouncedMin } : {}),
     ...(debouncedMax && !amountError ? { maxBalance: debouncedMax } : {}),
+    ...(onlyOutstanding ? { outstanding: "true" } : {}),
   });
   const resource = useApiResource<any>(
     section === "accounts" && current.data && !amountError
@@ -138,6 +140,7 @@ export function Balances({
         currentTermId: current.data.id,
         ...(debouncedMin ? { minBalance: debouncedMin } : {}),
         ...(debouncedMax ? { maxBalance: debouncedMax } : {}),
+        ...(onlyOutstanding ? { outstanding: "true" } : {}),
       });
       const res = await apiClient.get(`/api/bursar/balances/export?${exportParams}`);
       const rows = (res.data?.data?.items || []).map((row: any) => ({
@@ -248,13 +251,19 @@ export function Balances({
             <h2 id="balance-list" className="text-sm font-semibold">
               {grade?.name || "All classes"}
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {resource.data && (
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   {resource.data.total}{" "}
                   {resource.data.total === 1 ? "learner" : "learners"}
                 </span>
               )}
+              <Link
+                to="/outstanding-fees"
+                className="workspace-button-secondary !min-h-8 !px-2.5 !py-1"
+              >
+                Outstanding fees
+              </Link>
               <button
                 type="button"
                 className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
@@ -293,7 +302,7 @@ export function Balances({
                   className="workspace-input w-full !pl-9"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Name, KNEC or phone"
+                  placeholder="Name, admission, KNEC or phone"
                 />
               </div>
             </Field>
@@ -316,6 +325,20 @@ export function Balances({
                 className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`}
               />
             </button>
+          </div>
+          <div className="px-3 pb-2.5 sm:px-4">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={onlyOutstanding}
+                onChange={(e) => {
+                  setOnlyOutstanding(e.target.checked);
+                  setPage(0);
+                }}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+              />
+              With balance only
+            </label>
           </div>
           <div
             id="balance-amount-filters"

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { logServerError, publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
+import { hasEffectivePermission } from '../../middleware/auth.js';
 import {
   AdmissionsService,
   SecretaryAdmissionAccessError,
@@ -184,6 +185,12 @@ export class AdmissionsController {
     try {
       const id = z.uuid().parse(req.params.id);
       const { reason, allowWithBalance, settlement } = req.body || {};
+      if (settlement?.settleBalance && (req.user?.roleName === 'SECRETARY' || !hasEffectivePermission(req, 'finance:record_payment'))) {
+        return res.status(403).json({
+          success: false,
+          message: "Settling a learner's fee balance requires 'finance:record_payment' permission.",
+        });
+      }
       if (!reason || !String(reason).trim()) {
         return res.status(400).json({ success: false, message: 'Expulsion reason is required' });
       }
@@ -216,6 +223,12 @@ export class AdmissionsController {
     try {
       const id = z.uuid().parse(req.params.id);
       const { reason, allowWithBalance, settlement } = req.body || {};
+      if (settlement?.settleBalance && (req.user?.roleName === 'SECRETARY' || !hasEffectivePermission(req, 'finance:record_payment'))) {
+        return res.status(403).json({
+          success: false,
+          message: "Settling a learner's fee balance requires 'finance:record_payment' permission.",
+        });
+      }
       const result = await AdmissionsService.transferStudent(
         id,
         String(reason || 'Transferred to another institution').trim(),
@@ -310,6 +323,12 @@ export class AdmissionsController {
     try {
       const id = z.uuid().parse(req.params.id);
       const { allowWithBalance, settlement } = req.body || {};
+      if (settlement?.settleBalance && (req.user?.roleName === 'SECRETARY' || !hasEffectivePermission(req, 'finance:record_payment'))) {
+        return res.status(403).json({
+          success: false,
+          message: "Settling a learner's fee balance requires 'finance:record_payment' permission.",
+        });
+      }
       const result = await AdmissionsService.approveTransferRequest(id, req.user!.id, {
         allowWithBalance: Boolean(allowWithBalance),
         settlement: settlement?.settleBalance

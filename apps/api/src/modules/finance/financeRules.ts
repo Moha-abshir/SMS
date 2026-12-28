@@ -112,6 +112,48 @@ export function receivedForBill(billId: unknown) {
  UNION ALL SELECT p.amount_paid FROM fee_payments p WHERE p.bill_id=${billId} AND NOT p.is_reversed AND p.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id)
  ) received)`;
 }
+/** True iff at least one active Bursar exists AND every active Bursar is currently on approved unreturned leave. */
+export async function isBursarUnavailableOnLeave(
+  reader: Pick<typeof db, "execute"> = db,
+): Promise<boolean> {
+  try {
+    const bursars = await reader.execute<{ id: string }>(sql`
+      SELECT u.id
+      FROM users u
+      JOIN roles r ON r.id = u.role_id
+      WHERE r.name = 'BURSAR' AND u.is_active = true AND u.deleted_at IS NULL
+    `);
+    if (!bursars.length) return false;
+
+    const bursarIds = bursars.map((row) => String(row.id));
+    const leaves = await reader.execute<{ teacher_id: string; notes: string | null }>(sql`
+      SELECT teacher_id, notes
+      FROM teacher_leave_requests
+      WHERE teacher_id IN (${sql.join(bursarIds.map((id) => sql`${id}::uuid`), sql`,`)})
+        AND status = 'APPROVED'
+        AND start_date <= (now() AT TIME ZONE 'Africa/Nairobi')::date
+        AND deleted_at IS NULL
+    `);
+    const onLeave = new Set<string>();
+    for (const row of leaves) {
+      let parsedNotes: any = {};
+      try {
+        if (row.notes && row.notes.startsWith("{")) parsedNotes = JSON.parse(row.notes);
+      } catch {
+        parsedNotes = {};
+      }
+      if (!parsedNotes || parsedNotes.isReturned !== true) {
+        onLeave.add(String(row.teacher_id));
+      }
+    }
+    return bursarIds.every((id) => onLeave.has(id));
+  } catch (err: any) {
+    const pgCode = err?.code || err?.cause?.code;
+    if (pgCode === "42P01") return false;
+    throw err;
+  }
+}
+
 /** Preserve historical credits without manufacturing a new receipt or rewriting old invoices.
  * Existing credit covers the oldest positive bill portions before new cash is allocated.
  */

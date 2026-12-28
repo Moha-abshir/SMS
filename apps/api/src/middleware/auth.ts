@@ -229,19 +229,25 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     'inventory:manage',
     'leave:manage',
     'allocations:manage',
+    'timetable:manage',
+    'attendance:oversight',
     'attendance:manage',
     'marks:approve',
     'marks:review',
     'marks:entry',
+    'results:schoolwide',
   ],
   DEPUTY_HEAD_TEACHER: [
     'inventory:manage',
     'leave:manage',
     'allocations:manage',
+    'timetable:manage',
+    'attendance:oversight',
     'attendance:manage',
     'marks:approve',
     'marks:review',
     'marks:entry',
+    'results:schoolwide',
   ],
   DOS: [
     'exams:manage',
@@ -250,11 +256,13 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
     'marks:review',
     'marks:entry',
     'attendance:manage',
+    'results:schoolwide',
   ],
   BURSAR: [
     'finance:view',
     'finance:record_payment',
     'finance:bill',
+    'finance:reports_read',
   ],
   TEACHER: [
     'attendance:manage',
@@ -262,35 +270,38 @@ export const ROLE_DEFAULT_PERMISSIONS: Record<string, string[]> = {
   ],
 };
 
+export function hasEffectivePermission(req: Request, permissionCode: string | string[]): boolean {
+  if (!req.user) return false;
+  const roleName = req.user.roleName;
+
+  // HEAD_TEACHER has master access override
+  if (roleName === 'HEAD_TEACHER') {
+    return true;
+  }
+
+  const defaultRolePerms = ROLE_DEFAULT_PERMISSIONS[roleName] || [];
+  const delegatedPerms = req.user.delegatedPermissions || [];
+  // Never trust stale JWT req.user.permissions claims; compute strictly from current role defaults + live DB delegations.
+  const userPerms =
+    roleName === 'SECRETARY'
+      ? delegatedPerms
+      : [...defaultRolePerms, ...delegatedPerms];
+
+  if (userPerms.includes('*')) {
+    return true;
+  }
+
+  const requiredPerms = Array.isArray(permissionCode) ? permissionCode : [permissionCode];
+  return requiredPerms.some((perm) => userPerms.includes(perm));
+}
+
 export function authorizePermission(permissionCode: string | string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
 
-    const roleName = req.user.roleName;
-
-    // HEAD_TEACHER has master access override
-    if (roleName === 'HEAD_TEACHER') {
-      return next();
-    }
-
-    const defaultRolePerms = ROLE_DEFAULT_PERMISSIONS[roleName] || [];
-    const delegatedPerms = req.user.delegatedPermissions || [];
-    // Secretary office access is granted by explicit routes plus any delegated permissions from Head Teacher.
-    const userPerms =
-      roleName === 'SECRETARY'
-        ? delegatedPerms
-        : [...(req.user.permissions || []), ...defaultRolePerms, ...delegatedPerms];
-
-    if (userPerms.includes('*')) {
-      return next();
-    }
-
-    const requiredPerms = Array.isArray(permissionCode) ? permissionCode : [permissionCode];
-    const hasPermission = requiredPerms.some((perm) => userPerms.includes(perm));
-
-    if (hasPermission) {
+    if (hasEffectivePermission(req, permissionCode)) {
       return next();
     }
 

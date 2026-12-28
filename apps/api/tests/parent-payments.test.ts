@@ -929,8 +929,11 @@ test(
           assert.equal(before.code, 200, JSON.stringify(before.body));
           assert.equal(before.body.data.outstanding, "8200.00");
           assert.equal((await call(officeToken, "/learners?q=Payment%20Intake")).body.data[0].className, cls.name);
-          assert.equal((await call(token(head, "HEAD_TEACHER"), balancePath)).code, 403);
-          assert.equal((await call(token(head, "HEAD_TEACHER"), paymentsPath)).code, 403);
+          const headToken = token(head, "HEAD_TEACHER");
+          assert.equal((await call(headToken, balancePath)).code, 403);
+          assert.equal((await call(headToken, paymentsPath)).code, 403);
+          // S4: Head Teacher can view intake review queue read-only while Bursar is active, but cannot decide
+          assert.equal((await call(headToken, "/review?status=PENDING")).code, 200);
           const directlyPosted = await P.record(input([{ studentId: learner.id, amountPaid: "200.00" }]), bursar.id);
           const beforeIntake = await call(officeToken, paymentsPath);
           assert.equal(beforeIntake.code, 200, JSON.stringify(beforeIntake.body));
@@ -1001,9 +1004,24 @@ test(
           assert.equal((await call(bursarToken, cashReviewPath, { ...approve, verified: false }, "PUT")).code, 400);
           const pending = await call(bursarToken, "/review?status=PENDING");
           assert.deepEqual(pending.body.data.map((row: { id: string }) => row.id), [cash.requestId]);
+          // S4: Head Teacher cannot decide intake submission while Bursar is active
+          assert.equal((await call(headToken, cashReviewPath, { decision: "DECLINE", reason: "Not allowed while active" }, "PUT")).code, 403);
           const declined = await call(bursarToken, cashReviewPath, { decision: "DECLINE", reason: "Could not verify the cash handover." }, "PUT");
           assert.equal(declined.body.data.status, "DECLINED");
           assert.equal(declined.body.data.receiptId, null);
+          const admLearner = await db.insert(s.students).values({
+            firstName: "AdmSearch",
+            lastName: "Learner",
+            gender: "MALE",
+            classId: cls.id,
+            primaryGuardianId: parents[0].id,
+            admissionDate: "2026-05-01",
+            admissionNumber: "ADM-998877",
+            status: "ACTIVE",
+          }).returning();
+          const foundByAdm = await P.searchLearners("ADM-998877");
+          assert.ok(foundByAdm.some((row: any) => row.student?.id === admLearner[0].id));
+          await db.delete(s.students).where(s.eq(s.students.id, admLearner[0].id));
           const receipts = await db.select().from(s.feePayments).where(s.eq(s.feePayments.studentId, learner.id));
           assert.equal(receipts.length, 2);
           await db.update(s.feePayments).set({ isReversed: true }).where(s.eq(s.feePayments.id, String(directlyPosted.receipts[0].id)));

@@ -27,6 +27,7 @@ export interface DelegablePermissionDefinition {
   description: string;
   category: DelegablePermissionCategory;
   defaultRoles: readonly string[];
+  restrictedRoles?: readonly string[];
 }
 
 export const DELEGABLE_PERMISSIONS: readonly DelegablePermissionDefinition[] = [
@@ -97,6 +98,7 @@ export const DELEGABLE_PERMISSIONS: readonly DelegablePermissionDefinition[] = [
     description: 'Record learner fee payments and issue receipts (non-reversible).',
     category: 'Finance Oversight & Payments',
     defaultRoles: ['HEAD_TEACHER', 'BURSAR'],
+    restrictedRoles: ['SECRETARY'],
   },
   {
     code: 'finance:reports_read',
@@ -182,6 +184,16 @@ export function roleHasDefaultDelegablePermission(
   const def = DELEGABLE_PERMISSIONS.find((p) => p.code === code);
   if (!def) return false;
   return def.defaultRoles.includes(roleName);
+}
+
+export function isDelegablePermissionRestrictedForRole(
+  roleName: string | undefined | null,
+  code: DelegablePermissionCode,
+): boolean {
+  if (!roleName) return false;
+  const def = DELEGABLE_PERMISSIONS.find((p) => p.code === code);
+  if (!def?.restrictedRoles) return false;
+  return def.restrictedRoles.includes(roleName);
 }
 
 export function hasDelegatedOrRoleAccess(

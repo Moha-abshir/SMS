@@ -3,15 +3,28 @@ import { z } from 'zod';
 import { intakePaymentMethods } from '@school/shared/types';
 import { authenticate } from '../../middleware/auth.js';
 import { publicErrorMessage, logServerError } from '../../utils/publicError.js';
-import { FinanceValidationError } from '../finance/financeRules.js';
+import { FinanceValidationError, isBursarUnavailableOnLeave } from '../finance/financeRules.js';
 import { FeeIntakeError, FeePaymentIntakeService } from './feePaymentIntake.service.js';
 
 const router = Router();
 router.use(authenticate);
-const only = (...roles: ('SECRETARY' | 'BURSAR')[]): import('express').RequestHandler => (req, res, next) => {
+const only = (...roles: ('SECRETARY' | 'BURSAR' | 'HEAD_TEACHER')[]): import('express').RequestHandler => (req, res, next) => {
   if (roles.some((role) => role === req.user?.roleName)) return next();
   res.status(403).json({ success: false, message: 'You do not have access to this fee intake action.' });
 };
+const bursarOrHeadOnLeave: (allowHeadWhenBursarActive?: boolean) => import('express').RequestHandler =
+  (allowHeadWhenBursarActive = false) => async (req, res, next) => {
+    const role = req.user?.roleName;
+    if (role === 'BURSAR' || (allowHeadWhenBursarActive && role === 'SECRETARY')) return next();
+    if (role === 'HEAD_TEACHER') {
+      try {
+        if (await isBursarUnavailableOnLeave()) return next();
+      } catch {
+        return res.status(503).json({ success: false, message: 'Could not verify Bursar availability. Please retry.' });
+      }
+    }
+    return res.status(403).json({ success: false, message: 'You do not have access to this fee intake action.' });
+  };
 
 function respond(action: (req: Request) => Promise<unknown>, fallback: string, status = 200) {
   return async (req: Request, res: Response) => {
@@ -43,7 +56,7 @@ const listQuery = z.object({
 
 router.get('/learners', only('SECRETARY'), respond((req) =>
   FeePaymentIntakeService.search(z.string().trim().min(2).max(100).parse(req.query.q)), 'Could not find learners.'));
-router.get('/learners/:id/balance', only('SECRETARY', 'BURSAR'), respond((req) =>
+router.get('/learners/:id/balance', bursarOrHeadOnLeave(true), respond((req) =>
   FeePaymentIntakeService.balance(z.uuid().parse(req.params.id)), 'Could not load the learner’s balance.'));
 router.get('/learners/:id/payments', only('SECRETARY'), respond((req) => {
   const { offset } = listQuery.parse(req.query);
@@ -57,11 +70,11 @@ router.get('/submissions/mine', only('SECRETARY'), respond((req) => {
 }, 'Could not load your submissions.'));
 router.delete('/submissions/:id', only('SECRETARY'), respond((req) =>
   FeePaymentIntakeService.cancel(z.uuid().parse(req.params.id), req.user!.id), 'Could not cancel this submission.'));
-router.get('/review', only('BURSAR'), respond((req) => {
+router.get('/review', only('BURSAR', 'HEAD_TEACHER'), respond((req) => {
   const { status, offset } = listQuery.parse(req.query);
   return FeePaymentIntakeService.list(undefined, status, offset);
 }, 'Could not load the intake queue.'));
-router.put('/review/:id', only('BURSAR'), respond((req) => {
+router.put('/review/:id', bursarOrHeadOnLeave(false), respond((req) => {
   const input = review.parse(req.body);
   return FeePaymentIntakeService.decide(z.uuid().parse(req.params.id), req.user!.id, input.decision,
     input.decision === 'DECLINE' ? input.reason : undefined);

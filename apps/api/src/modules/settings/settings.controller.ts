@@ -1,7 +1,21 @@
+import { z } from 'zod';
 import { publicErrorMessage } from '../../utils/publicError.js';
 import { Request, Response } from 'express';
 import { SettingsService } from './settings.service.js';
 import { R2Service } from '../../services/r2.service.js';
+
+const updateSettingsSchema = z.object({
+  schoolName: z.string().trim().min(1).max(200).optional(),
+  schoolMotto: z.string().trim().max(300).optional(),
+  contactPhone: z.string().trim().max(50).optional(),
+  contactEmail: z.string().trim().max(150).optional(),
+  address: z.string().trim().max(300).optional(),
+  poBox: z.string().trim().max(100).optional(),
+  county: z.string().trim().max(100).optional(),
+  logoUrl: z.string().trim().max(500).optional(),
+  absenceSmsThreshold: z.coerce.number().int().min(1).max(30).optional(),
+  currentAcademicYear: z.coerce.number().int().min(2000).max(2100).optional(),
+});
 
 export class SettingsController {
   static async getSettings(req: Request, res: Response) {
@@ -37,8 +51,20 @@ export class SettingsController {
 
   static async updateSettings(req: Request, res: Response) {
     try {
-      if (req.body.currentAcademicYear !== undefined && req.user?.roleName !== "HEAD_TEACHER") return res.status(403).json({success:false,message:"Only the Head Teacher can change the school academic year."});
-      const updated = await SettingsService.updateSettings(req.body, req.user?.id);
+      const parsed = updateSettingsSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({
+          success: false,
+          message: parsed.error.issues[0]?.message || 'Invalid school settings payload.',
+        });
+      }
+      if (parsed.data.currentAcademicYear !== undefined && req.user?.roleName !== "HEAD_TEACHER") {
+        return res.status(403).json({
+          success: false,
+          message: "Only the Head Teacher can change the school academic year.",
+        });
+      }
+      const updated = await SettingsService.updateSettings(parsed.data, req.user?.id);
       return res.status(200).json({ success: true, data: updated, message: 'School settings updated successfully' });
     } catch (error: any) {
       return res.status(400).json({ success: false, message: publicErrorMessage(error, 'Failed to update settings') });

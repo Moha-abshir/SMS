@@ -12,6 +12,7 @@ import {
   money,
   financeAudit,
   FinanceValidationError,
+  isBursarUnavailableOnLeave,
 } from "../finance/financeRules.js";
 import { miscellaneousCategoryName } from "./bursar.rules.js";
 import type { ClassPaymentStatus, Entry, Period, validateAttachment } from "./bursar.rules.js";
@@ -49,7 +50,7 @@ function activeLearnerStatus(status: ClassPaymentStatus) {
 
 export class BursarService {
   static async options(includeExpenseCategories = true) {
-    const [classes, categories, terms, settings] = await Promise.all([
+    const [classes, categories, terms, settings, bursarOnLeave] = await Promise.all([
       db.execute(
         sql`SELECT id,name,level_category AS "levelCategory" FROM classes WHERE deleted_at IS NULL ORDER BY numeric_order,name`,
       ),
@@ -64,8 +65,9 @@ export class BursarService {
       db.execute(
         sql`SELECT school_name AS "schoolName",logo_url AS "logoUrl",address,contact_phone AS "contactPhone",contact_email AS "contactEmail",current_academic_year AS "currentAcademicYear" FROM system_settings LIMIT 1`,
       ),
+      isBursarUnavailableOnLeave(),
     ]);
-    return { classes, categories, terms, school: settings[0] || null };
+    return { classes, categories, terms, school: settings[0] || null, bursarOnLeave };
   }
   static async outstandingClasses(f: Period, reader: Pick<typeof db, "select" | "execute"> = db) {
     const { base } = await feeAccountProjection(f, reader);
@@ -148,7 +150,7 @@ export class BursarService {
       ${f.classId ? sql`AND "classId"=${f.classId}::uuid` : sql``}
       ${f.paymentStatus ? sql`AND ${activeLearnerStatus(f.paymentStatus)}` : sql``}
       ${f.level ? sql`AND "levelCategory"::text=${f.level}` : sql``}
-      ${f.search ? sql`AND ("learnerName" ILIKE ${pattern} OR "assessmentNumber" ILIKE ${pattern} OR "guardianName" ILIKE ${pattern} OR "guardianPhone" ILIKE ${pattern})` : sql``}
+      ${f.search ? sql`AND ("learnerName" ILIKE ${pattern} OR "assessmentNumber" ILIKE ${pattern} OR "admissionNumber" ILIKE ${pattern} OR "guardianName" ILIKE ${pattern} OR "guardianPhone" ILIKE ${pattern})` : sql``}
       ${f.outstanding==='true' ? sql`AND outstanding::numeric>0` : sql``}
       ${f.minBalance !== undefined ? sql`AND outstanding::numeric>=${money(cents(f.minBalance,true))}::numeric` : sql``}
       ${f.maxBalance !== undefined ? sql`AND outstanding::numeric<=${money(cents(f.maxBalance,true))}::numeric` : sql``}`;
@@ -297,7 +299,17 @@ export class BursarService {
           Buffer.from(attachment.data, "base64"),
         );
       }
-      const number = `${kind === "expense" ? "VCH" : "INC"}-${period.year}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+      const prefix = kind === "expense" ? "VCH" : "INC";
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}-numbers:${period.year}`}, 0))`,
+      );
+      const seqPattern = `^${prefix}-${period.year}-[0-9]+$`;
+      const [seqRow] = await tx.execute<{ next: string | number }>(
+        kind === "expense"
+          ? sql`SELECT coalesce(max((substring(voucher_number FROM '([0-9]+)$'))::bigint), 0) + 1 AS next FROM expenses WHERE voucher_number ~ ${seqPattern}`
+          : sql`SELECT coalesce(max((substring(receipt_number FROM '([0-9]+)$'))::bigint), 0) + 1 AS next FROM other_income WHERE receipt_number ~ ${seqPattern}`,
+      );
+      const number = `${prefix}-${period.year}-${String(seqRow?.next ?? 1).padStart(4, "0")}`;
       const attachmentFields = {
         attachmentObjectKey: encryptedAttachment?.key,
         attachmentEncryptionKey: encryptedAttachment?.encryptionKey,
@@ -391,8 +403,9 @@ export class BursarService {
       const period = await currentFinanceTerm(tx, true);
       const table = kind === "expense" ? sql`expenses` : sql`other_income`;
       const activeClause = kind === "expense" ? sql`AND deleted_at IS NULL` : sql``;
+      const codeCol = kind === "expense" ? sql`voucher_number` : sql`receipt_number`;
       const rows = await tx.execute(
-        sql`SELECT id,title,amount,voided_at,academic_year AS "academicYear",term_number AS "termNumber" FROM ${table} WHERE id=${id} ${activeClause} FOR UPDATE`,
+        sql`SELECT id,${codeCol} AS number,title,amount,voided_at,academic_year AS "academicYear",term_number AS "termNumber" FROM ${table} WHERE id=${id} ${activeClause} FOR UPDATE`,
       );
       if (!rows.length || rows[0].voided_at)
         throw new FinanceValidationError(
@@ -418,6 +431,26 @@ export class BursarService {
         rows[0],
         { reason, academicYear: rows[0].academicYear, termNumber: rows[0].termNumber },
       );
+      const [hasNotify] = await tx.execute(
+        sql`SELECT 1 FROM pg_proc WHERE proname = 'notify_staff' LIMIT 1`,
+      );
+      if (hasNotify) {
+        const amountLabel = Number(rows[0].amount || 0).toLocaleString("en-KE", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        await tx.execute(sql`
+          SELECT notify_staff(
+            notification_role_users('HEAD_TEACHER'),
+            ${`finance-void:${kind}:${id}`},
+            'finance',
+            ${kind === "expense" ? "Expense voucher voided" : "Non-fee income receipt voided"},
+            ${`${rows[0].number} (KES ${amountLabel}) was voided. Reason: ${reason}`},
+            '/finance-audit',
+            'Review finance audit'
+          )
+        `);
+      }
       return { id };
     });
   }
@@ -579,7 +612,7 @@ export class BursarService {
       { isolationLevel: "repeatable read", accessMode: "read only" },
     );
   }
-  static async reportTransactions(kind: "collections" | "expenses", f: Period) {
+  static async reportTransactions(kind: "collections" | "expenses" | "income", f: Period) {
     const limit = 10000;
     const items = await db.execute(
       kind === "collections"
@@ -588,10 +621,17 @@ export class BursarService {
             p.payment_method AS method, p.amount_paid::text AS amount
           FROM fee_payments p JOIN students s ON s.id=p.student_id
           WHERE ${reportPayments(f)} ORDER BY p.payment_date, p.id LIMIT ${limit + 1}`
-        : sql`SELECT e.expense_date::text AS date, c.name AS category,
-            e.title AS description, e.amount::text AS amount
-          FROM expenses e JOIN expense_categories c ON c.id=e.category_id
-          WHERE ${reportExpenses(f)} ORDER BY e.expense_date, e.id LIMIT ${limit + 1}`,
+        : kind === "expenses"
+          ? sql`SELECT e.expense_date::text AS date, c.name AS category,
+              e.title AS description, e.amount::text AS amount
+            FROM expenses e JOIN expense_categories c ON c.id=e.category_id
+            WHERE ${reportExpenses(f)} ORDER BY e.expense_date, e.id LIMIT ${limit + 1}`
+          : sql`SELECT e.entry_date::text AS date, e.party, e.title AS description,
+              e.payment_method AS method, e.reference, e.amount::text AS amount,
+              e.receipt_number AS number
+            FROM other_income e
+            WHERE e.voided_at IS NULL AND ${scope(sql`e.academic_year`, sql`e.term_number`, f)} ${range(sql`e.entry_date`, f)}
+            ORDER BY e.entry_date, e.id LIMIT ${limit + 1}`,
     );
     if (items.length > limit)
       throw new FinanceValidationError("Choose a narrower date range to export up to 10,000 transactions.");
@@ -599,7 +639,7 @@ export class BursarService {
   }
   static async dashboard(f: Period) {
     return db.transaction(async (reader) => {
-      const [report, collections, payments, expensesPage] = await Promise.all([
+      const [report, collections, payments, expensesPage, hasIntakeTable] = await Promise.all([
         this.reportWithReader(f, reader),
         reader.execute(sql`SELECT coalesce(sum(p.amount_paid) FILTER(WHERE ${day}=(now() AT TIME ZONE 'Africa/Nairobi')::date),0)::text today,
           coalesce(sum(p.amount_paid) FILTER(WHERE ${day} >= date_trunc('week',now() AT TIME ZONE 'Africa/Nairobi')::date AND ${day} <= (now() AT TIME ZONE 'Africa/Nairobi')::date),0)::text AS "week",
@@ -610,10 +650,17 @@ export class BursarService {
           sql`SELECT p.id,p.receipt_number AS number,p.amount_paid::text amount,p.payment_date AS date,concat_ws(' ',s.first_name,s.last_name) AS title FROM fee_payments p JOIN students s ON s.id=p.student_id WHERE p.deleted_at IS NULL AND NOT p.is_reversed AND ${scope(sql`p.academic_year`, sql`p.term_number`, f)} ORDER BY p.payment_date DESC,p.id LIMIT 5`,
         ),
         this.entries("expense", { ...f, search: "", limit: 5, offset: 0 }, reader),
+        reader.execute(sql`SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='fee_payment_intakes' LIMIT 1`),
       ]);
+      const pendingIntakes = hasIntakeTable.length
+        ? Number((await reader.execute<{ count: number }>(
+            sql`SELECT count(*)::int AS count FROM fee_payment_intakes WHERE status='PENDING'`,
+          ))[0]?.count ?? 0)
+        : 0;
       return {
         ...report,
         ...collections[0],
+        pendingIntakes,
         recentPayments: payments,
         recentExpenses: expensesPage.items,
       };

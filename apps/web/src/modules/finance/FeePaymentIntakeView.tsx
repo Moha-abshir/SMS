@@ -10,7 +10,7 @@ import { useApiResource } from '../../hooks/useApiResource';
 import { apiClient } from '../../lib/apiClient';
 import { FeeReceiptModal } from './FeeReceiptModal';
 import { NonReversiblePaymentNotice } from './NonReversiblePaymentNotice';
-import { fmt } from './FinanceWorkspaceParts';
+import { fmt, readAuthUser, type Options } from './FinanceWorkspaceParts';
 
 const pageSize = 25;
 const formatMoney = (amount: string) => fmt(amount);
@@ -342,10 +342,28 @@ function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalan
 }
 
 export function FeeIntakeReviewView() {
+  const auth = readAuthUser();
+  const role = auth.roleName || auth.role;
+  const isHeadTeacher = role === 'HEAD_TEACHER';
+  const options = useApiResource<Options>(isHeadTeacher ? '/api/bursar/options' : null);
+  const bursarOnLeave = Boolean(options.data?.bursarOnLeave);
+  const canReview = role === 'BURSAR' || (isHeadTeacher && bursarOnLeave);
+
   return (
     <div className="workspace-page">
       <WorkspaceHeader icon={ClipboardCheck} title="Fee Intake Review" description="Verify office submissions and post confirmed payments to the fee ledger." />
-      <IntakeHistory mode="review" />
+      {isHeadTeacher && (
+        bursarOnLeave ? (
+          <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700/80 dark:bg-amber-950/40 dark:text-amber-200">
+            Bursar on leave — Head Teacher continuity active. You can verify, post, or decline pending intake submissions.
+          </p>
+        ) : (
+          <p role="status" className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200">
+            Read-only oversight view. Verification and posting are handled by the Bursar while active.
+          </p>
+        )
+      )}
+      <IntakeHistory mode="review" canReview={canReview} />
     </div>
   );
 }
@@ -353,7 +371,7 @@ export function FeeIntakeReviewView() {
 type FeeReceipt = ComponentProps<typeof FeeReceiptModal>['receipt'];
 type ReceiptSchool = ComponentProps<typeof FeeReceiptModal>['school'];
 
-function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
+function IntakeHistory({ mode, canReview = true }: { mode: 'office' | 'review'; canReview?: boolean }) {
   const review = mode === 'review';
   const [filter, setFilter] = useState<FeeIntakeStatus | 'ALL'>(review ? 'PENDING' : 'ALL');
   const [page, setPage] = useState(0);
@@ -440,7 +458,7 @@ function IntakeHistory({ mode }: { mode: 'office' | 'review' }) {
               {cancelling === row.id ? 'Cancelling…' : 'Cancel submission'}
             </button>
           )}
-          {review && row.status === 'PENDING' && <div className="flex flex-wrap gap-2">
+          {review && canReview && row.status === 'PENDING' && <div className="flex flex-wrap gap-2">
             <button type="button" className="workspace-button-primary" onClick={() => setChoice({ row, decision: 'POST' })}>Verify and post</button>
             <button type="button" className="workspace-button-secondary" onClick={() => setChoice({ row, decision: 'DECLINE' })}>Decline</button>
           </div>}

@@ -433,9 +433,19 @@ export class FinanceService {
        (EXISTS(SELECT 1 FROM fee_payment_allocations a WHERE a.payment_id=p.id) AND ((SELECT sum(a.amount) FROM fee_payment_allocations a WHERE a.payment_id=p.id)<>p.amount_paid OR EXISTS(SELECT 1 FROM fee_payment_allocations a JOIN student_bills ab ON ab.id=a.bill_id WHERE a.payment_id=p.id AND (ab.deleted_at IS NOT NULL OR ab.student_id<>p.student_id OR a.amount<=0))))
       )`,
     );
+    const [parentGroupMismatch] = await db.execute(
+      sql`SELECT count(*)::int AS count FROM parent_fee_payments pg
+        JOIN academic_terms t ON t.id = pg.term_id
+        WHERE t.year = ${year} AND (${termNumber || null}::int IS NULL OR t.term_number = ${termNumber || null})
+          AND pg.amount <> coalesce((
+            SELECT sum(p.amount_paid) FROM fee_payments p
+            WHERE p.parent_payment_id = pg.id AND p.deleted_at IS NULL AND NOT p.is_reversed
+          ), 0)`,
+    );
     return {
       mismatchCount: Number(mismatches[0]?.total || 0),
       unlinkedPayments: Number(unlinked.count),
+      parentGroupMismatches: Number(parentGroupMismatch?.count || 0),
       items: mismatches,
       limit: 50,
     };

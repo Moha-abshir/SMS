@@ -14,6 +14,16 @@ const router = Router();
 
 router.use(authenticate);
 
+const rejectSecretary = (req: any, res: any, next: any) => {
+  if (req.user?.roleName === 'SECRETARY') {
+    return res.status(403).json({
+      success: false,
+      message: 'Direct fee payment recording is not allowed for the Secretary. Use the Fee Intake Queue.',
+    });
+  }
+  return next();
+};
+
 const respond =
   (handler: any, mutation = false) =>
   async (req: any, res: any) => {
@@ -69,6 +79,7 @@ router.get(
 router.post(
   '/parent-payments',
   authorizePermission('finance:record_payment'),
+  rejectSecretary,
   respond(
     (req: any) =>
       ParentPaymentsService.record(
@@ -81,12 +92,8 @@ router.post(
 router.get(
   '/parent-payments/:id/carry-forward',
   authorizePermission('finance:record_payment'),
+  rejectSecretary,
   respond((req: any) => {
-    if (req.user.roleName !== 'BURSAR')
-      throw Object.assign(
-        new Error('Only the bursar can request carry-forward here.'),
-        { status: 403 },
-      );
     return FeeDeferralsService.paymentOptions(
       z.uuid().parse(req.params.id),
       req.user.id,
@@ -96,12 +103,8 @@ router.get(
 router.post(
   '/parent-payments/:id/carry-forward',
   authorizePermission('finance:record_payment'),
+  rejectSecretary,
   respond((req: any) => {
-    if (req.user.roleName !== 'BURSAR')
-      throw Object.assign(
-        new Error('Only the bursar can request carry-forward here.'),
-        { status: 403 },
-      );
     const body = z
       .object({
         selections: z
@@ -150,6 +153,7 @@ router.get(
 router.post(
   '/carry-forward',
   authorizePermission('finance:record_payment'),
+  rejectSecretary,
   respond((req: any) => {
     const body = z
       .object({
@@ -221,7 +225,7 @@ router.get('/receipts/:paymentId', authorizePermission(['finance:view', 'finance
 
 // Fee payments
 router.get('/payments', authorizePermission('finance:view'), FinanceController.getPayments);
-router.post('/payments', authorizePermission('finance:record_payment'), FinanceController.recordPayment);
+router.post('/payments', authorizePermission('finance:record_payment'), rejectSecretary, FinanceController.recordPayment);
 
 router.get('/reconciliation', authorizePermission('finance:view'), FinanceController.reconciliation);
 
