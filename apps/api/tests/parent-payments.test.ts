@@ -1137,7 +1137,7 @@ test(
         const zeroCtx = await P.context(waiverParent.id);
         assert.equal(zeroCtx.children.find((c: any) => c.id === waiverLearner.id)?.outstanding, "0.00");
         // F2: paid-in-full bill has no remaining unpaid balance eligible for waiver
-        assert.deepEqual(await FeeWaiversService.options(waiverLearner.id), []);
+        assert.equal((await FeeWaiversService.options(waiverLearner.id)).length, 0);
         await assert.rejects(
           () => FeeWaiversService.request({
             studentId: waiverLearner.id,
