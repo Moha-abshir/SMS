@@ -1136,6 +1136,18 @@ test(
         }, bursar.id);
         const zeroCtx = await P.context(waiverParent.id);
         assert.equal(zeroCtx.children.find((c: any) => c.id === waiverLearner.id)?.outstanding, "0.00");
+        // F2: paid-in-full bill has no remaining unpaid balance eligible for waiver
+        assert.deepEqual(await FeeWaiversService.options(waiverLearner.id), []);
+        await assert.rejects(
+          () => FeeWaiversService.request({
+            studentId: waiverLearner.id,
+            termId: activeTerm.id,
+            category: "ORPHAN_NEEDY",
+            amount: "100.00",
+            reason: "Cannot waive paid balance",
+          }, bursar.id),
+          /no remaining unpaid balance/i,
+        );
         // Seed Term 2 fee structure for activeTerm.year so fullYearPayable is returned
         const [futureTerm] = await db.insert(s.academicTerms).values({
           year: activeTerm.year,

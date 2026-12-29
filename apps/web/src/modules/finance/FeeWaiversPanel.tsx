@@ -114,7 +114,7 @@ export function FeeWaiverDialog({
         )}
         {options.data && !options.data.length && (
           <p className="text-sm text-slate-500">
-            No eligible fee bills with remaining waiver capacity were found for this learner.
+            No unpaid fee bills are eligible for a waiver for this learner.
           </p>
         )}
 
@@ -136,10 +136,14 @@ export function FeeWaiverDialog({
               </select>
             </Field>
             {selected && (
-              <dl className="grid grid-cols-3 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] dark:border-slate-800 dark:bg-[#091326]">
+              <dl className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] sm:grid-cols-4 dark:border-slate-800 dark:bg-[#091326]">
                 <div>
                   <dt className="text-slate-500">Billed</dt>
                   <dd className="font-semibold tabular-nums">{fmt(selected.billedAmount)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500">Paid</dt>
+                  <dd className="font-semibold tabular-nums">{fmt(selected.paidAmount)}</dd>
                 </div>
                 <div>
                   <dt className="text-slate-500">Existing waiver</dt>
@@ -147,7 +151,7 @@ export function FeeWaiverDialog({
                 </div>
                 <div>
                   <dt className="text-slate-500">Max waiver</dt>
-                  <dd className="font-semibold tabular-nums">{fmt(selected.maxWaiver)}</dd>
+                  <dd className="font-semibold tabular-nums text-sky-700 dark:text-sky-300">{fmt(selected.maxWaiver)}</dd>
                 </div>
               </dl>
             )}

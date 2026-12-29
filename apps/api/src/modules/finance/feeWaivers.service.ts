@@ -8,6 +8,7 @@ import {
   FinanceValidationError,
   money,
   receivedForBill,
+  signedCents,
 } from './financeRules.js';
 
 export const WAIVER_CATEGORIES = [
@@ -42,7 +43,7 @@ export class FeeWaiversService {
         b.billed_amount::text AS "billedAmount", b.waiver_amount::text AS "waiverAmount",
         b.paid_amount::text AS "paidAmount", b.net_amount::text AS "netAmount",
         b.balance::text AS "balance",
-        greatest(b.billed_amount - b.waiver_amount, 0)::text AS "maxWaiver",
+        greatest(b.balance, 0)::text AS "maxWaiver",
         (SELECT w.id FROM fee_waivers w WHERE w.student_id = b.student_id AND w.term_id = b.term_id AND w.status = 'PENDING' LIMIT 1) AS "pendingWaiverId",
         (SELECT w.status FROM fee_waivers w WHERE w.student_id = b.student_id AND w.term_id = b.term_id ORDER BY (w.status = 'PENDING') DESC, w.created_at DESC, w.id DESC LIMIT 1) AS "latestStatus"
       FROM student_bills b
@@ -50,7 +51,7 @@ export class FeeWaiversService {
       WHERE b.student_id = ${studentId}::uuid
         AND b.deleted_at IS NULL
         AND t.year * 3 + t.term_number <= ${term.year * 3 + term.termNumber}
-        AND (b.billed_amount - b.waiver_amount) > 0
+        AND b.balance > 0
       ORDER BY t.year DESC, t.term_number DESC, b.id
     `);
     return rows;
@@ -105,10 +106,13 @@ export class FeeWaiversService {
         throw new FinanceValidationError('No posted fee bill exists for this learner in the selected term.');
       }
 
-      const maxAllowed = cents(bill.billedAmount, true) - cents(bill.waiverAmount, true);
+      const maxAllowed = Math.max(0, signedCents(bill.balance));
+      if (maxAllowed <= 0) {
+        throw new FinanceValidationError('This bill has no remaining unpaid balance to waive.');
+      }
       if (amountMinor > maxAllowed) {
         throw new FinanceValidationError(
-          `Waiver exceeds the remaining billable fee (KES ${money(Math.max(0, maxAllowed))}).`,
+          `Waiver exceeds the remaining unpaid balance (KES ${money(maxAllowed)}).`,
         );
       }
 
@@ -233,12 +237,18 @@ export class FeeWaiversService {
       const billedMinor = cents(bill.billedAmount, true);
       const priorWaiverMinor = cents(bill.waiverAmount, true);
       const paidMinor = cents(bill.paidAmount, true);
-      const newWaiverMinor = priorWaiverMinor + deltaMinor;
-      if (newWaiverMinor > billedMinor) {
+      const remainingUnpaidMinor = Math.max(0, billedMinor - priorWaiverMinor - paidMinor);
+      if (remainingUnpaidMinor <= 0) {
         throw new FinanceValidationError(
-          `Approved waiver exceeds the remaining billable fee (KES ${money(Math.max(0, billedMinor - priorWaiverMinor))}).`,
+          'This bill has already been paid in full and has no remaining balance to waive.',
         );
       }
+      if (deltaMinor > remainingUnpaidMinor) {
+        throw new FinanceValidationError(
+          `Approved waiver exceeds the remaining unpaid balance (KES ${money(remainingUnpaidMinor)}).`,
+        );
+      }
+      const newWaiverMinor = priorWaiverMinor + deltaMinor;
 
       const newNetMinor = billedMinor - newWaiverMinor;
       const newBalanceMinor = newNetMinor - paidMinor;

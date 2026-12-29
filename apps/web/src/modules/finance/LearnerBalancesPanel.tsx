@@ -495,7 +495,7 @@ export function Balances({
                                   Carry-forward
                                 </button>
                               )}
-                              {canRecordPayment && (
+                              {canRecordPayment && Number(row.outstanding) > 0 && (
                                 <button
                                   className="workspace-button-secondary !min-h-8 !px-2 !py-1"
                                   onClick={() =>
@@ -558,7 +558,7 @@ export function Balances({
                             Carry-forward
                           </button>
                         )}
-                        {canRecordPayment && (
+                        {canRecordPayment && Number(row.outstanding) > 0 && (
                           <button
                             className="workspace-button-secondary"
                             onClick={() =>
