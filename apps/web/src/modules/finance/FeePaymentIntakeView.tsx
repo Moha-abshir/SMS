@@ -327,7 +327,7 @@ function IntakeForm({ balance, onClose, onSubmitted }: { balance: FeeIntakeBalan
           <label className="space-y-1 text-xs font-semibold"><span>Payment date</span>
             <input className="workspace-input w-full" type="date" max={schoolDate()} value={date} onChange={(event) => setDate(event.target.value)} required disabled={saving} />
           </label>
-          <label className="space-y-1 text-xs font-semibold"><span>{method === 'MANUAL_MPESA' ? 'M-Pesa reference' : 'Cash handover reference'}</span>
+          <label className="space-y-1 text-xs font-semibold"><span>{method === 'MANUAL_MPESA' ? 'M-Pesa reference' : 'Cash handover reference (optional)'}</span>
             <input className="workspace-input w-full" value={reference} onChange={(event) => setReference(event.target.value)} maxLength={50} required={method === 'MANUAL_MPESA'} disabled={saving} />
           </label>
         </div>
