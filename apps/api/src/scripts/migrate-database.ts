@@ -1,6 +1,8 @@
 import { sql } from '@school/shared';
 import { closeDatabase, db } from '../config/db.js';
 import { initializeDatabaseTables } from '../config/initDb.js';
+import { initializeFinanceSchema } from '../config/financeMigration.js';
+import { initializeBursarSchema } from '../config/bursarMigration.js';
 import { initializeStaffChatMutations } from '../modules/staff-chat/staffChat.schema.js';
 import { initializeSchoolEventParentGroups } from '../config/schoolEventSmsMigration.js';
 import { initializeNotificationSchema } from '../modules/notifications/notifications.schema.js';
@@ -254,6 +256,14 @@ const migrations = [
         ALTER TABLE cat_scores
           ALTER COLUMN marks_obtained DROP NOT NULL
       `);
+    },
+  },
+  {
+    version: '022-finance-waivers-approvals-and-triggers',
+    run: async () => {
+      await initializeFinanceSchema();
+      await initializeBursarSchema();
+      await initializeNotificationSchema();
     },
   },
 ];
