@@ -482,7 +482,7 @@ export function Balances({
                                 />
                                 Statement
                               </button>
-                              {canRecordPayment && Number(row.outstanding) > 0 && (
+                              {canRecordPayment && Number(row.outstanding) > 0 && !row.carryApproved && (
                                 <button
                                   className="workspace-button-secondary !min-h-8 !px-2 !py-1"
                                   onClick={() =>
@@ -548,7 +548,7 @@ export function Balances({
                         >
                           Statement
                         </button>
-                        {canRecordPayment && Number(row.outstanding) > 0 && (
+                        {canRecordPayment && Number(row.outstanding) > 0 && !row.carryApproved && (
                           <button
                             className="workspace-button-secondary"
                             onClick={() =>
