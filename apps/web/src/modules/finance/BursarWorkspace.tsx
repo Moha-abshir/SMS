@@ -141,9 +141,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
         <>
           <header className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-xs font-bold text-white">
-                BU
-              </span>
               <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
                 Finance Dashboard
               </h1>

@@ -3,7 +3,6 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
-  FileText,
   Loader2,
   Printer,
   Search,
@@ -301,18 +300,13 @@ export const StudentReportsView: React.FC = () => {
     <div className="workspace-page mx-auto max-w-6xl space-y-4">
       {/* Header */}
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800 print:hidden">
-        <div className="flex items-start gap-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-xs">
-            <FileText className="size-4" aria-hidden="true" />
-          </span>
-          <div>
-            <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
-              Student Reports{data?.classInfo?.name ? ` · ${data.classInfo.name}` : ''}
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Summative booklet layout for transferring marks directly onto the physical report card. Use ← and → keys to switch learners.
-            </p>
-          </div>
+        <div>
+          <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
+            Student Reports{data?.classInfo?.name ? ` · ${data.classInfo.name}` : ''}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Summative booklet layout for transferring marks directly onto the physical report card. Use ← and → keys to switch learners.
+          </p>
         </div>
 
         <button

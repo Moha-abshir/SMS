@@ -1,4 +1,4 @@
-import { ArrowRight, BookUser, CalendarCheck, CalendarDays, CheckCircle2, ClipboardList, Clock, FileText, MessageSquare, Users, Wallet, XCircle } from 'lucide-react';
+import { ArrowRight, BookUser, CalendarCheck, CalendarDays, CheckCircle2, ClipboardList, Clock, MessageSquare, Users, Wallet, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
@@ -34,12 +34,7 @@ export function SecretaryOverview() {
   return (
     <div className="mx-auto max-w-7xl space-y-3.5">
       <header className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white" aria-hidden="true">
-            <FileText className="size-4" />
-          </span>
-          <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">School Office</h1>
-        </div>
+        <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">School Office</h1>
         <div className="flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-xs dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300 sm:self-auto">
           <CalendarCheck className="size-3.5 text-sky-500" aria-hidden="true" />
           <span>{today}</span>
