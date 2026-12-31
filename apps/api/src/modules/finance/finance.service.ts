@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { db } from '../../config/db.js';
 import {
   feePayments,
+  feeWaivers,
   paymentRequestKeys,
   studentBills,
   students,
@@ -592,11 +593,111 @@ export class FinanceService {
         credit: 0,
         order: 3,
       }));
+    const approvedWaivers = selectedTerms.length
+      ? await db
+          .select({
+            id: feeWaivers.id,
+            termId: feeWaivers.termId,
+            category: feeWaivers.category,
+            amount: feeWaivers.amount,
+            approvedAmount: feeWaivers.approvedAmount,
+            reason: feeWaivers.reason,
+            decisionReason: feeWaivers.decisionReason,
+            decidedAt: feeWaivers.decidedAt,
+            createdAt: feeWaivers.createdAt,
+          })
+          .from(feeWaivers)
+          .where(
+            and(
+              eq(feeWaivers.studentId, studentId),
+              eq(feeWaivers.status, 'APPROVED'),
+              inArray(
+                feeWaivers.termId,
+                selectedTerms.map((row) => row.id),
+              ),
+            ),
+          )
+      : [];
+
+    const WAIVER_CATEGORY_LABELS: Record<string, string> = {
+      ORPHAN_NEEDY: 'Orphan / Needy',
+      STAFF_CHILD: 'Staff Child',
+      SIBLING_DISCOUNT: 'Sibling Discount',
+      SCHOLARSHIP: 'Scholarship',
+      OTHER: 'Special Waiver',
+    };
+
+    const waiversByTerm = new Map<string, typeof approvedWaivers>();
+    for (const w of approvedWaivers) {
+      const list = waiversByTerm.get(w.termId) || [];
+      list.push(w);
+      waiversByTerm.set(w.termId, list);
+    }
+
+    const billEvents = bills.flatMap((b) => {
+      const billedMinor = cents(b.billedAmount, true);
+      const waiverMinor = cents(b.waiverAmount, true);
+      const items: Array<{
+        id: string;
+        date: Date;
+        description: string;
+        debit: number;
+        credit: number;
+        order: number;
+        waiver?: { category: string; reason: string | null };
+      }> = [
+        {
+          id: `bill:${b.id}`,
+          date: b.createdAt,
+          description: b.title,
+          debit: billedMinor,
+          credit: 0,
+          order: 0,
+        },
+      ];
+
+      if (waiverMinor > 0) {
+        const termWaivers = waiversByTerm.get(b.termId) || [];
+        let accountedMinor = 0;
+        for (const w of termWaivers) {
+          const amtMinor = cents(w.approvedAmount ?? w.amount, true);
+          if (amtMinor <= 0) continue;
+          accountedMinor += amtMinor;
+          const categoryLabel = WAIVER_CATEGORY_LABELS[w.category] || 'Fee Waiver';
+          items.push({
+            id: `waiver:${w.id}`,
+            date: w.decidedAt ?? w.createdAt,
+            description: `Approved Fee Waiver · ${categoryLabel}`,
+            debit: 0,
+            credit: amtMinor,
+            order: 1,
+            waiver: {
+              category: categoryLabel,
+              reason: w.decisionReason?.trim() || w.reason?.trim() || null,
+            },
+          });
+        }
+        const remainderMinor = waiverMinor - accountedMinor;
+        if (remainderMinor > 0) {
+          items.push({
+            id: `waiver:bill-${b.id}`,
+            date: b.updatedAt ?? b.createdAt,
+            description: 'Approved Fee Waiver',
+            debit: 0,
+            credit: remainderMinor,
+            order: 1,
+          });
+        }
+      }
+
+      return items;
+    });
+
     const events = [
       ...(opening ? [{id:'opening',date:new Date(`${term?.startDate || `${effectiveYear}-01-01`}T00:00:00+03:00`),description:opening>0?'Arrears brought forward':'Advance brought forward',debit:Math.max(opening,0),credit:Math.max(-opening,0),order:-2}] : []),
       ...(account.feeFromStructure ? [{id:'automatic-term-fee',date:new Date(`${term!.startDate}T00:00:00+03:00`),description:`Term ${term!.termNumber} ${term!.year} fees`,debit:minor(account.expectedAmount),credit:0,order:-1}] : []),
-      ...bills.map(b=>({id:`bill:${b.id}`,date:b.createdAt,description:b.title,debit:cents(b.netAmount,true),credit:0,order:0})),
-      ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:1})),
+      ...billEvents,
+      ...payments.map(p=>({id:`payment:${p.id}`,date:p.paymentDate,description:`${p.receiptNumber} · ${p.paymentMethod}`,debit:0,credit:cents(p.amountPaid),order:2})),
       ...carryEvents,
     ].sort((a,b)=>a.order===-2?-1:b.order===-2?1:a.date.getTime()-b.date.getTime() || a.order-b.order || a.id.localeCompare(b.id));
     let running = 0;

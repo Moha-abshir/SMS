@@ -9,6 +9,7 @@ interface StatementEntry {
   balance: number;
   allocations?: { amount: string; termNumber: number; year: number }[];
   carryForward?: { amount: string; sourceTerm: number; sourceYear: number };
+  waiver?: { category: string; reason: string | null };
 }
 
 const ledgerDate = new Intl.DateTimeFormat("en-GB", {
@@ -52,7 +53,9 @@ function TransactionDetails({ row }: { row: StatementEntry }) {
     ({ termNumber, year, amount }) =>
       `Applied to Term ${termNumber} / ${year}: ${ledgerAmount.format(Number(amount))}`,
   );
-  const note = [channel, ...(allocations ?? [])].filter(Boolean).join(" · ");
+  const note = row.id.startsWith("waiver:")
+    ? row.waiver?.reason || "Approved fee reduction"
+    : [channel, ...(allocations ?? [])].filter(Boolean).join(" · ");
   return (
     <div className="min-w-0">
       <p className="break-words font-semibold text-slate-900 dark:text-slate-100">
@@ -94,10 +97,16 @@ export function LearnerStatementLedger({
   const totals = transactions.reduce(
     (totals, row) => ({
       charges: totals.charges + Math.round(row.debit * 100),
-      paid: totals.paid + Math.round(row.credit * 100),
+      waived:
+        totals.waived +
+        (row.id.startsWith("waiver:") ? Math.round(row.credit * 100) : 0),
+      paid:
+        totals.paid +
+        (row.id.startsWith("waiver:") ? 0 : Math.round(row.credit * 100)),
     }),
-    { charges: 0, paid: 0 },
+    { charges: 0, waived: 0, paid: 0 },
   );
+  const hasWaivers = totals.waived > 0;
 
   return (
     <section className="space-y-2" aria-label="Statement ledger">
@@ -108,7 +117,13 @@ export function LearnerStatementLedger({
         <h4 className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200">
           Account summary (KES)
         </h4>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 px-3 py-1.5 text-xs leading-tight sm:grid-cols-4 sm:py-2.5 print:grid-cols-4">
+        <dl
+          className={`grid grid-cols-2 gap-x-4 gap-y-1 px-3 py-1.5 text-xs leading-tight sm:py-2.5 ${
+            hasWaivers
+              ? "sm:grid-cols-5 print:grid-cols-5"
+              : "sm:grid-cols-4 print:grid-cols-4"
+          }`}
+        >
           <div>
             <dt className="text-[11px] text-slate-600 dark:text-slate-400">
               Opening balance
@@ -125,6 +140,16 @@ export function LearnerStatementLedger({
               {ledgerAmount.format(totals.charges / 100)}
             </dd>
           </div>
+          {hasWaivers && (
+            <div>
+              <dt className="text-[11px] text-slate-600 dark:text-slate-400">
+                Waived
+              </dt>
+              <dd className="mt-0.5 font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                {ledgerAmount.format(totals.waived / 100)}
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-[11px] text-slate-600 dark:text-slate-400">
               Payments
@@ -176,7 +201,7 @@ export function LearnerStatementLedger({
                   scope="col"
                   className={`hidden px-3 py-1.5 sm:table-cell print:table-cell ${amountClass}`}
                 >
-                  Paid (KES)
+                  {hasWaivers ? "Paid / Waived (KES)" : "Paid (KES)"}
                 </th>
                 <th
                   scope="col"
@@ -212,9 +237,10 @@ export function LearnerStatementLedger({
                       {amountOrDash(row.debit)}
                     </td>
                     <td
-                      className={`hidden px-3 py-2 sm:table-cell print:table-cell ${amountClass}`}
+                      className={`hidden px-3 py-2 sm:table-cell print:table-cell ${amountClass} ${row.id.startsWith("waiver:") ? "text-emerald-700 dark:text-emerald-300 font-medium" : ""}`}
                     >
                       {amountOrDash(row.credit)}
+                      {row.id.startsWith("waiver:") && row.credit > 0 ? " (Waived)" : ""}
                     </td>
                     <td
                       className={`px-2 py-1.5 sm:hidden print:hidden ${amountClass}`}
@@ -225,8 +251,9 @@ export function LearnerStatementLedger({
                         </span>
                       )}
                       {row.credit !== 0 && (
-                        <span className="block">
-                          {ledgerAmount.format(row.credit)} <small>Cr</small>
+                        <span className={`block ${row.id.startsWith("waiver:") ? "text-emerald-700 dark:text-emerald-300" : ""}`}>
+                          {ledgerAmount.format(row.credit)}{" "}
+                          <small>{row.id.startsWith("waiver:") ? "Waived" : "Cr"}</small>
                         </span>
                       )}
                     </td>
