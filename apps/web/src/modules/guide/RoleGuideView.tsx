@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpen,
+  Clock,
   Info,
   Search,
   X,
@@ -36,32 +37,37 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
 
   // Only fetch workstation once if it isn't already cached (avoids unnecessary DB wakeups).
   useEffect(() => {
-    if (workstation || !user?.id || userRole === 'SECRETARY') return;
+    if (workstation || !user?.id) return;
     let active = true;
     apiClient
-      .get('/api/allocations/my-workstation')
+      .get('/api/teacher/workstation')
       .then((res) => {
-        if (!active || !res.data?.data) return;
-        setWorkstation(res.data.data);
+        const ws = res.data?.data || res.data;
+        if (!active || !ws) return;
+        setWorkstation(ws);
         try {
-          localStorage.setItem('teacher_workstation', JSON.stringify(res.data.data));
+          localStorage.setItem('teacher_workstation', JSON.stringify(ws));
         } catch {}
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [user?.id, userRole, workstation]);
+  }, [user?.id, workstation]);
 
   const classTeacher = workstation?.classTeacher || null;
+  const standInClasses = Array.isArray(workstation?.standInClasses)
+    ? workstation.standInClasses
+    : [];
   const allocations = Array.isArray(workstation?.subjectAllocations)
     ? workstation.subjectAllocations
     : [];
 
   const allTopics = useMemo(() => {
-    const isClassTeacher = Boolean(classTeacher);
+    const isClassTeacher = Boolean(classTeacher) || standInClasses.length > 0;
+    const isStandIn = standInClasses.length > 0;
     const hasSubjectAllocations = allocations.length > 0;
-    const hasCatAssignment = [classTeacher, ...allocations].some((row) =>
+    const hasCatAssignment = [classTeacher, ...standInClasses, ...allocations].some((row) =>
       isNationalExamClass(row && { ...row, name: row.className ?? row.name }),
     );
     const isLowerPrimaryOrPP = classTeacher
@@ -70,7 +76,15 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
           numericOrder: classTeacher.numericOrder,
           name: classTeacher.className || classTeacher.name,
         })
-      : false;
+      : standInClasses.length > 0
+        ? standInClasses.every((row: any) =>
+            isSelfContainedClass({
+              levelCategory: row.levelCategory,
+              numericOrder: row.numericOrder,
+              name: row.className || row.name,
+            }),
+          )
+        : false;
 
     return getGuideTopicsForUser({
       roleName: userRole,
@@ -78,11 +92,12 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
         ? user.delegatedPermissions
         : [],
       isClassTeacher,
+      isStandIn,
       hasSubjectAllocations,
       hasCatAssignment,
       isLowerPrimaryOrPP,
     });
-  }, [userRole, user?.delegatedPermissions, classTeacher, allocations]);
+  }, [userRole, user?.delegatedPermissions, classTeacher, standInClasses, allocations]);
 
   const categoryOrder = useMemo(() => getGuideCategoryOrder(userRole), [userRole]);
 
@@ -106,6 +121,7 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
         topic.title,
         topic.summary,
         topic.category,
+        ...(topic.prerequisites ?? []),
         ...topic.steps,
         ...(topic.notes ?? []),
         ...topic.keywords,
@@ -139,7 +155,7 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
       <WorkspaceHeader
         icon={BookOpen}
         title={`${roleTitle} User Guide`}
-        description="Step-by-step instructions for every feature available to your account, organized just like your sidebar."
+        description="Step-by-step instructions, prerequisites, and notifications for every feature available to your account, organized just like your sidebar."
       />
 
       {/* Search & summary toolbar */}
@@ -153,7 +169,7 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search topics, steps, or keywords (e.g. transfer, mpesa, grade 9, 2fa)…"
+            placeholder="Search topics, steps, dependencies, or keywords (e.g. waiver, timetable, deploy, leave)…"
             aria-label="Search user guide"
             className="workspace-input w-full pl-9 pr-9"
           />
@@ -237,7 +253,7 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
                 No guide topics matched &ldquo;{searchQuery}&rdquo;.
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Try a simpler keyword like <strong>fee</strong>, <strong>exam</strong>, <strong>transfer</strong>, or <strong>password</strong>.
+                Try a simpler keyword like <strong>fee</strong>, <strong>waiver</strong>, <strong>exam</strong>, <strong>timetable</strong>, or <strong>leave</strong>.
               </p>
               <button type="button" onClick={clearFilters} className="workspace-button-secondary">
                 Clear search
@@ -288,20 +304,41 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
                           </p>
                         </div>
 
-                        <Link
-                          to={topic.path}
-                          className="workspace-button-secondary shrink-0 text-xs"
-                        >
-                          Open page
-                          <ArrowRight className="size-3.5" aria-hidden="true" />
-                        </Link>
+                        {topic.path && (
+                          <Link
+                            to={topic.path}
+                            className="workspace-button-secondary shrink-0 text-xs"
+                          >
+                            Open page
+                            <ArrowRight className="size-3.5" aria-hidden="true" />
+                          </Link>
+                        )}
                       </div>
 
-                      <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                        {topic.steps.map((step, index) => (
-                          <li key={index}>{step}</li>
-                        ))}
-                      </ol>
+                      {topic.prerequisites && topic.prerequisites.length > 0 && (
+                        <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
+                          <p className="mb-1 flex items-center gap-1.5 font-bold">
+                            <Clock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                            Before you start
+                          </p>
+                          <ul className="list-disc space-y-1 pl-4 leading-relaxed">
+                            {topic.prerequisites.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                          How to use
+                        </p>
+                        <ol className="list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                          {topic.steps.map((step, index) => (
+                            <li key={index}>{step}</li>
+                          ))}
+                        </ol>
+                      </div>
 
                       {topic.notes && topic.notes.length > 0 && (
                         <div className="rounded-lg border border-sky-200/80 bg-sky-50/70 p-3 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
