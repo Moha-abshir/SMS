@@ -23,12 +23,6 @@ export function TermTransitionDialog({ termId, onClose, onConfirmed }: {
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmationError, setConfirmationError] = useState('');
-  const byClass = new Map<string, TermTransitionReview['missedRegisters']>();
-  for (const register of review?.missedRegisters ?? []) {
-    const previous = byClass.get(register.classId) ?? [];
-    previous.push(register);
-    byClass.set(register.classId, previous);
-  }
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,29 +73,6 @@ export function TermTransitionDialog({ termId, onClose, onConfirmed }: {
 
           {review.from && (
             <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 px-3">
-              <div className="space-y-1 py-3">
-                <h4 className="text-sm font-semibold">Missed class registers</h4>
-                {byClass.size === 0 ? <p className="text-xs text-slate-600">No missed registers.</p> : (
-                  <details className="text-sm">
-                    <summary className="cursor-pointer text-sky-700">
-                      {review.missedRegisters.length} across {byClass.size} {byClass.size === 1 ? 'class' : 'classes'}
-                    </summary>
-                    <ul className="mt-2 space-y-2">
-                      {[...byClass.values()].map((registers) => (
-                        <li key={registers[0].classId}>
-                          <span className="font-medium">{registers[0].className}</span>
-                          <ul className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                            {registers.map(({ date }) => (
-                              <li key={date}><Link className="text-sky-700 underline" to={`/attendance?date=${date}`}>{formatDate(date)}</Link></li>
-                            ))}
-                          </ul>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </div>
-
               <div className="space-y-1 py-3">
                 <h4 className="text-sm font-semibold">Examinations still open</h4>
                 {review.openExams.length === 0 ? <p className="text-xs text-slate-600">No open examinations.</p> : (

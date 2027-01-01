@@ -1395,7 +1395,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       category: 'School Administration',
       prerequisites: [
         'School Settings is exclusive to the Head Teacher and cannot be delegated.',
-        'Before switching terms, review the automated checklist inside Review transition (missed registers, open exams, pending carry-forwards, and pending fee payment intakes).',
+        'Before switching terms, review the automated checklist inside Review transition (open exams, pending carry-forwards, and pending fee payment intakes).',
         'Before running Year-end promotion, Term 3 of the outgoing year must be active and past its closing date, Term 1 dates for the incoming year must be saved, all outgoing exams must be deployed/locked (or draft), and pending carry-forwards and payment intakes must be decided.',
       ],
       steps: [

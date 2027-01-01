@@ -313,7 +313,6 @@ test('the Head Teacher reviews term-end items before switching the current term'
   const to = { id: 'term-2', year: 2026, termNumber: 2, startDate: '2026-05-01', endDate: '2026-08-31' };
   const review = {
     from, to, beforeOutgoingEnds: false, beforeIncomingStarts: false,
-    missedRegisters: [{ classId: cls.id, className: cls.name, date: '2026-04-29' }],
     openExams: [{ id: exam.id, title: exam.title, status: 'APPROVED' }],
     pendingCarryForwards: 1,
     requiresReason: true,
@@ -336,6 +335,7 @@ test('the Head Teacher reviews term-end items before switching the current term'
     await page.getByRole('button', { name: 'Review transition' }).click();
     const dialog = page.getByRole('dialog', { name: 'Review term transition' });
     await dialog.getByText('Term 2, 2026', { exact: true }).waitFor();
+    assert.equal(await dialog.getByText('Missed class registers').count(), 0);
     const confirm = dialog.getByRole('button', { name: 'Confirm term switch' });
     assert(await confirm.isDisabled());
     assert.equal(confirmation, undefined);

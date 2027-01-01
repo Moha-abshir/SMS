@@ -11,7 +11,6 @@ export interface TermTransitionReview {
   to: TermTransitionPeriod;
   beforeOutgoingEnds: boolean;
   beforeIncomingStarts: boolean;
-  missedRegisters: Array<{ classId: string; className: string; date: string }>;
   openExams: Array<{ id: string; title: string; status: string }>;
   pendingCarryForwards: number;
   pendingIntakes: number;

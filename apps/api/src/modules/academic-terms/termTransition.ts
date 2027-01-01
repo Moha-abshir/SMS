@@ -73,7 +73,6 @@ export async function reviewTermTransition(
     to,
     beforeOutgoingEnds,
     beforeIncomingStarts,
-    missedRegisters: [] as TermTransitionReview['missedRegisters'],
     openExams,
     pendingCarryForwards: pendingRequests.length,
     pendingIntakes: pendingIntakes.length,
