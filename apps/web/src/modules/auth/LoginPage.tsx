@@ -18,7 +18,6 @@ import {
   AlertCircle,
   Download,
   Share2,
-  Check,
   Smartphone,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -441,37 +440,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
               </div>
 
-              {/* PWA App Install Section */}
-              <div className="rounded-xl sm:rounded-2xl border border-sky-200/70 dark:border-[#162b4d] bg-sky-50/70 dark:bg-[#0c1830]/80 p-3 sm:p-3.5 transition-all">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-sky-500/15 dark:bg-sky-500/25 border border-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                      {isInstalled ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      ) : (
+              {/* PWA App Install Section (hidden when already installed) */}
+              {!isInstalled && (
+                <div className="rounded-xl sm:rounded-2xl border border-sky-200/70 dark:border-[#162b4d] bg-sky-50/70 dark:bg-[#0c1830]/80 p-3 sm:p-3.5 transition-all">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-sky-500/15 dark:bg-sky-500/25 border border-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                         <Download className="w-4 h-4 text-sky-500" />
-                      )}
-                    </div>
-                    <div className="min-w-0 text-left">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
-                          {isInstalled ? 'Workstation App Active' : 'Install Web App'}
-                        </span>
-                        {!isInstalled && (
+                      </div>
+                      <div className="min-w-0 text-left">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                            Install Web App
+                          </span>
                           <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-sky-500 text-white shadow-xs">
                             PWA
                           </span>
-                        )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          Access directly like a regular app
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {isInstalled
-                          ? 'Running in dedicated standalone mode'
-                          : 'Access directly like a regular app'}
-                      </p>
                     </div>
-                  </div>
 
-                  {!isInstalled ? (
                     <button
                       type="button"
                       onClick={handleInstallClick}
@@ -480,24 +471,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                       <Download className="w-3.5 h-3.5" />
                       <span>Install</span>
                     </button>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-md text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 shrink-0 flex items-center gap-1">
-                      <Check className="w-3 h-3 text-emerald-500" />
-                      Installed
-                    </span>
+                  </div>
+
+                  {/* iOS Safari instructions if toggled */}
+                  {showIosGuide && (
+                    <div className="mt-2.5 pt-2.5 border-t border-sky-200/50 dark:border-[#162b4d] text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2 bg-white/70 dark:bg-[#071224] p-2.5 rounded-lg">
+                      <Share2 className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
+                      <div className="leading-relaxed">
+                        To install on iPhone/iPad: tap the <strong>Share</strong> button in Safari, then tap <strong>Add to Home Screen</strong>.
+                      </div>
+                    </div>
                   )}
                 </div>
-
-                {/* iOS Safari instructions if toggled */}
-                {showIosGuide && (
-                  <div className="mt-2.5 pt-2.5 border-t border-sky-200/50 dark:border-[#162b4d] text-[11px] text-slate-600 dark:text-slate-300 flex items-start gap-2 bg-white/70 dark:bg-[#071224] p-2.5 rounded-lg">
-                    <Share2 className="w-4 h-4 text-sky-500 shrink-0 mt-0.5" />
-                    <div className="leading-relaxed">
-                      To install on iPhone/iPad: tap the <strong>Share</strong> button in Safari, then tap <strong>Add to Home Screen</strong>.
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
 
               <button
                 type="submit"
