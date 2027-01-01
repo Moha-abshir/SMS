@@ -17,7 +17,7 @@ const sections = [
 type Section = (typeof sections)[number][0];
 type AccountingPeriod = { year: number; term: string };
 type ConfiguredPeriod = { year: number; termNumber: number };
-type School = { schoolName?: string; logoUrl?: string | null; address?: string | null };
+type School = { schoolName?: string; logoUrl?: string | null; lowerLogoUrl?: string | null; address?: string | null };
 
 function isValidYear(year: number) {
   return Number.isInteger(year) && year >= 2000 && year <= 2200;

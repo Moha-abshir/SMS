@@ -89,7 +89,7 @@ type CarriedLearnerPage = {
   period: Period;
 };
 
-export function OutstandingFeesPanel() {
+export function OutstandingFeesPanel({ school }: { school?: Record<string, any> | null } = {}) {
   const auth = readAuthUser();
   const role = auth.roleName || auth.role;
   const canSendReminders =
@@ -238,6 +238,7 @@ export function OutstandingFeesPanel() {
                 key={selected.id}
                 grade={selected}
                 period={summary.period}
+                school={school}
                 refreshSummary={refreshSummary}
               />
             )}
@@ -309,9 +310,10 @@ function CarriedLearners({ period, refreshSummary }: { period: Period; refreshSu
   );
 }
 
-function ClassLearners({ grade, period, refreshSummary }: {
+function ClassLearners({ grade, period, school, refreshSummary }: {
   grade: ClassFees;
   period: Period;
+  school?: Record<string, any> | null;
   refreshSummary: () => void;
 }) {
   const auth = readAuthUser();
@@ -457,7 +459,7 @@ function ClassLearners({ grade, period, refreshSummary }: {
         <Statement
           student={statementStudentId}
           period={`academicYear=${period.year}&termNumber=${period.termNumber}`}
-          school={{ schoolName: period.schoolName }}
+          school={school || { schoolName: period.schoolName }}
           close={() => setStatementStudentId(null)}
         />
       )}

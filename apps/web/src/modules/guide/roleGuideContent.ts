@@ -1400,7 +1400,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       ],
       steps: [
         'Open School Settings under School Administration in the sidebar.',
-        'Click Upload logo to update the school crest used on headers, invitations, contracts, and Official Letters, and edit School identity and Contact details.',
+        'Upload the Junior Secondary / Main School Logo (used on the login page, sidebar, official letters, and Upper Primary / Junior Secondary receipts and documents) and the Pre-Primary & Lower Primary Logo (used on fee receipts and fee statements for Playgroup–PP2 and Grades 1–3), and edit School identity and Contact details.',
         'Under Academic defaults, set Absence SMS Alert Threshold (1–30 days), set Expense Approval Threshold (KES) (leave blank or 0 to let all Bursar expenses post immediately; enter an amount so vouchers above it require your approval), and tick or untick Automatic fee payment receipt SMS, then click Save School Settings.',
         'Under Term schedule, click Configure next year dates to prepare upcoming year dates, or click Edit Dates on any term row to adjust opening/closing dates and click Save Term Dates.',
         'To open another term in the current year, click Review transition on an inactive term, check the automated warnings, enter a Reason for proceeding if prompted, and click Confirm term switch (notifies the Bursar and Secretary with "Academic period updated").',

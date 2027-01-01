@@ -1,4 +1,5 @@
 import React, { useId } from "react";
+import { resolveSchoolLogo } from "../../lib/schoolLogo";
 import { Printer } from "lucide-react";
 import { Modal } from "../../components/Modal";
 import { printElement } from "../../lib/printElement";
@@ -37,6 +38,7 @@ interface FeeReceipt {
 interface ReceiptSchool {
   schoolName?: string;
   logoUrl?: string | null;
+  lowerLogoUrl?: string | null;
   poBox?: string | null;
   address?: string | null;
   contactPhone?: string | null;
@@ -186,7 +188,10 @@ export function FeeReceiptModal({
           <p className="fee-receipt-reversed">REVERSED — This receipt is no longer valid.</p>
         )}
         <header className="fee-receipt-header">
-          <img src={school?.logoUrl || "/logo.svg"} alt="" />
+          <img
+            src={resolveSchoolLogo(school, receipt.levelCategory, receipt.className) || "/logo.svg"}
+            alt=""
+          />
           <div>
             <h2>{school?.schoolName || "School"}</h2>
             {receipt.levelCategory === "JUNIOR" && (

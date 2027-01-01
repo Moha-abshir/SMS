@@ -16,6 +16,7 @@ const DEFAULT_SYSTEM_SETTINGS = {
   expenseApprovalThreshold: null as string | null,
   autoFeeReceiptSms: false,
   logoUrl: null,
+  lowerLogoUrl: null,
 };
 
 // In-memory cache for system settings (5-minute TTL)
@@ -76,6 +77,7 @@ export class SettingsService {
       poBox?: string;
       county?: string;
       logoUrl?: string;
+      lowerLogoUrl?: string;
       absenceSmsThreshold?: number;
       expenseApprovalThreshold?: number | null;
       autoFeeReceiptSms?: boolean;
@@ -106,6 +108,7 @@ export class SettingsService {
       if (data.poBox !== undefined) patch.poBox = data.poBox;
       if (data.county !== undefined) patch.county = data.county;
       if (data.logoUrl !== undefined) patch.logoUrl = data.logoUrl;
+      if (data.lowerLogoUrl !== undefined) patch.lowerLogoUrl = data.lowerLogoUrl;
       if (data.absenceSmsThreshold !== undefined) patch.absenceSmsThreshold = data.absenceSmsThreshold;
       if (data.expenseApprovalThreshold !== undefined) {
         patch.expenseApprovalThreshold =

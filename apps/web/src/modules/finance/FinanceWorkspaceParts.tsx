@@ -1,5 +1,6 @@
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import React from "react";
+import { resolveSchoolLogo } from "../../lib/schoolLogo";
 import { toast } from "react-toastify";
 import { RequestError } from "../../components/RequestError";
 export const input =
@@ -160,12 +161,13 @@ export function csv(rows: any[], filename: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
-export function SchoolHeader({ school, title }: any) {
+export function SchoolHeader({ school, title, levelCategory, className }: any) {
+  const logoSrc = resolveSchoolLogo(school, levelCategory, className);
   return (
     <header style={{ textAlign: "center", marginBottom: 20 }}>
-      {school?.logoUrl && (
+      {logoSrc && (
         <img
-          src={school.logoUrl}
+          src={logoSrc}
           alt="School logo"
           style={{
             width: 56,

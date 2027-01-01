@@ -78,7 +78,8 @@ export async function initializeFinanceSchema() {
   await db.execute(
     sql`ALTER TABLE system_settings
       ADD COLUMN IF NOT EXISTS expense_approval_threshold numeric(10,2),
-      ADD COLUMN IF NOT EXISTS auto_fee_receipt_sms boolean NOT NULL DEFAULT false`,
+      ADD COLUMN IF NOT EXISTS auto_fee_receipt_sms boolean NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS lower_logo_url text`,
   );
   // Idempotent NOT VALID CHECK constraints protect future writes without rejecting legacy rows.
   await db.execute(sql`

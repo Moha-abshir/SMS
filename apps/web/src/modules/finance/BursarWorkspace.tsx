@@ -196,7 +196,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
           )}
         </WorkspaceHeader>
       )}
-      {page === "outstanding" && <OutstandingFeesPanel />}
+      {page === "outstanding" && <OutstandingFeesPanel school={options.data?.school} />}
       <State
         resource={options}
         skeleton={

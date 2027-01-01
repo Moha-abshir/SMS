@@ -63,7 +63,7 @@ export class BursarService {
         sql`SELECT id,year,term_number AS "termNumber",start_date AS "startDate",end_date AS "endDate",is_current AS "isCurrent" FROM academic_terms WHERE deleted_at IS NULL ORDER BY year DESC,term_number`,
       ),
       db.execute(
-        sql`SELECT school_name AS "schoolName",logo_url AS "logoUrl",address,contact_phone AS "contactPhone",contact_email AS "contactEmail",current_academic_year AS "currentAcademicYear",expense_approval_threshold::text AS "expenseApprovalThreshold",auto_fee_receipt_sms AS "autoFeeReceiptSms" FROM system_settings LIMIT 1`,
+        sql`SELECT school_name AS "schoolName",logo_url AS "logoUrl",lower_logo_url AS "lowerLogoUrl",address,contact_phone AS "contactPhone",contact_email AS "contactEmail",current_academic_year AS "currentAcademicYear",expense_approval_threshold::text AS "expenseApprovalThreshold",auto_fee_receipt_sms AS "autoFeeReceiptSms" FROM system_settings LIMIT 1`,
       ),
       isBursarUnavailableOnLeave(),
     ]);

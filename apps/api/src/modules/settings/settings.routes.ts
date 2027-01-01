@@ -23,5 +23,12 @@ router.post(
   upload.single('logo'),
   SettingsController.uploadLogo
 );
+router.post(
+  '/upload-lower-logo',
+  authenticate,
+  authorizePermission('settings:manage'),
+  upload.single('logo'),
+  SettingsController.uploadLowerLogo
+);
 
 export default router;

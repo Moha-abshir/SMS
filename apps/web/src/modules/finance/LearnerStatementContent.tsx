@@ -57,7 +57,12 @@ export function LearnerStatementContent({ data, school }: any) {
       className="space-y-2 text-slate-900 dark:text-slate-100"
     >
       <div className="hidden print:block">
-        <SchoolHeader school={school} title="Learner Fee Statement" />
+        <SchoolHeader
+          school={school}
+          title="Learner Fee Statement"
+          levelCategory={data.student?.levelCategory}
+          className={data.student?.className}
+        />
       </div>
       <header className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
         <div className="min-w-0">

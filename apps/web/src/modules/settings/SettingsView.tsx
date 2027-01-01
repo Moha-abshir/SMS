@@ -15,6 +15,7 @@ export const SettingsView: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingLowerLogo, setUploadingLowerLogo] = useState(false);
   const [transitionTermId, setTransitionTermId] = useState<string | null>(null);
   const [showPromotion, setShowPromotion] = useState(false);
   const [scheduleYear, setScheduleYear] = useState(2026);
@@ -36,6 +37,7 @@ export const SettingsView: React.FC = () => {
     poBox: '',
     county: 'Uasin Gishu',
     logoUrl: '',
+    lowerLogoUrl: '',
     absenceSmsThreshold: 3,
     expenseApprovalThreshold: '',
     autoFeeReceiptSms: false,
@@ -59,6 +61,7 @@ export const SettingsView: React.FC = () => {
           poBox: settingsRes.data.data.poBox || '',
           county: settingsRes.data.data.county || 'Uasin Gishu',
           logoUrl: settingsRes.data.data.logoUrl || '',
+          lowerLogoUrl: settingsRes.data.data.lowerLogoUrl || '',
           absenceSmsThreshold: settingsRes.data.data.absenceSmsThreshold || 3,
           expenseApprovalThreshold:
             settingsRes.data.data.expenseApprovalThreshold &&
@@ -147,6 +150,37 @@ export const SettingsView: React.FC = () => {
     }
   };
 
+  const handleLowerLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (uploadingLowerLogo) return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select a valid image file');
+      return;
+    }
+
+    try {
+      setUploadingLowerLogo(true);
+      const formData = new FormData();
+      formData.append('logo', file);
+
+      const res = await apiClient.post('/api/settings/upload-lower-logo', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+
+      const newLowerLogoUrl = res.data.data?.lowerLogoUrl;
+      if (newLowerLogoUrl) {
+        setForm((prev) => ({ ...prev, lowerLogoUrl: newLowerLogoUrl }));
+        toast.success('Pre-Primary & Lower Primary logo uploaded successfully!');
+      }
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Failed to upload Pre-Primary & Lower Primary logo');
+    } finally {
+      setUploadingLowerLogo(false);
+    }
+  };
+
   const handleOpenEditTerm = (t: any) => {
     setEditingTerm(t);
     setEditStartDate(t.startDate ? new Date(t.startDate).toISOString().split('T')[0] : '');
@@ -190,47 +224,91 @@ export const SettingsView: React.FC = () => {
       <div className="workspace-panel space-y-4 min-w-0">
         <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
           <Image className="w-4 h-4 text-sky-600" />
-          School logo
+          School logos
         </h3>
 
-        <div className="flex items-start gap-3 p-3 bg-sky-50/40 rounded-xl sm:rounded-lg border border-slate-200">
-          <div className="relative w-16 h-16 rounded-lg bg-white border-2 border-dashed border-sky-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
-            {form.logoUrl ? (
-              <img src={form.logoUrl} alt="School Logo" className="w-full h-full object-contain p-2" />
-            ) : (
-              <School className="w-10 h-10 text-slate-300" />
-            )}
-            {uploadingLogo && (
-              <div className="absolute inset-0 bg-white flex items-center justify-center">
-                <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="flex items-start gap-3 p-3 bg-sky-50/40 rounded-xl sm:rounded-lg border border-slate-200">
+            <div className="relative w-16 h-16 rounded-lg bg-white border-2 border-dashed border-sky-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
+              {form.logoUrl ? (
+                <img src={form.logoUrl} alt="School Logo" className="w-full h-full object-contain p-2" />
+              ) : (
+                <School className="w-10 h-10 text-slate-300" />
+              )}
+              {uploadingLogo && (
+                <div className="absolute inset-0 bg-white flex items-center justify-center">
+                  <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2 text-left min-w-0 flex-1">
+              <h4 className="text-sm font-bold text-slate-800">Junior Secondary / Main School Logo</h4>
+              <p className="text-xs text-slate-500">
+                Used on the login page, sidebar, official letters, and Upper Primary / Junior Secondary receipts and documents.
+              </p>
+
+              <div className="pt-1 flex flex-wrap items-center gap-3">
+                <label className={`w-full sm:w-auto justify-center min-h-[40px] px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-2 transition-all ${
+                  uploadingLogo ? 'opacity-50 cursor-not-allowed pointer-events-none' : 'cursor-pointer'
+                }`}>
+                  {uploadingLogo ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                  {uploadingLogo ? 'Uploading...' : 'Upload main logo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLogoChange}
+                    disabled={uploadingLogo}
+                    className="hidden"
+                  />
+                </label>
               </div>
-            )}
+            </div>
           </div>
 
-          <div className="space-y-2 text-left min-w-0 flex-1">
-            <h4 className="text-sm font-bold text-slate-800">School crest</h4>
-            <p className="text-xs text-slate-500">
-              Used on the staff portal, invitations, and printed school documents.
-            </p>
+          <div className="flex items-start gap-3 p-3 bg-sky-50/40 rounded-xl sm:rounded-lg border border-slate-200">
+            <div className="relative w-16 h-16 rounded-lg bg-white border-2 border-dashed border-sky-200 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
+              {form.lowerLogoUrl ? (
+                <img src={form.lowerLogoUrl} alt="Pre-Primary & Lower Primary Logo" className="w-full h-full object-contain p-2" />
+              ) : (
+                <School className="w-10 h-10 text-slate-300" />
+              )}
+              {uploadingLowerLogo && (
+                <div className="absolute inset-0 bg-white flex items-center justify-center">
+                  <div className="w-6 h-6 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+                </div>
+              )}
+            </div>
 
-            <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-start gap-3">
-              <label className={`w-full sm:w-auto justify-center min-h-[42px] px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-2 transition-all ${
-                uploadingLogo ? 'opacity-50 cursor-not-allowed pointer-events-none' : 'cursor-pointer'
-              } `}>
-                {uploadingLogo ? (
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                ) : (
-                  <Upload className="w-4 h-4" />
-                )}
-                {uploadingLogo ? 'Uploading...' : 'Upload logo'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleLogoChange}
-                  disabled={uploadingLogo}
-                  className="hidden"
-                />
-              </label>
+            <div className="space-y-2 text-left min-w-0 flex-1">
+              <h4 className="text-sm font-bold text-slate-800">Pre-Primary &amp; Lower Primary Logo</h4>
+              <p className="text-xs text-slate-500">
+                Used on fee receipts, fee statements, and timetables for Playgroup–PP2 and Grades 1–3. Falls back to the main logo if not set.
+              </p>
+
+              <div className="pt-1 flex flex-wrap items-center gap-3">
+                <label className={`w-full sm:w-auto justify-center min-h-[40px] px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-2 transition-all ${
+                  uploadingLowerLogo ? 'opacity-50 cursor-not-allowed pointer-events-none' : 'cursor-pointer'
+                }`}>
+                  {uploadingLowerLogo ? (
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                  ) : (
+                    <Upload className="w-4 h-4" />
+                  )}
+                  {uploadingLowerLogo ? 'Uploading...' : 'Upload PP/LP logo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLowerLogoChange}
+                    disabled={uploadingLowerLogo}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
           </div>
         </div>

@@ -266,6 +266,15 @@ const migrations = [
       await initializeNotificationSchema();
     },
   },
+  {
+    version: '023-lower-primary-school-logo',
+    run: async () => {
+      await db.execute(sql`
+        ALTER TABLE system_settings
+          ADD COLUMN IF NOT EXISTS lower_logo_url text
+      `);
+    },
+  },
 ];
 
 async function migrate() {

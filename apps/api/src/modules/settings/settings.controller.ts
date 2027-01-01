@@ -13,6 +13,7 @@ const updateSettingsSchema = z.object({
   poBox: z.string().trim().max(100).optional(),
   county: z.string().trim().max(100).optional(),
   logoUrl: z.string().trim().max(500).optional(),
+  lowerLogoUrl: z.string().trim().max(500).optional(),
   absenceSmsThreshold: z.coerce.number().int().min(1).max(30).optional(),
   expenseApprovalThreshold: z.union([z.null(), z.coerce.number().min(0).max(99999999.99)]).optional(),
   autoFeeReceiptSms: z.boolean().optional(),
@@ -38,6 +39,7 @@ export class SettingsController {
           schoolName: settings.schoolName,
           schoolMotto: settings.schoolMotto,
           logoUrl: settings.logoUrl,
+          lowerLogoUrl: settings.lowerLogoUrl ?? null,
           contactPhone: settings.contactPhone,
           contactEmail: settings.contactEmail,
           address: settings.address,
@@ -93,6 +95,26 @@ export class SettingsController {
       });
     } catch (error: any) {
       return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to upload school logo') });
+    }
+  }
+
+  static async uploadLowerLogo(req: Request, res: Response) {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ success: false, message: 'No logo image file provided' });
+      }
+
+      const lowerLogoUrl = await R2Service.uploadImage(req.file.buffer, req.file.originalname, 'logos');
+      const updated = await SettingsService.updateSettings({ lowerLogoUrl });
+
+      return res.status(200).json({
+        success: true,
+        data: updated,
+        lowerLogoUrl,
+        message: 'Pre-Primary & Lower Primary logo uploaded, compressed, and saved successfully',
+      });
+    } catch (error: any) {
+      return res.status(500).json({ success: false, message: publicErrorMessage(error, 'Failed to upload Pre-Primary & Lower Primary logo') });
     }
   }
 }

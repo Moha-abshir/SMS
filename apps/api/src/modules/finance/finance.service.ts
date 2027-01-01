@@ -716,6 +716,7 @@ export class FinanceService {
             .trim(),
         assessmentNumber: student.student.assessmentNumber,
         className: student.class.name,
+        levelCategory: student.class.levelCategory,
       },
       summary: {
         totalBilled: Number(account.expectedAmount || 0),

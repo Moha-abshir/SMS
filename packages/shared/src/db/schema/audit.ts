@@ -29,6 +29,7 @@ export const systemSettings = pgTable('system_settings', {
   poBox: varchar('po_box', { length: 100 }),
   county: varchar('county', { length: 100 }).default('Uasin Gishu'),
   logoUrl: text('logo_url'),
+  lowerLogoUrl: text('lower_logo_url'),
   absenceSmsThreshold: integer('absence_sms_threshold').default(3).notNull(),
   expenseApprovalThreshold: decimal('expense_approval_threshold', { precision: 10, scale: 2 }),
   autoFeeReceiptSms: boolean('auto_fee_receipt_sms').default(false).notNull(),
