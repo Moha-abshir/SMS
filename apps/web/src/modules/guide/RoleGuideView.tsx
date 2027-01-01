@@ -1,10 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
-  BookOpen,
-  Clock,
-  Info,
   Search,
   X,
 } from 'lucide-react';
@@ -153,7 +149,6 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
   return (
     <div className="workspace-page mx-auto max-w-7xl space-y-4">
       <WorkspaceHeader
-        icon={BookOpen}
         title={`${roleTitle} User Guide`}
         description="Step-by-step instructions, prerequisites, and notifications for every feature available to your account, organized just like your sidebar."
       />
@@ -310,15 +305,13 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
                             className="workspace-button-secondary shrink-0 text-xs"
                           >
                             Open page
-                            <ArrowRight className="size-3.5" aria-hidden="true" />
                           </Link>
                         )}
                       </div>
 
                       {topic.prerequisites && topic.prerequisites.length > 0 && (
                         <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
-                          <p className="mb-1 flex items-center gap-1.5 font-bold">
-                            <Clock className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                          <p className="mb-1 font-bold">
                             Before you start
                           </p>
                           <ul className="list-disc space-y-1 pl-4 leading-relaxed">
@@ -342,8 +335,7 @@ export const RoleGuideView: React.FC<{ user: any }> = ({ user }) => {
 
                       {topic.notes && topic.notes.length > 0 && (
                         <div className="rounded-lg border border-sky-200/80 bg-sky-50/70 p-3 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
-                          <p className="mb-1 flex items-center gap-1.5 font-bold">
-                            <Info className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                          <p className="mb-1 font-bold">
                             Good to know
                           </p>
                           <ul className="list-disc space-y-1 pl-4 leading-relaxed">

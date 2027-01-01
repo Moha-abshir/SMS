@@ -4,9 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
-  Printer,
   Search,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -315,7 +313,6 @@ export const StudentReportsView: React.FC = () => {
           disabled={!activeLearner || loading}
           className="workspace-button-primary shrink-0 disabled:opacity-50"
         >
-          <Printer className="size-4" aria-hidden="true" />
           Print sheet
         </button>
       </header>
@@ -442,9 +439,8 @@ export const StudentReportsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowExamPicker((v) => !v)}
-                className="inline-flex items-center gap-1.5 font-semibold text-sky-700 hover:text-sky-800 dark:text-sky-300"
+                className="font-semibold text-sky-700 hover:text-sky-800 dark:text-sky-300"
               >
-                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                 {showExamPicker ? 'Hide assessment picker' : 'Choose assessments'}
                 {data.termExams.length > 3 && (
                   <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">

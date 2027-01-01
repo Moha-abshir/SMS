@@ -1,10 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import {
-  BookOpen, Users, CheckCircle, ShieldAlert, Plus, Trash2, UserCheck,
-  CheckCircle2, AlertCircle, ArrowRight, Layers, Sparkles, SlidersHorizontal,
-  Info, ShieldCheck, Award
-} from 'lucide-react';
+import { Layers } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { leadershipSeat } from '@school/shared/types';
 import { apiClient } from '../../lib/apiClient';
@@ -233,78 +229,63 @@ export const AllocationView: React.FC = () => {
         {/* 2. Sleek Metric Ribbon (Max Height: ~44px) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 px-3 py-2 text-xs shadow-xs">
           {/* Slot 1: Classes */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <Layers className="w-4 h-4 text-sky-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.classes.length}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Classes
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block">Active CBC Streams</span>
+          <div className="px-2 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.classes.length}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Classes
+              </span>
             </div>
+            <span className="text-[10px] text-slate-400 block">Active CBC Streams</span>
           </div>
 
           {/* Slot 2: Teachers */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <Users className="w-4 h-4 text-indigo-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.teachers.length}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Teachers
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block">Teaching Staff Directory</span>
+          <div className="px-2 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.teachers.length}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Teachers
+              </span>
             </div>
+            <span className="text-[10px] text-slate-400 block">Teaching Staff Directory</span>
           </div>
 
           {/* Slot 3: Subjects */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <BookOpen className="w-4 h-4 text-amber-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.subjects.length}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Subjects
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block">Curriculum Learning Areas</span>
+          <div className="px-2 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.subjects.length}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Subjects
+              </span>
             </div>
+            <span className="text-[10px] text-slate-400 block">Curriculum Learning Areas</span>
           </div>
 
           {/* Slot 4: Allocations */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <Award className="w-4 h-4 text-emerald-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm leading-tight font-mono">
-                  {data.subjectAllocations.length}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Allocated
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block">Subject Assignments</span>
+          <div className="px-2 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-emerald-600 dark:text-emerald-400 text-sm leading-tight font-mono">
+                {data.subjectAllocations.length}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Allocated
+              </span>
             </div>
+            <span className="text-[10px] text-slate-400 block">Subject Assignments</span>
           </div>
         </div>
 
         {/* 3. Compact CBC Assignment Rules Ribbon */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg border border-sky-200 dark:border-sky-900/60 bg-sky-50/70 dark:bg-sky-950/30 text-xs text-sky-900 dark:text-sky-200 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-            <span>
-              <strong>CBC Assignment Logic:</strong> Pre-Primary &amp; Lower Primary (Playgroup–G3) are self-contained: only regular teachers without Grades 4–9 subject allocations can be assigned as Class Teachers, and they are excluded from Grades 4–9 subject allocation &amp; timetabling.
-            </span>
-          </div>
+          <span>
+            <strong>CBC Assignment Logic:</strong> Pre-Primary &amp; Lower Primary (Playgroup–G3) are self-contained: only regular teachers without Grades 4–9 subject allocations can be assigned as Class Teachers, and they are excluded from Grades 4–9 subject allocation &amp; timetabling.
+          </span>
           <span className="text-[10px] text-sky-700 dark:text-sky-400 font-bold uppercase tracking-wider shrink-0">
             Official Standard
           </span>
@@ -316,13 +297,8 @@ export const AllocationView: React.FC = () => {
           if (suggestions.length === 0) return null;
           const fromYear = suggestions[0].fromYear;
           return (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>
-                  <strong>{suggestions.length} unassigned {suggestions.length === 1 ? 'class has a' : 'classes have'} suggested class {suggestions.length === 1 ? 'teacher' : 'teachers'}</strong> carried forward from the {fromYear} promotion. Click <strong>Assign</strong> to confirm or choose another teacher below.
-                </span>
-              </div>
+            <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 shadow-2xs">
+              <strong>{suggestions.length} unassigned {suggestions.length === 1 ? 'class has a' : 'classes have'} suggested class {suggestions.length === 1 ? 'teacher' : 'teachers'}</strong> carried forward from the {fromYear} promotion. Click <strong>Assign</strong> to confirm or choose another teacher below.
             </div>
           );
         })()}
@@ -330,12 +306,9 @@ export const AllocationView: React.FC = () => {
         {/* 4. Section 1: Class Teacher Assignments (High-Density Table) */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] overflow-hidden shadow-xs">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60">
-            <div className="flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-sky-500" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                1. Class Teacher Assignments ({data.classes.length} Classes)
-              </h2>
-            </div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              1. Class Teacher Assignments ({data.classes.length} Classes)
+            </h2>
             <span className="text-[11px] font-semibold text-slate-400">
               Form / Homeroom In-Charge
             </span>
@@ -444,7 +417,6 @@ export const AllocationView: React.FC = () => {
                                     : 'border-sky-200 bg-sky-50/80 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-200'
                                 }`}
                               >
-                                <Sparkles className="w-3 h-3 shrink-0" />
                                 <span>
                                   Suggested: <strong>{suggestion.teacherName}</strong> ({suggestion.fromYear} {suggestion.previousClassName}
                                   {suggestion.crossesSectionBoundary ? ' · crosses level' : ''})
@@ -495,12 +467,9 @@ export const AllocationView: React.FC = () => {
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-3.5 space-y-3 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/80 pb-2.5">
             <div>
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-sky-500" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                  2. Subject Teacher Allocations (Upper Primary & Junior Secondary: Grades 4 – 9)
-                </h2>
-              </div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                2. Subject Teacher Allocations (Upper Primary & Junior Secondary: Grades 4 – 9)
+              </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Assign qualified subject specialists per learning area.
               </p>
@@ -601,7 +570,6 @@ export const AllocationView: React.FC = () => {
                         }`}
                       >
                         <span>Allocate</span>
-                        <ArrowRight className="w-3 h-3" />
                       </button>
                     </div>
                   </div>
@@ -613,12 +581,9 @@ export const AllocationView: React.FC = () => {
         {/* 6. Section 3: Official CBC Learning Areas Directory (Compact) */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-3.5 space-y-2.5 shadow-xs">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/80 pb-2">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-sky-500" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                3. Registered CBC Learning Areas ({data.subjects.length} Total Subjects)
-              </h2>
-            </div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              3. Registered CBC Learning Areas ({data.subjects.length} Total Subjects)
+            </h2>
             <span className="text-[10px] font-semibold text-slate-400">
               4 Level Categories
             </span>

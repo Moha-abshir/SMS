@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, Plus, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import {
   assertExamPaperFits,
   examTimeLabel,
@@ -141,8 +141,7 @@ export function ExamPaperScheduleModal({
         </label>
         <div className="space-y-1.5 text-xs">
           <p className="font-semibold">Finishes at</p>
-          <p className="workspace-input flex items-center gap-2 text-slate-500">
-            <Clock className="h-4 w-4" />
+          <p className="workspace-input flex items-center text-slate-500">
             {end || '—'}
           </p>
         </div>
@@ -283,7 +282,6 @@ export function ExamScheduleSettingsModal({
             })
           }
         >
-          <Plus className="h-4 w-4" />
           Add break
         </button>
       </div>
@@ -337,7 +335,6 @@ export function ExamScheduleSettingsModal({
               })
             }
           >
-            <Trash2 className="h-4 w-4" />
             Remove break
           </button>
         </div>

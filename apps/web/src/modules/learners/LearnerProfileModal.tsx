@@ -1,9 +1,5 @@
 import { ContentSkeleton } from '../../components/ContentSkeleton';
-import React, { useState, useEffect } from 'react';
-import {
-  TrendingUp, TrendingDown, Minus, Award, Calendar, BookOpen,
-  Printer, User, Phone, CheckCircle2, AlertCircle
-} from 'lucide-react';
+import React from 'react';
 import { toast } from 'react-toastify';
 import { Modal } from '../../components/Modal';
 import { useApiResource } from '../../hooks/useApiResource';
@@ -69,18 +65,15 @@ export const LearnerProfileModal: React.FC<LearnerProfileModalProps> = ({
                   </div>
                   <div className="mt-0.5">
                     {profile.trend === 'IMPROVING' ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Improving
                       </span>
                     ) : profile.trend === 'DECLINING' ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                        <TrendingDown className="w-3.5 h-3.5 text-rose-600" />
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
                         Declining
                       </span>
                     ) : profile.trend === 'STABLE' ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-sky-100 text-sky-800 border border-sky-200">
-                        <Minus className="w-3.5 h-3.5 text-sky-600" />
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-sky-100 text-sky-800 border border-sky-200">
                         Stable
                       </span>
                     ) : (
@@ -94,14 +87,12 @@ export const LearnerProfileModal: React.FC<LearnerProfileModalProps> = ({
             {/* Guardian & Contact Card */}
             <div className="p-3 bg-slate-50/70 border border-sky-100 rounded-xl flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 text-slate-600">
-                <User className="w-4 h-4 text-sky-500" />
                 <span>Primary Guardian:</span>
                 <span className="font-bold text-slate-800">{profile.student.guardianName}</span>
               </div>
-              <div className="flex items-center gap-1.5 text-sky-700 font-bold">
-                <Phone className="w-3.5 h-3.5" />
+              <span className="text-sky-700 font-bold">
                 {profile.student.guardianPhone}
-              </div>
+              </span>
             </div>
 
             {/* Examination Scorecards */}

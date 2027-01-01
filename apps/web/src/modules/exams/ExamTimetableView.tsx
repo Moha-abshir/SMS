@@ -3,22 +3,13 @@ import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
-  Sparkles,
-  Printer,
   RefreshCw,
   Clock,
   ArrowLeftRight,
-  Archive,
-  CheckCircle2,
   X,
-  BookOpen,
-  Settings,
   Lock,
   UserCheck,
-  Plus,
-  Trash2,
   MoreVertical,
-  ChevronDown,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -469,7 +460,6 @@ export const ExamTimetableView: React.FC = () => {
       </p>
 
       <WorkspaceHeader
-        icon={Calendar}
         title="Exam Timetabling"
         description="Plan exam days, adjust papers, and publish class schedules."
       >
@@ -480,7 +470,6 @@ export const ExamTimetableView: React.FC = () => {
             onClick={() => setPrintOpen(true)}
             disabled={busy || timetable.loading}
           >
-            <Printer className="h-4 w-4" aria-hidden="true" />
             <span>Print</span>
           </button>
         )}
@@ -491,7 +480,6 @@ export const ExamTimetableView: React.FC = () => {
           onClick={() => setWizardMode('new')}
           disabled={busy}
         >
-          <Plus className="h-4 w-4" aria-hidden="true" />
           <span>New exam</span>
         </button>
 
@@ -502,7 +490,6 @@ export const ExamTimetableView: React.FC = () => {
             disabled={busy || timetable.loading}
             onClick={() => setPublishConfirmOpen(true)}
           >
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
             <span>Publish</span>
           </button>
         )}
@@ -566,7 +553,6 @@ export const ExamTimetableView: React.FC = () => {
                       setWizardMode('regenerate');
                     }}
                   >
-                    <Sparkles className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
                     <span>Regenerate timetable</span>
                   </button>
                   <button
@@ -578,7 +564,6 @@ export const ExamTimetableView: React.FC = () => {
                       setHoursOpen(true);
                     }}
                   >
-                    <Settings className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                     <span>Hours &amp; breaks</span>
                   </button>
                 </>
@@ -592,7 +577,6 @@ export const ExamTimetableView: React.FC = () => {
                   setArchiveOpen(true);
                 }}
               >
-                <Archive className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
                 <span>Exam archive</span>
               </button>
               <button
@@ -604,7 +588,9 @@ export const ExamTimetableView: React.FC = () => {
                   refresh();
                 }}
               >
-                <RefreshCw className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                {(examsResource.loading || timetable.loading) && (
+                  <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                )}
                 <span>Refresh</span>
               </button>
             </div>
@@ -733,7 +719,6 @@ export const ExamTimetableView: React.FC = () => {
                     </div>
                   ) : !sessions.length ? (
                     <div className="px-6 py-10 text-center">
-                      <BookOpen className="mx-auto mb-3 h-7 w-7 text-slate-400" aria-hidden="true" />
                       <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                         No papers scheduled for {selectedClass?.name || 'this class'}
                       </h2>
@@ -745,7 +730,6 @@ export const ExamTimetableView: React.FC = () => {
                         className="workspace-button-primary mx-auto mt-4"
                         onClick={() => setWizardMode(isDraft ? 'regenerate' : 'new')}
                       >
-                        <Sparkles className="h-4 w-4" aria-hidden="true" />
                         {isDraft ? 'Generate timetable' : 'New examination'}
                       </button>
                     </div>
@@ -925,9 +909,8 @@ export const ExamTimetableView: React.FC = () => {
                                           type="button"
                                           disabled={busy}
                                           onClick={() => swap(paper)}
-                                          className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-sky-600 px-2.5 text-[11px] font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                                          className="inline-flex min-h-8 items-center rounded-lg bg-sky-600 px-2.5 text-[11px] font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
                                         >
-                                          <ArrowLeftRight className="h-3 w-3" aria-hidden="true" />
                                           Swap here
                                         </button>
                                       ) : (
@@ -1008,7 +991,6 @@ export const ExamTimetableView: React.FC = () => {
 
             {!selectedExam && (
               <div className="workspace-panel px-6 py-10 text-center">
-                <Calendar className="mx-auto mb-3 h-7 w-7 text-slate-400" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                   No examinations yet
                 </h2>
@@ -1020,7 +1002,6 @@ export const ExamTimetableView: React.FC = () => {
                   className="workspace-button-primary mx-auto mt-4"
                   onClick={() => setWizardMode('new')}
                 >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
                   New examination
                 </button>
               </div>
@@ -1108,25 +1089,16 @@ export const ExamTimetableView: React.FC = () => {
             </p>
           </div>
 
-          <ul className="space-y-2.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-            <li className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <span>
-                <strong className="text-slate-900 dark:text-slate-100">Staff will be notified immediately</strong>{' '}
-                and the timetable will appear under <strong>Published Exam Timetables</strong> along with teachers&apos; invigilation duties.
-              </span>
+          <ul className="space-y-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300 list-disc pl-4">
+            <li>
+              <strong className="text-slate-900 dark:text-slate-100">Staff will be notified immediately</strong>{' '}
+              and the timetable will appear under <strong>Published Exam Timetables</strong> along with teachers&apos; invigilation duties.
             </li>
-            <li className="flex items-start gap-2.5">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              <span>
-                <strong className="text-slate-900 dark:text-slate-100">The schedule becomes final</strong> — it cannot be returned to draft, regenerated, or have paper dates, times, swaps, or hours/breaks modified.
-              </span>
+            <li>
+              <strong className="text-slate-900 dark:text-slate-100">The schedule becomes final</strong> — it cannot be returned to draft, regenerated, or have paper dates, times, swaps, or hours/breaks modified.
             </li>
-            <li className="flex items-start gap-2.5">
-              <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-              <span>
-                <strong className="text-slate-900 dark:text-slate-100">Invigilator changes stay open</strong> — you can still reassign invigilators on any paper until examination results are deployed.
-              </span>
+            <li>
+              <strong className="text-slate-900 dark:text-slate-100">Invigilator changes stay open</strong> — you can still reassign invigilators on any paper until examination results are deployed.
             </li>
           </ul>
 
@@ -1157,7 +1129,6 @@ export const ExamTimetableView: React.FC = () => {
                 )
               }
             >
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               {busy ? 'Publishing…' : 'Publish timetable'}
             </button>
           </div>
@@ -1196,9 +1167,9 @@ export const ExamTimetableView: React.FC = () => {
                         },
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 disabled:opacity-50"
+                    className="inline-flex items-center rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 disabled:opacity-50"
                   >
-                    <Trash2 className="h-3 w-3" aria-hidden="true" /> Remove
+                    Remove
                   </button>
                 )}
               </div>

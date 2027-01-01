@@ -1,15 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  BookUser,
-  CalendarDays,
-  Clock,
-  LogOut,
   Pencil,
-  Phone,
-  Plus,
   Search,
   Trash2,
-  UserCheck,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Modal } from '../../components/Modal';
@@ -211,7 +204,6 @@ export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly 
     <div className="workspace-page mx-auto max-w-7xl space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <WorkspaceHeader
-          icon={BookUser}
           title="Visitor Logbook"
           description={
             readOnly
@@ -221,7 +213,6 @@ export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly 
         />
         {!readOnly && (
           <button type="button" onClick={openCreateModal} className="workspace-button-primary shrink-0">
-            <Plus className="size-4" aria-hidden="true" />
             Log Visitor
           </button>
         )}
@@ -229,38 +220,23 @@ export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly 
 
       {/* KPI Strip */}
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="workspace-panel flex items-center gap-3 p-3.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
-            <CalendarDays className="size-4" aria-hidden="true" />
-          </span>
-          <div>
-            <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">Visitors Today</dt>
-            <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-              {summary.todayCount}
-            </dd>
-          </div>
+        <div className="workspace-panel p-3.5">
+          <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">Visitors Today</dt>
+          <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {summary.todayCount}
+          </dd>
         </div>
-        <div className="workspace-panel flex items-center gap-3 p-3.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
-            <UserCheck className="size-4" aria-hidden="true" />
-          </span>
-          <div>
-            <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">Currently Signed In</dt>
-            <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-              {summary.signedInCount}
-            </dd>
-          </div>
+        <div className="workspace-panel p-3.5">
+          <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">Currently Signed In</dt>
+          <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {summary.signedInCount}
+          </dd>
         </div>
-        <div className="workspace-panel flex items-center gap-3 p-3.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-            <BookUser className="size-4" aria-hidden="true" />
-          </span>
-          <div>
-            <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">Matching Records</dt>
-            <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-              {total}
-            </dd>
-          </div>
+        <div className="workspace-panel p-3.5">
+          <dt className="text-xs font-semibold text-slate-500 dark:text-slate-400">Matching Records</dt>
+          <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+            {total}
+          </dd>
         </div>
       </dl>
 
@@ -360,8 +336,7 @@ export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly 
                         <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {formatVisitDate(entry.visitDate)}
                         </p>
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-                          <Clock className="size-3" aria-hidden="true" />
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                           {entry.timeIn || '—'} → {entry.timeOut || 'On site'}
                         </p>
                       </td>
@@ -378,9 +353,8 @@ export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly 
                       <td className="whitespace-nowrap px-3.5 py-3 font-medium text-slate-700 dark:text-slate-300">
                         <a
                           href={`tel:${entry.phoneNumber.replace(/\s+/g, '')}`}
-                          className="inline-flex items-center gap-1 hover:text-sky-600 hover:underline"
+                          className="hover:text-sky-600 hover:underline"
                         >
-                          <Phone className="size-3 text-slate-400" aria-hidden="true" />
                           {entry.phoneNumber}
                         </a>
                       </td>
@@ -412,15 +386,14 @@ export const VisitorLogbookView: React.FC<{ readOnly?: boolean }> = ({ readOnly 
                       <td className="whitespace-nowrap px-3.5 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           {!signedOut && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCheckout(entry)}
-                              disabled={busyId === entry.id}
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                            >
-                              <LogOut className="size-3" aria-hidden="true" />
-                              Sign Out
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleCheckout(entry)}
+                                disabled={busyId === entry.id}
+                                className="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                              >
+                                Sign Out
+                              </button>
                           )}
                           <button
                             type="button"

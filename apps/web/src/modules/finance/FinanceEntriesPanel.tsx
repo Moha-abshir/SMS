@@ -1,10 +1,7 @@
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import {
-  CalendarDays,
-  ReceiptText,
   RefreshCw,
   Search,
-  Tags,
 } from "lucide-react";
 import React, { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -172,7 +169,6 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
   return (
     <div className="workspace-page">
       <WorkspaceHeader
-        icon={ReceiptText}
         title={isExpense ? "Expenses" : "Non-Fee Income"}
         description={
           isExpense
@@ -185,21 +181,19 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
             {isExpense && (
               <button
                 type="button"
-                className="workspace-button-secondary gap-2"
+                className="workspace-button-secondary"
                 disabled={!options.data}
                 onClick={() => setCategory(true)}
               >
-                <Tags aria-hidden="true" className="h-4 w-4" />
                 Manage categories
               </button>
             )}
             <button
               type="button"
-              className="workspace-button-primary gap-2"
+              className="workspace-button-primary"
               disabled={!currentPeriod || !options.data}
               onClick={() => setFormPeriod(currentPeriod)}
             >
-              <ReceiptText aria-hidden="true" className="h-4 w-4" />
               {recordLabel}
             </button>
           </>
@@ -613,11 +607,7 @@ export function Entries({ kind, options, canWrite }: EntriesProps) {
 }
 function EntryTerm({ period }: { period: EntryPeriod }) {
   return (
-    <span className="mt-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
-      <CalendarDays
-        aria-hidden="true"
-        className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400"
-      />
+    <span className="mt-1 inline-block text-xs font-medium text-slate-600 dark:text-slate-400">
       {period.termNumber ? `Term ${period.termNumber}` : "All terms"} · {period.year}
     </span>
   );

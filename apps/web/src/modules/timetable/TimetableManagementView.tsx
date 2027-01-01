@@ -4,10 +4,10 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
-  Calendar, Clock, BookOpen, Users, Printer, Settings,
-  Sparkles, AlertCircle, ArrowRightLeft, UserCheck, CheckCircle2,
-  ChevronDown, X, Info, Download, ShieldCheck, AlertTriangle, ArrowRight,
-  Search, Check, GraduationCap, User, Loader2, BarChart3
+  Calendar,
+  ArrowRightLeft,
+  ChevronDown, X, Info, AlertTriangle, ArrowRight,
+  Search, Check, GraduationCap, Loader2,
 } from 'lucide-react';
 import { TIMETABLE_DAYS, getCoCurricularDays } from '@school/shared/types';
 import { toast } from 'react-toastify';
@@ -915,16 +915,15 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
     ) : (
       <div className="workspace-page">
       {/* Top Banner & Header Bar */}
-      <WorkspaceHeader icon={Calendar} title={isDeputy ? 'School Timetable' : 'My Timetable'} description={`Academic year ${academicYear} · Term ${term}`}>
+      <WorkspaceHeader title={isDeputy ? 'School Timetable' : 'My Timetable'} description={`Academic year ${academicYear} · Term ${term}`}>
 {/* Global Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
           {isDeputy && (
             <button
               type="button"
               onClick={() => setIsWizardOpen(true)}
-              className="px-3.5 py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-800 dark:text-sky-200 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shadow-xs"
+              className="px-3.5 py-2 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-800 dark:text-sky-200 text-xs font-bold transition-colors cursor-pointer shadow-xs"
             >
-              <Settings className="w-4 h-4 text-sky-600 dark:text-sky-400" />
               Edit Schedule Settings
             </button>
           )}
@@ -933,9 +932,8 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             <button
               type="button"
               onClick={() => setIsLoadSummaryOpen(true)}
-              className="px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer shadow-xs"
+              className="px-3.5 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold transition-colors cursor-pointer shadow-xs"
             >
-              <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
               Load Summary
             </button>
           )}
@@ -944,9 +942,8 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             type="button"
             onClick={() => setIsPrintOpen(true)}
             disabled={loading || Boolean(scheduleError) || !Object.keys(periodsGrid).length}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b172e] hover:bg-slate-50 dark:hover:bg-[#112038] text-slate-700 dark:text-slate-300 text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b172e] hover:bg-slate-50 dark:hover:bg-[#112038] text-slate-700 dark:text-slate-300 text-xs font-bold shadow-xs transition-colors cursor-pointer"
           >
-            <Printer className="w-4 h-4 text-slate-500" />
             A4 Print Preview
           </button>
         </div>
@@ -955,9 +952,8 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
       {/* Navigation Tabs Bar: Only Class Timetables & Teachers Timetables (Master removed) */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
         {!isDeputy ? (
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-200 font-bold text-xs">
-            <UserCheck className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <span>Personal Teaching Schedule</span>
+          <div className="px-3.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-200 font-bold text-xs">
+            Personal Teaching Schedule
           </div>
         ) : (
           <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-[#091326] rounded-lg w-fit">
@@ -1125,9 +1121,6 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
       ) : slotsList.length === 0 ? (
         /* Empty State / First-Time Deputy Onboarding */
         <div className="py-16 text-center p-8 rounded-lg border border-dashed border-slate-300 dark:border-slate-800 bg-slate-50/50 dark:bg-[#091326] max-w-2xl mx-auto">
-          <div className="w-14 h-14 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 flex items-center justify-center text-sky-600 dark:text-sky-400 mx-auto mb-4">
-            <Sparkles className="w-7 h-7" />
-          </div>
           <h3 className="text-lg font-bold text-slate-800 dark:text-slate-200 mb-1">
             Configure School Timetable Schedule
           </h3>
@@ -1138,9 +1131,8 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             <button
               type="button"
               onClick={() => setIsWizardOpen(true)}
-              className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs inline-flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs inline-flex items-center shadow-xs transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4" />
               Launch Setup Wizard
             </button>
           )}
@@ -1630,8 +1622,7 @@ export const TimetableManagementView: React.FC<TimetableManagementViewProps> = (
             >
               <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-                    <BarChart3 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                     Teacher Load & Fairness Summary
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">

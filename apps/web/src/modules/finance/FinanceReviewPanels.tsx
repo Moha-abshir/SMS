@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { useApiResource } from '../../hooks/useApiResource';
 import { RequestError } from '../../components/RequestError';
@@ -33,11 +33,10 @@ export function ReconciliationPanel({ period }: { period: string }) {
         {report.data && (
           <button
             type="button"
-            className="workspace-button-secondary !min-h-9 gap-1.5"
+            className="workspace-button-secondary !min-h-9"
             disabled={report.loading}
             onClick={report.refresh}
           >
-            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
             Recheck balances
           </button>
         )}
@@ -56,10 +55,8 @@ export function ReconciliationPanel({ period }: { period: string }) {
                 : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
             }`}
           >
-            {hasIssues ? (
+            {hasIssues && (
               <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0" />
-            ) : (
-              <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
             )}
             <span>
               {report.data.mismatchCount} bill mismatch(es) · {report.data.unlinkedPayments} payment(s) with missing or inconsistent bill links · {report.data.parentGroupMismatches ?? 0} parent receipt mismatch(es).

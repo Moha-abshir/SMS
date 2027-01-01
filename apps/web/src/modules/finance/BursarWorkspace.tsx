@@ -6,7 +6,6 @@ import React, { useEffect, useState } from "react";
 import { useApiResource } from "../../hooks/useApiResource";
 import { WorkspaceHeader } from "../../components/WorkspaceHeader";
 import { Link, useSearchParams } from "react-router-dom";
-import { BarChart3, CalendarCheck, ClipboardCheck, Users, Wallet } from "lucide-react";
 import {
   Dashboard,
   FinanceQuickActions,
@@ -105,7 +104,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
     return (
       <div className="workspace-page">
         <WorkspaceHeader
-          icon={BarChart3}
           title="Financial Reports"
           description="Review income and spending by term."
         />
@@ -119,7 +117,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
     return (
       <div className="workspace-page">
         <WorkspaceHeader
-          icon={ClipboardCheck}
           title="Finance Audit"
           description="See who recorded or changed financial records and when."
         />
@@ -153,8 +150,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
                 </span>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 sm:self-auto dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300">
-              <CalendarCheck className="h-3.5 w-3.5 text-sky-500" />
+            <div className="shrink-0 self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 sm:self-auto dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300">
               <span>
                 Today:{" "}
                 {new Intl.DateTimeFormat("en-KE", {
@@ -172,7 +168,6 @@ export function BursarWorkspace({ page }: { page: Page }) {
         </>
       ) : (
         <WorkspaceHeader
-          icon={isBalancePage ? Users : BarChart3}
           title={names[page]}
           description={
             page === "outstanding"
@@ -184,8 +179,7 @@ export function BursarWorkspace({ page }: { page: Page }) {
         >
           {isBalancePage ? (
             canRecordPayment ? (
-              <Link to="/fee-payments" className="workspace-button-primary gap-2">
-                <Wallet aria-hidden="true" className="h-4 w-4" />
+              <Link to="/fee-payments" className="workspace-button-primary">
                 Record payment
               </Link>
             ) : null

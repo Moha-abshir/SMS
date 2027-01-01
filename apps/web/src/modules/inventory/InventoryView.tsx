@@ -1,18 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Package,
-  PackageCheck,
-  Plus,
-  Layers,
-  BookOpen,
   Search,
   X,
   ChevronDown,
-  ArrowUpRight,
-  Pencil,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
@@ -414,7 +405,6 @@ export const InventoryView: React.FC = () => {
       <div className="workspace-page mx-auto max-w-7xl space-y-4">
         {/* Header */}
         <WorkspaceHeader
-          icon={Package}
           title="School Inventory"
           description="Manage school stock, asset catalog, staff checkouts, and item returns."
         >
@@ -423,7 +413,6 @@ export const InventoryView: React.FC = () => {
             onClick={() => setShowItemModal(true)}
             className="workspace-button-secondary"
           >
-            <Plus className="size-4" aria-hidden="true" />
             Add Item
           </button>
           <button
@@ -431,84 +420,57 @@ export const InventoryView: React.FC = () => {
             onClick={() => handleOpenCheckoutModal()}
             className="workspace-button-primary"
           >
-            <BookOpen className="size-4" aria-hidden="true" />
             Checkout Item
           </button>
         </WorkspaceHeader>
 
         {/* KPI Strip */}
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="workspace-panel flex items-center gap-3 p-3.5">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
-              <Layers className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Registered Assets
-              </dt>
-              <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                {stats.catalogedCount}
-              </dd>
-            </div>
+          <div className="workspace-panel p-3.5">
+            <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Registered Assets
+            </dt>
+            <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.catalogedCount}
+            </dd>
           </div>
 
-          <div className="workspace-panel flex items-center gap-3 p-3.5">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
-              <PackageCheck className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Units Available
-              </dt>
-              <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                {stats.availableUnits}
-                <span className="ml-1 text-xs font-medium text-slate-400 dark:text-slate-500">
-                  / {stats.totalUnits}
+          <div className="workspace-panel p-3.5">
+            <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Units Available
+            </dt>
+            <dd className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.availableUnits}
+              <span className="ml-1 text-xs font-medium text-slate-400 dark:text-slate-500">
+                / {stats.totalUnits}
+              </span>
+            </dd>
+          </div>
+
+          <div className="workspace-panel p-3.5">
+            <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Active Checkouts
+            </dt>
+            <dd className="flex flex-wrap items-baseline gap-1.5 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              <span>{stats.activeCheckoutsCount}</span>
+              {stats.overdueCount > 0 && (
+                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  · {stats.overdueCount} overdue
                 </span>
-              </dd>
-            </div>
+              )}
+            </dd>
           </div>
 
-          <div className="workspace-panel flex items-center gap-3 p-3.5">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
-              <ArrowUpRight className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Active Checkouts
-              </dt>
-              <dd className="flex flex-wrap items-baseline gap-1.5 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                <span>{stats.activeCheckoutsCount}</span>
-                {stats.overdueCount > 0 && (
-                  <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                    · {stats.overdueCount} overdue
-                  </span>
-                )}
-              </dd>
-            </div>
-          </div>
-
-          <div className="workspace-panel flex items-center gap-3 p-3.5">
-            <span
-              className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${
-                stats.lowOrOutCount > 0
-                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300'
-                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-              }`}
-            >
-              <AlertTriangle className="size-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Stock Alerts
-              </dt>
-              <dd className="flex flex-wrap items-baseline gap-1.5 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
-                <span>{stats.lowOrOutCount}</span>
-                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                  Low or out of stock
-                </span>
-              </dd>
-            </div>
+          <div className="workspace-panel p-3.5">
+            <dt className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Stock Alerts
+            </dt>
+            <dd className="flex flex-wrap items-baseline gap-1.5 text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+              <span>{stats.lowOrOutCount}</span>
+              <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                Low or out of stock
+              </span>
+            </dd>
           </div>
         </dl>
 
@@ -520,43 +482,41 @@ export const InventoryView: React.FC = () => {
             className="workspace-tabs w-fit"
             onKeyDown={handleTabKeyDown}
           >
-            <button
-              ref={catalogTabRef}
-              type="button"
-              role="tab"
-              id="inventory-tab-catalog"
-              aria-selected={activeTab === 'catalog'}
-              tabIndex={activeTab === 'catalog' ? 0 : -1}
-              onClick={() => setActiveTab('catalog')}
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border-b-2 px-3 py-1.5 text-xs font-semibold transition-colors ${
-                activeTab === 'catalog'
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <Layers className="size-3.5" aria-hidden="true" />
-              Asset Catalog
-              <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                {stats.catalogedCount}
-              </span>
-            </button>
+              <button
+                ref={catalogTabRef}
+                type="button"
+                role="tab"
+                id="inventory-tab-catalog"
+                aria-selected={activeTab === 'catalog'}
+                tabIndex={activeTab === 'catalog' ? 0 : -1}
+                onClick={() => setActiveTab('catalog')}
+                className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border-b-2 px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activeTab === 'catalog'
+                    ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                    : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Asset Catalog
+                <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  {stats.catalogedCount}
+                </span>
+              </button>
 
-            <button
-              ref={checkoutsTabRef}
-              type="button"
-              role="tab"
-              id="inventory-tab-checkouts"
-              aria-selected={activeTab === 'checkouts'}
-              tabIndex={activeTab === 'checkouts' ? 0 : -1}
-              onClick={() => setActiveTab('checkouts')}
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border-b-2 px-3 py-1.5 text-xs font-semibold transition-colors ${
-                activeTab === 'checkouts'
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <ArrowUpRight className="size-3.5" aria-hidden="true" />
-              Checkouts &amp; Returns
+              <button
+                ref={checkoutsTabRef}
+                type="button"
+                role="tab"
+                id="inventory-tab-checkouts"
+                aria-selected={activeTab === 'checkouts'}
+                tabIndex={activeTab === 'checkouts' ? 0 : -1}
+                onClick={() => setActiveTab('checkouts')}
+                className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border-b-2 px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  activeTab === 'checkouts'
+                    ? 'border-sky-500 bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                    : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                Checkouts &amp; Returns
               <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                 {checkouts.length}
               </span>
@@ -616,10 +576,8 @@ export const InventoryView: React.FC = () => {
                   disabled={searching}
                   className="workspace-button-primary shrink-0"
                 >
-                  {searching ? (
+                  {searching && (
                     <span className="size-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  ) : (
-                    <Search className="size-3.5" aria-hidden="true" />
                   )}
                   Search
                 </button>
@@ -673,10 +631,6 @@ export const InventoryView: React.FC = () => {
                   {displayedCatalogItems.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="px-4 py-12 text-center">
-                        <Package
-                          className="mx-auto mb-2 size-8 text-slate-300 dark:text-slate-600"
-                          aria-hidden="true"
-                        />
                         <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                           {activeSearch
                             ? `No inventory assets matched "${activeSearch}"`
@@ -780,25 +734,23 @@ export const InventoryView: React.FC = () => {
 
                           <td className="whitespace-nowrap px-4 py-3 text-right">
                             <div className="inline-flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenCheckoutModal(row.id)}
-                                disabled={isOutOfStock}
-                                className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
-                                title={isOutOfStock ? 'No stock available to check out' : `Check out ${row.name}`}
-                              >
-                                <BookOpen className="size-3" aria-hidden="true" />
-                                Checkout
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditModal(row)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-300 dark:hover:border-sky-600 dark:hover:text-sky-300"
-                                title={`Edit details for ${row.name}`}
-                              >
-                                <Pencil className="size-3" aria-hidden="true" />
-                                Edit
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCheckoutModal(row.id)}
+                                  disabled={isOutOfStock}
+                                  className="inline-flex items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
+                                  title={isOutOfStock ? 'No stock available to check out' : `Check out ${row.name}`}
+                                >
+                                  Checkout
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditModal(row)}
+                                  className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-sky-300 hover:text-sky-700 dark:border-slate-700 dark:bg-[#0c1830] dark:text-slate-300 dark:hover:border-sky-600 dark:hover:text-sky-300"
+                                  title={`Edit details for ${row.name}`}
+                                >
+                                  Edit
+                                </button>
                             </div>
                           </td>
                         </tr>
@@ -931,10 +883,6 @@ export const InventoryView: React.FC = () => {
                   {filteredCheckouts.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-12 text-center">
-                        <Clock
-                          className="mx-auto mb-2 size-8 text-slate-300 dark:text-slate-600"
-                          aria-hidden="true"
-                        />
                         <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
                           {checkouts.length === 0
                             ? 'No asset checkouts recorded yet.'
@@ -1034,10 +982,8 @@ export const InventoryView: React.FC = () => {
                                 disabled={returningCheckoutId === row.checkout.id}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-950/30 dark:text-emerald-400 dark:hover:bg-emerald-900/40"
                               >
-                                {returningCheckoutId === row.checkout.id ? (
+                                {returningCheckoutId === row.checkout.id && (
                                   <span className="size-3 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent" />
-                                ) : (
-                                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
                                 )}
                                 {returningCheckoutId === row.checkout.id ? 'Returning…' : 'Mark Returned'}
                               </button>

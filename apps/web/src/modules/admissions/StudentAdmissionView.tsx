@@ -3,27 +3,10 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  UserPlus,
   Search,
-  UserCheck,
-  ShieldCheck,
-  Plus,
-  CheckCircle,
-  Users,
-  ArrowRightLeft,
-  Check,
-  GraduationCap,
-  ArrowLeft,
   ChevronRight,
-  Filter,
-  Download,
-  Upload,
-  XCircle,
-  AlertTriangle,
-  UserX,
-  Clock,
-  Pencil,
-  Archive,
+  ArrowLeft,
+  UserPlus,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -392,7 +375,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
       <div className="workspace-page">
         {/* Header Banner */}
       <WorkspaceHeader
-        icon={UserPlus}
         title="Admissions & Learners"
         description={canReview
           ? 'Browse class rosters, admit learners, and review pending applications.'
@@ -402,10 +384,9 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
           <button
             type="button"
             onClick={handleDownloadTemplate}
-            className="px-3.5 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
+            className="px-3.5 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 font-bold text-xs rounded-xl transition-colors shadow-xs"
             title="Download Excel Template"
           >
-            <Download className="w-3.5 h-3.5 text-sky-600" />
             Excel Template
           </button>
           <button
@@ -413,7 +394,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
             onClick={() => setBulkModalOpen(true)}
             className="workspace-button-primary"
           >
-            <Upload className="w-3.5 h-3.5" />
             Bulk Excel Import
           </button>
         </div>
@@ -430,7 +410,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
           aria-pressed={activeTab === 'roster'}
           className={tabClass('roster')}
         >
-          <Users className="w-4 h-4" />
           Active Roster ({activeStudents.length})
         </button>
 
@@ -440,7 +419,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
           aria-pressed={activeTab === 'register'}
           className={tabClass('register')}
         >
-          <UserPlus className="w-4 h-4" />
           New Learner Admission
         </button>
 
@@ -455,7 +433,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
               }}
               className={tabClass('pending')}
             >
-              <Clock className="w-4 h-4" />
               Pending Approvals
               {pendingList.length > 0 && (
                 <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-black text-sky-700">
@@ -472,7 +449,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
               }}
               className={tabClass('transfers')}
             >
-              <ArrowRightLeft className="w-4 h-4" />
               Pending Transfers
               {pendingTransferList.length > 0 && (
                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">
@@ -488,7 +464,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
             onClick={() => setActiveTab('submissions')}
             className={tabClass('submissions')}
           >
-            <Clock className="w-4 h-4" />
             My Submissions
           </button>
         )}
@@ -499,7 +474,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
           onClick={() => setActiveTab('archived')}
           className={tabClass('archived')}
         >
-          <Archive className="w-4 h-4" />
           Transferred &amp; Expelled
         </button>
       </div>
@@ -585,7 +559,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                       }}
                       className="workspace-button-primary"
                     >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       Approve Transfer
                     </button>
                     <button
@@ -594,9 +567,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                         setRejectTransferTarget(req);
                         setRejectTransferReason('');
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:bg-transparent dark:text-rose-400 dark:hover:bg-rose-950/40"
+                      className="inline-flex items-center rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:bg-transparent dark:text-rose-400 dark:hover:bg-rose-950/40"
                     >
-                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       Decline
                     </button>
                   </div>
@@ -690,8 +662,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                   All classes
                 </button>
               )}
-              <h2 id="roster-heading" className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
-                <GraduationCap className="size-5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+              <h2 id="roster-heading" className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {selectedClass ? `${selectedClass.name} roster` : searchingAllClasses ? 'Learner search results' : 'Class directory'}
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400" aria-live="polite">
@@ -775,18 +746,18 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                               type="button"
                               onClick={() => setEditingLearnerId(row.student.id)}
                               aria-label={`Edit details for ${row.student.firstName} ${row.student.lastName}`}
-                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-500 dark:border-slate-700 dark:text-sky-300 dark:hover:bg-sky-950/40"
+                              className="inline-flex items-center whitespace-nowrap rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-50 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-500 dark:border-slate-700 dark:text-sky-300 dark:hover:bg-sky-950/40"
                             >
-                              <Pencil className="size-3" aria-hidden="true" /> Edit
+                              Edit
                             </button>
                             {isSecretary && row.student.status === 'ACTIVE' && (
                               <button
                                 type="button"
                                 onClick={() => setSecretaryTransferStudent(row)}
-                                className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
+                                className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg transition-colors shadow-xs"
                                 title="Request student transfer"
                               >
-                                <ArrowRightLeft className="w-3 h-3 text-sky-600" /> Request Transfer
+                                Request Transfer
                               </button>
                             )}
                             {canReview && row.student.status === 'ACTIVE' && (
@@ -794,18 +765,18 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                                 <button
                                   type="button"
                                   onClick={() => setTransferModalStudent(row)}
-                                  className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
+                                  className="px-2.5 py-1 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 hover:text-sky-700 font-bold text-xs rounded-lg transition-colors shadow-xs"
                                   title="Transfer student"
                                 >
-                                  <ArrowRightLeft className="w-3 h-3 text-sky-600" /> Transfer
+                                  Transfer
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setExpelModalStudent(row)}
-                                  className="px-2.5 py-1 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-lg flex items-center gap-1 transition-colors shadow-xs"
+                                  className="px-2.5 py-1 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-lg transition-colors shadow-xs"
                                   title="Expel student"
                                 >
-                                  <UserX className="w-3 h-3" /> Expel
+                                  Expel
                                 </button>
                               </>
                             )}
@@ -873,8 +844,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
         <form onSubmit={handleSubmit} className="admission-form min-w-0 space-y-4">
           {/* Section 1: Learner Basic Details */}
           <div className="workspace-panel space-y-4 min-w-0">
-            <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-              <GraduationCap className="w-4 h-4 text-sky-600" />
+            <h3 className="text-sm font-bold text-slate-700">
               1. Learner Profile & KNEC Assessment Record
             </h3>
 
@@ -1000,8 +970,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
           <div className="workspace-panel space-y-4 min-w-0">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-sky-600" />
+                <h3 className="text-sm font-bold text-slate-700">
                   2. Primary Parent or Guardian Information
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1011,7 +980,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
 
               {selectedGuardian ? (
                 <div className="flex items-center gap-2 px-3 py-1.5 bg-sky-50 border border-sky-200 rounded-xl">
-                  <UserCheck className="w-3.5 h-3.5 text-sky-600" />
                   <span className="text-xs font-bold text-sky-800">{selectedGuardian.fullName} linked</span>
                   <button
                     type="button"
@@ -1150,10 +1118,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
               disabled={submitting}
               className="w-full sm:w-auto px-6 py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] cursor-pointer"
             >
-              {submitting ? (
+              {submitting && (
                 <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-              ) : (
-                <Plus className="w-4 h-4" />
               )}
               {submitting ? 'Submitting…' : isSecretary ? 'Submit for Head Teacher Approval' : 'Complete Student Admission'}
             </button>
@@ -1166,8 +1132,7 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
         <div className="workspace-panel space-y-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <div>
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                <Clock className="size-4 text-sky-600" />
+              <h3 className="text-sm font-bold text-slate-800">
                 Pending Admissions Queue
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
@@ -1183,7 +1148,6 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
           : pendingAdmissions.error ? <RequestError message={pendingAdmissions.error} onRetry={pendingAdmissions.refresh} />
           : pendingList.length === 0 ? (
             <div className="py-12 text-center text-slate-400">
-              <CheckCircle className="w-8 h-8 text-sky-500 mx-auto mb-2 opacity-60" />
               <p className="font-semibold text-xs text-slate-600">No pending admissions awaiting review.</p>
             </div>
           ) : (
@@ -1227,10 +1191,8 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                             disabled={processingAction}
                             className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            {approvingStudentId === row.student.id ? (
+                            {approvingStudentId === row.student.id && (
                               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
                             )}
                             <span>{approvingStudentId === row.student.id ? 'Approving...' : 'Approve'}</span>
                           </button>
@@ -1238,9 +1200,9 @@ export const StudentAdmissionView: React.FC<{ isSecretary?: boolean; canReview?:
                             type="button"
                             onClick={() => setRejectModalStudent(row)}
                             disabled={processingAction}
-                            className="px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-xl flex items-center gap-1 transition-colors"
+                            className="px-3 py-1.5 bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-xl transition-colors"
                           >
-                            <XCircle className="w-3.5 h-3.5" /> Reject
+                            Reject
                           </button>
                         </div>
                       </td>

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Printer, X, School } from 'lucide-react';
+import { X, School } from 'lucide-react';
 import { getCoCurricularDays } from '@school/shared/types';
 import { printElement } from '../../lib/printElement';
 
@@ -144,19 +144,15 @@ export const TimetablePrintModal: React.FC<TimetablePrintModalProps> = ({
           >
             {/* Modal Controls Header (Hidden during Print) */}
             <div className="print:hidden flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b172e] shrink-0">
-              <div className="flex items-center gap-2">
-                <Printer className="w-5 h-5 text-sky-600 dark:text-sky-400" />
-                <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base sm:text-lg">
-                  Print Preview: Official Timetable (A4 Landscape)
-                </h3>
-              </div>
+              <h3 className="font-bold text-slate-800 dark:text-slate-100 text-base sm:text-lg">
+                Print Preview: Official Timetable (A4 Landscape)
+              </h3>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={handlePrint}
-                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-sm shadow-xs transition-colors cursor-pointer"
                 >
-                  <Printer className="w-4 h-4" />
                   Print Timetable
                 </button>
                 <button

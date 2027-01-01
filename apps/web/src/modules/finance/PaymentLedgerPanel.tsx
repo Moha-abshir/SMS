@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import { FileText } from "lucide-react";
 import { toast } from "react-toastify";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { useApiResource } from "../../hooks/useApiResource";
@@ -134,7 +133,7 @@ export function LedgerPanel({ period, periodFields, school }: {
                   </div>
                   <div className="col-span-2 flex flex-wrap gap-1.5 lg:col-span-1 lg:justify-end">
                     <button type="button" className="workspace-button-secondary !min-h-9" disabled={openingReceipt !== null} onClick={() => openReceipt(payment)}>
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" /> {openingReceipt === payment.id ? "Opening…" : "View receipt"}
+                      {openingReceipt === payment.id ? "Opening…" : "View receipt"}
                     </button>
                   </div>
                 </li>

@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
 import {
   X,
-  CheckCircle2,
   Trash2,
   Search,
-  Sparkles,
   Lock,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -311,10 +309,6 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                     className="workspace-button-secondary px-2.5 py-1.5 text-xs"
                     title="Auto-assign allocated subject teachers for this class"
                   >
-                    <Sparkles
-                      className={`h-3.5 w-3.5 ${autoAssigning ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
                     <span className="hidden sm:inline">
                       {autoAssigning ? 'Assigning…' : 'Auto-assign'}
                     </span>
@@ -485,8 +479,7 @@ export const ExamMarkingAllocationSlideOver: React.FC<ExamMarkingAllocationSlide
                             {subj.code}
                           </span>
                           {currentAlloc ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                            <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
                               Assigned
                             </span>
                           ) : (

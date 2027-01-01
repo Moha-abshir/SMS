@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, ArrowLeft, CheckCircle2, AlertTriangle,
+  X, ArrowLeft, AlertTriangle,
   Trash2, Check, Search, Calendar
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -424,8 +424,7 @@ export const ClassSubjectAllocationSlideOver: React.FC<ClassSubjectAllocationSli
                                   </span>
                                 </span>
                               ) : isTeacherCertified ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-semibold">
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-semibold">
                                   <span className="truncate max-w-[130px] sm:max-w-none">
                                     {currentAlloc.teacher.firstName} {currentAlloc.teacher.lastName}
                                   </span>

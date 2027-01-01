@@ -1,10 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  CalendarCheck, BookOpen, Users, Award, AlertCircle, CheckCircle2,
-  Clock, ArrowRight, ChevronRight, UserCheck, Calendar,
-  ShieldAlert, Sparkles
-} from 'lucide-react';
+import { Award } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
@@ -111,8 +107,7 @@ export const TeacherDashboardView: React.FC = () => {
           </div>
 
           {/* Right: Date Indicator Pill */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] text-xs font-medium text-slate-600 dark:text-slate-300 shadow-xs shrink-0 self-start sm:self-auto">
-            <CalendarCheck className="w-3.5 h-3.5 text-sky-500" />
+          <div className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] text-xs font-medium text-slate-600 dark:text-slate-300 shadow-xs shrink-0 self-start sm:self-auto">
             <span>Today: {todayDateFormatted}</span>
           </div>
         </div>
@@ -122,11 +117,8 @@ export const TeacherDashboardView: React.FC = () => {
         {/* Pending Mark Correction Alert Banner (Compact) */}
         {alerts.pendingCorrections > 0 && (
           <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs">
-            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200 font-medium">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>
-                <strong>{alerts.pendingCorrections} Marksheet(s) Unlocked:</strong> Class Teacher requested score correction.
-              </span>
+            <div className="text-amber-800 dark:text-amber-200 font-medium">
+              <strong>{alerts.pendingCorrections} Marksheet(s) Unlocked:</strong> Class Teacher requested score correction.
             </div>
             <button
               onClick={() => navigate('/marks-entry')}
@@ -140,81 +132,63 @@ export const TeacherDashboardView: React.FC = () => {
         {/* 2. Sleek Metric Ribbon (Max Height: ~44px) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 px-3 py-2 text-xs shadow-xs">
           {/* Slot 1: Attendance Status */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
+          <div className="px-3 py-1">
             {classTeacher ? (
               classTeacher.todayAttendance?.isSubmitted ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <div>
-                    <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
-                      Roll Call Taken
-                    </span>
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                      {classTeacher.todayAttendance.presentCount} present · {classTeacher.todayAttendance.absentCount} absent
-                    </span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div>
-                    <span className="font-bold text-amber-700 dark:text-amber-400 block text-[11px] leading-tight">
-                      Pending Roll Call
-                    </span>
-                    <span className="text-[10px] text-slate-400">Not submitted today</span>
-                  </div>
-                </>
-              )
-            ) : (
-              <>
-                <Award className="w-4 h-4 text-sky-500 shrink-0" />
                 <div>
                   <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
-                    Subject Specialist
+                    Roll Call Taken
                   </span>
-                  <span className="text-[10px] text-slate-400">Class oversight N/A</span>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                    {classTeacher.todayAttendance.presentCount} present · {classTeacher.todayAttendance.absentCount} absent
+                  </span>
                 </div>
-              </>
+              ) : (
+                <div>
+                  <span className="font-bold text-amber-700 dark:text-amber-400 block text-[11px] leading-tight">
+                    Pending Roll Call
+                  </span>
+                  <span className="text-[10px] text-slate-400">Not submitted today</span>
+                </div>
+              )
+            ) : (
+              <div>
+                <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
+                  Subject Specialist
+                </span>
+                <span className="text-[10px] text-slate-400">Class oversight N/A</span>
+              </div>
             )}
           </div>
 
           {/* Slot 2: Total Learners */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <UserCheck className="w-4 h-4 text-sky-500 shrink-0" />
-            <div>
-              <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
-                {classTeacher ? `${classTeacher.studentCount} Learners Enrolled` : 'All School Streams'}
-              </span>
-              <span className="text-[10px] text-slate-400">
-                {classTeacher ? `${classTeacher.className} (${classTeacher.levelCategory?.replace('_', ' ')})` : 'Specialist Roster'}
-              </span>
-            </div>
+          <div className="px-3 py-1">
+            <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
+              {classTeacher ? `${classTeacher.studentCount} Learners Enrolled` : 'All School Streams'}
+            </span>
+            <span className="text-[10px] text-slate-400">
+              {classTeacher ? `${classTeacher.className} (${classTeacher.levelCategory?.replace('_', ' ')})` : 'Specialist Roster'}
+            </span>
           </div>
 
           {/* Slot 3: Marksheet Progress */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <BookOpen className="w-4 h-4 text-indigo-500 shrink-0" />
-            <div>
-              <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
-                Marksheets: {completedMarksheets}/{totalMarksheets} Done
-              </span>
-              <span className="text-[10px] text-slate-400">
-                {totalMarksheets > 0
-                  ? `${Math.round((completedMarksheets / totalMarksheets) * 100)}% completed`
-                  : 'No active papers'}
-              </span>
-            </div>
+          <div className="px-3 py-1">
+            <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
+              Marksheets: {completedMarksheets}/{totalMarksheets} Done
+            </span>
+            <span className="text-[10px] text-slate-400">
+              {totalMarksheets > 0
+                ? `${Math.round((completedMarksheets / totalMarksheets) * 100)}% completed`
+                : 'No active papers'}
+            </span>
           </div>
 
           {/* Slot 4: Active Allocations */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
-            <div>
-              <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
-                {allocations.length} Teaching Allocation{allocations.length === 1 ? '' : 's'}
-              </span>
-              <span className="text-[10px] text-slate-400">Assigned classes & subjects</span>
-            </div>
+          <div className="px-3 py-1">
+            <span className="font-bold text-slate-800 dark:text-slate-200 block text-[11px] leading-tight">
+              {allocations.length} Teaching Allocation{allocations.length === 1 ? '' : 's'}
+            </span>
+            <span className="text-[10px] text-slate-400">Assigned classes & subjects</span>
           </div>
         </div>
 
@@ -227,7 +201,6 @@ export const TeacherDashboardView: React.FC = () => {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs dark:border-amber-800/70 dark:bg-amber-950/35"
               >
                 <div className="flex flex-wrap items-center gap-2 text-amber-900 dark:text-amber-200">
-                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <span>
                     <strong>Covering {coverClass.className}</strong>
                     {coverClass.standingInFor ? ` for ${coverClass.standingInFor}` : ''}
@@ -246,18 +219,16 @@ export const TeacherDashboardView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => navigate(`/class-register?classId=${coverClass.classId}`)}
-                    className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-amber-700 cursor-pointer"
+                    className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition-colors hover:bg-amber-700 cursor-pointer"
                   >
-                    <CalendarCheck className="h-3.5 w-3.5" />
-                    <span>{coverClass.todayAttendance?.isSubmitted ? 'View Register' : 'Take Register'}</span>
+                    {coverClass.todayAttendance?.isSubmitted ? 'View Register' : 'Take Register'}
                   </button>
                   <button
                     type="button"
                     onClick={() => navigate(`/my-learners?classId=${coverClass.classId}`)}
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-800 transition-colors hover:bg-amber-100/60 dark:border-amber-700 dark:bg-[#0c1830] dark:text-amber-300 cursor-pointer"
+                    className="rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-800 transition-colors hover:bg-amber-100/60 dark:border-amber-700 dark:bg-[#0c1830] dark:text-amber-300 cursor-pointer"
                   >
-                    <Users className="h-3.5 w-3.5" />
-                    <span>Learners ({coverClass.studentCount})</span>
+                    Learners ({coverClass.studentCount})
                   </button>
                 </div>
               </div>
@@ -283,8 +254,7 @@ export const TeacherDashboardView: React.FC = () => {
                     : 'bg-sky-600 hover:bg-sky-500 text-white'
                 }`}
               >
-                <CalendarCheck className="w-3.5 h-3.5" />
-                <span>{classTeacher.todayAttendance?.isSubmitted ? 'View Class Register' : 'Take Daily Register'}</span>
+                {classTeacher.todayAttendance?.isSubmitted ? 'View Class Register' : 'Take Daily Register'}
               </button>
             )}
 
@@ -292,7 +262,6 @@ export const TeacherDashboardView: React.FC = () => {
               onClick={() => navigate('/marks-entry')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-sky-300 dark:hover:border-sky-600 transition-all shadow-xs cursor-pointer"
             >
-              <BookOpen className="w-3.5 h-3.5 text-sky-500" />
               <span>Enter Marks</span>
               {totalMarksheets > 0 && (
                 <span className="px-1.5 py-0.2 rounded text-[10px] bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-semibold">
@@ -306,7 +275,6 @@ export const TeacherDashboardView: React.FC = () => {
                 onClick={() => navigate('/my-learners')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-sky-300 dark:hover:border-sky-600 transition-all shadow-xs cursor-pointer"
               >
-                <Users className="w-3.5 h-3.5 text-slate-500" />
                 <span>Class Learners</span>
                 <span className="text-[10px] text-slate-400">({classTeacher.studentCount})</span>
               </button>
@@ -317,8 +285,7 @@ export const TeacherDashboardView: React.FC = () => {
                 onClick={() => navigate('/timetable')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-sky-300 dark:hover:border-sky-600 transition-all shadow-xs cursor-pointer"
               >
-                <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                <span>My Timetable</span>
+                My Timetable
               </button>
             )}
           </div>
@@ -327,12 +294,9 @@ export const TeacherDashboardView: React.FC = () => {
         {/* 4. High-Density Teaching Allocations Table */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] overflow-hidden shadow-xs">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-sky-500" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                My Teaching Allocations & Learning Areas
-              </h2>
-            </div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              My Teaching Allocations & Learning Areas
+            </h2>
             <span className="text-[11px] font-semibold text-slate-400">
               {allocations.length} Active Subject{allocations.length === 1 ? '' : 's'}
             </span>
@@ -383,13 +347,11 @@ export const TeacherDashboardView: React.FC = () => {
                         <td className="py-2.5 px-4 text-center">
                           {task ? (
                             task.isComplete ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                                 {task.scoredStudents}/{task.totalStudents} Scored (100%)
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                                <Clock className="w-3.5 h-3.5" />
+                              <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                                 {task.scoredStudents}/{task.totalStudents} Scored
                               </span>
                             )
@@ -400,10 +362,9 @@ export const TeacherDashboardView: React.FC = () => {
                         <td className="py-2.5 px-4 text-right">
                           <button
                             onClick={() => navigate('/marks-entry')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/60 transition-colors cursor-pointer"
+                            className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/60 transition-colors cursor-pointer"
                           >
-                            <span>Marksheet</span>
-                            <ArrowRight className="w-3 h-3" />
+                            Marksheet
                           </button>
                         </td>
                       </tr>

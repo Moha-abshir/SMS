@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Download,
-  Printer,
   ChevronDown,
-  Target,
   AlertTriangle,
 } from 'lucide-react';
 
@@ -185,7 +182,7 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
           <button
             type="button"
             onClick={() => onOpenTargetModal?.(upcomingExam?.id)}
-            className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer ${
+            className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center transition-all shadow-2xs cursor-pointer ${
               nextExamTarget?.targetMeanPercentage !== null && nextExamTarget?.targetMeanPercentage !== undefined
                 ? 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20'
                 : 'border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-slate-600 dark:text-slate-400 hover:border-sky-500 hover:text-sky-500 dark:hover:text-sky-400'
@@ -196,7 +193,6 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
                 : 'Set target mean for the next examination (applies once DoS publishes it)'
             }
           >
-            <Target className="w-3.5 h-3.5 shrink-0" />
             {nextExamTarget?.targetMeanPercentage !== null && nextExamTarget?.targetMeanPercentage !== undefined ? (
               <span>
                 Next Target: <strong>{nextExamTarget.targetMeanPercentage}%</strong>
@@ -248,23 +244,21 @@ export const ClassWorkspaceRibbon: React.FC<ClassWorkspaceRibbonProps> = ({
           <button
             type="button"
             onClick={onExportCsv}
-            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-all shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
+            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-all shadow-2xs cursor-pointer inline-flex items-center"
             title="Download Broadsheet in CSV format"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Export CSV</span>
+            <span>Export CSV</span>
           </button>
 
           {onPrint && (
             <button
               type="button"
               onClick={onPrint}
-              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-all shadow-2xs cursor-pointer inline-flex items-center gap-1.5"
+              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0b1120] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium transition-all shadow-2xs cursor-pointer inline-flex items-center"
               aria-label="Print Broadsheet"
               title="Print Broadsheet"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Print</span>
+              <span>Print</span>
             </button>
           )}
         </div>

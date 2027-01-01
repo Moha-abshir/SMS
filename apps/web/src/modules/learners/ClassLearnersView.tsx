@@ -2,8 +2,7 @@ import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Users, Search, Phone, ChevronRight, AlertTriangle, CheckCircle2,
-  TrendingUp, Award, Filter, ArrowUpDown
+  Users, Search, ChevronRight, AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -138,7 +137,7 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
       ) : (
         <div className="workspace-page">
       {/* Top Header */}
-      <WorkspaceHeader icon={Users} title="Class Learners" description="View learner profiles, attendance, and guardian contacts.">
+      <WorkspaceHeader title="Class Learners" description="View learner profiles, attendance, and guardian contacts.">
         <span className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300">{classInfo?.name} · {learners.length} learners</span>
       </WorkspaceHeader>
 
@@ -275,8 +274,7 @@ export const ClassLearnersView: React.FC<{ showExamResults?: boolean }> = ({ sho
 
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-800 dark:text-slate-200">{learner.guardianName}</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                        <Phone className="w-3 h-3 text-sky-500" />
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                         {learner.guardianPhone}
                       </div>
                     </td>

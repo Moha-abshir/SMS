@@ -1,15 +1,8 @@
 import React, { useState } from 'react';
 import {
-  CheckCircle2,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
-  LogOut,
-  Mail,
-  ShieldAlert,
-  ShieldCheck,
-  UserCog,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
@@ -250,7 +243,6 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
   return (
     <div className="workspace-page">
       <WorkspaceHeader
-        icon={UserCog}
         title="My Account"
         description="Manage your sign-in password, verified email address, and two-factor authentication security."
       />
@@ -308,18 +300,13 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
           <div className="grid gap-4 lg:grid-cols-2">
             {/* Change Password */}
             <section className="workspace-panel space-y-4" aria-labelledby="change-password-heading">
-              <div className="flex items-start gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
-                  <KeyRound size={18} aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="change-password-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Change Password
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Use at least 8 characters. Changing your password signs out all other active devices while keeping this session signed in.
-                  </p>
-                </div>
+              <div>
+                <h2 id="change-password-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Change Password
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Use at least 8 characters. Changing your password signs out all other active devices while keeping this session signed in.
+                </p>
               </div>
 
               <form onSubmit={handlePasswordSubmit} className="space-y-3">
@@ -364,10 +351,9 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
                   <p
                     role="status"
                     aria-live="polite"
-                    className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
                   >
-                    <CheckCircle2 size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>{pwSuccess}</span>
+                    {pwSuccess}
                   </p>
                 )}
 
@@ -388,28 +374,20 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
 
             {/* Change Email Address (2FA Verification Link) */}
             <section className="workspace-panel space-y-4" aria-labelledby="change-email-heading">
-              <div className="flex items-start gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300">
-                  <Mail size={18} aria-hidden="true" />
-                </span>
-                <div>
-                  <h2 id="change-email-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Change Email Address
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Protected by 2-step email verification.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5 rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
-                <ShieldCheck size={16} className="mt-0.5 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-                <p className="leading-relaxed">
-                  Changing your email updates both your sign-in address and where your 2FA OTP codes are sent.
-                  We will send a verification link to your new inbox (valid for 60 minutes). Your email only changes
-                  after you click that link, which will then sign out all active sessions for security.
+              <div>
+                <h2 id="change-email-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Change Email Address
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Protected by 2-step email verification.
                 </p>
               </div>
+
+              <p className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs leading-relaxed text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
+                Changing your email updates both your sign-in address and where your 2FA OTP codes are sent.
+                We will send a verification link to your new inbox (valid for 60 minutes). Your email only changes
+                after you click that link, which will then sign out all active sessions for security.
+              </p>
 
               <form onSubmit={handleEmailChangeSubmit} className="space-y-3">
                 <div className="space-y-1.5">
@@ -449,10 +427,9 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
                   <p
                     role="status"
                     aria-live="polite"
-                    className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
                   >
-                    <CheckCircle2 size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>{emailSuccess}</span>
+                    {emailSuccess}
                   </p>
                 )}
 
@@ -478,19 +455,14 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
             aria-labelledby="reset-2fa-heading"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300">
-                  <ShieldAlert size={18} aria-hidden="true" />
-                </span>
-                <div className="max-w-2xl">
-                  <h2 id="reset-2fa-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Reset Two-Factor Authentication (2FA) &amp; Sign Out All Devices
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-                    Immediately revokes all active sessions across every browser and device and requires fresh email
-                    2FA verification the next time you sign in.
-                  </p>
-                </div>
+              <div className="max-w-2xl">
+                <h2 id="reset-2fa-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Reset Two-Factor Authentication (2FA) &amp; Sign Out All Devices
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                  Immediately revokes all active sessions across every browser and device and requires fresh email
+                  2FA verification the next time you sign in.
+                </p>
               </div>
               {!show2FaResetForm && (
                 <button
@@ -502,7 +474,6 @@ export function MyAccountView({ onLogout }: { onLogout: () => void }) {
                   }}
                   className="workspace-button-secondary text-amber-800 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
                 >
-                  <LogOut size={15} aria-hidden="true" />
                   Reset 2FA &amp; sign out everywhere
                 </button>
               )}

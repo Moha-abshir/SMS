@@ -1,15 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  BookOpen,
   Search,
   Loader2,
   ShieldAlert,
-  Target,
   Lock,
-  Calendar,
   X,
-  CheckCircle2,
-  AlertTriangle,
   RefreshCw,
   Clock,
 } from 'lucide-react';
@@ -332,7 +327,6 @@ export const SubjectPerformanceView: React.FC = () => {
     return (
       <div className="workspace-page pb-6">
         <WorkspaceHeader
-          icon={BookOpen}
           title="My Subject Results"
           description="Track your subject performance, targets, and learner progress."
         />
@@ -358,7 +352,6 @@ export const SubjectPerformanceView: React.FC = () => {
           {statusMessage}
         </p>
         <WorkspaceHeader
-          icon={BookOpen}
           title="My Subject Results"
           description="Track your subject performance, targets, and learner progress."
         >
@@ -369,7 +362,7 @@ export const SubjectPerformanceView: React.FC = () => {
             className="workspace-button-secondary"
             aria-label="Refresh subject results"
           >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            {loading && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />}
             <span>Refresh</span>
           </button>
         </WorkspaceHeader>
@@ -435,7 +428,6 @@ export const SubjectPerformanceView: React.FC = () => {
       </p>
 
       <WorkspaceHeader
-        icon={BookOpen}
         title="My Subject Results"
         description="Track your subject performance, targets, and learner progress."
       >
@@ -450,7 +442,6 @@ export const SubjectPerformanceView: React.FC = () => {
               : 'Set target mean for the next examination (applies once DoS publishes it)'
           }
         >
-          <Target className="h-4 w-4" aria-hidden="true" />
           <span>
             {targetDisplay !== null && targetDisplay !== undefined
               ? `Next target: ${targetDisplay}%`
@@ -473,7 +464,7 @@ export const SubjectPerformanceView: React.FC = () => {
           className="workspace-button-secondary"
           aria-label="Refresh subject results"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {loading && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />}
           <span>Refresh</span>
         </button>
       </WorkspaceHeader>
@@ -907,20 +898,17 @@ export const SubjectPerformanceView: React.FC = () => {
       >
         <div className="space-y-4">
           {void targetModalExamId}
-          <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300">
-            <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>
-              {upcomingExam ? (
-                <>
-                  Next examination: <strong>{upcomingExam.title}</strong>
-                  {upcomingExam.startDate ? ` (starts ${upcomingExam.startDate})` : ''}
-                </>
-              ) : (
-                <>
-                  Setting target for the <strong>next examination</strong> — this target will automatically apply once the Director of Studies publishes the next exam.
-                </>
-              )}
-            </span>
+          <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300">
+            {upcomingExam ? (
+              <>
+                Next examination: <strong>{upcomingExam.title}</strong>
+                {upcomingExam.startDate ? ` (starts ${upcomingExam.startDate})` : ''}
+              </>
+            ) : (
+              <>
+                Setting target for the <strong>next examination</strong> — this target will automatically apply once the Director of Studies publishes the next exam.
+              </>
+            )}
           </div>
 
           <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -994,10 +982,8 @@ export const SubjectPerformanceView: React.FC = () => {
               disabled={isSavingTarget}
               onClick={handleSaveTargetMean}
             >
-              {isSavingTarget ? (
+              {isSavingTarget && (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               )}
               <span>Save target</span>
             </button>

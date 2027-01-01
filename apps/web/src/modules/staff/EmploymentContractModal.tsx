@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Printer, X, FileText, Edit3, School } from 'lucide-react';
+import { X, School } from 'lucide-react';
 import { apiClient } from '../../lib/apiClient';
 import { formatDate, formatOrdinalDay } from '../../lib/formatters';
 import { printElement } from '../../lib/printElement';
@@ -105,21 +105,16 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
         <div className="no-print hidden lg:flex flex-col w-72 sm:w-80 bg-white dark:bg-[#0c1830] border-r border-slate-200 dark:border-[#1a335a] shrink-0">
           {/* Sidebar header */}
           <div className="p-5 border-b border-slate-100 dark:border-[#1a335a]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-100 dark:border-sky-900/40 flex items-center justify-center text-sky-600 dark:text-sky-400">
-                <FileText className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 leading-tight">Contract Preview</h2>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{schoolSettings.schoolName}</p>
-              </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 leading-tight">Contract Preview</h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{schoolSettings.schoolName}</p>
             </div>
           </div>
 
           {/* Options */}
           <div className="p-5 space-y-5 flex-1 overflow-y-auto">
-            <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              <Edit3 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" /> Contract Settings
+            <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+              Contract Settings
             </div>
 
             <div>
@@ -166,25 +161,18 @@ export const EmploymentContractModal: React.FC<EmploymentContractModalProps> = (
         <div className="flex-1 flex flex-col min-w-0">
           {/* Top action bar (hidden on print) */}
           <div className="no-print flex items-center justify-between px-4 sm:px-6 py-3 bg-white dark:bg-[#0c1830] border-b border-slate-200 dark:border-[#1a335a] shrink-0 gap-3">
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-              <div className="lg:hidden flex items-center gap-2 shrink-0">
-                <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-100 dark:border-sky-900/40 flex items-center justify-center text-sky-600 dark:text-sky-400">
-                  <FileText className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{staffFullName}</p>
-                <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">{staff.roleName?.replace(/_/g, ' ') || 'Staff'} • Employment Contract</p>
-              </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{staffFullName}</p>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">{staff.roleName?.replace(/_/g, ' ') || 'Staff'} • Employment Contract</p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={handlePrint}
-                className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-2 transition-all shadow-glass cursor-pointer"
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-semibold rounded-xl transition-all shadow-glass cursor-pointer"
               >
-                <Printer className="w-4 h-4" /> <span>Print Contract</span>
+                Print Contract
               </button>
               <button
                 type="button"

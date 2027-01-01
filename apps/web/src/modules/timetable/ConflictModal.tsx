@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { AlertCircle, RotateCcw, ArrowRightLeft, ShieldAlert } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 
 interface ConflictModalProps {
   isOpen: boolean;
@@ -58,17 +58,12 @@ export const ConflictModal: React.FC<ConflictModalProps> = ({
 
             {/* Conflict Details Card */}
             <div className="mt-4 p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 text-slate-800 dark:text-slate-200 text-sm leading-relaxed">
-              <div className="flex items-start gap-2.5">
-                <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-                <div className="flex-1">
-                  <span className="font-semibold text-amber-900 dark:text-amber-300 block mb-1">
-                    Teacher Double-Booking Warning:
-                  </span>
-                  <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
-                    {conflictMessage}
-                  </p>
-                </div>
-              </div>
+              <span className="font-semibold text-amber-900 dark:text-amber-300 block mb-1">
+                Teacher Double-Booking Warning:
+              </span>
+              <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+                {conflictMessage}
+              </p>
             </div>
 
             {/* Friendly guidance note */}
@@ -84,7 +79,6 @@ export const ConflictModal: React.FC<ConflictModalProps> = ({
                 disabled={isSwapping}
                 className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-800 dark:text-sky-200 font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
               >
-                <RotateCcw className="w-4 h-4 text-sky-600 dark:text-sky-400" />
                 Revert to Previous Schedule
               </button>
 
@@ -93,9 +87,8 @@ export const ConflictModal: React.FC<ConflictModalProps> = ({
                   type="button"
                   onClick={onForceSwap}
                   disabled={isSwapping}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm flex items-center justify-center transition-colors cursor-pointer shadow-xs"
                 >
-                  <ArrowRightLeft className="w-4 h-4" />
                   {isSwapping ? 'Swapping...' : 'Swap Anyway'}
                 </button>
               )}

@@ -2,11 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Award,
-  CheckCircle2,
   AlertCircle,
   Search,
   RefreshCw,
-  Sparkles,
   Lock,
   ChevronRight,
 } from 'lucide-react';
@@ -412,7 +410,6 @@ export const MarkingAllocationView: React.FC = () => {
         </p>
 
         <WorkspaceHeader
-          icon={Award}
           title="Marking Allocations"
           description="Assign specialist examiners for Upper Primary and Junior Secondary papers (Grades 4–9)."
         >
@@ -423,10 +420,12 @@ export const MarkingAllocationView: React.FC = () => {
             onClick={() => void fetchData(false, true)}
             aria-label="Refresh marking allocations"
           >
-            <RefreshCw
-              className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
+            {refreshing && (
+              <RefreshCw
+                className="h-4 w-4 animate-spin"
+                aria-hidden="true"
+              />
+            )}
             <span>Refresh</span>
           </button>
 
@@ -438,10 +437,6 @@ export const MarkingAllocationView: React.FC = () => {
               onClick={() => triggerAutoAssign()}
               title="Automatically assign each active qualified subject teacher to the papers they teach"
             >
-              <Sparkles
-                className={`h-4 w-4 ${autoAssigning ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
               <span>
                 {autoAssigning ? 'Auto-Assigning...' : 'Auto-Assign Subject Teachers'}
               </span>
@@ -721,8 +716,7 @@ export const MarkingAllocationView: React.FC = () => {
 
                           <td>
                             {isComplete ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                              <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
                                 Fully allocated
                               </span>
                             ) : (

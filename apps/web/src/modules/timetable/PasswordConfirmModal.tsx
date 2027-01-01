@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldAlert, Lock, Eye, EyeOff, AlertTriangle, X } from 'lucide-react';
+import { Eye, EyeOff, AlertTriangle, X } from 'lucide-react';
 
 interface PasswordConfirmModalProps {
   isOpen: boolean;
@@ -70,18 +70,13 @@ export const PasswordConfirmModal: React.FC<PasswordConfirmModalProps> = ({
           >
             {/* Header with Warning Icon */}
             <div className="flex items-start justify-between pb-4 border-b border-slate-100 dark:border-[#162b4d]">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 shadow-xs">
-                  <ShieldAlert className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-tight">
-                    {title}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Deputy Headteacher Security Check
-                  </p>
-                </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-tight">
+                  {title}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Deputy Headteacher Security Check
+                </p>
               </div>
               <button
                 type="button"
@@ -109,9 +104,6 @@ export const PasswordConfirmModal: React.FC<PasswordConfirmModalProps> = ({
                   Confirm System Password
                 </label>
                 <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Lock className="w-4 h-4" />
-                  </div>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
@@ -122,7 +114,7 @@ export const PasswordConfirmModal: React.FC<PasswordConfirmModalProps> = ({
                     placeholder="Enter your system password"
                     autoFocus
                     disabled={isSubmitting}
-                    className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0b172e] text-slate-900 dark:text-slate-100 text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
                   />
                   <button
                     type="button"
@@ -162,10 +154,7 @@ export const PasswordConfirmModal: React.FC<PasswordConfirmModalProps> = ({
                       <span>Verifying & Generating...</span>
                     </>
                   ) : (
-                    <>
-                      <ShieldAlert className="w-4 h-4" />
-                      <span>Authorize & Generate</span>
-                    </>
+                    <span>Authorize & Generate</span>
                   )}
                 </button>
               </div>

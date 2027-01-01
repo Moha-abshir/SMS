@@ -2,9 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useState, useEffect } from 'react';
 import {
-  Calendar, Clock, Save,
-  Users, CheckCheck, Search, Lock, ShieldCheck,
-  AlertTriangle, AlertCircle
+  Users, Search, AlertTriangle, Calendar,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -426,14 +424,12 @@ export const ClassRegisterView: React.FC = () => {
                   </span>
                 )}
                 {isSubmitted ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                     Submitted & Locked
                   </span>
                 ) : (
                   <>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                       Pending
                     </span>
                     {hasRestoredDraft && (
@@ -453,9 +449,8 @@ export const ClassRegisterView: React.FC = () => {
                   </>
                 )}
               </div>
-              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                <Calendar className="w-3.5 h-3.5 text-sky-500" />
-                <span>{todayDisplayStr}</span>
+              <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {todayDisplayStr}
               </div>
               {managedClasses.length > 1 && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Switch managed class">
@@ -518,28 +513,24 @@ export const ClassRegisterView: React.FC = () => {
                       <button
                         onClick={handleMarkAllPresent}
                         disabled={loading || students.length === 0}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                        className="inline-flex items-center px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold rounded-xl transition-colors cursor-pointer"
                       >
-                        <CheckCheck className="w-3.5 h-3.5" />
-                        <span>All Present</span>
+                        All Present
                       </button>
                       <button
                         onClick={handleSaveRegister}
                         disabled={loading || saving || students.length === 0}
                         className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        {saving ? (
+                        {saving && (
                           <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                        ) : (
-                          <Save className="w-3.5 h-3.5" />
                         )}
                         <span>{saving ? 'Saving...' : 'Submit Register'}</span>
                       </button>
                     </>
                   ) : (
-                    <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700">
-                      <Lock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Locked</span>
+                    <div className="inline-flex items-center px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs rounded-xl border border-slate-200 dark:border-slate-700">
+                      Locked
                     </div>
                   )}
                 </div>
@@ -623,14 +614,11 @@ export const ClassRegisterView: React.FC = () => {
               {/* Zero-Trust Locked Audit Notice (Only When Submitted) */}
               {isSubmitted && (
                 <div className="flex items-center justify-between gap-2 p-2.5 bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-xs text-emerald-800 dark:text-emerald-300">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span>
-                      <strong>Roll call submitted & locked.</strong> Records cannot be re-taken or edited.
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 shrink-0 flex items-center gap-1">
-                    <Lock className="w-2.5 h-2.5" /> Read-Only
+                  <span>
+                    <strong>Roll call submitted & locked.</strong> Records cannot be re-taken or edited.
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 shrink-0">
+                    Read-Only
                   </span>
                 </div>
               )}
@@ -760,8 +748,8 @@ export const ClassRegisterView: React.FC = () => {
                 </div>
 
                 <div className="workspace-panel shadow-xs">
-                  <div className="text-xs font-bold text-rose-700 dark:text-rose-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <AlertTriangle className="w-4 h-4 text-rose-600" /> Chronic Absenteeism Flag
+                  <div className="text-xs font-bold text-rose-700 dark:text-rose-400 uppercase tracking-wider">
+                    Chronic Absenteeism Flag
                   </div>
                   <div className="text-2xl font-black text-rose-700 dark:text-rose-400 mt-1">
                     {historyData?.students.filter((s) => s.stats.isChronicAbsent).length || 0}
@@ -772,14 +760,11 @@ export const ClassRegisterView: React.FC = () => {
 
               {/* Chronic Absenteeism Notice Banner */}
               {historyData && historyData.students.some((s) => s.stats.isChronicAbsent) && (
-                <div className="p-3.5 bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 rounded-lg flex items-start gap-3">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <div>
-                    <h4 className="text-xs font-bold text-rose-900 dark:text-rose-200">Chronic Absenteeism Warning</h4>
-                    <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
-                      Learners below 85% attendance require follow-up with guardians to safeguard CBC competency progress.
-                    </p>
-                  </div>
+                <div className="p-3.5 bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 rounded-lg">
+                  <h4 className="text-xs font-bold text-rose-900 dark:text-rose-200">Chronic Absenteeism Warning</h4>
+                  <p className="text-xs text-rose-700 dark:text-rose-300 mt-0.5">
+                    Learners below 85% attendance require follow-up with guardians to safeguard CBC competency progress.
+                  </p>
                 </div>
               )}
 

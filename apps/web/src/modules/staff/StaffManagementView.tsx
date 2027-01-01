@@ -1,7 +1,7 @@
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, Edit2, ShieldAlert, UserX, UserCheck, MailWarning, Clock, Ban, Send, RefreshCw, Lock, AlertTriangle, Mail, CheckCircle2, XCircle, FileText, BookOpen, Users, Trash2, Phone, Sparkles } from 'lucide-react';
+import { Edit2, ShieldAlert, Send, RefreshCw, Lock, AlertTriangle, Mail, FileText, Users, Trash2, Ban } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { Modal } from '../../components/Modal';
@@ -443,13 +443,12 @@ export const StaffManagementView: React.FC = () => {
       return (
         <div className="flex flex-col gap-1 items-start">
           <span
-            className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 w-max ${
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center w-max ${
               s.isActive
                 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900/50'
                 : 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/50'
             } `}
           >
-            {s.isActive ? <UserCheck className="w-3.5 h-3.5 text-emerald-500" /> : <UserX className="w-3.5 h-3.5 text-rose-500" />}
             {s.isActive ? 'Active' : 'Deactivated & Blocked'}
           </span>
           {s.twoFactorResetRequired && (
@@ -463,22 +462,22 @@ export const StaffManagementView: React.FC = () => {
       switch (s.invitationStatus) {
         case 'PENDING':
           return (
-            <span className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 w-max bg-sky-100/60 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-              <MailWarning className="w-3.5 h-3.5" /> {s.emailDeliveryStatus === 'SENT' ? 'Email sent' :
+            <span className="px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center w-max bg-sky-100/60 text-sky-800 dark:bg-sky-950 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+              {s.emailDeliveryStatus === 'SENT' ? 'Email sent' :
                 s.emailDeliveryStatus === 'SENDING' ? 'Sending email…' :
                 s.emailDeliveryStatus === 'UNCONFIRMED' ? 'Email unconfirmed' : 'Pending invitation'}
             </span>
           );
         case 'EXPIRED':
           return (
-            <span className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 w-max bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-100 dark:border-rose-900/50">
-              <Clock className="w-3.5 h-3.5" /> Expired
+            <span className="px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center w-max bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-100 dark:border-rose-900/50">
+              Expired
             </span>
           );
         case 'CANCELLED':
           return (
-            <span className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 w-max bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-              <Ban className="w-3.5 h-3.5" /> Cancelled
+            <span className="px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center w-max bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+              Cancelled
             </span>
           );
         default:
@@ -507,10 +506,7 @@ export const StaffManagementView: React.FC = () => {
                 <span>Reactivating...</span>
               </>
             ) : (
-              <>
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Reactivate</span>
-              </>
+              <span>Reactivate</span>
             )}
           </button>
           <button
@@ -671,7 +667,6 @@ export const StaffManagementView: React.FC = () => {
     >
       <div className="workspace-page">
         <WorkspaceHeader
-          icon={Users}
           title={isSecretary ? 'Staff & Subjects' : 'Staff Directory'}
           description={
             isSecretary
@@ -682,18 +677,18 @@ export const StaffManagementView: React.FC = () => {
 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto shrink-0">
           <button
             onClick={() => setShowSubjectModal(true)}
-            className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 bg-sky-50 dark:bg-[#0c1830] hover:bg-sky-100/80 dark:hover:bg-[#122347] text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-[#162b4d] rounded-xl font-bold text-xs flex items-center gap-2 transition-all min-h-[42px] cursor-pointer"
+            className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 bg-sky-50 dark:bg-[#0c1830] hover:bg-sky-100/80 dark:hover:bg-[#122347] text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-[#162b4d] rounded-xl font-bold text-xs flex items-center transition-all min-h-[42px] cursor-pointer"
           >
-            <BookOpen className="w-4 h-4 text-sky-500" /> Manage Subjects
+            Manage Subjects
           </button>
           <button
             onClick={() => {
               resetForm();
               setShowInviteModal(true);
             }}
-            className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-md shadow-sky-500/20 transition-all min-h-[42px] cursor-pointer"
+            className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs flex items-center shadow-md shadow-sky-500/20 transition-all min-h-[42px] cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> Invite Staff
+            Invite Staff
           </button>
         </div>
       </WorkspaceHeader>
@@ -704,41 +699,38 @@ export const StaffManagementView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('ACTIVE')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'ACTIVE'
                 ? 'bg-sky-500 text-white shadow-glass'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-sky-50/50 dark:hover:bg-slate-800/50'
             } `}
           >
-            <UserCheck className="w-4 h-4 text-emerald-400" />
-            <span>Active Staff ({activeStaff.length})</span>
+            Active Staff ({activeStaff.length})
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('INVITATIONS')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'INVITATIONS'
                 ? 'bg-sky-500 text-white shadow-glass'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-sky-50/50 dark:hover:bg-slate-800/50'
             } `}
           >
-            <Mail className="w-4 h-4 text-sky-400" />
-            <span>Pending Invitations ({pendingInvitations.length})</span>
+            Pending Invitations ({pendingInvitations.length})
           </button>
 
           {canManageExistingStaff && (
             <button
               type="button"
               onClick={() => setActiveTab('DEACTIVATED')}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'DEACTIVATED'
                   ? 'bg-rose-500 text-white shadow-glass'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-rose-50/50 dark:hover:bg-slate-800/50'
               } `}
             >
-              <UserX className="w-4 h-4 text-rose-400" />
-              <span>Deactivated Staff ({deactivatedStaff.length})</span>
+              Deactivated Staff ({deactivatedStaff.length})
             </button>
           )}
         </div>
@@ -749,10 +741,10 @@ export const StaffManagementView: React.FC = () => {
       </div>
 
       {activeTab === 'INVITATIONS' && (
-        <button type="button" className="workspace-button-secondary gap-2" onClick={async () => {
+        <button type="button" className="workspace-button-secondary" onClick={async () => {
           if (!await refreshInvitationHistory()) toast.error('Could not refresh Pending Invitations.');
         }}>
-          <RefreshCw className="size-4" aria-hidden="true" /> Refresh invitations
+          Refresh invitations
         </button>
       )}
 
@@ -811,23 +803,16 @@ export const StaffManagementView: React.FC = () => {
 
                 {/* Class Teacher Badge (if assigned) */}
                 {s.classTeacherFor && s.classTeacherFor.length > 0 && (
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    <span>Class Teacher ({s.classTeacherFor.map((c: any) => c.name).join(', ')})</span>
-                  </div>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80">
+                    Class Teacher ({s.classTeacherFor.map((c: any) => c.name).join(', ')})
+                  </span>
                 )}
 
                 {/* Contact Information */}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300 pt-0.5">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <span className="truncate">{s.email}</span>
-                  </div>
+                  <span className="truncate">{s.email}</span>
                   {s.phoneNumber && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span>{s.phoneNumber}</span>
-                    </div>
+                    <span className="shrink-0">{s.phoneNumber}</span>
                   )}
                 </div>
 
@@ -883,10 +868,9 @@ export const StaffManagementView: React.FC = () => {
                             </span>
                             {s.classTeacherFor && s.classTeacherFor.length > 0 && (
                               <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80 whitespace-nowrap shrink-0"
+                                className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80 whitespace-nowrap shrink-0"
                                 title={`Assigned Class Teacher for ${s.classTeacherFor.map((c: any) => c.name).join(', ')}`}
                               >
-                                <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
                                 Class Teacher ({s.classTeacherFor.map((c: any) => c.name).join(', ')})
                               </span>
                             )}
@@ -1025,9 +1009,9 @@ export const StaffManagementView: React.FC = () => {
               <button
                 type="button"
                 onClick={handlePreviewContractFromInvite}
-                className="w-full sm:w-auto px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors min-h-[40px]"
+                className="w-full sm:w-auto px-4 py-2 bg-white border border-sky-200 hover:bg-sky-50 text-slate-700 text-xs font-bold rounded-xl flex items-center justify-center shadow-xs transition-colors min-h-[40px]"
               >
-                <FileText className="w-4 h-4 text-sky-600" /> Preview Contract
+                Preview Contract
               </button>
             )}
             <button
@@ -1041,10 +1025,7 @@ export const StaffManagementView: React.FC = () => {
                   <span>Sending Invitation...</span>
                 </>
               ) : (
-                <>
-                  <Send className="w-4 h-4" />
-                  <span>Send Invitation</span>
-                </>
+                <span>Send Invitation</span>
               )}
             </button>
           </div>
@@ -1160,8 +1141,8 @@ export const StaffManagementView: React.FC = () => {
       {/* Staff Email Recovery & Address Change Modal */}
       <Modal isOpen={showEmailRecoveryModal} onClose={() => setShowEmailRecoveryModal(false)} title="Staff Email Recovery & Address Change" maxWidth="max-w-lg">
         <form onSubmit={handleInitiateEmailChange} className="space-y-4 min-w-0">
-          <div className="flex items-center gap-2 font-bold text-sky-600">
-            <Mail className="w-5 h-5 text-sky-500" /> Email Recovery & Address Change
+          <div className="font-bold text-sky-600">
+            Email Recovery & Address Change
           </div>
           <p className="text-xs text-slate-500 leading-relaxed">
             If staff member lost access to <strong className="text-slate-900">{selectedStaff?.email}</strong>, enter their new email address below. A verification link will be sent to the new inbox.
@@ -1187,20 +1168,14 @@ export const StaffManagementView: React.FC = () => {
                 Confirm New Email Address *
               </label>
               {confirmNewEmailInput.length > 0 && (
-                <span className={`text-[11px] font-semibold flex items-center gap-1 ${
+                <span className={`text-[11px] font-semibold ${
                   newEmailInput.trim().toLowerCase() === confirmNewEmailInput.trim().toLowerCase() && newEmailInput.trim().length > 0
                     ? 'text-sky-600'
                     : 'text-rose-500'
                 } `}>
-                  {newEmailInput.trim().toLowerCase() === confirmNewEmailInput.trim().toLowerCase() && newEmailInput.trim().length > 0 ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Emails match
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="w-3.5 h-3.5" /> Emails do not match
-                    </>
-                  )}
+                  {newEmailInput.trim().toLowerCase() === confirmNewEmailInput.trim().toLowerCase() && newEmailInput.trim().length > 0
+                    ? 'Emails match'
+                    : 'Emails do not match'}
                 </span>
               )}
             </div>
@@ -1211,7 +1186,7 @@ export const StaffManagementView: React.FC = () => {
                 value={confirmNewEmailInput}
                 onChange={(e) => setConfirmNewEmailInput(e.target.value)}
                 placeholder="Re-enter new email address"
-                className={`w-full bg-white border rounded-xl px-4 py-2 pr-10 text-xs text-slate-800 outline-none transition-all ${
+                className={`w-full bg-white border rounded-xl px-4 py-2 text-xs text-slate-800 outline-none transition-all ${
                   confirmNewEmailInput.length > 0
                     ? newEmailInput.trim().toLowerCase() === confirmNewEmailInput.trim().toLowerCase() && newEmailInput.trim().length > 0
                       ? 'border-sky-500 ring-1 ring-sky-500/30'
@@ -1219,15 +1194,6 @@ export const StaffManagementView: React.FC = () => {
                     : 'border-sky-200 focus:border-sky-500'
                 } `}
               />
-              {confirmNewEmailInput.length > 0 && (
-                <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                  {newEmailInput.trim().toLowerCase() === confirmNewEmailInput.trim().toLowerCase() && newEmailInput.trim().length > 0 ? (
-                    <CheckCircle2 className="w-4 h-4 text-sky-500" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-rose-500" />
-                  )}
-                </div>
-              )}
             </div>
           </div>
 
@@ -1400,10 +1366,8 @@ export const StaffManagementView: React.FC = () => {
                 disabled={deletingInvitation}
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/20 transition-all cursor-pointer disabled:opacity-50"
               >
-                {deletingInvitation ? (
+                {deletingInvitation && (
                   <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
                 )}
                 Confirm Delete
               </button>

@@ -1,9 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Activity,
   ChevronRight,
-  ClipboardList,
-  Plus,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -123,7 +120,6 @@ export function CatEntryView() {
       </p>
 
       <WorkspaceHeader
-        icon={ClipboardList}
         title="CAT Marksheet Entry"
         description="Create and mark continuous assessments for Grades 3, 6, and 9."
       >
@@ -137,10 +133,7 @@ export function CatEntryView() {
           }}
           aria-label="Refresh CAT marksheets"
         >
-          <RefreshCw
-            className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
-            aria-hidden="true"
-          />
+          {loading && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />}
           <span>Refresh</span>
         </button>
 
@@ -150,7 +143,6 @@ export function CatEntryView() {
             className="workspace-button-primary"
             onClick={() => setCreate('any')}
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
             <span>New CAT</span>
           </button>
         )}
@@ -356,7 +348,6 @@ export function CatEntryView() {
                         ...(data?.activeTerm ? { termId: data.activeTerm.id } : {}),
                       })}`}
                     >
-                      <Activity size={14} aria-hidden="true" />
                       <span>Performance</span>
                     </Link>
                   )}
@@ -366,7 +357,6 @@ export function CatEntryView() {
                       className="workspace-button-secondary px-2.5 py-1.5 text-xs"
                       onClick={() => setCreate(paper)}
                     >
-                      <Plus size={14} aria-hidden="true" />
                       <span>Add CAT</span>
                     </button>
                   )}
@@ -470,9 +460,8 @@ export function CatEntryView() {
                   <button
                     type="button"
                     onClick={() => setCreate(paper)}
-                    className="inline-flex items-center gap-1 font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 cursor-pointer"
+                    className="inline-flex items-center font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Create CAT 1</span>
                   </button>
                 </div>

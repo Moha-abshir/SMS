@@ -1,5 +1,4 @@
 import React, { useEffect, useId, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { Modal } from '../../components/Modal';
@@ -235,10 +234,7 @@ export const CreateCatModal: React.FC<CreateCatModalProps> = ({
             {loading ? (
               <span>Creating…</span>
             ) : (
-              <>
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                <span>Create CAT</span>
-              </>
+              <span>Create CAT</span>
             )}
           </button>
         </div>

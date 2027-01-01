@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import type { PendingGraduationLearner } from '@school/shared/types';
-import { GraduationCap, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
@@ -106,8 +105,7 @@ export const PendingGraduationPanel: React.FC = () => {
       <section className="workspace-panel space-y-4 min-w-0" aria-labelledby="pending-graduation-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 id="pending-graduation-heading" className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
-              <GraduationCap className="h-4 w-4 text-amber-600" />
+            <h3 id="pending-graduation-heading" className="text-sm font-bold text-slate-800 dark:text-slate-100">
               Pending Grade 9 Graduation ({learners.length})
             </h3>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -158,9 +156,8 @@ export const PendingGraduationPanel: React.FC = () => {
                             type="button"
                             disabled={!!busyId}
                             onClick={() => openSettlement(learner)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                            className="inline-flex items-center rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
                           >
-                            <Wallet className="h-3.5 w-3.5" />
                             Pay Balance &amp; Graduate
                           </button>
                         ) : (
@@ -168,9 +165,8 @@ export const PendingGraduationPanel: React.FC = () => {
                             type="button"
                             disabled={!!busyId}
                             onClick={() => graduateDirectly(learner)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                            className="inline-flex items-center rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                           >
-                            <GraduationCap className="h-3.5 w-3.5" />
                             {isBusy ? 'Graduating…' : 'Graduate Learner'}
                           </button>
                         )}

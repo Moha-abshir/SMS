@@ -3,15 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import {
   ClipboardCheck,
   Lock,
-  AlertCircle,
   Search,
-  Clock,
   X,
-  Eye,
-  Phone,
   RefreshCw,
-  Send,
-  CheckCircle2,
   Loader2,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -535,7 +529,6 @@ export const MarkReviewView: React.FC = () => {
         </p>
 
         <WorkspaceHeader
-          icon={ClipboardCheck}
           title="Exam Mark Review"
           description="Review class submissions and inspect subject marksheets."
         >
@@ -549,7 +542,7 @@ export const MarkReviewView: React.FC = () => {
             }}
             aria-label="Refresh exam mark review"
           >
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            {loading && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />}
             <span>Refresh</span>
           </button>
 
@@ -564,7 +557,6 @@ export const MarkReviewView: React.FC = () => {
               }
               onClick={() => setConfirmDeployOpen(true)}
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
               <span>Deploy Results</span>
             </button>
           )}
@@ -631,8 +623,7 @@ export const MarkReviewView: React.FC = () => {
                       {examStatusBadge.label}
                     </span>
                     {isDeputyHead && selectedExamStatus === 'APPROVED' && canDeploy && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300">
                         Ready to deploy
                       </span>
                     )}
@@ -757,10 +748,6 @@ export const MarkReviewView: React.FC = () => {
                 </div>
               ) : filteredClasses.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-3 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                  <ClipboardCheck
-                    className="h-8 w-8 text-slate-300 dark:text-slate-600"
-                    aria-hidden="true"
-                  />
                   <p>
                     {classesOverview.length
                       ? 'No matching classes found for these filters.'
@@ -844,13 +831,9 @@ export const MarkReviewView: React.FC = () => {
                                 {item.classTeacher?.phoneNumber && (
                                   <a
                                     href={`tel:${item.classTeacher.phoneNumber.replace(/\s+/g, '')}`}
-                                    className="inline-flex items-center gap-1 text-xs tabular-nums text-sky-600 hover:underline dark:text-sky-400"
+                                    className="text-xs tabular-nums text-sky-600 hover:underline dark:text-sky-400"
                                   >
-                                    <Phone
-                                      className="h-3 w-3 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                    <span>{item.classTeacher.phoneNumber}</span>
+                                    {item.classTeacher.phoneNumber}
                                   </a>
                                 )}
                               </div>
@@ -878,11 +861,7 @@ export const MarkReviewView: React.FC = () => {
                                   Received &amp; locked
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
-                                  <Clock
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
+                                <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300">
                                   Awaiting CT
                                 </span>
                               )}
@@ -893,12 +872,8 @@ export const MarkReviewView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDrawer(item)}
-                                  className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50 cursor-pointer"
+                                  className="inline-flex min-h-8 items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50 cursor-pointer"
                                 >
-                                  <Eye
-                                    className="h-3.5 w-3.5 shrink-0"
-                                    aria-hidden="true"
-                                  />
                                   <span>View marksheets</span>
                                 </button>
                               ) : (
@@ -956,10 +931,9 @@ export const MarkReviewView: React.FC = () => {
                   {selectedClass.classTeacher?.phoneNumber && (
                     <a
                       href={`tel:${selectedClass.classTeacher.phoneNumber.replace(/\s+/g, '')}`}
-                      className="inline-flex items-center gap-1 tabular-nums text-sky-600 hover:underline dark:text-sky-400"
+                      className="tabular-nums text-sky-600 hover:underline dark:text-sky-400"
                     >
-                      <Phone className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      <span>{selectedClass.classTeacher.phoneNumber}</span>
+                      {selectedClass.classTeacher.phoneNumber}
                     </a>
                   )}
                 </p>
@@ -1044,13 +1018,9 @@ export const MarkReviewView: React.FC = () => {
                           {marker?.phoneNumber && (
                             <a
                               href={`tel:${marker.phoneNumber.replace(/\s+/g, '')}`}
-                              className="inline-flex items-center gap-1 tabular-nums text-sky-600 hover:underline dark:text-sky-400"
+                              className="tabular-nums text-sky-600 hover:underline dark:text-sky-400"
                             >
-                              <Phone
-                                className="h-3 w-3 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span>{marker.phoneNumber}</span>
+                              {marker.phoneNumber}
                             </a>
                           )}
                         </p>
@@ -1161,10 +1131,6 @@ export const MarkReviewView: React.FC = () => {
                   <ContentSkeleton layout="table" rows={6} />
                 ) : !activePaper?.submissionId ? (
                   <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50/50 py-14 text-center dark:border-[#162b4d] dark:bg-[#0c1830]">
-                    <AlertCircle
-                      className="h-7 w-7 text-amber-500"
-                      aria-hidden="true"
-                    />
                     <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                       Marksheet not submitted yet
                     </p>
@@ -1332,10 +1298,8 @@ export const MarkReviewView: React.FC = () => {
               disabled={deploying || !canDeploy}
               onClick={handleDeployResults}
             >
-              {deploying ? (
+              {deploying && (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Send className="h-4 w-4" aria-hidden="true" />
               )}
               <span>{deploying ? 'Deploying…' : 'Confirm & deploy'}</span>
             </button>

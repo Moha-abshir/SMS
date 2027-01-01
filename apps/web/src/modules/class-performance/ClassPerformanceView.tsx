@@ -2,15 +2,10 @@ import { printElement } from '../../lib/printElement';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import {
-  FileSpreadsheet,
-  BookOpen,
   Search,
   AlertTriangle,
-  Target,
   Loader2,
   X,
-  CheckCircle2,
-  Calendar,
   Clock,
   Lock,
 } from 'lucide-react';
@@ -527,31 +522,27 @@ export const ClassPerformanceView: React.FC = () => {
           <button
             type="button"
             onClick={() => setActiveTab('broadsheet')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'broadsheet'
                 ? 'bg-white text-slate-900 shadow-2xs dark:bg-[#111827] dark:text-slate-100'
                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Broadsheet ({workspace.learners.length})</span>
+            Broadsheet ({workspace.learners.length})
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('subjects')}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'subjects'
                 ? 'bg-white text-slate-900 shadow-2xs dark:bg-[#111827] dark:text-slate-100'
                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>
-              {isNationalExamClass(workspace?.classInfo)
-                ? `Subject & CAT Analysis (${workspace?.subjects?.length || 0})`
-                : `Subject Analysis (${workspace?.subjects?.length || 0})`}
-            </span>
+            {isNationalExamClass(workspace?.classInfo)
+              ? `Subject & CAT Analysis (${workspace?.subjects?.length || 0})`
+              : `Subject Analysis (${workspace?.subjects?.length || 0})`}
           </button>
         </div>
 
@@ -695,12 +686,9 @@ export const ClassPerformanceView: React.FC = () => {
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150">
             <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <Target className="w-5 h-5 text-sky-500" />
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Class Target Mean Expectation
-                  </h3>
-                </div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Class Target Mean Expectation
+                </h3>
                 <button
                   type="button"
                   onClick={() => setShowTargetModal(false)}
@@ -710,20 +698,17 @@ export const ClassPerformanceView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 text-xs">
-                <Calendar className="w-4 h-4 text-sky-500 shrink-0" />
-                <span>
-                  {nextExam ? (
-                    <>
-                      Setting target for next examination: <strong>{nextExam.title}</strong>{' '}
-                      {nextExam.startDate ? `(Starts ${nextExam.startDate})` : ''}
-                    </>
-                  ) : (
-                    <>
-                      Setting target for the <strong>next examination</strong> — this target will automatically apply once the Director of Studies publishes the next exam.
-                    </>
-                  )}
-                </span>
+              <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 text-xs">
+                {nextExam ? (
+                  <>
+                    Setting target for next examination: <strong>{nextExam.title}</strong>{' '}
+                    {nextExam.startDate ? `(Starts ${nextExam.startDate})` : ''}
+                  </>
+                ) : (
+                  <>
+                    Setting target for the <strong>next examination</strong> — this target will automatically apply once the Director of Studies publishes the next exam.
+                  </>
+                )}
               </div>
 
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -788,7 +773,7 @@ export const ClassPerformanceView: React.FC = () => {
                   disabled={isSavingTarget}
                   className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold transition-all shadow-xs disabled:opacity-50 cursor-pointer"
                 >
-                  {isSavingTarget ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  {isSavingTarget && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Save Target</span>
                 </button>
               </div>

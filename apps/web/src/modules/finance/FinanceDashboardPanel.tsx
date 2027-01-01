@@ -1,17 +1,5 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  Wallet,
-  Receipt,
-  Users,
-  BarChart3,
-  AlertCircle,
-  Calculator,
-  CalendarDays,
-  TrendingUp,
-  CreditCard,
-} from "lucide-react";
 import { useApiResource } from "../../hooks/useApiResource";
 import { fmt, date, State } from "./FinanceWorkspaceParts";
 
@@ -25,25 +13,21 @@ export function FinanceQuickActions({ pendingIntakes = 0 }: { pendingIntakes?: n
       path: "/fee-payments",
       title: "Record fee payment",
       description: "Collect fees & issue receipts",
-      icon: Wallet,
     },
     {
       path: "/expenses",
       title: "Record expense",
       description: "School spending & vouchers",
-      icon: Receipt,
     },
     {
       path: "/learner-balances",
       title: "Find learner balance",
       description: "Balances & learner statements",
-      icon: Users,
     },
     {
       path: "/financial-reports",
       title: "View reports",
       description: "Collections, income & expenses",
-      icon: BarChart3,
     },
   ];
   const secondary = [
@@ -79,9 +63,8 @@ export function FinanceQuickActions({ pendingIntakes = 0 }: { pendingIntakes?: n
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
           <h2
             id="finance-shortcuts"
-            className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200"
+            className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200"
           >
-            <Wallet className="h-4 w-4 text-sky-500" />
             Finance shortcuts
           </h2>
           <span className="text-[10px] font-semibold text-slate-400">
@@ -89,26 +72,18 @@ export function FinanceQuickActions({ pendingIntakes = 0 }: { pendingIntakes?: n
           </span>
         </div>
         <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-          {primary.map(({ path, title, description, icon: Icon }) => (
+          {primary.map(({ path, title, description }) => (
             <Link
               key={path}
               to={path}
-              className="group flex min-w-0 items-start gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800/80 dark:bg-slate-900/60 dark:hover:border-sky-700 dark:hover:bg-[#122444]"
+              className="group min-w-0 rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-left transition-colors hover:border-sky-300 hover:bg-sky-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800/80 dark:bg-slate-900/60 dark:hover:border-sky-700 dark:hover:bg-[#122444]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sky-100 text-sky-600 dark:bg-sky-950/80 dark:text-sky-400">
-                <Icon className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    {title}
-                  </h3>
-                  <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-slate-400 group-hover:text-sky-500" />
-                </div>
-                <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  {description}
-                </p>
-              </div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                {title}
+              </h3>
+              <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
+                {description}
+              </p>
             </Link>
           ))}
         </div>
@@ -120,19 +95,16 @@ export function FinanceQuickActions({ pendingIntakes = 0 }: { pendingIntakes?: n
             to={path}
             className="group min-w-0 rounded-lg border border-slate-200 bg-white p-3 transition-colors hover:border-sky-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 dark:border-slate-800 dark:bg-[#0c1830] dark:hover:border-sky-700"
           >
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                <span className="truncate">{title}</span>
-                {path === "/fee-intake-review" && pendingIntakes > 0 && (
-                  <span
-                    aria-label={`${pendingIntakes} pending`}
-                    className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
-                  >
-                    {pendingIntakes}
-                  </span>
-                )}
-              </span>
-              <ArrowRight className="h-3 w-3 shrink-0 text-slate-400 group-hover:text-sky-500" />
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-slate-800 dark:text-slate-200">
+              <span className="truncate">{title}</span>
+              {path === "/fee-intake-review" && pendingIntakes > 0 && (
+                <span
+                  aria-label={`${pendingIntakes} pending`}
+                  className="inline-flex shrink-0 items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+                >
+                  {pendingIntakes}
+                </span>
+              )}
             </div>
             <p className="text-[10px] leading-relaxed text-slate-400">
               {description}
@@ -221,54 +193,14 @@ export function Dashboard({
   }, [d?.pendingIntakes, onPendingIntakes]);
   const metrics = d
     ? [
-        {
-          label: "Today’s fee collections",
-          value: fmt(d.today),
-          icon: Wallet,
-          tone: "text-sky-500",
-        },
-        {
-          label: "This week",
-          value: fmt(d.week),
-          icon: CalendarDays,
-          tone: "text-sky-500",
-        },
-        {
-          label: "This month",
-          value: fmt(d.month),
-          icon: TrendingUp,
-          tone: "text-indigo-500",
-        },
-        {
-          label: "Selected period collections",
-          value: fmt(d.collections),
-          icon: CreditCard,
-          tone: "text-emerald-500",
-        },
-        {
-          label: "Outstanding fees",
-          value: fmt(d.outstanding.outstanding),
-          icon: AlertCircle,
-          tone: "text-amber-500",
-        },
-        {
-          label: "Learners with balances",
-          value: d.outstanding.learners,
-          icon: Users,
-          tone: "text-sky-500",
-        },
-        {
-          label: "Total expenses",
-          value: fmt(d.totalExpenses),
-          icon: Receipt,
-          tone: "text-indigo-500",
-        },
-        {
-          label: "Income less expenses",
-          value: fmt(d.netPosition),
-          icon: Calculator,
-          tone: "text-emerald-500",
-        },
+        { label: "Today’s fee collections", value: fmt(d.today) },
+        { label: "This week", value: fmt(d.week) },
+        { label: "This month", value: fmt(d.month) },
+        { label: "Selected period collections", value: fmt(d.collections) },
+        { label: "Outstanding fees", value: fmt(d.outstanding.outstanding) },
+        { label: "Learners with balances", value: d.outstanding.learners },
+        { label: "Total expenses", value: fmt(d.totalExpenses) },
+        { label: "Income less expenses", value: fmt(d.netPosition) },
       ]
     : [];
   return (
@@ -278,28 +210,24 @@ export function Dashboard({
           <section aria-labelledby="finance-stats" className="space-y-2.5">
             <h2
               id="finance-stats"
-              className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200"
+              className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200"
             >
-              <BarChart3 className="h-4 w-4 text-sky-500" />
               Financial position
             </h2>
             <dl
               className={`${surface} grid grid-cols-2 gap-x-4 gap-y-4 lg:grid-cols-4`}
             >
-              {metrics.map(({ label, value, icon: Icon, tone }, i) => (
+              {metrics.map(({ label, value }, i) => (
                 <div
                   key={label}
-                  className={`flex min-w-0 items-start gap-2.5 px-1 ${i >= 4 ? "border-t border-slate-100 pt-3 dark:border-slate-800" : ""}`}
+                  className={`min-w-0 px-1 ${i >= 4 ? "border-t border-slate-100 pt-3 dark:border-slate-800" : ""}`}
                 >
-                  <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} />
-                  <div className="min-w-0">
-                    <dt className="text-[10px] font-semibold leading-relaxed text-slate-500 dark:text-slate-400">
-                      {label}
-                    </dt>
-                    <dd className="mt-1 break-words font-mono text-sm font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-                      {value}
-                    </dd>
-                  </div>
+                  <dt className="text-[10px] font-semibold leading-relaxed text-slate-500 dark:text-slate-400">
+                    {label}
+                  </dt>
+                  <dd className="mt-1 break-words font-mono text-sm font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+                    {value}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -314,19 +242,16 @@ export function Dashboard({
                 title: "Recent fee payments",
                 rows: d.recentPayments,
                 path: "/finance",
-                icon: Wallet,
               },
               {
                 title: "Recent expenses",
                 rows: d.recentExpenses,
                 path: "/expenses",
-                icon: Receipt,
               },
-            ].map(({ title, rows, path, icon: Icon }) => (
+            ].map(({ title, rows, path }) => (
               <section key={title} className={surface}>
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <h2 className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                    <Icon className="h-4 w-4 text-sky-500" />
+                  <h2 className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     {title}
                   </h2>
                   <Link

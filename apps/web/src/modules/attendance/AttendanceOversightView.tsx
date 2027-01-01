@@ -4,24 +4,10 @@ import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Calendar,
-  Send,
-  CheckCircle,
-  AlertCircle,
-  Phone,
-  Users,
-  Search,
-  Eye,
-  ShieldCheck,
-  Lock,
-  MessageSquare,
   ChevronLeft,
   ChevronRight,
-  UserCheck,
-  UserX,
-  ClipboardCheck,
-  Clock,
-  User,
-  Activity,
+  Users,
+  Search,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -358,7 +344,6 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
       <div className="workspace-page !space-y-5">
         {/* Header Banner */}
         <WorkspaceHeader
-          icon={Users}
           title="Attendance Oversight"
           description="Monitor class register submissions, review absence reasons, and notify parents."
         >
@@ -450,12 +435,8 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                 }`}
                 title="Dispatch SMS notifications to all unnotified parents of absent learners"
               >
-                {bulkSendingSms ? (
+                {bulkSendingSms && (
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : unnotifiedCount === 0 && data.absentStudents.length > 0 ? (
-                  <CheckCircle className="w-4 h-4" />
-                ) : (
-                  <Send className="w-4 h-4" />
                 )}
                 <span>
                   {unnotifiedCount === 0 && data.absentStudents.length > 0
@@ -504,24 +485,14 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
 
           {/* Present */}
           <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Present</p>
-              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <UserCheck className="w-4 h-4" />
-              </span>
-            </div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Present</p>
             <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">{data.totalPresent}</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">Learners marked present</p>
           </div>
 
           {/* Absent */}
           <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Absent</p>
-              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                <UserX className="w-4 h-4" />
-              </span>
-            </div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Absent</p>
             <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">{data.totalAbsent}</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {unnotifiedCount > 0 ? (
@@ -534,12 +505,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
 
           {/* Attendance rate */}
           <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Attendance rate</p>
-              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
-                <Activity className="w-4 h-4" />
-              </span>
-            </div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Attendance rate</p>
             <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
               {attendanceRate === null ? '—' : `${attendanceRate}%`}
             </p>
@@ -563,7 +529,6 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <ClipboardCheck className="w-4 h-4" />
               <span>Class Registers</span>
               <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-slate-200/70 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 tabular-nums">
                 {data.classSummaries?.length || 0}
@@ -578,15 +543,14 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
               }`}
             >
-              <Phone className="w-4 h-4" />
               <span>Absentee Parents</span>
               {unnotifiedCount > 0 ? (
                 <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-amber-500 text-white tabular-nums">
                   {unnotifiedCount}
                 </span>
               ) : data.absentStudents.length > 0 ? (
-                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5">
-                  <CheckCircle className="w-2.5 h-2.5" /> Sent
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  Sent
                 </span>
               ) : (
                 <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-slate-200/70 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300 tabular-nums">
@@ -596,8 +560,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
             </button>
           </div>
 
-          <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5" />
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {prettyDate}
           </p>
         </div>
@@ -617,8 +580,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
               {data.classSummaries?.length === 0 ? (
-                <div className="col-span-full flex flex-col items-center justify-center gap-2 py-14 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-400">
-                  <ClipboardCheck className="w-8 h-8 opacity-60" />
+                <div className="col-span-full flex flex-col items-center justify-center py-14 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-400">
                   <p className="text-sm">No active classes found.</p>
                 </div>
               ) : (
@@ -662,13 +624,12 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                           </div>
                         </div>
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md shrink-0 ${
+                          className={`inline-flex items-center px-2 py-1 text-[10px] font-semibold uppercase tracking-wider rounded-md shrink-0 ${
                             isSubmitted
                               ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                               : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
                           }`}
                         >
-                          {isSubmitted ? <CheckCircle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
                           {isSubmitted ? 'Submitted' : 'Pending'}
                         </span>
                       </div>
@@ -693,43 +654,32 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                           <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-rose-500/20">
                             <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${presentPct}%` }} />
                           </div>
-                          <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                            <User className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">
-                              {cls.submittedByTeacher || 'Class Teacher'}
-                              {cls.submittedAt
-                                ? ` · ${new Date(cls.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                                : ''}
-                            </span>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            {cls.submittedByTeacher || 'Class Teacher'}
+                            {cls.submittedAt
+                              ? ` · ${new Date(cls.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                              : ''}
                           </p>
                         </div>
                       ) : (
                         <div className="space-y-2">
                           <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800/80" />
-                          <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                            <User className="w-3.5 h-3.5 shrink-0" />
-                            <span
-                              className={`truncate ${
-                                cls.classTeacherName ? 'text-slate-700 dark:text-slate-300' : 'italic'
-                              }`}
-                            >
-                              {cls.classTeacherName || 'No class teacher assigned'}
-                            </span>
+                          <p className={`text-xs truncate ${cls.classTeacherName ? 'text-slate-700 dark:text-slate-300' : 'text-slate-500 dark:text-slate-400 italic'}`}>
+                            {cls.classTeacherName || 'No class teacher assigned'}
                           </p>
                         </div>
                       )}
 
                       {/* Footer Action: Read-only inspection only on submitted classes */}
                       {isSubmitted ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenInspectModal(cls)}
-                          className="mt-auto w-full bg-slate-50 hover:bg-sky-500 dark:bg-slate-800/60 dark:hover:bg-sky-500 text-slate-700 hover:text-white dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                          title="Inspect submitted register records"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Inspect Register</span>
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenInspectModal(cls)}
+                            className="mt-auto w-full bg-slate-50 hover:bg-sky-500 dark:bg-slate-800/60 dark:hover:bg-sky-500 text-slate-700 hover:text-white dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center transition-colors cursor-pointer"
+                            title="Inspect submitted register records"
+                          >
+                            Inspect Register
+                          </button>
                       ) : (
                         <p className="mt-auto text-[11px] text-slate-400 dark:text-slate-500">Awaiting roll call submission</p>
                       )}
@@ -791,8 +741,7 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                   {filteredAbsentStudents.length === 0 ? (
                     <tr>
                       <td colSpan={canNotifyParents ? 5 : 4} className="py-14">
-                        <div className="flex flex-col items-center gap-2 text-slate-400 dark:text-slate-500">
-                          <UserCheck className="w-8 h-8 opacity-60" />
+                        <div className="flex flex-col items-center text-slate-400 dark:text-slate-500">
                           <p className="text-sm">No absent learners match the selected filter.</p>
                         </div>
                       </td>
@@ -813,13 +762,9 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                         </td>
                         <td className="py-3 px-4">
                           {row.remarks ? (
-                            <div
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium text-[11px] max-w-xs"
-                              title={row.remarks}
-                            >
-                              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{row.remarks}</span>
-                            </div>
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium text-[11px] max-w-xs truncate" title={row.remarks}>
+                                {row.remarks}
+                              </span>
                           ) : (
                             <span className="text-slate-400 dark:text-slate-500 text-[11px]">No reason given</span>
                           )}
@@ -832,12 +777,12 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                         </td>
                         <td className="py-3 px-4">
                           {row.smsSentStatus === 'SENT' ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                              <CheckCircle className="w-3.5 h-3.5" /> SMS Sent
+                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              SMS Sent
                             </span>
                           ) : row.smsSentStatus === 'FAILED' ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                              <AlertCircle className="w-3.5 h-3.5" /> Delivery Failed
+                            <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                              Delivery Failed
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
@@ -861,10 +806,8 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
                               }`}
                               title={row.smsSentStatus === 'SENT' ? 'Resend absentee SMS' : 'Send absentee SMS'}
                             >
-                              {sendingSmsId === row.studentId ? (
+                              {sendingSmsId === row.studentId && (
                                 <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
-                              ) : (
-                                <Send className="w-3.5 h-3.5" />
                               )}
                               {sendingSmsId === row.studentId ? 'Sending...' : row.smsSentStatus === 'SENT' ? 'Resend' : 'Send SMS'}
                             </button>
@@ -892,21 +835,18 @@ export const AttendanceOversightView: React.FC<{ canNotifyParents: boolean }> = 
           >
             <div className="space-y-4 min-w-0">
               <div className="flex items-center justify-between gap-3 p-3 bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-xs text-emerald-900 dark:text-emerald-200">
-                <div className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <div>
-                    <div className="font-bold">Submitted Register</div>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
-                      Submitted by <strong className="text-emerald-950 dark:text-white">{selectedClass.submittedByTeacher || 'Class Teacher'}</strong>
-                      {selectedClass.submittedAt && (
-                        <span> at {new Date(selectedClass.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      )}
-                      . Read-only inspection mode.
-                    </p>
-                  </div>
+                <div>
+                  <div className="font-bold">Submitted Register</div>
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    Submitted by <strong className="text-emerald-950 dark:text-white">{selectedClass.submittedByTeacher || 'Class Teacher'}</strong>
+                    {selectedClass.submittedAt && (
+                      <span> at {new Date(selectedClass.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    )}
+                    . Read-only inspection mode.
+                  </p>
                 </div>
-                <div className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 font-bold text-[10px] uppercase tracking-wider">
-                  <Lock className="w-3 h-3" /> Read-Only
+                <div className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 font-bold text-[10px] uppercase tracking-wider">
+                  Read-Only
                 </div>
               </div>
 

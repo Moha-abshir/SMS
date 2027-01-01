@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, X, Check, GraduationCap, Award } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 
 export interface SubjectItem {
   id: string;
@@ -69,7 +69,6 @@ export const TeachingSubjectPicker: React.FC<TeachingSubjectPickerProps> = ({
       {/* Header Label and Qualification Counter */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <GraduationCap className="w-4 h-4 text-sky-600 dark:text-sky-400" />
           <label className="block text-xs font-bold text-slate-800 dark:text-slate-200">
             Subjects Qualified to Teach
           </label>
@@ -104,8 +103,7 @@ export const TeachingSubjectPicker: React.FC<TeachingSubjectPickerProps> = ({
       {selectedSubjects.length > 0 ? (
         <div className="p-2.5 sm:p-3 rounded-xl bg-sky-50/70 dark:bg-[#0b162c] border border-sky-200/80 dark:border-[#162b4d] space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-bold text-sky-800 dark:text-sky-300">
-            <span className="flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+            <span>
               Qualified Teaching Areas ({selectedSubjects.length}):
             </span>
             <span className="text-[10px] text-slate-400 dark:text-slate-500 font-normal">Click a tag to deselect</span>
@@ -275,13 +273,7 @@ export const TeachingSubjectPicker: React.FC<TeachingSubjectPickerProps> = ({
                         : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
                     }`}
                   >
-                    {isSelected ? (
-                      <>
-                        <Check className="w-3 h-3" /> Qualified
-                      </>
-                    ) : (
-                      '+ Add'
-                    )}
+                    {isSelected ? 'Qualified' : '+ Add'}
                   </div>
                 </button>
               );
@@ -292,8 +284,7 @@ export const TeachingSubjectPicker: React.FC<TeachingSubjectPickerProps> = ({
 
       {/* Result Counter & Separation of Concerns Note */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px] text-slate-400 dark:text-slate-500 px-1 pt-0.5">
-        <span className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
-          <GraduationCap className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+        <span className="text-slate-500 dark:text-slate-400">
           Qualifications guide the Deputy Head during academic class allocation.
         </span>
         <span className="shrink-0 text-right">

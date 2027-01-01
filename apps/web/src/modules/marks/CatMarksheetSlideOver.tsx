@@ -1,9 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
-  Pencil,
-  Save,
   Search,
   Trash2,
   X,
@@ -528,10 +525,9 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                         setMaxMarksDraft(String(data.cat.maxMarks));
                         setEditingMaxMarks(true);
                       }}
-                      className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-sky-600 transition-colors hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-950/40 cursor-pointer"
+                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-sky-600 transition-colors hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-950/40 cursor-pointer"
                     >
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
-                      <span>Edit max</span>
+                      Edit max
                     </button>
                     <span aria-hidden="true">·</span>
                     <span>
@@ -880,9 +876,8 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
                 Unsaved changes
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>All scores saved</span>
+              <span className="text-emerald-600 dark:text-emerald-400">
+                All scores saved
               </span>
             )}
           </div>
@@ -904,10 +899,7 @@ export const CatMarksheetSlideOver: React.FC<CatMarksheetSlideOverProps> = ({
               {saving ? (
                 <span>Saving…</span>
               ) : (
-                <>
-                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Save CAT marks</span>
-                </>
+                <span>Save CAT marks</span>
               )}
             </button>
           </div>

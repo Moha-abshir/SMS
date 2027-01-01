@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { MessageSquare, Search } from 'lucide-react';
 import { measureSms, parentSmsReasons, type ParentSmsReason } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
@@ -140,7 +139,7 @@ export function ParentCommunicationView() {
 
   return (
     <div className="workspace-page">
-      <WorkspaceHeader icon={MessageSquare} title="Parent Communication" description="Send an SMS to a learner’s primary guardian and check its delivery." />
+      <WorkspaceHeader title="Parent Communication" description="Send an SMS to a learner’s primary guardian and check its delivery." />
       <div className="grid gap-4 xl:grid-cols-2">
         <section className="workspace-panel min-w-0 space-y-4" aria-label="Compose parent message">
           <div className="space-y-1.5">
@@ -167,7 +166,7 @@ export function ParentCommunicationView() {
                   setSubmittedQuery('');
                 }} />
               <button type="submit" className={secondaryButton} disabled={query.trim().length < 2 || sending}>
-                <Search size={16} aria-hidden="true" /> <span className="ml-1">Search</span>
+                Search
               </button>
             </div>
           </form>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, Send } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import type { ExamSmsProgress } from '@school/shared/types';
 import { Modal } from '../../../components/Modal';
 import { apiClient } from '../../../lib/apiClient';
@@ -86,11 +86,11 @@ export function ExamResultSmsPanel({ examId, examTitle }: { examId: string; exam
           {progress && <button type="button" className="workspace-button-secondary" onClick={() => setRevision((value) => value + 1)}>Refresh progress</button>}
           {canRetrySkipped && (
             <button type="button" className={buttonClass} onClick={() => setConfirming(true)}>
-              <Send size={14} aria-hidden="true" /> Retry skipped SMS{skippedCount > 0 ? ` (${skippedCount})` : ''}
+              Retry skipped SMS{skippedCount > 0 ? ` (${skippedCount})` : ''}
             </button>
           )}
           {progress === null && <button type="button" className={buttonClass} onClick={() => setConfirming(true)}>
-            <Send size={14} aria-hidden="true" /> Send results to guardians
+            Send results to guardians
           </button>}
         </div>
       </div>
@@ -111,9 +111,7 @@ export function ExamResultSmsPanel({ examId, examTitle }: { examId: string; exam
               <div className="flex items-center justify-between gap-2 text-xs">
                 <strong>{grade.className}</strong>
                 <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-                  {active ? <Loader2 className="animate-spin motion-reduce:animate-none text-sky-600" size={14} aria-hidden="true" />
-                    : done && problems ? <AlertCircle size={14} aria-hidden="true" className="text-amber-600" />
-                    : done ? <CheckCircle2 size={14} aria-hidden="true" className="text-emerald-600" /> : null}
+                  {active && <Loader2 className="animate-spin motion-reduce:animate-none text-sky-600" size={14} aria-hidden="true" />}
                   {label}
                 </span>
               </div>

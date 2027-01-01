@@ -3,7 +3,6 @@ import {
   ChevronUp,
   ChevronDown,
   ArrowUpDown,
-  AlertCircle,
 } from 'lucide-react';
 
 export interface BroadsheetLearner {
@@ -123,7 +122,6 @@ export const ClassStudentBroadsheet: React.FC<ClassStudentBroadsheetProps> = ({
   if (learners.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-8 text-center shadow-xs">
-        <AlertCircle className="w-7 h-7 text-slate-400 mx-auto mb-1.5" />
         <p className="text-xs font-bold text-slate-800 dark:text-slate-200">No learners match the selected filter</p>
         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Try switching quick-filters or clearing your search term.</p>
       </div>

@@ -1,5 +1,4 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, MessageSquare, Printer } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
@@ -127,15 +126,13 @@ export function OutstandingFeesPanel({ school }: { school?: Record<string, any> 
               {canSendReminders && (
                 <button
                   type="button"
-                  className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
+                  className="workspace-button-secondary !min-h-8 !px-2.5 !py-1"
                   onClick={() => setShowReminders(true)}
                 >
-                  <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
                   Send fee reminders
                 </button>
               )}
-              <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${muted}`}>
-                <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              <span className={`inline-flex shrink-0 items-center text-xs font-medium ${muted}`}>
                 Term {summary.period.termNumber} · {summary.period.year}
               </span>
             </div>
@@ -177,8 +174,8 @@ export function OutstandingFeesPanel({ school }: { school?: Record<string, any> 
                 Unpaid balances approved to carry from earlier terms into Term {summary.period.termNumber}, {summary.period.year}.
               </p>
             </div>
-            <button type="button" className="workspace-button-secondary !min-h-9 gap-1.5" aria-haspopup="dialog" onClick={() => setSelected("carry-forward")}>
-              View carried-forward learners <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            <button type="button" className="workspace-button-secondary !min-h-9" aria-haspopup="dialog" onClick={() => setSelected("carry-forward")}>
+              View carried-forward learners
             </button>
           </section>
 
@@ -209,12 +206,12 @@ export function OutstandingFeesPanel({ school }: { school?: Record<string, any> 
                 </div>
                 <button
                   type="button"
-                  className="workspace-button-secondary !min-h-9 justify-self-end gap-1.5"
+                  className="workspace-button-secondary !min-h-9 justify-self-end"
                   aria-label={`View learners in ${row.name}`}
                   aria-haspopup="dialog"
                   onClick={() => setSelected(row)}
                 >
-                  View learners <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  View learners
                 </button>
               </li>
             ))}
@@ -385,11 +382,11 @@ function ClassLearners({ grade, period, school, refreshSummary }: {
           <button
             ref={previewButton}
             type="button"
-            className="workspace-button-secondary !min-h-9 gap-1.5"
+            className="workspace-button-secondary !min-h-9"
             disabled={!resource.data?.total}
             onClick={() => setPreview(true)}
           >
-            <Printer aria-hidden="true" className="h-3.5 w-3.5" /> Print learner list
+            Print learner list
           </button>
         </div>
       </div>
@@ -497,7 +494,7 @@ function ClassLearnerPrintPreview({ grade, period, filter, onBack, refreshSummar
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" className="workspace-button-secondary" onClick={onBack}>
-          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to learners
+          Back to learners
         </button>
         <button
           type="button"
@@ -505,7 +502,7 @@ function ClassLearnerPrintPreview({ grade, period, filter, onBack, refreshSummar
           disabled={!resource.data?.items.length}
           onClick={() => printElement(printId, `${grade.name} · ${category} · Term ${period.termNumber} ${period.year}`, { table: true })}
         >
-          <Printer aria-hidden="true" className="h-4 w-4" /> Print / Save PDF
+          Print / Save PDF
         </button>
       </div>
       <State resource={resource} skeleton={<ContentSkeleton layout="table" rows={5} />}>

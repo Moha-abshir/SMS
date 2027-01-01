@@ -1,4 +1,3 @@
-import { Archive, Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "react-toastify";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
@@ -83,10 +82,9 @@ export function ExpenseCategoriesDialog({
         </label>
         <button
           type="submit"
-          className="workspace-button-primary gap-1.5"
+          className="workspace-button-primary"
           disabled={pending || newName.trim().length < 2}
         >
-          <Plus aria-hidden="true" className="h-4 w-4" />
           Add category
         </button>
       </form>
@@ -197,36 +195,28 @@ export function ExpenseCategoriesDialog({
                             </>
                           ) : (
                             <>
-                              <button
-                                type="button"
-                                className={actionButton}
-                                aria-label={`Rename ${name}`}
-                                onClick={() =>
-                                  setEditing({ id, name, action: "rename" })
-                                }
-                                disabled={pending}
-                              >
-                                <Pencil
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5"
-                                />{" "}
-                                Rename
-                              </button>
-                              <button
-                                type="button"
-                                className={actionButton}
-                                aria-label={`Archive ${name}`}
-                                onClick={() =>
-                                  setEditing({ id, name, action: "archive" })
-                                }
-                                disabled={pending}
-                              >
-                                <Archive
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5"
-                                />{" "}
-                                Archive
-                              </button>
+                                <button
+                                  type="button"
+                                  className={actionButton}
+                                  aria-label={`Rename ${name}`}
+                                  onClick={() =>
+                                    setEditing({ id, name, action: "rename" })
+                                  }
+                                  disabled={pending}
+                                >
+                                  Rename
+                                </button>
+                                <button
+                                  type="button"
+                                  className={actionButton}
+                                  aria-label={`Archive ${name}`}
+                                  onClick={() =>
+                                    setEditing({ id, name, action: "archive" })
+                                  }
+                                  disabled={pending}
+                                >
+                                  Archive
+                                </button>
                             </>
                           )}
                         </div>

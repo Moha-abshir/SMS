@@ -1,14 +1,8 @@
 import React, { useState } from 'react';
 import {
-  BookOpen,
-  CheckCircle2,
-  AlertTriangle,
   TrendingUp,
   TrendingDown,
   Minus,
-  Users,
-  ArrowRight,
-  Layers,
 } from 'lucide-react';
 import { DistributionMicroBar } from '../../dos/components/DistributionMicroBar';
 import { SubjectCatDrilldownModal } from './SubjectCatDrilldownModal';
@@ -71,7 +65,6 @@ export const ClassSubjectAnalysis: React.FC<ClassSubjectAnalysisProps> = ({
   if (subjects.length === 0) {
     return (
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-12 text-center shadow-xs">
-        <BookOpen className="w-8 h-8 text-slate-400 mx-auto mb-2" />
         <p className="text-sm font-bold text-slate-800 dark:text-slate-200">No subject analysis data recorded</p>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
           No learning areas or marks found for the selected examination.
@@ -290,12 +283,10 @@ export const ClassSubjectAnalysis: React.FC<ClassSubjectAnalysisProps> = ({
                         <button
                           type="button"
                           onClick={() => onFilterStrugglingSubject?.(sub.subjectId)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/50 dark:border-rose-800/40 hover:bg-rose-100 cursor-pointer transition-colors"
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/50 dark:border-rose-800/40 hover:bg-rose-100 cursor-pointer transition-colors"
                           title="Click to view struggling learners in broadsheet"
                         >
-                          <AlertTriangle className="w-3 h-3" />
                           {sub.beCount} BE
-                          <ArrowRight className="w-2.5 h-2.5 ml-0.5" />
                         </button>
                       ) : (
                         <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">

@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import type { PromotionPreview } from '@school/shared/types';
-import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
 import { apiClient } from '../../lib/apiClient';
@@ -77,13 +76,11 @@ export function YearEndPromotionDialog({ onClose, onConfirmed }: {
           {hasLeaving && graduation && (
             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-700 dark:bg-slate-900/50">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
                   {graduation.clearedCount} Grade 9 learner{graduation.clearedCount === 1 ? '' : 's'} cleared &amp; ready to graduate
                 </span>
                 {graduation.unpaidCount > 0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                  <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
                     {graduation.unpaidCount} with outstanding fees
                   </span>
                 )}

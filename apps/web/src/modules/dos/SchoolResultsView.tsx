@@ -1,7 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
 import {
-  Award,
   ChevronDown,
   Lock,
   Clock,
@@ -94,8 +93,7 @@ export const SchoolResultsView: React.FC = () => {
         {/* Left: Title & Subtitle */}
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2">
-              <Award className="w-6 h-6 text-sky-500" />
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
               Schoolwide Performance
             </h1>
           </div>

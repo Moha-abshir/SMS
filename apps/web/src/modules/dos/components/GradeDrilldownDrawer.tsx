@@ -4,21 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   Search,
-  BookOpen,
-  Award,
-  Users,
-  AlertTriangle,
-  TrendingUp,
-  TrendingDown,
-  Layers,
   ChevronDown,
-  Download,
-  Filter,
   ChevronRight,
-  ArrowLeft,
-  CheckCircle2,
-  FileText,
-  BarChart3,
 } from 'lucide-react';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { downloadCsv } from '../../../lib/csvExport';
@@ -381,19 +368,17 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                     <Link
                       to={`/class-performance/${classId}${examId ? `?examId=${examId}` : ''}`}
                       onClick={onClose}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200 text-xs font-bold transition-colors"
+                      className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200 text-xs font-bold transition-colors"
                       title="Open Class Results & Learner 360 Diagnostics for this class"
                     >
-                      <BarChart3 className="w-3.5 h-3.5" />
                       <span>Class Results</span>
                     </Link>
                     <Link
                       to={`/student-reports/${classId}`}
                       onClick={onClose}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200 text-xs font-bold transition-colors"
+                      className="inline-flex items-center px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200 text-xs font-bold transition-colors"
                       title="Open CBC Summative Report Cards for this class"
                     >
-                      <FileText className="w-3.5 h-3.5" />
                       <span>CBC Report Cards</span>
                     </Link>
                   </div>
@@ -587,12 +572,8 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                     <div className="space-y-3">
                       {/* 1. Context Banner for the Selected Subject */}
                       <div className="rounded-xl border border-sky-500/20 bg-sky-500/5 dark:bg-sky-950/20 p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <div className="w-9 h-9 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-                            <BookOpen className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
                               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                                 {activeSubject.subjectName}
                               </h3>
@@ -627,7 +608,6 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                                   </span>
                                 </>
                               )}
-                            </div>
                           </div>
                         </div>
 
@@ -660,20 +640,18 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => setSelectedSubjectId(null)}
-                            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center shadow-2xs cursor-pointer"
                             title="View all subjects side-by-side"
                           >
-                            <Layers className="w-3.5 h-3.5" />
                             <span>All Subjects</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleExportSubjectCSV(activeSubject)}
-                            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                            className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center shadow-2xs cursor-pointer"
                             title="Export this subject's marksheet to CSV"
                           >
-                            <Download className="w-3.5 h-3.5 text-slate-400" />
                             <span>Export CSV</span>
                           </button>
                         </div>
@@ -994,10 +972,9 @@ export const GradeDrilldownDrawer: React.FC<GradeDrilldownDrawerProps> = ({
                           <button
                             type="button"
                             onClick={handleExportBroadsheetCSV}
-                            className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-bold inline-flex items-center cursor-pointer"
                             title="Export Full Broadsheet CSV"
                           >
-                            <Download className="w-3 h-3 text-slate-400" />
                             <span>CSV</span>
                           </button>
                         </div>

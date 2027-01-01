@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, MessageSquare, Search, Send, UserPlus, Users, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import {
   measureSms, type SchoolEvent, type SchoolEventCombinedAudience, type SchoolEventContact, type SchoolEventParentAudience,
 } from '@school/shared/types';
@@ -213,7 +213,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
   return (
     <section className="workspace-panel overflow-hidden p-0 sm:p-0" aria-labelledby="announce-event">
       <div className="border-b border-slate-200 px-4 py-3 sm:px-5 dark:border-slate-800">
-        <h3 id="announce-event" className="flex items-center gap-2 text-base font-semibold"><Send size={17} className="text-sky-600 dark:text-sky-400" aria-hidden="true" /> Announce event</h3>
+        <h3 id="announce-event" className="text-base font-semibold">Announce event</h3>
       </div>
       <fieldset disabled={reviewing || queuing} className="grid min-w-0 gap-0 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3 p-4 sm:p-5">
@@ -246,7 +246,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
               <button type="button" className="workspace-button-secondary" disabled={staff.loading || !staff.data?.some((contact) => contact.phone)} onClick={() => include(staff.data ?? [])}>Select all staff</button>
               {selectedStaff.length > 0 && <button type="button" className="workspace-button-secondary" onClick={clearStaff}>Clear staff</button>}
               <button type="button" className="workspace-button-secondary" onClick={() => { setStaffFeedback(''); setAddingStaff(true); }}>
-                <UserPlus size={15} aria-hidden="true" /> Add external staff
+                Add external staff
               </button>
             </div>
             {(staff.loading || external.loading) && <p className="text-sm text-slate-500" role="status">Loading staff directory…</p>}
@@ -292,7 +292,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
 
         <div className="min-w-0 space-y-4 border-t border-slate-200 bg-slate-50/70 p-4 sm:p-5 xl:border-l xl:border-t-0 dark:border-slate-800 dark:bg-slate-950/30">
           <label className="block space-y-2 text-sm font-semibold">
-            <span className="flex items-center gap-2"><MessageSquare size={16} className="text-sky-600 dark:text-sky-400" aria-hidden="true" /> SMS message</span>
+            <span>SMS message</span>
             <textarea className="workspace-input w-full font-normal" rows={4} maxLength={480} value={message} disabled={queuing} aria-describedby="event-sms-size"
               onChange={(event) => setMessage(event.target.value)} />
           </label>
@@ -301,7 +301,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
           </p>
 
           <section aria-label="Delivery summary" className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900/80">
-            <h4 className="flex items-center gap-2 text-sm font-semibold"><Users size={15} aria-hidden="true" /> Delivery summary</h4>
+            <h4 className="text-sm font-semibold">Delivery summary</h4>
             <dl className="space-y-1 text-xs" aria-live="polite">
               {staffEnabled && <div className="flex justify-between gap-2"><dt>Staff selected</dt><dd>{includedStaff.length}</dd></div>}
               {parentsEnabled && !bulkParents && <div className="flex justify-between gap-2"><dt>Parents selected</dt><dd>{includedParents.length}</dd></div>}
@@ -364,7 +364,7 @@ export function EventSmsComposer({ event, onQueued }: { event: SchoolEvent; onQu
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="workspace-button-secondary" disabled={queuing} onClick={() => setReview(null)}>Back to draft</button>
             <button type="button" className="workspace-button-primary" disabled={queuing} onClick={() => void queueAnnouncement()}>
-              <Check size={16} aria-hidden="true" /> {queuing ? 'Queuing…' : 'Send SMS announcement'}
+              {queuing ? 'Queuing…' : 'Send SMS announcement'}
             </button>
           </div>
         </div>}

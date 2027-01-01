@@ -1,12 +1,8 @@
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useEffect, useState } from 'react';
 import {
-  Activity,
-  BookOpen,
-  Users,
   RefreshCw,
   Search,
-  Eye,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -144,11 +140,11 @@ export const CatPerformanceView: React.FC = () => {
   if (status === 403) return <Forbidden403Page requestedPath="/cat-performance" />;
   return (
     <div className="workspace-page pb-6">
-      <WorkspaceHeader icon={Activity} title="CAT Performance"
+      <WorkspaceHeader title="CAT Performance"
         description={data?.scope === 'SUBJECT_TEACHER' ? 'Follow CAT results for the subjects and classes you teach.'
           : 'Review CATs by grade and learning area.'}>
         <button type="button" className="workspace-button-secondary" onClick={refresh} disabled={loading}>
-          <RefreshCw size={16} aria-hidden="true" /> Refresh
+          {loading && <RefreshCw size={14} className="animate-spin" aria-hidden="true" />} Refresh
         </button>
       </WorkspaceHeader>
 
@@ -188,7 +184,6 @@ export const CatPerformanceView: React.FC = () => {
         {data.grades.length === 0 && <p className="workspace-panel text-sm text-slate-600 dark:text-slate-400">No CAT grades are available for this term and your teaching assignments.</p>}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {data.grades.map((row) => <button key={row.id} type="button" className="workspace-panel flex min-w-0 items-center gap-3 text-left hover:border-sky-500 dark:hover:border-sky-500" onClick={() => choose('classId', row.id)}>
-            <span className="rounded-lg bg-sky-50 p-2 text-sky-700 dark:bg-sky-950 dark:text-sky-300"><Users size={18} aria-hidden="true" /></span>
             <span className="min-w-0 flex-1"><strong className="block">{row.name}</strong><span className="text-xs text-slate-600 dark:text-slate-400">{row.assessments} CATs · {row.enrolled} learners</span></span>
             <ChevronRight size={17} aria-hidden="true" />
           </button>)}
@@ -203,7 +198,6 @@ export const CatPerformanceView: React.FC = () => {
           {data.subjects.map((row) => <li key={row.subjectId}>
             <button type="button" className="flex w-full min-w-0 items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60"
               onClick={() => choose('subjectId', row.subjectId)}>
-              <BookOpen size={17} className="shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
               <span className="min-w-0 flex-1"><strong className="block break-words text-sm">{row.subjectName}</strong>
                 <span className="text-xs text-slate-600 dark:text-slate-400">{row.assessments} {row.assessments === 1 ? 'CAT' : 'CATs'} · {row.scored} marks recorded</span>
               </span>
@@ -266,7 +260,7 @@ export const CatPerformanceView: React.FC = () => {
           {data.assessments.map((cat) => <li key={cat.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
             <div><p className="text-sm font-semibold">CAT {cat.catNumber} <span className="font-normal text-slate-600 dark:text-slate-400">· {cat.maxMarks} marks</span></p>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{cat.scored} of {cat.enrolled} marked · Mean {percent(cat.mean)}</p></div>
-            <button type="button" className="workspace-button-secondary" onClick={() => setSelectedCat(cat)}><Eye size={15} aria-hidden="true" /> View learners</button>
+            <button type="button" className="workspace-button-secondary" onClick={() => setSelectedCat(cat)}>View learners</button>
           </li>)}
         </ul>}
       </section>}

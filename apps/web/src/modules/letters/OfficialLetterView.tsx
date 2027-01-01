@@ -1,7 +1,7 @@
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { FileText, Printer, Plus, Trash2, Eye, Pencil } from 'lucide-react';
+import { FileText, Trash2, Pencil } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { formatDate } from '../../lib/formatters';
@@ -174,20 +174,18 @@ export const OfficialLetterView: React.FC = () => {
       className="workspace-page max-w-5xl mx-auto"
     >
       {/* Header Banner */}
-      <WorkspaceHeader icon={FileText} title="Official Letters" description="Draft school letters and browse saved correspondence.">
+      <WorkspaceHeader title="Official Letters" description="Draft school letters and browse saved correspondence.">
         <button
           onClick={handleOpenCreateModal}
-          className="w-full sm:w-auto justify-center min-h-[42px] px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-sm transition-all shrink-0 cursor-pointer"
+          className="w-full sm:w-auto justify-center min-h-[42px] px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-xs flex items-center shadow-sm transition-all shrink-0 cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
           Generate New Letter
         </button>
       </WorkspaceHeader>
 
       {/* Letters List Table */}
       <div className="workspace-panel space-y-4 min-w-0">
-        <h3 className="text-sm font-bold text-slate-700 flex items-center gap-2">
-          <FileText className="w-4 h-4 text-sky-600" />
+        <h3 className="text-sm font-bold text-slate-700">
           Archived Official Letters ({letters.length})
         </h3>
 
@@ -231,10 +229,8 @@ export const OfficialLetterView: React.FC = () => {
                           disabled={loadingPreviewId === letItem.id}
                           className="px-3 py-1.5 bg-sky-50 text-sky-700 border border-slate-200 hover:bg-sky-100 font-bold text-[11px] rounded-xl transition-colors flex items-center gap-1 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
-                          {loadingPreviewId === letItem.id ? (
+                          {loadingPreviewId === letItem.id && (
                             <div className="w-3.5 h-3.5 border-2 border-sky-600 border-t-transparent rounded-full animate-spin shrink-0" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5 text-sky-600" />
                           )}
                           {loadingPreviewId === letItem.id ? 'Loading...' : 'Preview / Print'}
                         </button>
@@ -367,9 +363,9 @@ export const OfficialLetterView: React.FC = () => {
             <div className="no-print flex justify-end pb-1">
               <button
                 onClick={triggerPrint}
-                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer"
               >
-                <Printer className="w-4 h-4" /> Print A4 Letter
+                Print A4 Letter
               </button>
             </div>
 

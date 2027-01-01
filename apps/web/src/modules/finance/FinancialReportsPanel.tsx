@@ -1,10 +1,6 @@
 import {
-  BarChart3,
   ChevronDown,
-  Download,
-  ReceiptText,
   RefreshCw,
-  SlidersHorizontal,
 } from "lucide-react";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
@@ -164,7 +160,6 @@ export function Reports({ options }: { options: Options }) {
                   setExpanded(!expanded);
                 }}
               >
-                <SlidersHorizontal aria-hidden className="h-4 w-4" />
                 Filters
                 {hasFilters && (
                   <span className="rounded bg-sky-100 px-1.5 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
@@ -374,7 +369,6 @@ function ReportSummary({
       <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
         <ReportBreakdown
           title="Fee collections"
-          icon={BarChart3}
           column={monthly ? "Month" : "Date"}
           rows={(monthly ? monthlyTotals(report.daily) : report.daily).map(
             (row) => ({
@@ -400,7 +394,6 @@ function ReportSummary({
         />
         <ReportBreakdown
           title="Expenses by category"
-          icon={ReceiptText}
           column="Category"
           rows={report.expenseCategories.map((row) => ({
             ...row,
@@ -420,7 +413,7 @@ function ReportSummary({
           disabled={Number(report.otherIncome) <= 0}
           onClick={() => onExport("income")}
         >
-          <Download aria-hidden className="h-4 w-4" /> Export non-fee income
+          Export non-fee income
         </button>
       </div>
     </>
@@ -429,14 +422,12 @@ function ReportSummary({
 
 function ReportBreakdown({
   title,
-  icon: Icon,
   column,
   rows,
   onExport,
   links,
 }: {
   title: string;
-  icon: typeof BarChart3;
   column: string;
   rows: (Totals & { label: string })[];
   onExport: () => void;
@@ -445,11 +436,7 @@ function ReportBreakdown({
   return (
     <section aria-label={title} className="workspace-panel !p-0">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 sm:px-4 dark:border-slate-800">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <Icon
-            aria-hidden
-            className="h-4 w-4 text-sky-600 dark:text-sky-400"
-          />
+        <h2 className="text-sm font-semibold">
           {title}
         </h2>
         <button
@@ -458,7 +445,7 @@ function ReportBreakdown({
           disabled={!rows.length}
           onClick={onExport}
         >
-          <Download aria-hidden className="h-4 w-4" /> Export details
+          Export details
         </button>
       </header>
       {rows.length ? (

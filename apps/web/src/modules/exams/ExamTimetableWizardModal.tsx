@@ -2,8 +2,7 @@ import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Calendar, Clock, BookOpen, UserCheck, CheckCircle2, Plus, Trash2,
-  ChevronRight, ChevronLeft, X, Sparkles, AlertTriangle, Search, ChevronDown, Check
+  Plus, Trash2, ChevronRight, ChevronLeft, X, AlertTriangle, Search, ChevronDown, Check
 } from 'lucide-react';
 import {
   parseISO,
@@ -479,18 +478,13 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-[#162b4d] flex items-center justify-between bg-slate-50/60 dark:bg-[#091326]/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 flex items-center justify-center text-sky-600 dark:text-sky-400">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-black text-slate-900 dark:text-slate-100">
-                Examination Timetable Generator
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Automated scheduling wizard for all grades (PP1 to Grade 9)
-              </p>
-            </div>
+          <div>
+            <h2 className="text-base font-black text-slate-900 dark:text-slate-100">
+              Examination Timetable Generator
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Automated scheduling wizard for all grades (PP1 to Grade 9)
+            </p>
           </div>
           <button
             onClick={onClose}
@@ -651,14 +645,12 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                                 {startDayInfo.dayName} (Weekend — Not Allowed)
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                                <CheckCircle2 className="w-3 h-3" />
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
                                 {startDayInfo.dayName} (School Weekday)
                               </span>
                             )
                           ) : (
-                            <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                              <Calendar className="w-3 h-3" />
+                            <span className="text-[11px] text-slate-400">
                               Select a school weekday (Monday – Friday)
                             </span>
                           )}
@@ -749,26 +741,20 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
                     {!isStartOnWeekend && startDate && calculatedEndDate && (
                       <div className="p-3.5 rounded-xl border border-slate-200 dark:border-[#162b4d] bg-slate-50/60 dark:bg-[#091326]/60 space-y-2.5">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 flex items-center justify-center text-sky-600 dark:text-sky-400 shrink-0">
-                              <Calendar className="w-4 h-4" />
+                          <div>
+                            <div className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                              <span>Concluding Date:</span>
+                              <span className="text-sky-600 dark:text-sky-400 font-extrabold">
+                                {formatDisplayDate(calculatedEndDate)}
+                              </span>
                             </div>
-                            <div>
-                              <div className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                                <span>Concluding Date:</span>
-                                <span className="text-sky-600 dark:text-sky-400 font-extrabold">
-                                  {formatDisplayDate(calculatedEndDate)}
-                                </span>
-                              </div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                {calculatedDays} active school examination weekdays scheduled
-                              </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              {calculatedDays} active school examination weekdays scheduled
                             </div>
                           </div>
 
                           {weekendDaysEncountered > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300">
-                              <Clock className="w-3 h-3" />
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300">
                               {weekendDaysEncountered} weekend {weekendDaysEncountered === 1 ? 'day' : 'days'} (Sat & Sun) omitted automatically
                             </span>
                           )}
@@ -1071,8 +1057,7 @@ export const ExamTimetableWizardModal: React.FC<ExamTimetableWizardModalProps> =
               {currentStep === 4 && (
                 <div className="space-y-4">
                   <div className="p-4 rounded-2xl bg-sky-50/50 dark:bg-sky-950/20 border border-sky-100 dark:border-sky-900/40 space-y-3">
-                    <h3 className="text-sm font-black text-sky-900 dark:text-sky-200 flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-sky-600" />
+                    <h3 className="text-sm font-black text-sky-900 dark:text-sky-200">
                       Ready to Generate Whole-School Examination Timetable
                     </h3>
 

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Archive, RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import { RequestError } from '../../components/RequestError';
 import { useApiResource } from '../../hooks/useApiResource';
@@ -78,8 +78,7 @@ export const ArchivedLearnersPanel: React.FC<{ revision?: number }> = ({ revisio
     <section className="workspace-panel space-y-4" aria-labelledby="archived-learners-heading">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800">
         <div>
-          <h2 id="archived-learners-heading" className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-            <Archive className="h-4 w-4 text-sky-600" />
+          <h2 id="archived-learners-heading" className="text-sm font-bold text-slate-900 dark:text-slate-100">
             Transferred &amp; Expelled Learners
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -92,7 +91,7 @@ export const ArchivedLearnersPanel: React.FC<{ revision?: number }> = ({ revisio
           disabled={loading}
           className="workspace-button-secondary gap-1.5"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          {loading && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
           Refresh
         </button>
       </header>

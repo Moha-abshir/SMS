@@ -1,6 +1,6 @@
 import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useState, useEffect } from 'react';
-import { BookOpen, Plus, Trash2, Edit2, Check, X, Layers, ListPlus } from 'lucide-react';
+import { Trash2, Edit2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
 import { sanitizeErrorMessage } from '../../lib/formatters';
@@ -240,33 +240,30 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
       <div className="space-y-5">
         {/* Header & Mode Switcher */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 bg-sky-50/70 border border-sky-100 rounded-2xl">
-          <div className="flex items-center gap-2.5 text-xs text-sky-900">
-            <BookOpen className="w-4 h-4 shrink-0 text-sky-600" />
-            <span className="font-semibold">Manage subjects taught at Eldoret Muslim Academy across 4 school levels.</span>
-          </div>
+          <span className="text-xs font-semibold text-sky-900">Manage subjects taught at Eldoret Muslim Academy across 4 school levels.</span>
 
           <div className="flex items-center gap-1 bg-white/90 p-1 rounded-xl border border-sky-100 w-full sm:w-auto shrink-0 shadow-xs">
             <button
               type="button"
               onClick={() => { setAddMode('bulk'); resetForm(); }}
-              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 addMode === 'bulk'
                   ? 'bg-sky-500 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <ListPlus className="w-3.5 h-3.5" /> Batch Add Multiple
+              Batch Add Multiple
             </button>
             <button
               type="button"
               onClick={() => { setAddMode('single'); resetForm(); }}
-              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`flex-1 sm:flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 addMode === 'single'
                   ? 'bg-sky-500 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Plus className="w-3.5 h-3.5" /> {editingId ? 'Edit Subject' : 'Single Add'}
+              {editingId ? 'Edit Subject' : 'Single Add'}
             </button>
           </div>
         </div>
@@ -275,8 +272,8 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
         {addMode === 'bulk' ? (
           <form onSubmit={handleBulkSubmit} className="p-3.5 sm:p-4 bg-white/80 backdrop-blur-md border border-sky-100 rounded-2xl space-y-3.5 shadow-glass">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-sky-100">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <ListPlus className="w-4 h-4 text-sky-600" /> Batch Add Multiple Subjects At Once
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Batch Add Multiple Subjects At Once
               </h4>
 
               <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
@@ -340,9 +337,9 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
               <button
                 type="button"
                 onClick={handleAddBulkRow}
-                className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100/80 text-sky-700 font-bold text-xs rounded-xl flex items-center gap-1 border border-sky-100 transition-colors"
+                className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100/80 text-sky-700 font-bold text-xs rounded-xl border border-sky-100 transition-colors"
               >
-                <Plus className="w-3.5 h-3.5" /> Add Another Row
+                Add Another Row
               </button>
 
               <button
@@ -350,10 +347,8 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                 disabled={submitting}
                 className="px-5 py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs rounded-xl shadow-glass flex items-center gap-1.5 transition-all"
               >
-                {submitting ? (
+                {submitting && (
                   <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
                 )}
                 Save All Subjects ({bulkRows.filter((r) => r.name.trim()).length})
               </button>
@@ -435,10 +430,8 @@ export const SubjectManagementModal: React.FC<SubjectManagementModalProps> = ({
                   disabled={submitting}
                   className="flex-1 py-2 px-3.5 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs rounded-xl shadow-glass flex items-center justify-center gap-1.5 transition-all whitespace-nowrap"
                 >
-                  {submitting ? (
+                  {submitting && (
                     <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <Plus className="w-4 h-4" />
                   )}
                   {editingId ? 'Update Subject' : 'Add Subject'}
                 </button>

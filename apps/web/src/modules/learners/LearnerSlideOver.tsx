@@ -2,7 +2,7 @@ import { ContentSkeleton } from '../../components/ContentSkeleton';
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, ArrowLeft, Phone, User, TrendingUp, TrendingDown, Minus, Award
+  X, ArrowLeft,
 } from 'lucide-react';
 import { useApiResource } from '../../hooks/useApiResource';
 import { RequestError } from '../../components/RequestError';
@@ -177,28 +177,23 @@ export const LearnerSlideOver: React.FC<LearnerSlideOverProps> = ({
                       {/* Guardian details */}
                       <div className="p-3.5 bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                          <User className="w-4 h-4 text-sky-500 shrink-0" />
                           <span>Primary Guardian:</span>
                           <span className="font-bold text-slate-900 dark:text-slate-100">{guardianName}</span>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                            <Phone className="w-3.5 h-3.5 text-sky-500" />
-                            {guardianPhone || 'No phone'}
-                          </span>
-                        </div>
+                        <span className="font-mono text-slate-600 dark:text-slate-400">
+                          {guardianPhone || 'No phone'}
+                        </span>
                       </div>
 
                       {/* Examination results */}
                       <div className="space-y-3 pt-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            <Award className="w-4 h-4 text-sky-500" aria-hidden="true" />
+                          <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                             Examination results
                           </h3>
-                          {profile.trend === 'IMPROVING' && <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"><TrendingUp size={14} aria-hidden="true" /> Recent trend · Improving</span>}
-                          {profile.trend === 'DECLINING' && <span className="inline-flex items-center gap-1 text-xs text-rose-700 dark:text-rose-300"><TrendingDown size={14} aria-hidden="true" /> Recent trend · Declining</span>}
-                          {profile.trend === 'STABLE' && <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400"><Minus size={14} aria-hidden="true" /> Recent trend · Stable</span>}
+                          {profile.trend === 'IMPROVING' && <span className="text-xs text-emerald-700 dark:text-emerald-300">Recent trend · Improving</span>}
+                          {profile.trend === 'DECLINING' && <span className="text-xs text-rose-700 dark:text-rose-300">Recent trend · Declining</span>}
+                          {profile.trend === 'STABLE' && <span className="text-xs text-slate-600 dark:text-slate-400">Recent trend · Stable</span>}
                         </div>
 
                         {!selectedExam ? (

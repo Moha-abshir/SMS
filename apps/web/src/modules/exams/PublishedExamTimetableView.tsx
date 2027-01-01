@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Clock, Printer, UserCheck } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { Navigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { RequestError } from '../../components/RequestError';
@@ -202,7 +201,6 @@ export function PublishedExamTimetableView() {
   return (
     <div className="workspace-page space-y-4">
       <WorkspaceHeader
-        icon={CalendarDays}
         title="Published Exam Timetables"
         description="Browse published class schedules, breaks, and your personal invigilation duties."
       >
@@ -212,7 +210,7 @@ export function PublishedExamTimetableView() {
             className="workspace-button-secondary"
             onClick={() => setPrintOpen(true)}
           >
-            <Printer className="h-4 w-4" /> Print
+            Print
           </button>
         )}
       </WorkspaceHeader>
@@ -224,13 +222,13 @@ export function PublishedExamTimetableView() {
           role="tab"
           aria-selected={activeTab === 'classes'}
           onClick={() => setActiveTab('classes')}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+          className={`inline-flex items-center rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
             activeTab === 'classes'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300'
           }`}
         >
-          <CalendarDays className="h-3.5 w-3.5" /> Class Timetables
+          Class Timetables
         </button>
         <button
           type="button"
@@ -243,7 +241,7 @@ export function PublishedExamTimetableView() {
               : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300'
           }`}
         >
-          <UserCheck className="h-3.5 w-3.5" /> My Invigilation Duties
+          My Invigilation Duties
           {Array.isArray(dutiesData?.assignments) && dutiesData.assignments.length > 0 && (
             <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] ${activeTab === 'duties' ? 'bg-white/20 text-white' : 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'}`}>
               {dutiesData.assignments.length}
@@ -358,8 +356,7 @@ export function PublishedExamTimetableView() {
                             </p>
                           </div>
                           <div className="flex items-center gap-3 text-right shrink-0">
-                            <span className="inline-flex items-center gap-1 font-mono font-bold text-sky-700 dark:text-sky-300">
-                              <Clock className="h-3.5 w-3.5" />
+                            <span className="font-mono font-bold text-sky-700 dark:text-sky-300">
                               {item.paper.session.sessionTime}
                             </span>
                             <span className="rounded-md bg-slate-200/70 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">

@@ -3,12 +3,7 @@ import {
   X,
   ChevronUp,
   ChevronDown,
-  CalendarCheck,
-  TrendingUp,
-  TrendingDown,
   AlertTriangle,
-  Award,
-  BookOpen,
 } from 'lucide-react';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { RequestError } from '../../../components/RequestError';
@@ -185,48 +180,37 @@ export const Learner360Drawer: React.FC<Learner360DrawerProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 
                 {/* Term Attendance */}
-                <div className={`p-3 rounded-xl border flex items-center gap-2.5 ${
+                <div className={`p-3 rounded-xl border min-w-0 ${
                   (attendance?.attendancePct ?? 100) < 85
                     ? 'border-rose-200 bg-rose-50/50 dark:border-rose-900/60 dark:bg-rose-950/20'
                     : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40'
                 }`}>
-                  <CalendarCheck className={`w-4 h-4 shrink-0 ${
-                    (attendance?.attendancePct ?? 100) < 85 ? 'text-rose-500' : 'text-sky-500'
-                  }`} />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                      Term Attendance
-                    </p>
-                    <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
-                      {attendance ? `${attendance.attendancePct}% (${attendance.daysAbsent} absent)` : 'Not recorded'}
-                    </p>
-                  </div>
+                  <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Term Attendance
+                  </p>
+                  <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
+                    {attendance ? `${attendance.attendancePct}% (${attendance.daysAbsent} absent)` : 'Not recorded'}
+                  </p>
                 </div>
 
                 {/* Strongest Area */}
-                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40 flex items-center gap-2.5">
-                  <Award className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-                      Strongest Area
-                    </p>
-                    <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
-                      {strongestArea ? `${strongestArea.subjectName} (${strongestArea.learnerExamMarks}%)` : '—'}
-                    </p>
-                  </div>
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-emerald-50/40 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40 min-w-0">
+                  <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                    Strongest Area
+                  </p>
+                  <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
+                    {strongestArea ? `${strongestArea.subjectName} (${strongestArea.learnerExamMarks}%)` : '—'}
+                  </p>
                 </div>
 
                 {/* Primary Intervention Area */}
-                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-950/20 border-amber-200/60 dark:border-amber-900/40 flex items-center gap-2.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-                      Primary Intervention
-                    </p>
-                    <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
-                      {weakestArea ? `${weakestArea.subjectName} (${weakestArea.learnerExamMarks}%)` : '—'}
-                    </p>
-                  </div>
+                <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-amber-50/40 dark:bg-amber-950/20 border-amber-200/60 dark:border-amber-900/40 min-w-0">
+                  <p className="text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+                    Primary Intervention
+                  </p>
+                  <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
+                    {weakestArea ? `${weakestArea.subjectName} (${weakestArea.learnerExamMarks}%)` : '—'}
+                  </p>
                 </div>
 
               </div>

@@ -2,17 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  BookOpen,
-  CheckCircle2,
-  AlertCircle,
-  FileText,
   Lock,
   ArrowRight,
-  Calendar,
-  Clock,
   Search,
   Award,
-  Layers,
 } from 'lucide-react';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { toast } from 'react-toastify';
@@ -211,7 +204,7 @@ export const MarksheetEntryView: React.FC = () => {
       icon={Award}
     >
       <div className="space-y-4 max-w-6xl mx-auto pb-12">
-        <WorkspaceHeader icon={Award} title="Subject Marksheet Entry" description="Record marks for your assigned examination papers.">
+        <WorkspaceHeader title="Subject Marksheet Entry" description="Record marks for your assigned examination papers.">
           {exams.length > 0 && <label className="block min-w-0 text-xs font-semibold">
             Examination
             <select aria-label="Examination" className="workspace-input mt-1 w-full" value={selectedExamId}
@@ -221,16 +214,13 @@ export const MarksheetEntryView: React.FC = () => {
           </label>}
         </WorkspaceHeader>
         {selectedExamId && selectedExamStatus !== 'APPROVED' && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 dark:bg-amber-950/30 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5 shadow-xs">
-            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-            <div>
-              <h4 className="font-bold text-xs text-amber-950 dark:text-amber-100">
-                Examination Score Entry Closed
-              </h4>
-              <p className="mt-0.5 text-amber-800 dark:text-amber-300">
-                {selectedExamStatus === 'LOCKED' ? 'Results for this examination have been deployed. Its marksheets are read-only.' : 'Select a published examination to enter marks.'}
-              </p>
-            </div>
+          <div className="p-3.5 rounded-xl bg-amber-500/10 dark:bg-amber-950/30 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 shadow-xs">
+            <h4 className="font-bold text-xs text-amber-950 dark:text-amber-100">
+              Examination Score Entry Closed
+            </h4>
+            <p className="mt-0.5 text-amber-800 dark:text-amber-300">
+              {selectedExamStatus === 'LOCKED' ? 'Results for this examination have been deployed. Its marksheets are read-only.' : 'Select a published examination to enter marks.'}
+            </p>
           </div>
         )}
 
@@ -238,8 +228,7 @@ export const MarksheetEntryView: React.FC = () => {
             {/* Section Header with Search Bar */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
-                  <Layers className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                   My Assigned Examination Papers ({allocatedTasks.length})
                 </h2>
               </div>
@@ -259,10 +248,7 @@ export const MarksheetEntryView: React.FC = () => {
 
             {/* Papers List */}
             {filteredTasks.length === 0 ? (
-              <div className="p-8 sm:p-12 text-center bg-white dark:bg-[#091326] rounded-xl border border-slate-200 dark:border-[#162b4d] space-y-3">
-                <div className="w-12 h-12 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto shadow-xs">
-                  <BookOpen className="w-6 h-6" />
-                </div>
+              <div className="p-8 sm:p-12 text-center bg-white dark:bg-[#091326] rounded-xl border border-slate-200 dark:border-[#162b4d]">
                 <div className="max-w-md mx-auto">
                   <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
                     No Examination Papers Found
@@ -343,9 +329,8 @@ export const MarksheetEntryView: React.FC = () => {
                                 <span>Permanently Locked</span>
                               </span>
                             ) : task.status === 'APPROVED' ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                <span>Approved</span>
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                                Approved
                               </span>
                             ) : task.status === 'SUBMITTED' ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
@@ -353,19 +338,16 @@ export const MarksheetEntryView: React.FC = () => {
                                 <span>Submitted</span>
                               </span>
                             ) : task.status === 'CORRECTION_REQUESTED' ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                <Clock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                <span>Unlock Requested</span>
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                Unlock Requested
                               </span>
                             ) : Boolean(task.isUnlockedForCorrection) || (task.status === 'DRAFT' && Boolean(task.correctionReason)) ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 animate-pulse">
-                                <AlertCircle className="w-3 h-3 text-amber-600" />
-                                <span>Fix Required</span>
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-700 animate-pulse">
+                                Fix Required
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                <FileText className="w-3 h-3 text-slate-400" />
-                                <span>Pending Submission</span>
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                Pending Submission
                               </span>
                             )}
                           </div>

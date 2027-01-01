@@ -1,13 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Check,
   Loader2,
-  Lock,
-  RotateCcw,
-  Save,
   Search,
-  ShieldCheck,
-  Users,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
@@ -169,7 +163,6 @@ export const PermissionsManagementView: React.FC = () => {
   return (
     <div className="workspace-page mx-auto max-w-7xl space-y-4">
       <WorkspaceHeader
-        icon={ShieldCheck}
         title="Staff Permissions"
         description="Grant or revoke extra delegated permissions for individual staff members while keeping each role's default baseline intact."
       />
@@ -179,29 +172,26 @@ export const PermissionsManagementView: React.FC = () => {
         aria-label="Protected Head Teacher areas"
         className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200"
       >
-        <div className="flex items-start gap-2.5">
-          <Lock className="mt-0.5 size-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-          <div className="space-y-1.5">
-            <p className="font-bold">Protected Head Teacher-Only Areas (Cannot Be Delegated)</p>
-            <div className="flex flex-wrap gap-1.5">
-              {(nonDelegableAreas.length > 0
-                ? nonDelegableAreas
-                : [
-                    'School Settings & Academic Terms',
-                    'Staff Management',
-                    'Staff Permissions',
-                    'Year-End Promotion & Grade 9 Graduation',
-                    'Official Letters',
-                  ]
-              ).map((area) => (
-                <span
-                  key={area}
-                  className="inline-flex rounded-md border border-sky-200/80 bg-white/80 px-2 py-0.5 font-medium text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-200"
-                >
-                  {area}
-                </span>
-              ))}
-            </div>
+        <div className="space-y-1.5">
+          <p className="font-bold">Protected Head Teacher-Only Areas (Cannot Be Delegated)</p>
+          <div className="flex flex-wrap gap-1.5">
+            {(nonDelegableAreas.length > 0
+              ? nonDelegableAreas
+              : [
+                  'School Settings & Academic Terms',
+                  'Staff Management',
+                  'Staff Permissions',
+                  'Year-End Promotion & Grade 9 Graduation',
+                  'Official Letters',
+                ]
+            ).map((area) => (
+              <span
+                key={area}
+                className="inline-flex rounded-md border border-sky-200/80 bg-white/80 px-2 py-0.5 font-medium text-sky-800 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-200"
+              >
+                {area}
+              </span>
+            ))}
           </div>
         </div>
       </section>
@@ -213,12 +203,9 @@ export const PermissionsManagementView: React.FC = () => {
         <div className="grid gap-4 lg:grid-cols-[minmax(17rem,0.9fr)_minmax(0,2fr)] items-start">
           {/* Left Panel: Staff list */}
           <section className="workspace-panel space-y-3" aria-label="Staff members">
-            <div className="flex items-center gap-2">
-              <Users className="size-4 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Active Staff ({filteredStaff.length})
-              </h2>
-            </div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Active Staff ({filteredStaff.length})
+            </h2>
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" />
               <input
@@ -348,13 +335,11 @@ export const PermissionsManagementView: React.FC = () => {
                                     {perm.label}
                                   </span>
                                   {includedByRole ? (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                      <Check className="size-2.5" aria-hidden="true" />
+                                    <span className="inline-flex items-center rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                                       Included by role
                                     </span>
                                   ) : restricted ? (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                      <Lock className="size-2.5" aria-hidden="true" />
+                                    <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                                       Blocked · use Fee Intake
                                     </span>
                                   ) : isGranted ? (
@@ -388,7 +373,6 @@ export const PermissionsManagementView: React.FC = () => {
                         disabled={saving}
                         className="workspace-button-secondary"
                       >
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
                         Discard
                       </button>
                       <button
@@ -403,10 +387,7 @@ export const PermissionsManagementView: React.FC = () => {
                             Saving…
                           </>
                         ) : (
-                          <>
-                            <Save className="size-3.5" aria-hidden="true" />
-                            Save permissions
-                          </>
+                          'Save permissions'
                         )}
                       </button>
                     </div>

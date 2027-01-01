@@ -5,7 +5,6 @@ import {
   RefreshCw,
   Search,
   X,
-  Eye,
   Clock,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -296,7 +295,6 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
         </p>
 
         <WorkspaceHeader
-          icon={BookOpen}
           title="Schoolwide Subject Results"
           description="Compare subject performance across grades by education level."
         >
@@ -307,7 +305,7 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
             onClick={() => fetchResults(selectedExamId || undefined, true)}
             aria-label="Refresh schoolwide subject results"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            {loading && <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />}
             <span>Refresh</span>
           </button>
         </WorkspaceHeader>
@@ -587,9 +585,8 @@ export const SchoolwideSubjectResultsView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setActiveSubject(subject)}
-                                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-200 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800/70 dark:hover:text-slate-100 cursor-pointer"
+                                className="inline-flex min-h-8 items-center rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-200 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800/70 dark:hover:text-slate-100 cursor-pointer"
                               >
-                                <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                 <span>Breakdown</span>
                               </button>
                             </td>

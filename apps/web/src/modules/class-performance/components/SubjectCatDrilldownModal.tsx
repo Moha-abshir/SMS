@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, BookOpen, Printer, Search, Sparkles, Layers, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { X, Printer, Search } from 'lucide-react';
 import { useApiResource } from '../../../hooks/useApiResource';
 import { RequestError } from '../../../components/RequestError';
 import { printElement } from '../../../lib/printElement';
@@ -182,7 +182,6 @@ export const SubjectCatDrilldownModal: React.FC<SubjectCatDrilldownModalProps> =
             </div>
           ) : subjectCats.length === 0 ? (
             <div className="p-12 text-center border border-slate-200 dark:border-[#162b4d] rounded-2xl bg-slate-50 dark:bg-[#0c1830]">
-              <BookOpen className="w-8 h-8 text-slate-400 mx-auto mb-2" />
               <p className="text-sm font-bold text-slate-800 dark:text-slate-200">No CAT assessments recorded yet</p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
                 The subject teacher ({teacherName}) has not yet administered or entered Continuous Assessment Tests for this subject in the current term.

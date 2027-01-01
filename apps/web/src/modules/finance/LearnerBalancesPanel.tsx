@@ -1,16 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  CalendarDays,
   ChevronDown,
-  Download,
-  FileText,
-  Forward,
-  HandCoins,
-  MessageSquare,
   Search,
-  SlidersHorizontal,
-  Users,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { apiClient } from "../../lib/apiClient";
@@ -223,22 +215,20 @@ export function Balances({
           >
             {(
               [
-                ["accounts", "Learner accounts", Users],
+                ["accounts", "Learner accounts"],
                 [
                   "carry",
                   isHeadTeacher
                     ? "Carry-forward review"
                     : "Carry-forward requests",
-                  Forward,
                 ],
                 [
                   "waivers",
                   isHeadTeacher ? "Waiver approvals" : "Fee waivers",
-                  HandCoins,
                 ],
-                ["history", "Statement history", FileText],
+                ["history", "Statement history"],
               ] as const
-            ).map(([value, label, Icon]) => (
+            ).map(([value, label]) => (
               <button
                 type="button"
                 key={value}
@@ -247,22 +237,17 @@ export function Balances({
                   setSection(value);
                   setSearchParams(value === "accounts" ? (classId ? { classId } : {}) : { tab: value });
                 }}
-                className={`flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold ${
+                className={`flex min-h-9 items-center rounded-md px-2.5 py-1.5 text-xs font-semibold ${
                   section === value
                     ? "bg-white text-sky-700 shadow-sm dark:bg-[#162946] dark:text-sky-200"
                     : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-[#10213b]"
                 }`}
               >
-                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                 {label}
               </button>
             ))}
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300">
-            <CalendarDays
-              aria-hidden="true"
-              className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400"
-            />
+          <span className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-[#0c1830] dark:text-slate-300">
             Term {current.data.termNumber} · {current.data.year}
           </span>
         </div>
@@ -292,20 +277,18 @@ export function Balances({
               {canSendReminders && (
                 <button
                   type="button"
-                  className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
+                  className="workspace-button-secondary !min-h-8 !px-2.5 !py-1"
                   onClick={() => setShowReminders(true)}
                 >
-                  <MessageSquare aria-hidden="true" className="h-3.5 w-3.5" />
                   Send fee reminders
                 </button>
               )}
               <button
                 type="button"
-                className="workspace-button-secondary !min-h-8 gap-1.5 !px-2.5 !py-1"
+                className="workspace-button-secondary !min-h-8 !px-2.5 !py-1"
                 disabled={exporting || !current.data || Boolean(amountError)}
                 onClick={exportBalances}
               >
-                <Download aria-hidden="true" className="h-3.5 w-3.5" />
                 {exporting ? "Exporting…" : "Export CSV"}
               </button>
             </div>
@@ -348,7 +331,6 @@ export function Balances({
               className="workspace-button-secondary gap-2 justify-self-start"
               onClick={() => setExpanded(!expanded)}
             >
-              <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
               Outstanding amount
               {(min || max) && (
                 <span className="rounded bg-sky-100 px-1.5 text-sky-700 dark:bg-sky-950 dark:text-sky-300">
@@ -473,13 +455,9 @@ export function Balances({
                           <td className="px-3 py-3">
                             <div className="flex flex-wrap gap-1.5">
                               <button
-                                className="workspace-button-secondary !min-h-8 gap-1.5 !px-2 !py-1"
+                                className="workspace-button-secondary !min-h-8 !px-2 !py-1"
                                 onClick={() => setStudent(row.id)}
                               >
-                                <FileText
-                                  aria-hidden="true"
-                                  className="h-3.5 w-3.5"
-                                />
                                 Statement
                               </button>
                               {canRecordPayment && Number(row.outstanding) > 0 && !row.carryApproved && (

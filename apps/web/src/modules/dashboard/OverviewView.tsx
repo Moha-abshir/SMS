@@ -1,9 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Users, CheckCircle2, BookOpen, Wallet, UserPlus, FileText, Settings,
-  ShieldCheck, TrendingUp, CalendarCheck, ArrowRight, AlertCircle
-} from 'lucide-react';
+import { TrendingUp } from 'lucide-react';
 import { apiClient } from '../../lib/apiClient';
 import { PageLoadingWrapper } from '../../components/PageLoadingProgress';
 import { RoleGuideBanner } from '../guide/RoleGuideBanner';
@@ -106,8 +103,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
 
           {/* Right: Academic Year / Term Indicator & Date */}
           <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] text-xs font-medium text-slate-600 dark:text-slate-300 shadow-xs">
-              <CalendarCheck className="w-3.5 h-3.5 text-sky-500" />
+            <div className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] text-xs font-medium text-slate-600 dark:text-slate-300 shadow-xs">
               <span>Today: {todayFormatted}</span>
             </div>
           </div>
@@ -118,73 +114,61 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         {/* 2. Sleek Executive Ticker Ribbon (Max Height: ~44px) */}
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0f172a]/70 px-3 py-2 text-xs shadow-xs">
           {/* 1. Active Learners */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <Users className="w-4 h-4 text-sky-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.totalLearners}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Active Learners
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block">PPE, Lower, Upper, JSS</span>
+          <div className="px-3 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.totalLearners}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Active Learners
+              </span>
             </div>
+            <span className="text-[10px] text-slate-400 block">PPE, Lower, Upper, JSS</span>
           </div>
 
           {/* 2. Today Attendance */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.todayAttendancePercentage > 0 ? `${data.todayAttendancePercentage}%` : '0%'}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Attendance Today
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block truncate">
-                {data.todayAttendancePercentage > 0
-                  ? `${data.absentCount} absent today`
-                  : 'Roll call pending today'}
+          <div className="px-3 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.todayAttendancePercentage > 0 ? `${data.todayAttendancePercentage}%` : '0%'}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Attendance Today
               </span>
             </div>
+            <span className="text-[10px] text-slate-400 block truncate">
+              {data.todayAttendancePercentage > 0
+                ? `${data.absentCount} absent today`
+                : 'Roll call pending today'}
+            </span>
           </div>
 
           {/* 3. Active Staff Directory */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <BookOpen className="w-4 h-4 text-indigo-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.totalStaff}
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Active Staff
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block">Teachers & Admin Staff</span>
+          <div className="px-3 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.totalStaff}
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Active Staff
+              </span>
             </div>
+            <span className="text-[10px] text-slate-400 block">Teachers & Admin Staff</span>
           </div>
 
           {/* 4. Term Fee Collection Rate */}
-          <div className="flex items-center gap-2.5 px-2 py-1">
-            <Wallet className="w-4 h-4 text-emerald-500 shrink-0" />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
-                  {data.feeCollectionRate}%
-                </span>
-                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Term {data.currentTermNumber} Fee Collection
-                </span>
-              </div>
-              <span className="text-[10px] text-slate-400 block truncate">
-                KES {data.totalOutstandingBalance.toLocaleString()} Outstanding
+          <div className="px-3 py-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-slate-900 dark:text-slate-100 text-sm leading-tight font-mono">
+                {data.feeCollectionRate}%
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                Term {data.currentTermNumber} Fee Collection
               </span>
             </div>
+            <span className="text-[10px] text-slate-400 block truncate">
+              KES {data.totalOutstandingBalance.toLocaleString()} Outstanding
+            </span>
           </div>
         </div>
 
@@ -194,51 +178,44 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
             aria-label="Pending Head Teacher Actions"
             className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 shadow-xs space-y-2"
           >
-            <div className="flex items-center gap-2 px-1">
-              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
-                Pending Head Teacher Actions
-              </h2>
-            </div>
+            <h2 className="px-1 text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
+              Pending Head Teacher Actions
+            </h2>
             <div className="flex flex-wrap gap-2">
               {data.pendingAdmissionsCount > 0 && (
                 <button
                   type="button"
                   onClick={() => handleGo('admissions', '/admissions?tab=pending')}
-                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                  className="inline-flex items-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
                 >
-                  <span>{data.pendingAdmissionsCount} Admission{data.pendingAdmissionsCount === 1 ? '' : 's'} awaiting approval</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  {data.pendingAdmissionsCount} Admission{data.pendingAdmissionsCount === 1 ? '' : 's'} awaiting approval
                 </button>
               )}
               {data.pendingTransfersCount > 0 && (
                 <button
                   type="button"
                   onClick={() => handleGo('admissions', '/admissions?tab=transfers')}
-                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                  className="inline-flex items-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
                 >
-                  <span>{data.pendingTransfersCount} Transfer request{data.pendingTransfersCount === 1 ? '' : 's'} awaiting approval</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  {data.pendingTransfersCount} Transfer request{data.pendingTransfersCount === 1 ? '' : 's'} awaiting approval
                 </button>
               )}
               {data.pendingCarryForwardsCount > 0 && (
                 <button
                   type="button"
                   onClick={() => handleGo('learner_balances', '/learner-balances?tab=carry')}
-                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                  className="inline-flex items-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
                 >
-                  <span>{data.pendingCarryForwardsCount} Fee Carry-Forward request{data.pendingCarryForwardsCount === 1 ? '' : 's'} awaiting decision</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  {data.pendingCarryForwardsCount} Fee Carry-Forward request{data.pendingCarryForwardsCount === 1 ? '' : 's'} awaiting decision
                 </button>
               )}
               {data.pendingGraduationsCount > 0 && (
                 <button
                   type="button"
                   onClick={() => handleGo('settings', '/settings')}
-                  className="inline-flex items-center gap-2 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
+                  className="inline-flex items-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#0c1830] px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 transition-colors cursor-pointer"
                 >
-                  <span>{data.pendingGraduationsCount} Grade 9 learner{data.pendingGraduationsCount === 1 ? '' : 's'} pending graduation clearance</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  {data.pendingGraduationsCount} Grade 9 learner{data.pendingGraduationsCount === 1 ? '' : 's'} pending graduation clearance
                 </button>
               )}
             </div>
@@ -248,74 +225,47 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         {/* 3. Executive Shortcuts & Management Strip */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] p-3 shadow-xs">
           <div className="flex items-center justify-between mb-2.5 px-1">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-sky-500" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
-                Executive Shortcuts & Governance
-              </h2>
-            </div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              Executive Shortcuts & Governance
+            </h2>
             <span className="text-[10px] font-semibold text-slate-400">Quick Operations</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               onClick={() => handleGo('admissions', '/admissions')}
-              className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 hover:bg-sky-50/60 dark:hover:bg-[#122444] hover:border-sky-300 dark:hover:border-sky-700 transition-all text-left cursor-pointer group shadow-2xs"
+              className="p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 hover:bg-sky-50/60 dark:hover:bg-[#122444] hover:border-sky-300 dark:hover:border-sky-700 transition-all text-left cursor-pointer shadow-2xs"
             >
-              <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950/80 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <UserPlus className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                    Admit New Learner
-                  </h3>
-                  <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  KNEC assessment registration
-                </p>
-              </div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                Admit New Learner
+              </h3>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                KNEC assessment registration
+              </p>
             </button>
 
             <button
               onClick={() => handleGo('letters', '/letters')}
-              className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 hover:bg-sky-50/60 dark:hover:bg-[#122444] hover:border-sky-300 dark:hover:border-sky-700 transition-all text-left cursor-pointer group shadow-2xs"
+              className="p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 hover:bg-sky-50/60 dark:hover:bg-[#122444] hover:border-sky-300 dark:hover:border-sky-700 transition-all text-left cursor-pointer shadow-2xs"
             >
-              <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950/80 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <FileText className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                    Official Letterhead
-                  </h3>
-                  <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  Draft & print official letters
-                </p>
-              </div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                Official Letterhead
+              </h3>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                Draft & print official letters
+              </p>
             </button>
 
             <button
               onClick={() => handleGo('settings', '/settings')}
-              className="flex items-center gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 hover:bg-sky-50/60 dark:hover:bg-[#122444] hover:border-sky-300 dark:hover:border-sky-700 transition-all text-left cursor-pointer group shadow-2xs"
+              className="p-3 rounded-lg border border-slate-200 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/60 hover:bg-sky-50/60 dark:hover:bg-[#122444] hover:border-sky-300 dark:hover:border-sky-700 transition-all text-left cursor-pointer shadow-2xs"
             >
-              <div className="w-8 h-8 rounded-lg bg-sky-100 dark:bg-sky-950/80 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                <Settings className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                    School Profile Settings
-                  </h3>
-                  <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-                </div>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                  Motto, address & academic terms
-                </p>
-              </div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                School Profile Settings
+              </h3>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                Motto, address & academic terms
+              </p>
             </button>
           </div>
         </div>
@@ -324,12 +274,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div
             onClick={() => handleGo('staff', '/staff')}
-            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group shadow-2xs"
+            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer shadow-2xs"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">Staff Management</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-            </div>
+            <span className="block mb-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">Staff Management</span>
             <p className="text-[10px] text-slate-400">
               {data.totalStaff} staff profiles, roles & permissions
             </p>
@@ -337,12 +284,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
 
           <div
             onClick={() => handleGo('attendance', '/attendance')}
-            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group shadow-2xs"
+            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer shadow-2xs"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">Daily Attendance</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-            </div>
+            <span className="block mb-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">Daily Attendance</span>
             <p className="text-[10px] text-slate-400">
               Schoolwide roll call inspection & SMS
             </p>
@@ -350,12 +294,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
 
           <div
             onClick={() => handleGo('school_results', '/school-results')}
-            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group shadow-2xs"
+            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer shadow-2xs"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">Schoolwide Results</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-            </div>
+            <span className="block mb-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">Schoolwide Results</span>
             <p className="text-[10px] text-slate-400">
               CBC rubric analysis & rankings
             </p>
@@ -363,12 +304,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({ onNavigate }) => {
 
           <div
             onClick={() => handleGo('finance', '/finance')}
-            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer group shadow-2xs"
+            className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1830] hover:border-sky-300 dark:hover:border-sky-700 transition-all cursor-pointer shadow-2xs"
           >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">Fee Accounts</span>
-              <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-sky-500 transition-colors" />
-            </div>
+            <span className="block mb-1 text-[11px] font-bold text-slate-800 dark:text-slate-200">Fee Accounts</span>
             <p className="text-[10px] text-slate-400">
               Fee collections & balance ledgers
             </p>

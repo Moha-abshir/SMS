@@ -1,4 +1,3 @@
-import { BookmarkPlus, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { isAxiosError } from 'axios';
 import type { SchoolEventContact, SchoolEventParentGroup, SchoolEventParentGroupSelection } from '@school/shared/types';
@@ -79,10 +78,10 @@ export function EventParentGroupsPicker({ selected, onLoad, onBusyChange }: {
   return (
     <section aria-label="Saved parent groups" className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/30">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Users size={15} className="text-sky-600 dark:text-sky-400" aria-hidden="true" /> Saved parent groups</h4>
+        <h4 className="text-sm font-semibold">Saved parent groups</h4>
         <button type="button" className="workspace-button-secondary" aria-expanded={showName} disabled={busy || !selected.length}
           onClick={() => { setShowName(!showName); setFeedback(null); }}>
-          <BookmarkPlus size={15} aria-hidden="true" /> Save as group
+          Save as group
         </button>
       </div>
       {groups.error && <RequestError message={groups.error} onRetry={groups.refresh} />}

@@ -1,4 +1,3 @@
-import { Download, Printer } from "lucide-react";
 import React, { useId } from "react";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
@@ -105,7 +104,7 @@ export function FinancialReportExportDialog({
                     )
                   }
                 >
-                  <Download aria-hidden className="h-4 w-4" /> Download CSV
+                  Download CSV
                 </button>
                 <button
                   type="button"
@@ -121,7 +120,7 @@ export function FinancialReportExportDialog({
                     })
                   }
                 >
-                  <Printer aria-hidden className="h-4 w-4" /> Print / Save PDF
+                  Print / Save PDF
                 </button>
               </div>
             </div>

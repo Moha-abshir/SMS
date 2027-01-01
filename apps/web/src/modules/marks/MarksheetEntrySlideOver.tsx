@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  X, ArrowLeft, CheckCircle2, AlertCircle, Save, Send, Printer,
-  FileText, Lock, RotateCcw, Search, Sparkles, AlertTriangle, ShieldCheck, Phone, Award, Clock
+  X, ArrowLeft, AlertCircle, Printer,
+  Lock, Search, AlertTriangle, Phone
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { apiClient } from '../../lib/apiClient';
@@ -773,8 +773,7 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                       Permanently Locked
                     </span>
                   ) : status === 'APPROVED' ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                       Approved & Finalized
                     </span>
                   ) : status === 'SUBMITTED' ? (
@@ -783,18 +782,15 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                       Submitted (Pending Review)
                     </span>
                   ) : status === 'CORRECTION_REQUESTED' ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                      <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                       Unlock Requested
                     </span>
                   ) : status === 'DRAFT' && sheetData?.correctionReason ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 animate-pulse">
-                      <AlertCircle className="w-3.5 h-3.5 text-amber-700" />
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 animate-pulse">
                       Fix Required
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                      <FileText className="w-3.5 h-3.5 text-slate-500" />
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                       {status === 'DRAFT' ? 'Draft (In Progress)' : 'Not Started'}
                     </span>
                   )}
@@ -877,37 +873,33 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                   {/* Subject teacher submission notice with Class Teacher contact info */}
                   {!isClassTeacherOversight && status === 'SUBMITTED' && (
                     <div className="p-3.5 rounded-xl bg-sky-50/90 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 flex items-start justify-between gap-3 flex-wrap">
-                      <div className="flex items-start gap-2.5">
-                        <ShieldCheck className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
-                        <div className="text-xs">
-                          <span className="font-bold text-sky-900 dark:text-sky-200">
-                            Marksheet Submitted to Class Teacher:
-                          </span>
-                          <p className="text-sky-800 dark:text-sky-300 mt-0.5 leading-relaxed font-medium">
-                            Marks have been submitted and are locked from further editing. If corrections are required, please contact the Class Teacher
-                            {sheetData?.classTeacher ? (
-                              <>
-                                {' '}
-                                <strong>
-                                  ({sheetData.classTeacher.firstName} {sheetData.classTeacher.lastName})
-                                </strong>
-                                {sheetData.classTeacher.phoneNumber ? (
-                                  <>
-                                    {' '}at{' '}
-                                    <a
-                                      href={`tel:${sheetData.classTeacher.phoneNumber.replace(/\s+/g, '')}`}
-                                      className="inline-flex items-center gap-1 font-bold text-sky-700 dark:text-sky-300 underline hover:text-sky-900 dark:hover:text-white"
-                                    >
-                                      <Phone className="w-3 h-3 text-sky-600" />
-                                      {sheetData.classTeacher.phoneNumber}
-                                    </a>
-                                  </>
-                                ) : null}
-                              </>
-                            ) : null}{' '}
-                            or click Request Correction.
-                          </p>
-                        </div>
+                      <div className="text-xs">
+                        <span className="font-bold text-sky-900 dark:text-sky-200">
+                          Marksheet Submitted to Class Teacher:
+                        </span>
+                        <p className="text-sky-800 dark:text-sky-300 mt-0.5 leading-relaxed font-medium">
+                          Marks have been submitted and are locked from further editing. If corrections are required, please contact the Class Teacher
+                          {sheetData?.classTeacher ? (
+                            <>
+                              {' '}
+                              <strong>
+                                ({sheetData.classTeacher.firstName} {sheetData.classTeacher.lastName})
+                              </strong>
+                              {sheetData.classTeacher.phoneNumber ? (
+                                <>
+                                  {' '}at{' '}
+                                  <a
+                                    href={`tel:${sheetData.classTeacher.phoneNumber.replace(/\s+/g, '')}`}
+                                    className="font-bold text-sky-700 dark:text-sky-300 underline hover:text-sky-900 dark:hover:text-white"
+                                  >
+                                    {sheetData.classTeacher.phoneNumber}
+                                  </a>
+                                </>
+                              ) : null}
+                            </>
+                          ) : null}{' '}
+                          or click Request Correction.
+                        </p>
                       </div>
 
                       {sheetData?.examination?.status === 'APPROVED' && (
@@ -918,10 +910,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95 shrink-0"
                           title="Request Class Teacher to return marksheet for correction before forwarding"
                         >
-                          {requestingCorrection ? (
+                          {requestingCorrection && (
                             <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                          ) : (
-                            <RotateCcw className="w-3.5 h-3.5" />
                           )}
                           Request Correction
                         </button>
@@ -931,28 +921,24 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
 
                   {/* Subject teacher correction requested banner (locked awaiting CT unlock) */}
                   {!isClassTeacherOversight && status === 'CORRECTION_REQUESTED' && (
-                    <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80 flex items-start gap-2.5">
-                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                      <div className="text-xs">
-                        <span className="font-bold text-amber-950 dark:text-amber-100">
-                          Unlock Requested (Marks Locked):
-                        </span>
-                        <p className="text-amber-800 dark:text-amber-300 mt-0.5 leading-relaxed font-medium">
-                          You have requested the Class Teacher to unlock this marksheet for editing. Editing is locked until your Class Teacher reviews and unlocks it.
-                          {sheetData?.classTeacher?.phoneNumber && (
-                            <span className="block mt-1">
-                              Direct CT Contact:{' '}
-                              <a
-                                href={`tel:${sheetData.classTeacher.phoneNumber.replace(/\s+/g, '')}`}
-                                className="inline-flex items-center gap-1 font-bold text-amber-900 dark:text-amber-200 underline"
-                              >
-                                <Phone className="w-3 h-3 text-amber-700" />
-                                {sheetData.classTeacher.phoneNumber}
-                              </a>
-                            </span>
-                          )}
-                        </p>
-                      </div>
+                    <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/80 text-xs">
+                      <span className="font-bold text-amber-950 dark:text-amber-100">
+                        Unlock Requested (Marks Locked):
+                      </span>
+                      <p className="text-amber-800 dark:text-amber-300 mt-0.5 leading-relaxed font-medium">
+                        You have requested the Class Teacher to unlock this marksheet for editing. Editing is locked until your Class Teacher reviews and unlocks it.
+                        {sheetData?.classTeacher?.phoneNumber && (
+                          <span className="block mt-1">
+                            Direct CT Contact:{' '}
+                            <a
+                              href={`tel:${sheetData.classTeacher.phoneNumber.replace(/\s+/g, '')}`}
+                              className="font-bold text-amber-900 dark:text-amber-200 underline"
+                            >
+                              {sheetData.classTeacher.phoneNumber}
+                            </a>
+                          </span>
+                        )}
+                      </p>
                     </div>
                   )}
 
@@ -1276,10 +1262,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95"
                             title="Return marksheet to subject teacher for corrections before forwarding"
                           >
-                            {regulatingLock ? (
+                            {regulatingLock && (
                               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                            ) : (
-                              <RotateCcw className="w-3.5 h-3.5" />
                             )}
                             Return for Correction
                           </button>
@@ -1295,10 +1279,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 active:scale-95"
                             title="Lock completed marksheet"
                           >
-                            {regulatingLock ? (
+                            {regulatingLock && (
                               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                            ) : (
-                              <Lock className="w-3.5 h-3.5" />
                             )}
                             Lock Marksheet
                           </button>
@@ -1314,10 +1296,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                             title={hasRowErrors ? 'Fix highlighted invalid marks before saving' : 'Save progress as draft'}
                             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-[#0c1830] text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-[#122244] border border-sky-300 dark:border-sky-800 text-xs font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            {saving ? (
+                            {saving && (
                               <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
-                            ) : (
-                              <Save className="w-3.5 h-3.5 text-sky-600" />
                             )}
                             {saving ? 'Saving...' : 'Save Draft'}
                           </button>
@@ -1339,10 +1319,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                                 : 'bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/60 cursor-not-allowed opacity-60'
                             }`}
                           >
-                            {submitting ? (
+                            {submitting && (
                               <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5" />
                             )}
                             {submitting ? 'Submitting...' : 'Submit to Class Teacher'}
                           </button>
@@ -1374,9 +1352,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                     { table: true }
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs cursor-pointer"
+                className="inline-flex items-center px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold shadow-xs cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
                 Print Now
               </button>
             </div>
@@ -1528,10 +1505,8 @@ export const MarksheetEntrySlideOver: React.FC<MarksheetEntrySlideOverProps> = (
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-600 text-white transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {saving ? (
+                {saving && (
                   <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                ) : (
-                  <Save className="w-3.5 h-3.5" />
                 )}
                 Save Draft &amp; Close
               </button>

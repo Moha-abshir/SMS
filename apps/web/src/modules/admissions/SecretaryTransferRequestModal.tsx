@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRightLeft, Wallet } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Modal } from '../../components/Modal';
 import { apiClient } from '../../lib/apiClient';
@@ -74,23 +73,17 @@ export const SecretaryTransferRequestModal: React.FC<{
       maxWidth="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
-          <ArrowRightLeft className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-          <p className="leading-relaxed">
-            This transfer request will be sent to the <strong>Head Teacher</strong> for review and approval. The learner stays active until approved.
-          </p>
-        </div>
+        <p className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 leading-relaxed text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
+          This transfer request will be sent to the <strong>Head Teacher</strong> for review and approval. The learner stays active until approved.
+        </p>
 
         {loadingBalance && (
           <p role="status" className="text-slate-500">Checking current fee balance…</p>
         )}
         {balance && balance.hasBalance && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-            <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <p>
-              Current balance: <strong>KES {Number(balance.outstandingBalance).toLocaleString()}</strong>. The Head Teacher will confirm fee clearance when approving the transfer.
-            </p>
-          </div>
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            Current balance: <strong>KES {Number(balance.outstandingBalance).toLocaleString()}</strong>. The Head Teacher will confirm fee clearance when approving the transfer.
+          </p>
         )}
 
         <label className="block space-y-1 font-semibold text-slate-700 dark:text-slate-200">

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Loader2, MessageSquare } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
@@ -247,10 +247,8 @@ export function FeeReminderDialog({
             }
             onClick={() => void send()}
           >
-            {sending ? (
+            {sending && (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             {sending
               ? "Sending reminders…"

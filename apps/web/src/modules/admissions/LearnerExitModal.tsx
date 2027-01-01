@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Wallet } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { Modal } from '../../components/Modal';
 import { apiClient } from '../../lib/apiClient';
@@ -253,24 +253,20 @@ export const LearnerExitModal: React.FC<{
           </p>
         )}
         {exitBalance && !exitBalance.hasBalance && (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-200">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>No outstanding fee balance ({exitBalance.currentTermLabel}). Ready to proceed.</span>
-          </div>
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-200">
+            No outstanding fee balance ({exitBalance.currentTermLabel}). Ready to proceed.
+          </p>
         )}
 
         {exitBalance && exitBalance.hasBalance && (
           <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 dark:border-amber-800/70 dark:bg-amber-950/30">
-            <div className="flex items-start gap-2.5">
-              <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div className="space-y-0.5 text-amber-900 dark:text-amber-100">
-                <p className="font-bold">
-                  Outstanding Fee Balance: KES {outstanding.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </p>
-                <p className="text-[11px]">
-                  Do you want to continue {isExpel ? 'expelling' : 'transferring'} this learner with the outstanding fee balance?
-                </p>
-              </div>
+            <div className="space-y-0.5 text-amber-900 dark:text-amber-100">
+              <p className="font-bold">
+                Outstanding Fee Balance: KES {outstanding.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px]">
+                Do you want to continue {isExpel ? 'expelling' : 'transferring'} this learner with the outstanding fee balance?
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

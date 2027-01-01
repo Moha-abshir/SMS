@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Check, Loader2, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "react-toastify";
 import { ContentSkeleton } from "../../components/ContentSkeleton";
 import { Modal } from "../../components/Modal";
@@ -378,25 +378,23 @@ export function FeeWaiversPanel({
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
-                      className="workspace-button-primary !min-h-8 gap-1.5 !px-3 !py-1"
+                      className="workspace-button-primary !min-h-8 !px-3 !py-1"
                       onClick={() => {
                         setDecisionRow({ row, approve: true });
                         setApprovedAmount(String(row.amount));
                         setDecisionReason("");
                       }}
                     >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       Approve
                     </button>
                     <button
                       type="button"
-                      className="workspace-button-secondary !min-h-8 gap-1.5 !px-3 !py-1"
+                      className="workspace-button-secondary !min-h-8 !px-3 !py-1"
                       onClick={() => {
                         setDecisionRow({ row, approve: false });
                         setDecisionReason("");
                       }}
                     >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
                       Decline
                     </button>
                   </div>

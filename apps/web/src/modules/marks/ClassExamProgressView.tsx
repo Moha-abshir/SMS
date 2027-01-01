@@ -3,16 +3,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Layers,
-  BookOpen,
   Search,
-  Eye,
-  Send,
   RefreshCw,
   Lock,
-  Phone,
-  Clock,
-  AlertCircle,
-  PenLine,
   X,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -324,7 +317,6 @@ export const ClassExamProgressView: React.FC = () => {
       </p>
 
       <WorkspaceHeader
-        icon={Layers}
         title="Class Exam Progress"
         description="Review learning-area submissions and forward your class marksheet."
       >
@@ -335,7 +327,9 @@ export const ClassExamProgressView: React.FC = () => {
           disabled={loading || overview.loading}
           aria-label="Refresh class progress"
         >
-          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          {(loading || overview.loading) && (
+            <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+          )}
           <span>Refresh</span>
         </button>
 
@@ -346,7 +340,6 @@ export const ClassExamProgressView: React.FC = () => {
             disabled={!canSubmit || submitting}
             onClick={() => setConfirmOpen(true)}
           >
-            <Send className="h-4 w-4" aria-hidden="true" />
             <span>Forward to Deputy Head</span>
           </button>
         )}
@@ -362,7 +355,6 @@ export const ClassExamProgressView: React.FC = () => {
       >
         {!error && !assignedClass ? (
           <div className="workspace-panel p-6 text-sm text-slate-500 dark:text-slate-400">
-            <BookOpen className="mb-3 h-6 w-6 text-sky-600" aria-hidden="true" />
             You need an active class teacher assignment to review class
             submissions.
           </div>
@@ -491,9 +483,8 @@ export const ClassExamProgressView: React.FC = () => {
                                 : 'Showing all learning areas.',
                             );
                           }}
-                          className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
+                          className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300"
                         >
-                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
                           {corrections} unlock{' '}
                           {corrections === 1 ? 'request' : 'requests'}
                         </button>
@@ -666,14 +657,8 @@ export const ClassExamProgressView: React.FC = () => {
                                   )}
                                 </div>
                                 {paper.correctionReason && (
-                                  <p className="mt-1 flex items-start gap-1.5 text-xs font-normal text-amber-700 dark:text-amber-300">
-                                    <AlertCircle
-                                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                    <span className="break-words">
-                                      {paper.correctionReason}
-                                    </span>
+                                  <p className="mt-1 text-xs font-normal text-amber-700 dark:text-amber-300 break-words">
+                                    {paper.correctionReason}
                                   </p>
                                 )}
                               </th>
@@ -709,13 +694,9 @@ export const ClassExamProgressView: React.FC = () => {
                                   {teacher?.phoneNumber && (
                                     <a
                                       href={`tel:${teacher.phoneNumber.replace(/\s+/g, '')}`}
-                                      className="inline-flex items-center gap-1 text-xs tabular-nums text-sky-600 hover:underline dark:text-sky-400"
+                                      className="text-xs tabular-nums text-sky-600 hover:underline dark:text-sky-400"
                                     >
-                                      <Phone
-                                        className="h-3 w-3 shrink-0"
-                                        aria-hidden="true"
-                                      />
-                                      <span>{teacher.phoneNumber}</span>
+                                      {teacher.phoneNumber}
                                     </a>
                                   )}
                                 </div>
@@ -724,29 +705,19 @@ export const ClassExamProgressView: React.FC = () => {
                               <td className="sm:text-right">
                                 {isUnsubmitted && !canOpenUnsubmitted ? (
                                   <span
-                                    className="inline-flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500"
+                                    className="text-xs text-slate-400 dark:text-slate-500"
                                     title="Available once the subject teacher submits marks"
                                   >
-                                    <Clock
-                                      className="h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                    <span>
-                                      {paper.status === 'DRAFT'
-                                        ? 'Marking in progress'
-                                        : 'Awaiting marks'}
-                                    </span>
+                                    {paper.status === 'DRAFT'
+                                      ? 'Marking in progress'
+                                      : 'Awaiting marks'}
                                   </span>
                                 ) : isUnsubmitted && canOpenUnsubmitted ? (
                                   <button
                                     type="button"
                                     onClick={() => openSheet(paper)}
-                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
+                                    className="inline-flex min-h-8 items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/50"
                                   >
-                                    <PenLine
-                                      className="h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
                                     <span>
                                       {paper.status === 'DRAFT'
                                         ? 'Continue marks'
@@ -757,24 +728,16 @@ export const ClassExamProgressView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => openSheet(paper)}
-                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50"
+                                    className="inline-flex min-h-8 items-center rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/50"
                                   >
-                                    <Eye
-                                      className="h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
                                     <span>Review &amp; return</span>
                                   </button>
                                 ) : (
                                   <button
                                     type="button"
                                     onClick={() => openSheet(paper)}
-                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-200 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
+                                    className="inline-flex min-h-8 items-center rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-200 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800/70 dark:hover:text-slate-100"
                                   >
-                                    <Eye
-                                      className="h-3.5 w-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
                                     <span>Review marks</span>
                                   </button>
                                 )}
@@ -849,7 +812,6 @@ export const ClassExamProgressView: React.FC = () => {
               disabled={!canSubmit || submitting}
               onClick={submit}
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
               <span>{submitting ? 'Submitting…' : 'Confirm & forward'}</span>
             </button>
           </div>

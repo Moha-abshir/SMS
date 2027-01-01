@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { CalendarDays, ChevronRight, Clock, MapPin, Plus } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { schoolEventTypes, type SchoolEvent, type SchoolEventType } from '@school/shared/types';
 import { Modal } from '../../components/Modal';
 import { RequestError } from '../../components/RequestError';
@@ -21,14 +21,9 @@ function SelectedEvent({ event, canManage }: { event: SchoolEvent; canManage: bo
   return (
     <div className="min-w-0 space-y-4">
       <section className="relative overflow-hidden rounded-xl border border-sky-200 bg-gradient-to-br from-sky-50 via-white to-white p-4 sm:p-5 dark:border-slate-800 dark:from-sky-950/60 dark:via-slate-900 dark:to-slate-900" aria-label="Event details">
-        <div className="flex items-start gap-3">
-          <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-sky-200 bg-white text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300">
-            <CalendarDays size={21} aria-hidden="true" />
-          </span>
-          <div className="min-w-0 space-y-1">
-            <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">{eventLabels[event.eventType] || event.eventType}</p>
-            <h2 className="break-words text-xl font-bold leading-tight">{event.title}</h2>
-          </div>
+        <div className="min-w-0 space-y-1">
+          <p className="text-xs font-semibold text-sky-800 dark:text-sky-300">{eventLabels[event.eventType] || event.eventType}</p>
+          <h2 className="break-words text-xl font-bold leading-tight">{event.title}</h2>
         </div>
         <dl className="mt-4 flex flex-wrap gap-2 text-sm text-slate-700 dark:text-slate-200">
           <div className="rounded-lg bg-white/90 px-3 py-1.5 dark:bg-slate-950/50">
@@ -37,11 +32,11 @@ function SelectedEvent({ event, canManage }: { event: SchoolEvent; canManage: bo
           </div>
           {event.startTime && <div className="rounded-lg bg-white/90 px-3 py-1.5 dark:bg-slate-950/50">
             <dt className="sr-only">Time</dt>
-            <dd className="flex items-center gap-1.5"><Clock size={15} aria-hidden="true" />{event.startTime}{event.endTime ? `–${event.endTime}` : ''} EAT</dd>
+            <dd>{event.startTime}{event.endTime ? `–${event.endTime}` : ''} EAT</dd>
           </div>}
           {event.location && <div className="min-w-0 rounded-lg bg-white/90 px-3 py-1.5 dark:bg-slate-950/50">
             <dt className="sr-only">Venue</dt>
-            <dd className="flex items-center gap-1.5"><MapPin size={15} className="shrink-0" aria-hidden="true" /><span className="break-words">{event.location}</span></dd>
+            <dd><span className="break-words">{event.location}</span></dd>
           </div>}
         </dl>
         {event.description && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-slate-600 dark:text-slate-300">{event.description}</p>}
@@ -98,7 +93,6 @@ export function SchoolEventsView({ canManage = false }: { canManage?: boolean })
   return (
     <div className="workspace-page">
       <WorkspaceHeader
-        icon={CalendarDays}
         title="School Events"
         description={canManage ? 'Plan events and send SMS announcements to staff or parents.' : 'View school events, dates, venues, and schedule notes.'}
       >
@@ -107,7 +101,7 @@ export function SchoolEventsView({ canManage = false }: { canManage?: boolean })
             setDraft({ ...emptyEvent, id: crypto.randomUUID() });
             setCreateError('');
             setCreating(true);
-          }}><Plus size={16} aria-hidden="true" /> Create event</button>
+          }}>Create event</button>
         )}
       </WorkspaceHeader>
       {events.error && <RequestError message={events.error} onRetry={events.refresh} />}

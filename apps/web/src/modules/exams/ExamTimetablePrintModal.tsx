@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Printer, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { parseISO, format } from 'date-fns';
 import { printElement } from '../../lib/printElement';
 
@@ -99,12 +99,9 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
       >
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-[#162b4d] flex items-center justify-between bg-slate-50/80 dark:bg-[#091326]/80">
-          <div className="flex items-center gap-2">
-            <Printer className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-              A4 Print Preview — {className} Examination Timetable
-            </h3>
-          </div>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+            A4 Print Preview — {className} Examination Timetable
+          </h3>
           <div className="flex items-center gap-2">
             <button
               onClick={() =>
@@ -113,9 +110,8 @@ export const ExamTimetablePrintModal: React.FC<ExamTimetablePrintModalProps> = (
                   `${schoolSettings?.schoolName || 'Eldoret Muslim Academy'} - ${className} Exam Timetable`
                 )
               }
-              className="px-3.5 py-1.5 rounded-xl border border-sky-600 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+              className="px-3.5 py-1.5 rounded-xl border border-sky-600 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center transition-colors cursor-pointer shadow-xs"
             >
-              <Printer className="w-3.5 h-3.5" />
               Print Document
             </button>
             <button
