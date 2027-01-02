@@ -3847,11 +3847,11 @@ for (const width of [390, 768, 1366])
           await receipt.getByRole('button', { name: 'Print Receipt' }).click();
           const print = await page.waitForFunction(() => window.printedReceipt);
           const sheet = await print.jsonValue();
-          assert.match(sheet.pageRule, /size: A5 portrait/);
+          assert.match(sheet.pageRule, /size: A4 portrait/);
           assert.match(sheet.text, /M-Pesa referenceFAMILY123/);
           assert.match(sheet.text, /Balance \(Kshs\.\)6,000\.00/);
           assert.equal(sheet.controls, 0);
-          assert.ok(sheet.paperHeight < (210 * 96) / 25.4);
+          assert.ok(sheet.paperHeight < (297 * 96) / 25.4);
         }
       } finally {
         await context.close();

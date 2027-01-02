@@ -28,7 +28,13 @@ html, body {
 }
 
 .print-paper:has(.fee-receipt) {
-  padding: 8mm;
+  padding: 14mm 16mm;
+}
+
+.print-content.fee-receipt {
+  border: 1px solid #94a3b8 !important;
+  padding: 8mm 10mm !important;
+  box-sizing: border-box;
 }
 
 .print-content {

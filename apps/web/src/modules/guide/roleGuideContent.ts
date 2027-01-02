@@ -299,7 +299,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       notes: [
         'Bulk Excel Import requires at least 20 valid learner rows (use New Learner Admission for fewer than 20) and locks actions while running — do not close or refresh the browser tab until Import finished appears.',
         'KNEC Assessment Number is required only for learners placed in Grade 4 and above.',
-        'Settling an outstanding fee balance during transfer or expulsion is recorded as a permanent, non-reversible fee payment and immediately opens a printable A5 receipt.',
+        'Settling an outstanding fee balance during transfer or expulsion is recorded as a permanent, non-reversible fee payment and immediately opens a printable A4 receipt.',
         'Changing a guardian’s National ID or re-linking a learner to a different guardian is restricted to the Head Teacher.',
       ],
       keywords: ['admissions', 'admit learner', 'student', 'learner', 'excel', 'xlsx', 'bulk import', 'pending approvals', 'pending transfers', 'my submissions', 'transfer', 'expel', 'edit learner', 'relink guardian', 'archived'],
@@ -1006,7 +1006,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       path: '/fee-intake-review',
       title: 'Fee Intake Review',
       summary: isBursar
-        ? 'Verify Cash and M-Pesa payment handovers submitted by the Secretary, post confirmed payments to learner accounts, decline invalid entries, and print official A5 receipts.'
+        ? 'Verify Cash and M-Pesa payment handovers submitted by the Secretary, post confirmed payments to learner accounts, decline invalid entries, and print official A4 receipts.'
         : 'Monitor Secretary payment intake submissions in read-only mode while the Bursar is active, or verify, post, and decline submissions when the Bursar is on approved leave.',
       category: 'Fees & Payments',
       badge: isHeadTeacher ? 'Oversight / Leave Cover' : undefined,
@@ -1027,12 +1027,12 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
             'Filter by Awaiting review (default), All statuses, Posted, or Declined and click Refresh as needed.',
             'Check the learner, class, amount, payment method, date, reference, and proof details on each pending card.',
             'To approve a verified payment, click Verify and post, check the live balance summary, verify the cash received or M-Pesa message, tick "I verified the payment against the M-Pesa record or cash received.", read the non-reversible warning, and click Post payment.',
-            'Click Open official receipt in the confirmation banner (or on any Posted row) and click Print Receipt to print an A5 receipt.',
+            'Click Open official receipt in the confirmation banner (or on any Posted row) and click Print Receipt to print an A4 receipt.',
             'To reject an invalid or unverified entry, click Decline, enter a clear Reason for declining, and click Decline submission.',
           ]
         : [
             'Open Fee Intake Review under Fees & Payments in the sidebar and filter by Awaiting review, All statuses, Posted, or Declined.',
-            'Click Open official receipt on any Posted row to inspect or print an A5 receipt.',
+            'Click Open official receipt on any Posted row to inspect or print an A4 receipt.',
             'While the Bursar is on approved leave, click Verify and post on pending cards (confirm funds, tick the verification checkbox, and click Post payment) or click Decline with a Reason for declining.',
           ],
       notes: [
@@ -1049,7 +1049,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       id: 'fee-payments',
       path: '/fee-payments',
       title: 'Record Fee Payment',
-      summary: 'Record direct Cash or M-Pesa fee payments for individual learners or multi-child families, handle advance and full-year settlements, and print official A5 receipts.',
+      summary: 'Record direct Cash or M-Pesa fee payments for individual learners or multi-child families, handle advance and full-year settlements, and print official A4 receipts.',
       category: 'Fees & Payments',
       badge: !isHeadTeacher && !isBursar ? 'Delegated' : undefined,
       prerequisites: [
@@ -1064,7 +1064,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
         'Enter amounts per child, or use quick actions: Pay full (one child’s balance), Pay all in full (all siblings’ balances), or Pay full year (current balance plus remaining terms this year). You may also type an advance amount even when the balance is KES 0.00.',
         'Select Payment method (Cash or M-Pesa only; enter M-Pesa transaction code if M-Pesa), confirm Payment date (today or earlier), and add optional Notes.',
         'Double-check Total payment and the Final & Non-Reversible Transaction warning, then click Confirm payment & issue receipts.',
-        'Click View receipt for [Learner] on each generated receipt card and click Print Receipt for an A5 copy.',
+        'Click View receipt for [Learner] on each generated receipt card and click Print Receipt for an A4 copy.',
         ...(isBursar
           ? [
               'If a child still has an unpaid balance not already covered by a carry-forward, optionally click Request carry-forward, select the unpaid balance(s), enter an optional Reason, and click Send request to Head Teacher.',
@@ -1216,7 +1216,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       id: 'finance',
       path: '/finance',
       title: 'Financial Management',
-      summary: 'Search recorded fee payments across any academic period, reprint official A5 receipts, and run internal balance checks.',
+      summary: 'Search recorded fee payments across any academic period, reprint official A4 receipts, and run internal balance checks.',
       category: 'Fees & Payments',
       badge: !isHeadTeacher && !isBursar ? 'Delegated' : undefined,
       prerequisites: [
@@ -1225,7 +1225,7 @@ export function getGuideTopicsForUser(ctx: GuideUserContext): GuideTopic[] {
       steps: [
         'Open Financial Management under Fees & Payments in the sidebar.',
         'On Payments Ledger, select Academic year and Term (or All terms), and optionally filter by Find payment (receipt number, learner name, or M-Pesa code) and From date / To date.',
-        'Click View receipt on any payment row to open the Official Fee Payment Receipt and click Print Receipt to reprint an A5 copy.',
+        'Click View receipt on any payment row to open the Official Fee Payment Receipt and click Print Receipt to reprint an A4 copy.',
         'Switch to the Balance checks tab to run Internal balance checks for the selected period, inspect any bill-to-payment mismatches if listed, and click Recheck balances after resolution.',
       ],
       notes: [

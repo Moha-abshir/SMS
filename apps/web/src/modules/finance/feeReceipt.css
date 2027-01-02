@@ -166,12 +166,12 @@
 
 @media print {
   .fee-receipt {
-    font-size: 9.5pt;
-    line-height: 1.25;
+    font-size: 10pt;
+    line-height: 1.35;
   }
   .fee-receipt-header h2,
   .fee-receipt-division {
-    font-size: 14pt;
+    font-size: 15pt;
   }
   .fee-receipt-header,
   .fee-receipt-meta,

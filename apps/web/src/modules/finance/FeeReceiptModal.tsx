@@ -327,9 +327,7 @@ export function FeeReceiptModal({
         <button
           type="button"
           onClick={() =>
-            printElement(printId, `Receipt - ${receipt.receiptNumber}`, {
-              pageSize: "A5",
-            })
+            printElement(printId, `Receipt - ${receipt.receiptNumber}`)
           }
           className="workspace-button-primary gap-2"
         >
